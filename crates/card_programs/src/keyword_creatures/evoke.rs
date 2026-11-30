@@ -119,54 +119,57 @@ fn effect_body(text: &str, vocab: &CreatureTypeVocabulary) -> Option<ExecutableB
     let (target, op) = match text {
         "you gain 2 life." | "you gain 3 life." => (
             BodyTarget::None,
-            Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(
-                    if text == "you gain 2 life." {
-                        2.into()
-                    } else {
-                        3.into()
-                    },
-                ),
-            },
+            crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::literal(if text == "you gain 2 life." {
+                    2
+                } else {
+                    3
+                }),
+            ),
         ),
         "surveil 2." => (
             BodyTarget::None,
-            Instruction::Surveil {
-                player: ResolvingPlayer::Controller,
-                amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            },
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::surveil(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::ValueExpr::Literal(2.into()),
+                ),
+            )),
         ),
         "put two +1/+1 counters on target creature." => (
-            BodyTarget::SingleCreature,
-            Instruction::PutPowerToughnessCounters {
-                counters: spellwake_engine::characteristics::PowerToughnessCounters {
-                    plus_one: 2.into(),
-                    minus_one: 0.into(),
-                },
-            },
+            BodyTarget::SINGLE_CREATURE,
+            crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                spellwake_engine::effects::CounterKind::PlusOne,
+                spellwake_engine::program::ValueExpr::literal(2),
+            ),
         ),
         "draw a card." => (
             BodyTarget::None,
-            Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-            },
+            crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::Literal(1.into()),
+            ),
         ),
         "draw two cards." => (
             BodyTarget::None,
-            Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            },
+            crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::Literal(2.into()),
+            ),
         ),
         "target player discards two cards." => (
-            BodyTarget::SinglePlayer,
-            Instruction::Discard {
-                players: AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
-                amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            },
+            BodyTarget::SINGLE_PLAYER,
+            Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
+                AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
+                spellwake_engine::program::ValueExpr::Literal(2.into()),
+            ))),
         ),
         "it deals 6 damage to target creature." => (
-            BodyTarget::SingleCreature,
-            Instruction::Damage { amount: 6.into() },
+            BodyTarget::SINGLE_CREATURE,
+            crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                spellwake_engine::program::ValueExpr::literal(6),
+                false,
+            ),
         ),
         "create a 4/4 green Elemental creature token."
         | "create a 4/4 green Rhino Warrior creature token."

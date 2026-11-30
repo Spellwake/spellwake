@@ -1,0 +1,951 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/card-copy-zones-permanent-spell-tokens-and-panglacial-copy",
+  "title": "Card-copy creation zones (Magar graveyard LKI vs Panoptic Mirror exile vs Garth outside), permanent spell copy tokens not created (CR 111.13/608.3f), and casting a Panglacial Wurm copy from library before SBAs",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.7",
+        "summary": "A token in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "111.8",
+        "summary": "A token that has left the battlefield cannot move to another zone, whereas a copy of a permanent spell is not a token until it resolves."
+      },
+      {
+        "rule": "111.13",
+        "summary": "A copy of a permanent spell becomes a token as it resolves and is not 'created' for replacement effects or triggered abilities that refer to creating a token."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect needs information about an object no longer in the expected zone, it uses the object's last known information."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "A resolving copy of a permanent spell becomes a token permanent as it enters the battlefield and is not 'created' for any rules or effects referring to creating a token."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' (such as Archmage Ascension replacing a draw with searching a library) are replacement effects."
+      },
+      {
+        "rule": "702.47a",
+        "summary": "Splice adds the spliced card's rules text to the spell and adds its splice cost as an additional cost to cast that spell."
+      },
+      {
+        "rule": "702.47c",
+        "summary": "A spliced spell gains the rules text of each spliced card while keeping only the main spell's other characteristics, executing both effects within one uninterrupted resolution."
+      },
+      {
+        "rule": "704.5e",
+        "summary": "A copy of a spell in a zone other than the stack (or a copy of a card outside the stack or battlefield) ceases to exist only when state-based actions are checked."
+      },
+      {
+        "rule": "707.10a",
+        "summary": "Copies of spells or cards in unexpected zones cease to exist as state-based actions, not immediately mid-resolution."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "A copy of a permanent spell ceases being a copy of a spell and becomes a token permanent only as it resolves."
+      },
+      {
+        "rule": "707.12",
+        "summary": "An effect instructing a player to cast a copy of a card creates the copy in the same zone the copied object is in and casts it during resolution."
+      },
+      {
+        "rule": "707.13",
+        "summary": "Garth One-Eye creates a copy of the named card outside the game using the Oracle card reference."
+      },
+      {
+        "rule": "707.14",
+        "summary": "Magar of the Magic Strings creates a copy using the noted card's last known characteristics as it last existed in the graveyard."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 111.7, 111.8, 111.13, 608.2h, 608.3f, 614.1a, 702.47a, 702.47c, 704.5e, 707.10a, 707.10f, 707.12, 707.13, and 707.14 via Keeping It Casual (@keepingitcasualmtg) shorts 3mYnuh8TSF4, XM5CrJ0uTFY, ERUgVifgAZ8, and QYEfH_2krMQ.",
+    "scope_notes": "Preemptive declarative benchmark covering card-copy creation zones (Magar graveyard LKI triggering Burning Vengeance vs Panoptic Mirror exile vs Garth outside the game), non-creation semantics for resolving permanent spell copies under Parallel Lives and Elspeth, Storm Slayer (updating XM5CrJ0uTFY's outdated CR 111.12 citation to CR 111.13), and casting a Panglacial Wurm spell copy from the library mid-resolution before SBAs delete it. Because CR 2026-09-25 605.1a excludes abilities that draw a card from being mana abilities, Case 3 replaces Chromatic Sphere with Memory Lapse spliced with Everdream under Archmage Ascension to put the copy into the library and search within one uninterrupted spell resolution."
+  },
+  "required_capabilities": [
+    "copy.card-copy-zones-graveyard-exile-and-outside-game-707-14",
+    "copy.permanent-spell-copy-becomes-token-without-creation-111-13",
+    "copy.spell-copy-survives-in-library-until-sba-for-panglacial-cast-704-5e"
+  ],
+  "cards": {
+    "magar": {
+      "name": "Magar of the Magic Strings",
+      "oracle_id": "f6fee76b-5c34-4e95-962d-d2b38fcef540",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Legendary Creature — Minotaur Performer",
+      "oracle_text": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "panoptic_mirror": {
+      "name": "Panoptic Mirror",
+      "oracle_id": "505cb78d-b292-4d16-b3f2-110164b4cc93",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — {X}, {T}: You may exile an instant or sorcery card with mana value X from your hand.\nAt the beginning of your upkeep, you may copy a card exiled with this artifact. If you do, you may cast the copy without paying its mana cost."
+    },
+    "garth": {
+      "name": "Garth One-Eye",
+      "oracle_id": "d8c4312e-03ae-43f3-b92c-4adb6875534c",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "{T}: Choose a card name that hasn't been chosen from among Disenchant, Braingeyser, Terror, Shivan Dragon, Regrowth, and Black Lotus. Create a copy of the card with the chosen name. You may cast the copy. (You still pay its costs.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "burning_vengeance": {
+      "name": "Burning Vengeance",
+      "oracle_id": "ef1fb174-9a34-43d0-8caf-9c1938147a12",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever you cast a spell from your graveyard, this enchantment deals 2 damage to any target."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "shivan_dragon": {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "myojin": {
+      "name": "Myojin of Cryptic Dreams",
+      "oracle_id": "34da0b06-565f-4964-b8bc-dd106278e086",
+      "mana_cost": "{5}{U}{U}{U}",
+      "type_line": "Legendary Creature — Spirit",
+      "oracle_text": "Myojin of Cryptic Dreams enters with an indestructible counter on it if you cast it from your hand.\nRemove an indestructible counter from Myojin of Cryptic Dreams: Copy target permanent spell you control three times. (The copies become tokens.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "parallel_lives": {
+      "name": "Parallel Lives",
+      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "shiko": {
+      "name": "Shiko, Paragon of the Way",
+      "oracle_id": "d3bdd3f2-9e38-436a-93a3-f87d9f4d4f86",
+      "mana_cost": "{2}{U}{R}{W}",
+      "type_line": "Legendary Creature — Spirit Dragon",
+      "oracle_text": "Flying, vigilance\nWhen Shiko enters, exile target nonland card with mana value 3 or less from your graveyard. Copy it, then you may cast the copy without paying its mana cost. (A copy of a permanent spell becomes a token.)",
+      "power": "4",
+      "toughness": "5"
+    },
+    "elspeth": {
+      "name": "Elspeth, Storm Slayer",
+      "oracle_id": "f78af825-023a-42e9-8374-5c52303a1417",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Legendary Planeswalker — Elspeth",
+      "oracle_text": "If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n+1: Create a 1/1 white Soldier creature token.\n0: Put a +1/+1 counter on each creature you control. Those creatures gain flying until your next turn.\n−3: Destroy target creature an opponent controls with mana value 3 or greater."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "jacob_frye": {
+      "name": "Jacob Frye",
+      "oracle_id": "31af65c3-602b-4ac9-a25f-dccb88f8f751",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Human Assassin",
+      "oracle_text": "Partner with Evie Frye (When this creature enters, target player may put Evie into their hand from their library, then shuffle.)\nWhenever one or more Assassins you control deal combat damage to a player, exile up to one target Assassin card or card with freerunning from your graveyard. If you do, copy it. You may cast the copy.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "memory_lapse": {
+      "name": "Memory Lapse",
+      "oracle_id": "bbfb3e4a-b389-4391-8141-13b68c0ef2e0",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard."
+    },
+    "everdream": {
+      "name": "Everdream",
+      "oracle_id": "5b17d3c5-6085-416e-9afd-8ed0639ae7d2",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nSplice onto instant or sorcery {2}{U} (As you cast an instant or sorcery spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "archmage_ascension": {
+      "name": "Archmage Ascension",
+      "oracle_id": "5966c464-5f63-4c71-9317-e2ca79da5aba",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each end step, if you drew two or more cards this turn, you may put a quest counter on this enchantment.\nAs long as this enchantment has six or more quest counters on it, if you would draw a card, you may instead search your library for a card, put that card into your hand, then shuffle."
+    },
+    "arcane_adaptation": {
+      "name": "Arcane Adaptation",
+      "oracle_id": "2188c03f-11b6-4651-914a-b4fdd59127e3",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a creature type.\nCreatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+    },
+    "panglacial_wurm": {
+      "name": "Panglacial Wurm",
+      "oracle_id": "49d4aef7-d2d1-4f66-bc2a-79ec8cc96565",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
+      "power": "9",
+      "toughness": "5"
+    }
+  },
+  "cases": [
+    {
+      "id": "card-copy-creation-zones-magar-graveyard-panoptic-exile-and-garth-outside",
+      "name": "Magar casts its LKI copy from the graveyard (triggering Burning Vengeance), whereas Panoptic Mirror casts from exile and Garth casts from outside the game",
+      "summary": "Tests the three distinct card-copy creation zones under CR 707.12, 707.13, and 707.14. Magar of the Magic Strings turns a graveyard Lightning Bolt into a face-down 3/3 creature; when it deals combat damage, CR 707.14 and 608.2h use the card's last-known graveyard characteristics so the copy is created in and cast from the graveyard, triggering Burning Vengeance (2 + 3 damage). Panoptic Mirror creates its copy of an imprinted Lightning Bolt in exile (CR 707.12), and Garth One-Eye creates a copy of Shivan Dragon outside the game (CR 707.13); neither triggers Burning Vengeance.",
+      "rules": [
+        "608.2h",
+        "608.3f",
+        "707.10f",
+        "707.12",
+        "707.13",
+        "707.14"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 8,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "magar",
+            "card": "magar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "burning_vengeance",
+            "card": "burning_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "panoptic_mirror",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "garth",
+            "card": "garth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt_hand",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shivan_ref",
+            "card": "shivan_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "magar",
+            "target": "bolt_gy",
+            "ability": "animate-noted-spell",
+            "description": "Player A activates Magar of the Magic Strings targeting bolt_gy in graveyard, noting Lightning Bolt and putting it onto the battlefield face down as a 3/3 creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "bolt_gy enters the battlefield face down as a 3/3 creature with Magar's combat-damage trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "panoptic_mirror",
+            "target": "bolt_hand",
+            "ability": "imprint-x-1",
+            "description": "Player A activates Panoptic Mirror (X=1) imprinting bolt_hand into exile."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "bolt_hand is exiled imprinted on Panoptic Mirror."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's next upkeep (so bolt_gy no longer has summoning sickness and Panoptic Mirror triggers)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Panoptic Mirror creates a copy of imprinted Lightning Bolt IN EXILE (CR 707.12) and casts it targeting Player B; Burning Vengeance does NOT trigger, and Player B takes 3 damage (20 -> 17)."
+          },
+          "checkpoint": {
+            "id": "panoptic-mirror-casts-from-exile-no-burning-vengeance",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "burning_vengeance"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to combat and attack unblocked with the face-down 3/3 bolt_gy puppet."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "bolt_gy"
+            ],
+            "description": "Player A attacks Player B with face-down bolt_gy."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "bolt_gy",
+            "target": "B",
+            "description": "Unblocked bolt_gy deals 3 combat damage to Player B (17 -> 14), triggering Magar's combat-damage ability."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Magar's trigger uses bolt_gy's last-known graveyard characteristics (CR 707.14, 608.2h), creates a copy of Lightning Bolt IN THE GRAVEYARD, and casts it targeting Player B; Burning Vengeance triggers for 2 damage and the Bolt copy deals 3 damage (14 -> 9)."
+          },
+          "checkpoint": {
+            "id": "magar-casts-from-graveyard-triggering-burning-vengeance",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "burning_vengeance",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 9
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to postcombat main phase."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "garth",
+            "ability": "create-copy-shivan-dragon",
+            "description": "Player A taps Garth One-Eye choosing Shivan Dragon, creating a copy OUTSIDE THE GAME (CR 707.13) and casting it for {4}{R}{R}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Casting Garth's Shivan Dragon copy from outside the game does NOT trigger Burning Vengeance; when it resolves (CR 608.3f, 707.10f), it becomes a 5/5 Shivan Dragon token."
+          },
+          "checkpoint": {
+            "id": "garth-casts-from-outside-game-no-burning-vengeance",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "burning_vengeance"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Shivan Dragon",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Shivan Dragon",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "card-copy-creation-zone-follows-707-12-13-14",
+          "rules": [
+            "608.2h",
+            "707.12",
+            "707.13",
+            "707.14"
+          ],
+          "description": "Magar creates and casts its copy from the graveyard (triggering Burning Vengeance), Panoptic Mirror from exile, and Garth One-Eye from outside the game."
+        }
+      ]
+    },
+    {
+      "id": "permanent-spell-copies-become-tokens-without-being-created",
+      "name": "Shiko + Elspeth, Storm Slayer and Myojin + Parallel Lives do not double resolving permanent spell copies under CR 111.13 and 608.3f",
+      "summary": "Under CR 111.13 (renumbered from CR 111.12), CR 608.3f, and CR 707.10f, a copy of a permanent spell becomes a token permanent as it resolves, and that token is NOT 'created' for any replacement effect or triggered ability referring to creating a token. In Part A, Player A controls Elspeth, Storm Slayer and casts Shiko, Paragon of the Way exiling Grizzly Bears from graveyard and casting a copy of it; the resolving spell copy becomes exactly 1 Grizzly Bears token (not 2), whereas Elspeth's +1 ability DOES create tokens and doubles to 2 Soldier tokens. In Part B, Player A casts Parallel Lives and activates Myojin of Cryptic Dreams to put 3 copies of Parallel Lives on the stack; neither Elspeth nor earlier resolving Parallel Lives tokens double any subsequent spell copy, yielding exactly 3 Parallel Lives tokens plus 1 original card (4 total).",
+      "rules": [
+        "111.13",
+        "608.3f",
+        "707.10f",
+        "707.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 1,
+              "R": 1,
+              "G": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "elspeth",
+            "card": "elspeth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "myojin",
+            "card": "myojin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "indestructible": 1
+            }
+          },
+          {
+            "alias": "shiko",
+            "card": "shiko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "parallel_lives",
+            "card": "parallel_lives",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_gy",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shiko",
+            "description": "Player A casts Shiko, Paragon of the Way while controlling Elspeth, Storm Slayer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bear_gy",
+            "description": "Shiko enters, exiles Grizzly Bears (MV 2) from graveyard, copies it in exile (CR 707.12), and casts the copy without paying its mana cost. The permanent spell copy resolves into a single Grizzly Bears token without being 'created' (CR 111.13, 608.3f), so Elspeth does NOT double it."
+          },
+          "checkpoint": {
+            "id": "shiko-permanent-spell-copy-not-doubled-by-elspeth",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_gy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "elspeth",
+            "ability": "plus-1-create-soldier",
+            "description": "Contrast: Player A activates Elspeth, Storm Slayer's +1 ability ('Create a 1/1 white Soldier creature token')."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Because Elspeth's +1 actually creates a token, Elspeth's replacement effect doubles it to 2 Soldier tokens."
+          },
+          "checkpoint": {
+            "id": "elspeth-plus-one-is-doubled-as-actual-creation",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Soldier",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "parallel_lives",
+            "description": "Player A casts Parallel Lives."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "myojin",
+            "target": "parallel_lives",
+            "ability": "remove-indestructible-copy-three-times",
+            "description": "While Parallel Lives is on the stack, Player A removes an indestructible counter from Myojin of Cryptic Dreams to copy Parallel Lives three times."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All three Parallel Lives spell copies resolve sequentially followed by the original Parallel Lives card. Neither Elspeth nor earlier Parallel Lives tokens double any resolving spell copy (CR 111.13, 608.3f, 707.10f), yielding exactly 3 Parallel Lives tokens plus 1 original card."
+          },
+          "checkpoint": {
+            "id": "myojin-parallel-lives-copies-yield-exact-3-tokens-plus-1-card",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Parallel Lives",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "parallel_lives",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "myojin",
+                "counter": "indestructible",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "resolving-permanent-spell-copies-bypass-token-creation-doublers",
+          "rules": [
+            "111.13",
+            "608.3f",
+            "707.10f"
+          ],
+          "description": "Tokens formed by resolving copies of permanent spells are not 'created' and never trigger or apply token-creation replacement effects like Parallel Lives or Elspeth, Storm Slayer."
+        }
+      ]
+    },
+    {
+      "id": "casting-panglacial-wurm-copy-from-library-mid-resolution-before-sbas",
+      "name": "Casting a Panglacial Wurm spell copy from the library during Memory Lapse with spliced Everdream under Archmage Ascension before SBAs delete it",
+      "summary": "Player A controls Jacob Frye, Archmage Ascension (6 quest counters), and Arcane Adaptation (choosing Assassin), with Memory Lapse and Everdream in hand, Panglacial Wurm in graveyard, and Grizzly Bears in library. Jacob Frye exiles and copies Panglacial Wurm (an Assassin via Arcane Adaptation) and Player A casts the copy (CR 707.12). While the Panglacial Wurm copy is on the stack, Player A casts Memory Lapse targeting it while splicing Everdream (CR 702.47a, 702.47c). During Memory Lapse's uninterrupted resolution, Memory Lapse counters the Panglacial Wurm copy and puts it on top of Player A's library (it does NOT cease to exist yet because SBAs are not checked mid-resolution under CR 704.5e and 707.10a, and it is not a token so CR 111.8 does not bar moving it under CR 707.10f). Immediately next within the same resolution, spliced Everdream instructs Player A to draw a card; Archmage Ascension replaces that draw with a library search (CR 614.1a), during which Player A legally casts the Panglacial Wurm copy from the library back onto the stack before SBAs ever run.",
+      "rules": [
+        "111.7",
+        "111.8",
+        "608.3f",
+        "614.1a",
+        "702.47a",
+        "702.47c",
+        "704.5e",
+        "707.10a",
+        "707.10f",
+        "707.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "U": 2,
+              "C": 13
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "jacob_frye",
+            "card": "jacob_frye",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "archmage_ascension",
+            "card": "archmage_ascension",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "quest": 6
+            }
+          },
+          {
+            "alias": "arcane_adaptation",
+            "card": "arcane_adaptation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "memory_lapse",
+            "card": "memory_lapse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wurm_gy",
+            "card": "panglacial_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears_lib",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "jacob_frye"
+            ],
+            "description": "Player A attacks Player B unblocked with Jacob Frye."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "jacob_frye",
+            "target": "B",
+            "description": "Jacob Frye deals 3 combat damage to Player B (20 -> 17), triggering its ability targeting Panglacial Wurm (an Assassin via Arcane Adaptation) in graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "wurm_gy",
+            "description": "Jacob Frye's trigger exiles Panglacial Wurm, copies it in exile (CR 707.12), and Player A casts wurm_copy for {5}{G}{G}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "memory_lapse",
+            "target": "wurm_copy",
+            "description": "Player A casts Memory Lapse targeting wurm_copy while splicing Everdream from hand for total cost {3}{U}{U} (CR 702.47a, 702.47c)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Spliced Memory Lapse begins resolving: it counters wurm_copy and puts it on top of Player A's library (still alive pre-SBA under CR 704.5e / 707.10a); next in the same uninterrupted resolution, spliced Everdream's draw is replaced by Archmage Ascension (CR 614.1a) with searching Player A's library."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "wurm_copy",
+            "from_zone": "LIBRARY",
+            "search_choice": "bears_lib",
+            "description": "While searching the library before any SBAs are checked (CR 704.5e, 707.10a, 707.10f), Player A casts wurm_copy from the library for {5}{G}{G}, puts bears_lib into hand, shuffles, and completes Memory Lapse's resolution."
+          },
+          "checkpoint": {
+            "id": "panglacial-copy-reaches-stack-before-sbas",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "cast-panglacial-wurm-copy-from-library-pre-sba"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "wurm_copy"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "memory_lapse",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "everdream",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_lib",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions are checked after Memory Lapse finishes resolving: wurm_copy is back on the stack, so it does NOT cease to exist under CR 704.5e / 707.10a."
+          },
+          "checkpoint": {
+            "id": "sba-check-preserves-wurm-copy-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "wurm_copy"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The Panglacial Wurm spell copy resolves into a 9/5 Panglacial Wurm token (CR 608.3f, 707.10f)."
+          },
+          "checkpoint": {
+            "id": "wurm-copy-resolves-as-9-5-token-and-bears-in-hand",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Panglacial Wurm",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Panglacial Wurm",
+                "power": 9,
+                "toughness": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_lib",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm_gy",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "card-or-spell-copy-can-leave-library-before-sba-check",
+          "rules": [
+            "111.8",
+            "614.1a",
+            "702.47c",
+            "704.5e",
+            "707.10a",
+            "707.10f"
+          ],
+          "description": "A spell copy placed into a library persists until SBAs are checked and is not subject to CR 111.8's token zone-change bar, so it may be legally cast from the library mid-resolution via Panglacial Wurm's ability during spliced Everdream + Archmage Ascension."
+        }
+      ]
+    }
+  ]
+}

@@ -130,10 +130,13 @@ export function useConnectedPacks(): PacksSource {
         : null,
     [session?.accountId, services],
   );
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = products;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    products;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const [target, setTarget] = useState<Target | null>(null);
   const [stage, setStage] = useState<OpeningStage | null>(null);
@@ -164,7 +167,8 @@ export function useConnectedPacks(): PacksSource {
             id: item.assetId,
             setName: product?.setName ?? "Sealed pack",
             product: product?.name ?? "Sealed pack",
-            setCode: null,
+            setCode: product?.setCode ?? null,
+            keyArtUrl: product?.keyArtUrl ?? null,
             owned: Number(item.owned),
             held: Number(item.held),
             available: Number(item.available),
@@ -231,7 +235,11 @@ export function useConnectedPacks(): PacksSource {
   }, [wantsSubmit, target, journal, run, settle, close]);
 
   // The opening's committed receipt, read again up to three tries in all.
-  const { isError: outcomeFailed, refetch: refetchOutcome } = outcome;
+  const {
+    isError: outcomeFailed,
+    errorUpdatedAt: outcomeErrorUpdatedAt,
+    refetch: refetchOutcome,
+  } = outcome;
   useEffect(() => {
     if (!outcomeFailed) return;
     if (outcomeTries.current + 1 >= READ_ATTEMPTS) {
@@ -243,7 +251,7 @@ export function useConnectedPacks(): PacksSource {
       void refetchOutcome();
     }, RETRY_PAUSE_MS);
     return () => window.clearTimeout(timer);
-  }, [outcomeFailed, refetchOutcome]);
+  }, [outcomeFailed, outcomeErrorUpdatedAt, refetchOutcome]);
   useEffect(() => {
     if (opened.data && stage === "loading") setStage("opened");
     if (opened.isError && stage === "loading") setStage("unconfirmed");

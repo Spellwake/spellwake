@@ -301,6 +301,7 @@ fn block_legality_reads_the_current_layer_six_removal_and_grant() {
             ..PermanentSelector::default()
         },
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+            removed_keywords: BTreeSet::new(),
             suppressed_keywords: BTreeSet::new(),
             removal: Some(AbilityRemoval::All),
             granted_exalted: 0,

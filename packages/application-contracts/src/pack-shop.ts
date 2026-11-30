@@ -21,12 +21,23 @@ const label = z
         return code > 31 && (code < 127 || code > 159);
       }),
   );
+const httpsUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith("https://"), "HTTPS URL required.");
+
 export const packProductSchema = z.strictObject({
   id: identifierSchema,
   productId: identifierSchema,
   setId: identifierSchema,
   name: label,
   setName: label,
+  setCode: z
+    .string()
+    .regex(/^[A-Za-z0-9]{1,16}$/)
+    .nullable()
+    .optional(),
+  keyArtUrl: httpsUrlSchema.nullable().optional(),
   revisionRef: label,
 });
 export const packProductPageSchema = z

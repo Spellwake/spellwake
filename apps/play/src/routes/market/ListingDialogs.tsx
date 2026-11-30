@@ -23,7 +23,12 @@ export function ListingArt({ item }: { item: ListingItem }): ReactElement {
     <CardFace url={item.faceUrl} name={item.name} />
   ) : (
     <span className={s.packArt}>
-      <PackWrapper setName={item.setName} product={item.product} />
+      <PackWrapper
+        setName={item.setName}
+        product={item.product}
+        setCode={item.setCode}
+        keyArtUrl={item.keyArtUrl ?? null}
+      />
     </span>
   );
 }

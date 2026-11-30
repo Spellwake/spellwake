@@ -3,9 +3,6 @@ import { z } from "zod";
 import { packStill } from "@spellwake/booster-pack";
 import { packPrint } from "./pack-palette";
 
-/** The Spellwake card back, drawn in SVG, for cards dealt face down. */
-export const CARD_BACK = `${import.meta.env.BASE_URL}cards/spellwake-sleeve-midnight.svg`;
-
 /**
  * The official artwork a wrapper may carry, and the 3D stills of sealed
  * packs. Set symbols are Scryfall's copies of the official symbols,
@@ -48,7 +45,7 @@ export function useSetSymbol(
       set.name.toLowerCase().startsWith(`${name}:`),
   );
   const remoteUrl =
-    !entry && code && /^[a-z0-9]{2,6}$/.test(code)
+    !index.isPending && !entry && code && /^[a-z0-9]{2,6}$/.test(code)
       ? `https://svgs.scryfall.io/sets/${code}.svg`
       : null;
   return {
@@ -70,11 +67,12 @@ export function usePackStill(
   setName: string,
   product: string,
   symbol: SetSymbol,
+  artUrl?: string | null,
 ): ImageBitmap | null {
   const still = useQuery({
-    queryKey: ["pack-still", setName, product, symbol.url, STILL_WIDTH],
+    queryKey: ["pack-still", setName, product, symbol.url, artUrl ?? null, STILL_WIDTH],
     queryFn: () =>
-      packStill(packPrint(setName, product, symbol.url), STILL_WIDTH).catch(
+      packStill(packPrint(setName, product, symbol.url, artUrl), STILL_WIDTH).catch(
         (error: unknown) => {
           console.warn(
             "Showing the drawn wrapper instead of the 3D still.",
@@ -84,6 +82,7 @@ export function usePackStill(
         },
       ),
     enabled: symbol.isSettled,
+    retry: false,
     staleTime: Infinity,
     gcTime: Infinity,
   });

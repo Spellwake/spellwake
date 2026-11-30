@@ -1,0 +1,1389 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/read-ahead-sagas-mutual-dependency-and-counter-timestamps",
+  "title": "Read Ahead Sagas with Doubling Season and Dress Down (CR 702.155, 714.3b, 614.12), mutual Layer 4 dependency loops (Life and Limb + Blood Moon, CR 613.8b), counter timestamp refresh (CR 613.7c), and relative timestamp preservation (CR 613.7a/e)",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "305.7",
+        "summary": "Setting a land's subtype to a basic land type overwrites its old land subtypes and rules-text abilities and grants the basic mana ability without removing other card types (such as Creature) or non-land subtypes (such as Saproling)."
+      },
+      {
+        "rule": "400.7",
+        "summary": "Flickering a permanent via exile and return creates a new object with a fresh battlefield entry timestamp."
+      },
+      {
+        "rule": "603.6b",
+        "summary": "Continuous effects modifying a permanent's characteristics apply the moment it is on the battlefield (never with unmodified characteristics), so an ETB ability removed upon entry does not trigger."
+      },
+      {
+        "rule": "611.3c",
+        "summary": "Continuous effects from static abilities apply simultaneously with a permanent entering the battlefield, before determining whether any enters-the-battlefield abilities trigger."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects (card types, subtypes, and supertypes)."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Layer 5 applies color-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding effects, keyword counters, and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set base power and/or toughness."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and/or toughness without setting base values."
+      },
+      {
+        "rule": "613.6",
+        "summary": "A multi-layer continuous effect that begins applying to a set of objects in an earlier layer continues applying to those same objects in later layers even if its condition or source ability changes."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer without overriding dependency, continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.7a",
+        "summary": "A static ability's continuous effect gets the later of its object's timestamp or the effect that created the ability; when the object receives a new timestamp, all of its static-ability effects receive new timestamps preserving their relative order."
+      },
+      {
+        "rule": "613.7c",
+        "summary": "Each counter receives a timestamp when placed; if the object already has counters of that kind, all counters of that kind receive a new timestamp identical to the newly placed counter."
+      },
+      {
+        "rule": "613.7d",
+        "summary": "An object receives a timestamp at the time it enters a zone."
+      },
+      {
+        "rule": "613.7e",
+        "summary": "An Aura, Equipment, or Fortification receives a new timestamp each time it becomes attached to an object or player."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "An effect depends on another in the same layer if applying the other would change the text, existence, affected objects, or effect of the first (excluding mismatched CDAs)."
+      },
+      {
+        "rule": "613.8b",
+        "summary": "Dependent effects normally wait for the effects they depend on, but if several dependent effects form a dependency loop, dependency is ignored for the loop and those effects apply in timestamp order."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects stating that an object enters the battlefield with counters are replacement effects."
+      },
+      {
+        "rule": "614.12",
+        "summary": "To determine which ETB replacement effects apply to an entering permanent, check its characteristics as it would exist on the battlefield under existing continuous effects."
+      },
+      {
+        "rule": "702.155a",
+        "summary": "Read ahead prevents a Saga's chapter abilities from triggering on the turn it entered unless its lore counter count equals the exact chapter symbol number."
+      },
+      {
+        "rule": "702.155b",
+        "summary": "Each Saga with read ahead has intrinsic abilities to choose a number from 1 to its final chapter number and enter with that many lore counters."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "A Saga permanent with one or more chapter abilities and lore counters >= its final chapter number is sacrificed as an SBA once none of its chapter abilities are on the stack."
+      },
+      {
+        "rule": "714.2b",
+        "summary": "A chapter ability triggers when lore counters increase from less than N to at least N, subject to Read Ahead's exact-match restriction on the entry turn."
+      },
+      {
+        "rule": "714.3b",
+        "summary": "Each Saga with read ahead has two intrinsic replacement-effect abilities (CR 614.1c): choosing a chapter number and entering with that many lore counters."
+      },
+      {
+        "rule": "714.4",
+        "summary": "Saga sacrifice occurs as an SBA when lore counters >= final chapter number and no chapter trigger from that Saga remains on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 305.7, 400.7, 603.6b, 611.3c, 613.1d-f, 613.4b-c, 613.6, 613.7, 613.7a, 613.7c-e, 613.8a-b, 614.1c, 614.12, 702.155a-b, 704.5s, 714.2b, 714.3b, and 714.4 (2026-09-25 Comprehensive Rules).",
+    "scope_notes": "Preemptive declarative benchmark covering four high-value layers, Sagas, and timestamp gaps in CR 2026-09-25: (1) Read Ahead Sagas with Doubling Season (doubling chapter 2 to 4 triggers 0 chapters and immediately sacrifices via CR 704.5s; doubling chapter 1 to 2 triggers only Chapter II) and CR 614.12 lookahead under Opalescence + Dress Down stripping both CR 714.3b intrinsic abilities so the Saga enters with 0 lore counters; (2) mutual Layer 4 dependency loop between Life and Limb and Blood Moon falling back to timestamps in both orders (CR 613.8b, 305.7, 613.6); (3) CR 613.7c counter timestamp refresh updating all existing flying counters so removing one via Power Conduit preserves flying over Gravity Sphere; and (4) CR 613.7a + 613.7e relative timestamp preservation when Rune of Flight enchants Colossus Hammer before it equips Grizzly Bears."
+  },
+  "required_capabilities": [
+    "layers.counter-timestamp-refresh-persists-after-removal-613-7c",
+    "layers.mutual-layer4-dependency-loop-timestamp-fallback-613-8b",
+    "layers.relative-timestamp-preservation-on-attach-613-7a-e",
+    "sagas.read-ahead-doubling-season-and-614-12-lookahead-702-155"
+  ],
+  "cards": {
+    "elder_dragon_war": {
+      "name": "The Elder Dragon War",
+      "oracle_id": "4945f03b-ff99-4923-b62d-3cdb60275ef1",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "Read ahead (Choose a chapter and start with that many lore counters. Add one after your draw step. Skipped chapters don't trigger. Sacrifice after III.)\nI — This Saga deals 2 damage to each creature and each opponent.\nII — Discard any number of cards, then draw that many cards.\nIII — Create a 4/4 red Dragon creature token with flying."
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "opalescence": {
+      "name": "Opalescence",
+      "oracle_id": "59489b46-9d02-4f3c-bcd0-884e7605e9a5",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each other non-Aura enchantment is a creature in addition to its other types and has base power and base toughness each equal to its mana value."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "life_and_limb": {
+      "name": "Life and Limb",
+      "oracle_id": "d0d7250b-70d2-43f9-ae15-837227061ccb",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "All Forests and all Saprolings are 1/1 green Saproling creatures and Forest lands in addition to their other types. (They're affected by summoning sickness.)"
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "stomping_ground": {
+      "name": "Stomping Ground",
+      "oracle_id": "16052b52-ade1-406f-a06b-ce7ea607fb63",
+      "mana_cost": "",
+      "type_line": "Land — Mountain Forest",
+      "oracle_text": "({T}: Add {R} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+    },
+    "sprout": {
+      "name": "Sprout",
+      "oracle_id": "424c6f5e-b386-47e9-b3fe-25b263097d40",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Create a 1/1 green Saproling creature token."
+    },
+    "flicker_of_fate": {
+      "name": "Flicker of Fate",
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature or enchantment, then return it to the battlefield under its owner's control."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "gravity_sphere": {
+      "name": "Gravity Sphere",
+      "oracle_id": "8ddf93fe-980b-4dc4-b56f-6a2ee50100a6",
+      "mana_cost": "{2}{R}",
+      "type_line": "World Enchantment",
+      "oracle_text": "All creatures lose flying."
+    },
+    "avian_oddity": {
+      "name": "Avian Oddity",
+      "oracle_id": "d6a03a52-7e85-46de-920c-93a3f6479c4c",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\nCycling {2}{U} ({2}{U}, Discard this card: Draw a card.)\nWhen you cycle this card, put a flying counter on target creature you control.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "power_conduit": {
+      "name": "Power Conduit",
+      "oracle_id": "2e358f7e-c282-4b92-8255-1436c99cda49",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Remove a counter from a permanent you control: Choose one —\n• Put a charge counter on target artifact.\n• Put a +1/+1 counter on target creature."
+    },
+    "rune_of_flight": {
+      "name": "Rune of Flight",
+      "oracle_id": "829a4110-9209-45e9-b1a5-25e005711118",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura Rune",
+      "oracle_text": "Enchant permanent\nWhen this Aura enters, draw a card.\nAs long as enchanted permanent is a creature, it has flying.\nAs long as enchanted permanent is an Equipment, it has \"Equipped creature has flying.\""
+    },
+    "colossus_hammer": {
+      "name": "Colossus Hammer",
+      "oracle_id": "8ec03b88-8d3a-4a32-8b7c-7da59b0c03d0",
+      "mana_cost": "{1}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +10/+10 and loses flying.\nEquip {8} ({8}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "read-ahead-saga-doubling-season-and-dress-down-702-155-714-3b",
+      "name": "The Elder Dragon War with Doubling Season (chapter 2 -> 4 lore counters, 0 triggers, immediate SBA sacrifice; chapter 1 -> 2 lore counters, only Chapter II) and CR 614.12 lookahead under Opalescence + Dress Down (0 lore counters)",
+      "summary": "With Doubling Season on the battlefield, Player A casts three copies of The Elder Dragon War (a 3-chapter Read Ahead Saga, CR 702.155a-b and 714.3b). First, choosing chapter 2 under Doubling Season causes edw_1 to enter with 4 lore counters: because no chapter symbol equals 4, Read Ahead suppresses all chapter triggers (CR 702.155a) and CR 704.5s immediately sacrifices edw_1. Second, choosing chapter 1 under Doubling Season causes edw_2 to enter with 2 lore counters: Read Ahead skips Chapter I (no damage to Player B) and triggers ONLY Chapter II. Third, Player A resolves Opalescence (a multi-layer continuous effect under CR 613.6 making other non-Aura enchantments creatures in Layer 4 and setting their base power and toughness to their mana value in Layer 7b) and Dress Down: because Opalescence and Dress Down's own static ability apply simultaneously upon entry (CR 603.6b, 611.3c), Dress Down enters as a 2/2 Enchantment Creature whose Layer 6 ability strips all creatures' abilities the moment it enters, so Dress Down's ETB draw trigger does NOT trigger and lib_1 stays in Player A's library. Finally, Player A casts edw_3: under CR 614.12 lookahead, edw_3 loses both CR 714.3b intrinsic abilities before entering, enters as a 4/4 creature Saga with 0 lore counters, triggers 0 chapters, and is not sacrificed.",
+      "rules": [
+        "603.6b",
+        "611.3c",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.6",
+        "614.1c",
+        "614.12",
+        "702.155a",
+        "702.155b",
+        "704.5s",
+        "714.2b",
+        "714.3b",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 6,
+              "W": 2,
+              "U": 1,
+              "C": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "doubling_season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "edw_1",
+            "card": "elder_dragon_war",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "edw_2",
+            "card": "elder_dragon_war",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "edw_3",
+            "card": "elder_dragon_war",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opalescence",
+            "card": "opalescence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dress_down",
+            "card": "dress_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "edw_1",
+            "description": "Player A casts the first The Elder Dragon War ({2}{R}{R}) with Doubling Season on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "As edw_1 enters (CR 714.3b, 614.1c), Player A chooses chapter 2; Doubling Season doubles 2 lore counters to 4. Under CR 702.155a, 0 chapters match 4 lore counters so 0 chapters trigger, and CR 704.5s immediately sacrifices edw_1."
+          },
+          "checkpoint": {
+            "id": "choose-2-doubled-to-4-zero-triggers-immediate-sacrifice",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "edw_1"
+              },
+              {
+                "kind": "sba-sacrificed",
+                "object": "edw_1"
+              },
+              {
+                "kind": "object-zone",
+                "object": "edw_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Dragon",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "edw_2",
+            "description": "Player A casts the second The Elder Dragon War ({2}{R}{R}) with Doubling Season on the battlefield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "As edw_2 enters, Player A chooses chapter 1; Doubling Season doubles 1 lore counter to 2. Under CR 702.155a, Chapter I is skipped and ONLY Chapter II triggers."
+          },
+          "checkpoint": {
+            "id": "choose-1-doubled-to-2-triggers-only-chapter-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "edw_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "edw_2",
+                "counters": {
+                  "lore": 2
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "edw_2",
+                "count": 1
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "edw_2:chapter-2"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "edw_2's Chapter II resolves (Player A chooses to discard 0 cards and draw 0 cards); edw_2 stays on the battlefield with 2 lore counters and Player B remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "chapter-2-resolved-chapter-1-never-dealt-damage",
+            "assertions": [
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "edw_2"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opalescence",
+            "description": "Player A casts Opalescence ({2}{W}{W}) so other non-Aura enchantments (including entering Sagas) are creatures in Layer 4."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opalescence enters the battlefield; doubling_season (5/5) and edw_2 (4/4) become Enchantment Creatures."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dress_down",
+            "description": "Player A casts Dress Down ({1}{U}) so creatures lose all abilities in Layer 6."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dress Down enters as a 2/2 Enchantment Creature under Opalescence's multi-layer effect (CR 613.6) and its own Layer 6 static ability immediately strips all creatures' abilities upon entry (CR 603.6b, 611.3c), so Dress Down's ETB draw trigger does NOT trigger and lib_1 remains in Player A's library."
+          },
+          "checkpoint": {
+            "id": "dress-down-enters-as-2-2-creature-without-etb-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dress_down",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "dress_down",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "dress_down",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "dress_down"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "edw_3",
+            "description": "Player A casts the third The Elder Dragon War ({2}{R}{R}) while Opalescence and Dress Down are on the battlefield."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 614.12 lookahead, edw_3 would enter as a 4/4 Creature (Opalescence, Layer 4 and Layer 7b via CR 613.6) with all abilities removed by Dress Down (Layer 6), stripping both CR 714.3b intrinsic abilities; edw_3 enters with 0 lore counters, 0 triggers, and is not sacrificed."
+          },
+          "checkpoint": {
+            "id": "edw-3-enters-with-0-lore-counters-under-614-12-lookahead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "edw_3",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "edw_3",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "edw_3",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "edw_3",
+                "counters": {}
+              },
+              {
+                "kind": "object-chapter-abilities",
+                "object": "edw_3",
+                "chapters": []
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "edw_3"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "edw_3"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "read-ahead-exact-match-with-doubling-season-and-614-12-stripping",
+          "rules": [
+            "614.1c",
+            "614.12",
+            "702.155a",
+            "702.155b",
+            "704.5s",
+            "714.3b"
+          ],
+          "description": "Doubling Season doubles the chosen Read Ahead lore counters so entering with 4 lore counters triggers 0 chapters and immediately sacrifices via CR 704.5s while entering with 2 triggers only Chapter II; when CR 614.12 lookahead removes abilities before entry (Opalescence + Dress Down), both CR 714.3b intrinsic abilities are lost and the Saga enters with 0 lore counters."
+        },
+        {
+          "id": "dress-down-under-opalescence-suppresses-own-etb-trigger",
+          "rules": [
+            "603.6b",
+            "611.3c",
+            "613.1d",
+            "613.1f",
+            "613.4b",
+            "613.6"
+          ],
+          "description": "When Opalescence turns an entering Dress Down into a 2/2 Enchantment Creature across Layer 4 and Layer 7b (CR 613.6), Dress Down's own Layer 6 static ability applies simultaneously upon entry (CR 603.6b, 611.3c), stripping its own ETB draw trigger so no card is drawn."
+        }
+      ]
+    },
+    {
+      "id": "mutual-layer4-dependency-loop-life-and-limb-blood-moon-613-8b",
+      "name": "Life and Limb + Blood Moon with Stomping Ground and a Saproling token form a mutual Layer 4 dependency loop falling back to timestamps in both orders (CR 613.8b, 305.7, 613.6)",
+      "summary": "With Stomping Ground and a 1/1 green Saproling token on the battlefield, Life and Limb and Blood Moon form a mutual Layer 4 dependency loop under CR 613.8a (Blood Moon strips Forest from Stomping Ground, changing what Life and Limb affects; Life and Limb turns the Saproling token into a nonbasic Forest land, changing what Blood Moon affects). Under CR 613.8b, dependency is ignored for the loop and effects apply in timestamp order. When Life and Limb enters BEFORE Blood Moon, Life and Limb applies first (making both objects 1/1 green Saproling creatures and Forest lands, continuing into Layers 5 and 7b per CR 613.6) and Blood Moon applies second (CR 305.7 turning both into nonbasic Mountains losing Forest and {T}: Add {G} while preserving Creature, Saproling, green, and 1/1). Flickering Life and Limb with Flicker of Fate reverses the timestamps (CR 400.7, 613.7d): Blood Moon applies first (turning Stomping Ground into a noncreature Mountain) and Life and Limb applies second (affecting only the Saproling token, which becomes a 1/1 green Forest Saproling Land Creature).",
+      "rules": [
+        "305.7",
+        "400.7",
+        "613.1d",
+        "613.1e",
+        "613.4b",
+        "613.6",
+        "613.7",
+        "613.7d",
+        "613.8a",
+        "613.8b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "R": 1,
+              "W": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "stomping_ground",
+            "card": "stomping_ground",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "sprout",
+            "card": "sprout",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "life_and_limb",
+            "card": "life_and_limb",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blood_moon",
+            "card": "blood_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flicker",
+            "card": "flicker_of_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sprout",
+            "description": "Player A casts Sprout ({G}) to create a 1/1 green Saproling creature token."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sprout resolves, creating saproling_token (1/1 green Creature - Saproling)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "life_and_limb",
+            "description": "Player A casts Life and Limb ({3}{G}) BEFORE Blood Moon."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Life and Limb enters the battlefield with an earlier timestamp than Blood Moon."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blood_moon",
+            "description": "Player A casts Blood Moon ({2}{R}) AFTER Life and Limb."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blood Moon enters with a later timestamp than Life and Limb; the mutual Layer 4 dependency loop falls back to timestamps (CR 613.8b), applying Life and Limb first and Blood Moon second (CR 305.7, 613.6)."
+          },
+          "checkpoint": {
+            "id": "life-and-limb-before-blood-moon-both-are-1-1-green-mountain-saprolings",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "stomping_ground",
+                "types": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "stomping_ground",
+                "subtypes": [
+                  "Mountain",
+                  "Saproling"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "stomping_ground",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "stomping_ground",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "stomping_ground",
+                "abilities": [
+                  "tap-add-r"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "stomping_ground",
+                "abilities": [
+                  "tap-add-g"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "saproling_token",
+                "types": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "saproling_token",
+                "subtypes": [
+                  "Mountain",
+                  "Saproling"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "saproling_token",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "saproling_token",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "saproling_token",
+                "abilities": [
+                  "tap-add-r"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "saproling_token",
+                "abilities": [
+                  "tap-add-g"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flicker",
+            "target": "life_and_limb",
+            "description": "Player A casts Flicker of Fate ({1}{W}) targeting Life and Limb to reverse the timestamp order."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Life and Limb re-enters as a new object (CR 400.7) with a later timestamp than Blood Moon (CR 613.7d); the mutual dependency loop now applies Blood Moon first (making Stomping Ground a noncreature Mountain) and Life and Limb second (making only the Saproling token a 1/1 green Forest Saproling Land Creature)."
+          },
+          "checkpoint": {
+            "id": "blood-moon-before-life-and-limb-stomping-ground-noncreature-saproling-forest",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "stomping_ground",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "stomping_ground",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "stomping_ground",
+                "colors": []
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "stomping_ground",
+                "abilities": [
+                  "tap-add-r"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "stomping_ground",
+                "abilities": [
+                  "tap-add-g"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "saproling_token",
+                "types": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "saproling_token",
+                "subtypes": [
+                  "Forest",
+                  "Saproling"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "saproling_token",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "saproling_token",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "saproling_token",
+                "abilities": [
+                  "tap-add-g"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "saproling_token",
+                "abilities": [
+                  "tap-add-r"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mutual-dependency-loop-falls-back-to-timestamps-and-preserves-nonland-types",
+          "rules": [
+            "305.7",
+            "613.6",
+            "613.8a",
+            "613.8b"
+          ],
+          "description": "Life and Limb and Blood Moon form a mutual Layer 4 dependency loop whenever a nonbasic Forest and a Saproling exist, so CR 613.8b applies them in timestamp order; when Life and Limb is earlier, both become 1/1 green Mountain Saproling Land Creatures, and when Blood Moon is earlier, Stomping Ground is a noncreature Mountain while the Saproling becomes a 1/1 green Forest Saproling Land Creature."
+        }
+      ]
+    },
+    {
+      "id": "counter-timestamp-refresh-613-7c-gravity-sphere",
+      "name": "Placing a second flying counter refreshes ALL flying counters' timestamps under CR 613.7c so removing one via Power Conduit keeps flying over Gravity Sphere",
+      "summary": "Player A puts a flying counter on Grizzly Bears by cycling Avian Oddity (t=1), then resolves Gravity Sphere (t=2), which strips flying in Layer 6. Player A cycles a second Avian Oddity to place a second flying counter on Grizzly Bears (t=3). Under CR 613.7c, ALL flying counters on Grizzly Bears receive the new timestamp t=3 (> t=2), restoring flying. Player A then activates Power Conduit to remove one flying counter from Grizzly Bears (placing a charge counter on Power Conduit): because the remaining flying counter also received timestamp t=3 (> t=2), Grizzly Bears STILL has flying despite Gravity Sphere.",
+      "rules": [
+        "613.1f",
+        "613.7",
+        "613.7a",
+        "613.7c",
+        "613.7d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "power_conduit",
+            "card": "power_conduit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "avian_1",
+            "card": "avian_oddity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gravity_sphere",
+            "card": "gravity_sphere",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "avian_2",
+            "card": "avian_oddity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "avian_1",
+            "ability": "cycling",
+            "target": "bears",
+            "description": "Player A cycles avian_1 ({2}{U}, discarding avian_1), triggering its cycling ability targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cycling trigger puts a flying counter on Grizzly Bears (timestamp t=1) and cycling draws lib_1."
+          },
+          "checkpoint": {
+            "id": "bears-gains-flying-counter-at-t1",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "flying": 1
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gravity_sphere",
+            "description": "Player A casts Gravity Sphere ({2}{R})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Gravity Sphere enters at timestamp t=2 (> t=1), removing flying from Grizzly Bears in Layer 6."
+          },
+          "checkpoint": {
+            "id": "gravity-sphere-t2-strips-flying-from-t1-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "flying": 1
+                }
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "bears",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "avian_2",
+            "ability": "cycling",
+            "target": "bears",
+            "description": "Player A cycles avian_2 ({2}{U}, discarding avian_2), triggering its cycling ability targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "A second flying counter is placed on Grizzly Bears at timestamp t=3; under CR 613.7c, BOTH flying counters on Grizzly Bears receive timestamp t=3 (> t=2), restoring flying."
+          },
+          "checkpoint": {
+            "id": "second-flying-counter-refreshes-all-flying-counters-to-t3",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "flying": 2
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "power_conduit",
+            "ability": "remove-counter-put-charge-counter",
+            "target": "power_conduit",
+            "description": "Player A activates Power Conduit ({T}, removing one flying counter from Grizzly Bears as a cost) targeting Power Conduit to put a charge counter on it."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Power Conduit resolves, putting a charge counter on itself; Grizzly Bears has 1 flying counter remaining, which still has refreshed timestamp t=3 (> Gravity Sphere's t=2) under CR 613.7c, so Grizzly Bears STILL has flying."
+          },
+          "checkpoint": {
+            "id": "remaining-flying-counter-retains-refreshed-t3-timestamp",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "flying": 1
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "power_conduit",
+                "counters": {
+                  "charge": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "counter-timestamp-refresh-updates-every-counter-of-that-kind",
+          "rules": [
+            "613.1f",
+            "613.7",
+            "613.7c"
+          ],
+          "description": "Under CR 613.7c, placing an additional flying counter updates the timestamp of every existing flying counter on that permanent to the new timestamp, so removing one flying counter leaves the remaining counter newer than Gravity Sphere."
+        }
+      ]
+    },
+    {
+      "id": "relative-timestamp-preservation-rune-of-flight-colossus-hammer-613-7a-e",
+      "name": "Equipping Colossus Hammer enchanted by Rune of Flight preserves relative static-ability timestamps under CR 613.7a and 613.7e, leaving Grizzly Bears 12/12 with flying",
+      "summary": "Player A casts and resolves Colossus Hammer (t=1, printed static ability 'Equipped creature gets +10/+10 and loses flying'), then enchants Colossus Hammer with Rune of Flight (t=2, granting Colossus Hammer 'Equipped creature has flying' with later timestamp t=2 per CR 613.7a). When Player A equips Colossus Hammer to Grizzly Bears (t=3), CR 613.7e assigns Colossus Hammer a new timestamp, and CR 613.7a states that all continuous effects generated by static abilities of Colossus Hammer receive new timestamps while preserving their relative order ('loses flying' before 'has flying'). Thus Grizzly Bears becomes 12/12 in Layer 7c and has flying in Layer 6.",
+      "rules": [
+        "613.1f",
+        "613.4c",
+        "613.7",
+        "613.7a",
+        "613.7d",
+        "613.7e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hammer",
+            "card": "colossus_hammer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rune",
+            "card": "rune_of_flight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hammer",
+            "description": "Player A casts Colossus Hammer ({1})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Colossus Hammer enters the battlefield at timestamp t=1 (CR 613.7d); its printed static ability has timestamp t=1 (CR 613.7a)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rune",
+            "target": "hammer",
+            "description": "Player A casts Rune of Flight ({1}{U}) targeting Colossus Hammer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rune of Flight enters attached to Colossus Hammer at timestamp t=2, drawing lib_1 and granting Colossus Hammer 'Equipped creature has flying' with timestamp t=2 (> t=1 per CR 613.7a)."
+          },
+          "checkpoint": {
+            "id": "rune-attached-to-hammer-and-card-drawn",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "rune",
+                "attached_to": "hammer"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hammer",
+            "ability": "equip",
+            "target": "bears",
+            "description": "Player A activates Colossus Hammer's Equip {8} ability targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Colossus Hammer attaches to Grizzly Bears at timestamp t=3 (CR 613.7e); under CR 613.7a, both static abilities on Colossus Hammer receive new timestamps preserving their relative order ('loses flying' before 'has flying'), so Grizzly Bears becomes 12/12 with flying."
+          },
+          "checkpoint": {
+            "id": "bears-is-12-12-with-flying-via-preserved-relative-timestamps",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "hammer",
+                "attached_to": "bears"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "rune",
+                "attached_to": "hammer"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 12,
+                "toughness": 12
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equipment-attachment-preserves-relative-order-of-granted-static-abilities",
+          "rules": [
+            "613.1f",
+            "613.4c",
+            "613.7a",
+            "613.7e"
+          ],
+          "description": "When an Equipment carrying a later-granted static ability (Rune of Flight) attaches to a creature, CR 613.7e and 613.7a assign new timestamps to all of the Equipment's static-ability effects while preserving their relative order, so 'loses flying' applies before 'has flying' and the equipped creature has flying."
+        }
+      ]
+    }
+  ]
+}

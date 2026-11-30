@@ -27,6 +27,7 @@ pub enum PlayerHybridSide {
 pub enum PlayerCastFace {
     SplitLeft,
     SplitRight,
+    SplitBoth,
     Disturb,
     ModalBack,
     Prototype,
@@ -201,6 +202,341 @@ pub struct PlayerSpellManaClause {
     pub no_abilities: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_mana_value: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mana_value: Option<u8>,
+}
+impl PlayerSpellManaClause {
+    pub(super) fn valid(&self) -> bool {
+        !matches!(
+            self.color_rule,
+            Some(
+                PlayerSpellColorRule::ExactColor {
+                    color: ManaColor::Colourless
+                } | PlayerSpellColorRule::MonocoloredOf {
+                    color: ManaColor::Colourless
+                }
+            )
+        )
+    }
+}
+/// Public wire protection quality inside a granted [`PlayerManaKeyword`].
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerProtectionQuality {
+    Colorless,
+    Monocolored,
+    CardType {
+        card_type: PlayerCardType,
+    },
+    Everything,
+    Player {
+        #[serde(deserialize_with = "crate::identifiers::uuid")]
+        seat_id: Uuid,
+    },
+    ManaValueAtMost {
+        mana_value: u8,
+    },
+    ManaValueAtLeast {
+        mana_value: u8,
+    },
+    Snow,
+    LegendaryCreatures,
+    Opponents,
+    OpponentCreatures,
+}
+impl PlayerProtectionQuality {
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Player { seat_id } => !seat_id.is_nil(),
+            _ => true,
+        }
+    }
+}
+/// Public wire hexproof quality inside a granted [`PlayerManaKeyword`].
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerHexproofQuality {
+    Color {
+        color: ManaColor,
+    },
+    Monocolored,
+    Multicolored,
+    CardType {
+        card_type: PlayerCardType,
+    },
+    Subtype {
+        subtype: super::views::PlayerCreatureTypeLabel,
+    },
+    ActivatedOrTriggeredAbility,
+}
+impl PlayerHexproofQuality {
+    pub(super) fn valid(&self) -> bool {
+        !matches!(
+            self,
+            Self::Color {
+                color: ManaColor::Colourless
+            }
+        )
+    }
+}
+/// Public wire static keyword granted by a [`PlayerManaSpendRider`].
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerManaKeyword {
+    Simple {
+        keyword: PlayerKeyword,
+    },
+    ProtectionFromSubtype {
+        subtype: super::views::PlayerCreatureTypeLabel,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        creatures_only: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_subtype: bool,
+    },
+    ProtectionFrom {
+        quality: PlayerProtectionQuality,
+    },
+    HexproofFrom {
+        quality: PlayerHexproofQuality,
+    },
+    EscapeEqualToManaCost {
+        exile: u8,
+    },
+    ForetellReduced {
+        generic_discount: u8,
+    },
+}
+fn is_static_mana_keyword(keyword: PlayerKeyword) -> bool {
+    match keyword {
+        PlayerKeyword::Haste
+        | PlayerKeyword::Partner
+        | PlayerKeyword::ChooseABackground
+        | PlayerKeyword::DoctorsCompanion
+        | PlayerKeyword::Bargain
+        | PlayerKeyword::Banding
+        | PlayerKeyword::BandsWithOtherLegendaryCreatures
+        | PlayerKeyword::BandsWithOtherCreaturesNamedWolvesOfTheHunt
+        | PlayerKeyword::Vigilance
+        | PlayerKeyword::Flying
+        | PlayerKeyword::Reach
+        | PlayerKeyword::Decayed
+        | PlayerKeyword::Daybound
+        | PlayerKeyword::Nightbound
+        | PlayerKeyword::Phasing
+        | PlayerKeyword::Defender
+        | PlayerKeyword::Menace
+        | PlayerKeyword::Shadow
+        | PlayerKeyword::Horsemanship
+        | PlayerKeyword::Fear
+        | PlayerKeyword::Intimidate
+        | PlayerKeyword::Skulk
+        | PlayerKeyword::Plainswalk
+        | PlayerKeyword::Islandwalk
+        | PlayerKeyword::Swampwalk
+        | PlayerKeyword::Mountainwalk
+        | PlayerKeyword::Forestwalk
+        | PlayerKeyword::Desertwalk
+        | PlayerKeyword::NonbasicLandwalk
+        | PlayerKeyword::LegendaryLandwalk
+        | PlayerKeyword::SnowLandwalk
+        | PlayerKeyword::SnowForestwalk
+        | PlayerKeyword::SnowSwampwalk
+        | PlayerKeyword::ArtifactLandwalk
+        | PlayerKeyword::Trample
+        | PlayerKeyword::Deathtouch
+        | PlayerKeyword::Convoke
+        | PlayerKeyword::Improvise
+        | PlayerKeyword::ProtectionFromWhite
+        | PlayerKeyword::ProtectionFromBlue
+        | PlayerKeyword::ProtectionFromBlack
+        | PlayerKeyword::ProtectionFromRed
+        | PlayerKeyword::ProtectionFromGreen
+        | PlayerKeyword::ProtectionFromMulticolored
+        | PlayerKeyword::DamageCannotBePrevented
+        | PlayerKeyword::Retrace
+        | PlayerKeyword::JumpStart
+        | PlayerKeyword::Flashback
+        | PlayerKeyword::Rebound
+        | PlayerKeyword::Delve
+        | PlayerKeyword::Lifelink
+        | PlayerKeyword::Indestructible
+        | PlayerKeyword::FirstStrike
+        | PlayerKeyword::DoubleStrike
+        | PlayerKeyword::Shroud
+        | PlayerKeyword::Hexproof
+        | PlayerKeyword::UmbraArmor
+        | PlayerKeyword::Flash
+        | PlayerKeyword::SplitSecond
+        | PlayerKeyword::Changeling
+        | PlayerKeyword::Devoid
+        | PlayerKeyword::StartYourEngines
+        | PlayerKeyword::Wither
+        | PlayerKeyword::Infect => true,
+        PlayerKeyword::ProtectionFromCreatureSubtype
+        | PlayerKeyword::Escape
+        | PlayerKeyword::Foretell
+        | PlayerKeyword::HexproofFrom
+        | PlayerKeyword::Exalted
+        | PlayerKeyword::Poisonous
+        | PlayerKeyword::Toxic
+        | PlayerKeyword::Echo
+        | PlayerKeyword::CumulativeUpkeep
+        | PlayerKeyword::Fading
+        | PlayerKeyword::Vanishing
+        | PlayerKeyword::Mentor
+        | PlayerKeyword::Evolve
+        | PlayerKeyword::Backup
+        | PlayerKeyword::Extort
+        | PlayerKeyword::Increment
+        | PlayerKeyword::Mobilize
+        | PlayerKeyword::PowerUp
+        | PlayerKeyword::Ingest
+        | PlayerKeyword::Annihilator
+        | PlayerKeyword::Myriad
+        | PlayerKeyword::Modular
+        | PlayerKeyword::Soulshift
+        | PlayerKeyword::Graft
+        | PlayerKeyword::Persist
+        | PlayerKeyword::Undying
+        | PlayerKeyword::Afterlife
+        | PlayerKeyword::Fabricate
+        | PlayerKeyword::Afflict
+        | PlayerKeyword::Dethrone
+        | PlayerKeyword::Melee
+        | PlayerKeyword::Renown
+        | PlayerKeyword::Training
+        | PlayerKeyword::Prowess
+        | PlayerKeyword::BattleCry
+        | PlayerKeyword::Bushido
+        | PlayerKeyword::Flanking
+        | PlayerKeyword::Frenzy
+        | PlayerKeyword::Rampage => false,
+    }
+}
+impl PlayerManaKeyword {
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Simple { keyword } => is_static_mana_keyword(*keyword),
+            Self::ProtectionFromSubtype { .. }
+            | Self::EscapeEqualToManaCost { .. }
+            | Self::ForetellReduced { .. } => true,
+            Self::ProtectionFrom { quality } => quality.valid(),
+            Self::HexproofFrom { quality } => quality.valid(),
+        }
+    }
+}
+/// Public wire action triggered when floating mana carrying a [`PlayerManaSpendRider`]
+/// is spent on a matching spell.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerManaSpendRiderKind {
+    CommanderEntryCounters,
+    SharedCommanderTypeScry,
+    CantBeCountered,
+    GrantKeyword {
+        keyword: PlayerManaKeyword,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        until_end_of_turn: bool,
+    },
+    GrantRiot,
+    EntryPlusOneCounters {
+        amount: u8,
+    },
+    EntryPlusOneAndHexproofUntilNextTurn,
+    CastDraw {
+        amount: u8,
+    },
+    CastGainLife {
+        amount: u8,
+    },
+    CastScry {
+        amount: u8,
+    },
+    CastCopySpell,
+    ExileOnResolveLinked,
+}
+/// Public wire spend rider carried inside [`PlayerManaPredicate`].
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerManaSpendRider {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_clauses: Vec<PlayerSpellManaClause>,
+    pub kind: PlayerManaSpendRiderKind,
+}
+impl PlayerManaSpendRider {
+    pub(super) fn valid(&self) -> bool {
+        let kind_valid = match &self.kind {
+            PlayerManaSpendRiderKind::CommanderEntryCounters
+            | PlayerManaSpendRiderKind::SharedCommanderTypeScry => self.spell_clauses.is_empty(),
+            PlayerManaSpendRiderKind::CantBeCountered
+            | PlayerManaSpendRiderKind::GrantRiot
+            | PlayerManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn
+            | PlayerManaSpendRiderKind::CastCopySpell
+            | PlayerManaSpendRiderKind::ExileOnResolveLinked => true,
+            PlayerManaSpendRiderKind::GrantKeyword { keyword, .. } => keyword.valid(),
+            PlayerManaSpendRiderKind::EntryPlusOneCounters { amount }
+            | PlayerManaSpendRiderKind::CastDraw { amount }
+            | PlayerManaSpendRiderKind::CastGainLife { amount }
+            | PlayerManaSpendRiderKind::CastScry { amount } => *amount > 0,
+        };
+        kind_valid
+            && self.spell_clauses.len() <= 32
+            && self.spell_clauses.iter().all(PlayerSpellManaClause::valid)
+    }
+
+    pub(super) fn valid_for_projection(
+        &self,
+        vocabulary: Option<&spellwake_contracts::creature_types::CreatureTypeVocabulary>,
+        roster: &[Uuid],
+    ) -> bool {
+        let clauses_valid = self.spell_clauses.iter().all(|c| {
+            c.creature_type.as_ref().is_none_or(|label| {
+                vocabulary.is_none_or(|v| v.resolve_label(label.as_str()).is_some())
+            })
+        });
+        let kind_valid = match &self.kind {
+            PlayerManaSpendRiderKind::GrantKeyword {
+                keyword: PlayerManaKeyword::ProtectionFromSubtype { subtype, .. },
+                ..
+            }
+            | PlayerManaSpendRiderKind::GrantKeyword {
+                keyword:
+                    PlayerManaKeyword::HexproofFrom {
+                        quality: PlayerHexproofQuality::Subtype { subtype },
+                    },
+                ..
+            } => vocabulary.is_none_or(|v| v.resolve_label(subtype.as_str()).is_some()),
+            PlayerManaSpendRiderKind::GrantKeyword {
+                keyword:
+                    PlayerManaKeyword::ProtectionFrom {
+                        quality: PlayerProtectionQuality::Player { seat_id },
+                    },
+                ..
+            } => roster.contains(seat_id),
+            _ => true,
+        };
+        clauses_valid && kind_valid
+    }
 }
 /// Public wire ability kind inside [`PlayerAbilityManaClause`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -255,6 +591,8 @@ pub struct PlayerManaPredicate {
     pub allow_cost_containing_colorless: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_cost_containing_x: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_rider: Option<PlayerManaSpendRider>,
 }
 impl PlayerManaPredicate {
     pub(super) fn valid(&self) -> bool {
@@ -265,23 +603,39 @@ impl PlayerManaPredicate {
             || !self.special_actions.is_empty()
             || self.allow_cost_containing_colorless
             || self.allow_cost_containing_x
-            || self.disallow_generic)
+            || self.disallow_generic
+            || self.spend_rider.is_some())
             && self.spell_clauses.len() <= 32
             && self.ability_clauses.len() <= 32
             && self.special_actions.len() <= 8
             && unique(self.special_actions.iter().copied())
+            && self.spell_clauses.iter().all(PlayerSpellManaClause::valid)
+            && self
+                .spend_rider
+                .as_ref()
+                .is_none_or(PlayerManaSpendRider::valid)
+    }
+
+    pub(super) fn valid_for_projection(
+        &self,
+        vocabulary: Option<&spellwake_contracts::creature_types::CreatureTypeVocabulary>,
+        roster: &[Uuid],
+    ) -> bool {
+        self.valid()
             && self.spell_clauses.iter().all(|c| {
-                !matches!(
-                    c.color_rule,
-                    Some(
-                        PlayerSpellColorRule::ExactColor {
-                            color: ManaColor::Colourless
-                        } | PlayerSpellColorRule::MonocoloredOf {
-                            color: ManaColor::Colourless
-                        }
-                    )
-                )
+                c.creature_type.as_ref().is_none_or(|label| {
+                    vocabulary.is_none_or(|v| v.resolve_label(label.as_str()).is_some())
+                })
             })
+            && self.ability_clauses.iter().all(|c| {
+                c.source_creature_type.as_ref().is_none_or(|label| {
+                    vocabulary.is_none_or(|v| v.resolve_label(label.as_str()).is_some())
+                })
+            })
+            && self
+                .spend_rider
+                .as_ref()
+                .is_none_or(|rider| rider.valid_for_projection(vocabulary, roster))
     }
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -613,6 +967,10 @@ pub enum PlayerChoice {
     Number {
         value: RulesInteger,
     },
+    PromptChoice {
+        #[serde(deserialize_with = "crate::provider_json::object")]
+        reply: PlayerPromptReply,
+    },
     TargetList {
         #[serde(deserialize_with = "crate::provider_json::objects")]
         targets: Vec<PlayerTarget>,
@@ -842,12 +1200,17 @@ impl PlayerChoice {
             && (self.casts_adventure()
                 || matches!(
                     self.cast_face(),
-                    Some(PlayerCastFace::Disturb | PlayerCastFace::Prepare)
+                    Some(
+                        PlayerCastFace::Disturb
+                            | PlayerCastFace::Prepare
+                            | PlayerCastFace::SplitBoth
+                    )
                 ))
         {
             return false;
         }
         match self {
+            Self::PromptChoice { reply } => reply.valid(),
             Self::CounterRemoval { counters } => counter_quantities(counters),
             Self::Prevention { allocations } => {
                 list(allocations) && unique(allocations.iter().map(|x| &x.attempt))
@@ -1046,6 +1409,7 @@ pub struct PlayerAdditionalCost {
 #[serde(rename_all = "kebab-case")]
 pub enum PlayerFaceDownKind {
     Manifest,
+    Cloak,
     Forest,
     Morph,
     Disguise,
@@ -1562,6 +1926,47 @@ impl PlayerCommand {
             Err(InvalidPlayerWire)
         } else {
             Ok(())
+        }
+    }
+}
+
+/// Single generic reply payload for universal toolbox `PromptChoice`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PlayerPromptReply {
+    Objects {
+        objects: Vec<PlayerHandle>,
+    },
+    Players {
+        #[serde(deserialize_with = "crate::identifiers::uuid_list")]
+        seats: Vec<Uuid>,
+    },
+    Options {
+        options: Vec<PlayerHandle>,
+    },
+    Number {
+        value: RulesInteger,
+    },
+    CardName {
+        name: String,
+    },
+    Partition {
+        piles: Vec<Vec<PlayerHandle>>,
+    },
+}
+impl PlayerPromptReply {
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Objects { objects } => list(objects) && unique(objects.iter()),
+            Self::Players { seats } => {
+                seats.len() <= 6 && unique(seats.iter()) && seats.iter().all(|s| !s.is_nil())
+            }
+            Self::Options { options } => list(options),
+            Self::Number { .. } => true,
+            Self::CardName { name } => !name.trim().is_empty() && name.len() <= 256,
+            Self::Partition { piles } => {
+                (2..=16).contains(&piles.len()) && piles.iter().all(|p| list(p) && unique(p.iter()))
+            }
         }
     }
 }

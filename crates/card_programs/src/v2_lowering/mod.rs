@@ -1,0 +1,1228 @@
+//! Strictly-typed, fail-closed `v2::ir -> spellwake_engine::program::Program` lowering layer.
+//!
+//! Translates compiled `spellwake_oracle_compiler::v2` ASTs directly into native Spellwake
+//! Universal Rules Toolbox programs without string parsing, regex, or raw `oracle_text`
+//! inspection outside `card_meta.rs` printed frame fields.
+
+pub(crate) mod atoms;
+pub(crate) mod card;
+pub(crate) mod card_meta;
+pub(crate) mod condition;
+pub(crate) mod cost;
+pub(crate) mod ctx;
+pub(crate) mod effect;
+pub(crate) mod error;
+pub(crate) mod filter;
+pub(crate) mod keywords;
+pub(crate) mod mutation;
+pub(crate) mod replacement;
+pub(crate) mod static_ability;
+pub(crate) mod token;
+pub(crate) mod trigger;
+pub(crate) mod value;
+pub(crate) mod zone_op;
+
+pub use card::{
+    compile_v2, compile_v2_modal_dfc, compile_v2_planeswalker, compile_v2_transforming,
+    compile_v2_with_inventory, compile_v2_with_reason,
+};
+pub use error::{LowerResult, LoweringError};
+
+#[cfg(test)]
+mod tests {
+    use std::cmp::Reverse;
+    use std::collections::BTreeMap;
+
+    use spellwake_content::{CatalogFace, InventoryCard};
+    use spellwake_contracts::creature_types::CreatureTypeVocabulary;
+    use spellwake_engine::{
+        attachment::AttachmentKind,
+        characteristics::KeywordAbility,
+        program::{Program, ProgramKind},
+    };
+    use spellwake_oracle_compiler::{
+        CardInput, FaceInput,
+        v2::{compile_card_v2, ir as v2},
+    };
+
+    use super::*;
+    use crate::v2_lowering::{
+        ctx::{LowerCtx, cached_oracle_vocab},
+        static_ability::lower_static_into_program,
+    };
+
+    fn test_vocab() -> CreatureTypeVocabulary {
+        let mut members = vec![
+            "Beast".to_string(),
+            "Druid".to_string(),
+            "Elf".to_string(),
+            "Goblin".to_string(),
+            "Human".to_string(),
+            "Phyrexian".to_string(),
+            "Germ".to_string(),
+            "Soldier".to_string(),
+            "Spirit".to_string(),
+            "Warrior".to_string(),
+            "Zombie".to_string(),
+        ];
+        members.sort();
+        CreatureTypeVocabulary::new("v2-lowering-test-vocab".to_string(), [0u8; 32], members)
+            .expect("test vocab")
+    }
+
+    fn test_card(
+        name: &str,
+        type_line: &str,
+        mana_cost: Option<&str>,
+        pt: Option<(&str, &str)>,
+        oracle_text: &str,
+    ) -> InventoryCard {
+        InventoryCard {
+            scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+            oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+            name: name.to_string(),
+            layout: "normal".to_string(),
+            faces: vec![CatalogFace {
+                name: name.to_string(),
+                type_line: Some(type_line.to_string()),
+                oracle_text: Some(oracle_text.to_string()),
+                mana_cost: mana_cost.map(str::to_string),
+                power: pt.map(|(p, _)| p.to_string()),
+                toughness: pt.map(|(_, t)| t.to_string()),
+            }],
+            legalities: BTreeMap::new(),
+            eligible_formats: Vec::new(),
+            required_by_base_formats: true,
+            program_evidence: "v2-unit-test",
+        }
+    }
+
+    #[test]
+    fn lowers_lightning_bolt() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Lightning Bolt",
+            "Instant",
+            Some("{R}"),
+            None,
+            "Lightning Bolt deals 3 damage to any target.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Lightning Bolt");
+        assert!(matches!(program.kind, ProgramKind::Spell(_)));
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_elvish_visionary() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Elvish Visionary",
+            "Creature \u{2014} Elf",
+            Some("{1}{G}"),
+            Some(("1", "1")),
+            "When Elvish Visionary enters, draw a card.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Elvish Visionary");
+        assert!(matches!(program.kind, ProgramKind::Permanent(_)));
+        assert_eq!(program.triggered.len(), 1);
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_llanowar_elves_as_pure_mana_ability() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Llanowar Elves",
+            "Creature \u{2014} Elf Druid",
+            Some("{G}"),
+            Some(("1", "1")),
+            "{T}: Add {G}.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Llanowar Elves");
+        assert_eq!(program.mana.len(), 1);
+        assert!(program.activated.is_empty());
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_counterspell() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Counterspell",
+            "Instant",
+            Some("{U}{U}"),
+            None,
+            "Counter target spell.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Counterspell");
+        assert!(matches!(program.kind, ProgramKind::Spell(_)));
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_wrath_of_god() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Wrath of God",
+            "Sorcery",
+            Some("{2}{W}{W}"),
+            None,
+            "Destroy all creatures. They can't be regenerated.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Wrath of God");
+        assert!(matches!(program.kind, ProgramKind::Spell(_)));
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_swords_to_plowshares() {
+        let vocab = test_vocab();
+        let card = test_card(
+            "Swords to Plowshares",
+            "Instant",
+            Some("{W}"),
+            None,
+            "Exile target creature. Its controller gains life equal to its power.",
+        );
+        let program = compile_v2_with_reason(&card, &vocab).expect("Swords to Plowshares");
+        assert!(matches!(program.kind, ProgramKind::Spell(_)));
+        assert!(program.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn lowers_custom_cards_keywords_aura_equipment_and_mana_rock() {
+        let vocab = test_vocab();
+
+        // Keyword creature
+        let angel = test_card(
+            "Serra Vanguard",
+            "Creature \u{2014} Human Soldier",
+            Some("{2}{W}{W}"),
+            Some(("3", "3")),
+            "Flying, vigilance, lifelink",
+        );
+        let p = compile_v2_with_reason(&angel, &vocab).expect("keyword creature");
+        assert!(p.printed_keywords.contains(&KeywordAbility::Flying));
+        assert!(p.printed_keywords.contains(&KeywordAbility::Vigilance));
+        assert!(p.printed_keywords.contains(&KeywordAbility::Lifelink));
+
+        // Mana rock
+        let rock = test_card(
+            "Emerald Relic",
+            "Artifact",
+            Some("{2}"),
+            None,
+            "{T}: Add {G}.",
+        );
+        let p = compile_v2_with_reason(&rock, &vocab).expect("mana rock");
+        assert_eq!(p.mana.len(), 1);
+
+        // Aura with Enchant creature
+        let aura = test_card(
+            "Radiant Mantle",
+            "Enchantment \u{2014} Aura",
+            Some("{1}{W}"),
+            None,
+            "Enchant creature\nEnchanted creature gets +2/+2 and has flying.",
+        );
+        let p = compile_v2_with_reason(&aura, &vocab).expect("aura");
+        assert!(matches!(
+            p.permanent().and_then(|d| d.attachment),
+            Some(AttachmentKind::Aura(_))
+        ));
+
+        // Equipment with Equip {2}
+        let sword = test_card(
+            "Soldier's Blade",
+            "Artifact \u{2014} Equipment",
+            Some("{1}"),
+            None,
+            "Equipped creature gets +2/+0.\nEquip {2}",
+        );
+        let p = compile_v2_with_reason(&sword, &vocab).expect("equipment");
+        assert_eq!(p.activated.len(), 1);
+        assert!(matches!(
+            p.permanent().and_then(|d| d.attachment),
+            Some(AttachmentKind::Equipment)
+        ));
+    }
+
+    #[test]
+    fn fails_closed_on_cost_reduction_rule_and_unparsed_prose() {
+        let vocab = test_vocab();
+
+        // Direct IR check: CostReductionRule must fail closed instead of silently no-oping.
+        let mut prog = Program::artifact(None, Vec::new());
+        let mut ctx = LowerCtx::new(&vocab, "Test Reducer", "Test Reducer");
+        let err = lower_static_into_program(
+            &v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::CostReductionRule),
+            &mut prog,
+            &mut ctx,
+        )
+        .expect_err("CostReductionRule must fail closed");
+        assert!(matches!(err, LoweringError::Unsupported(_)));
+
+        // Unparseable oracle text must fail closed with ParseIncomplete.
+        let bad = test_card(
+            "Nonsense Card",
+            "Creature \u{2014} Human",
+            Some("{1}{U}"),
+            Some(("2", "2")),
+            "Flying\nFlibbertigibbet the multiverse twice.",
+        );
+        assert_eq!(
+            compile_v2_with_reason(&bad, &vocab),
+            Err(LoweringError::ParseIncomplete)
+        );
+    }
+
+    #[test]
+    fn c3_unbound_anaphora_fails_closed() {
+        let vocab = test_vocab();
+        let destroy_that = test_card(
+            "Dangling Anaphora Creature",
+            "Sorcery",
+            Some("{1}{B}"),
+            None,
+            "Destroy that creature.",
+        );
+        let err = compile_v2_with_reason(&destroy_that, &vocab)
+            .expect_err("unbound 'that creature' must fail closed");
+        assert_eq!(err.reason_code(), "v2:subject:unbound-anaphora");
+
+        let exile_that = test_card(
+            "Dangling Anaphora Permanent",
+            "Sorcery",
+            Some("{1}{W}"),
+            None,
+            "Exile that permanent.",
+        );
+        let err2 = compile_v2_with_reason(&exile_that, &vocab)
+            .expect_err("unbound 'that permanent' must fail closed");
+        assert_eq!(err2.reason_code(), "v2:subject:unbound-anaphora");
+    }
+
+    #[test]
+    fn c3_unbound_object_controller_and_owner_fail_closed() {
+        let vocab = test_vocab();
+        let unbound_ctrl = test_card(
+            "Dangling Controller",
+            "Sorcery",
+            Some("{B}"),
+            None,
+            "Its controller loses 2 life.",
+        );
+        let err = compile_v2_with_reason(&unbound_ctrl, &vocab)
+            .expect_err("unbound 'its controller' must fail closed");
+        assert_eq!(err.reason_code(), "v2:player:unbound-object-controller");
+
+        // Even when a non-targeted ZoneOp populates `last_moved_binding`, `lower_resolving_player`
+        // cannot express an arbitrary binding id and must fail closed instead of falling back to
+        // `ResolvingPlayer::Controller` or `ResolvingPlayer::SourceOwner`.
+        let mut ctx = LowerCtx::new(&vocab, "Unbound ResolvingPlayer", "Unbound ResolvingPlayer");
+        ctx.last_moved_binding = Some(ctx.alloc_binding().expect("alloc binding"));
+        let mut acc = crate::v2_lowering::ctx::BodyAcc::new();
+        let err_rp_ctrl = crate::v2_lowering::atoms::lower_resolving_player(
+            v2::PlayerRef::ItsController,
+            &mut acc,
+            &ctx,
+        )
+        .expect_err(
+            "lower_resolving_player(ItsController) with only last_moved_binding must fail closed",
+        );
+        assert_eq!(
+            err_rp_ctrl.reason_code(),
+            "v2:player:unbound-object-controller"
+        );
+
+        let err_rp_owner = crate::v2_lowering::atoms::lower_resolving_player(
+            v2::PlayerRef::ItsOwner,
+            &mut acc,
+            &ctx,
+        )
+        .expect_err(
+            "lower_resolving_player(ItsOwner) with only last_moved_binding must fail closed",
+        );
+        assert_eq!(err_rp_owner.reason_code(), "v2:player:unbound-object-owner");
+
+        let unbound_owner = test_card(
+            "Dangling Owner",
+            "Sorcery",
+            Some("{W}"),
+            None,
+            "Its owner gains 3 life.",
+        );
+        let err_owner = compile_v2_with_reason(&unbound_owner, &vocab)
+            .expect_err("unbound 'its owner' must fail closed");
+        assert_eq!(err_owner.reason_code(), "v2:player:unbound-object-owner");
+    }
+
+    #[test]
+    fn c3_zone_op_permissive_subject_wildcards_fail_closed() {
+        let vocab = test_vocab();
+        let mut ctx = LowerCtx::new(&vocab, "ZoneOp Guard Test", "ZoneOp Guard Test");
+        let mut acc = crate::v2_lowering::ctx::BodyAcc::new();
+
+        let creature_filter = v2::ObjectFilter {
+            all_types: spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
+            ..v2::ObjectFilter::default()
+        };
+        let counted_creatures = v2::SubjectRef::Counted {
+            filter: Box::new(creature_filter),
+            count: v2::CountSpec {
+                count: v2::ValueExpr::Const(2),
+                up_to: false,
+                any_number: false,
+            },
+        };
+        let one = v2::CountSpec {
+            count: v2::ValueExpr::Const(1),
+            up_to: false,
+            any_number: false,
+        };
+        let mods = v2::EntryModifiers::default();
+
+        // Discard: unexpected subject fails closed.
+        let err_discard = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::Discard {
+                hand: false,
+                random: false,
+            },
+            &v2::SubjectRef::AnyTarget,
+            &[],
+            None,
+            &mods,
+            None,
+            Some(&one),
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("discard with unexpected AnyTarget subject must fail closed");
+        assert_eq!(err_discard.reason_code(), "v2:discard-unsupported-subject");
+
+        // Draw: filtered Counted subject and unexpected SelfObject fail closed.
+        let err_draw_filtered = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::Draw,
+            &counted_creatures,
+            &[],
+            None,
+            &mods,
+            None,
+            None,
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("draw with filtered Counted subject must fail closed");
+        assert_eq!(
+            err_draw_filtered.reason_code(),
+            "v2:draw-unsupported-subject"
+        );
+
+        let err_draw_self = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::Draw,
+            &v2::SubjectRef::SelfObject,
+            &[],
+            None,
+            &mods,
+            None,
+            None,
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("draw with SelfObject subject must fail closed");
+        assert_eq!(err_draw_self.reason_code(), "v2:draw-unsupported-subject");
+
+        // Mill: unexpected SelfObject fails closed.
+        let err_mill = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::Mill,
+            &v2::SubjectRef::SelfObject,
+            &[],
+            None,
+            &mods,
+            None,
+            None,
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("mill with SelfObject subject must fail closed");
+        assert_eq!(err_mill.reason_code(), "v2:mill-unsupported-subject");
+
+        // LookTop: filtered Counted subject fails closed.
+        let err_look = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::LookTop { reveal: false },
+            &counted_creatures,
+            &[],
+            None,
+            &mods,
+            None,
+            None,
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("look_top with filtered Counted subject must fail closed");
+        assert_eq!(err_look.reason_code(), "v2:look-top-unsupported-subject");
+
+        // ExileUntilReveal: unexpected SelfObject fails closed.
+        let err_exile_until = crate::v2_lowering::zone_op::lower_zone_op(
+            v2::PlayerRef::You,
+            &v2::ZoneOpKind::ExileUntilReveal {
+                filter: Box::new(v2::ObjectFilter {
+                    all_types: spellwake_oracle_compiler::ast::CardTypeMask::LAND,
+                    ..v2::ObjectFilter::default()
+                }),
+            },
+            &v2::SubjectRef::SelfObject,
+            &[],
+            None,
+            &mods,
+            None,
+            None,
+            &mut acc,
+            &mut ctx,
+        )
+        .expect_err("exile_until_reveal with SelfObject subject must fail closed");
+        assert_eq!(
+            err_exile_until.reason_code(),
+            "v2:exile-until-reveal-unsupported-subject"
+        );
+    }
+
+    #[test]
+    fn c3_custom_card_report_surfaces_v2_reason_and_cost_reuses_counter_lookup() {
+        let vocab = test_vocab();
+        let input = crate::custom_card::CustomCardCompileInput {
+            layout: "normal".to_string(),
+            rarity: "uncommon".to_string(),
+            faces: vec![crate::custom_card::CustomCardFaceRules {
+                name: "Unbound Diagnostic Spell".to_string(),
+                mana_cost: Some("{1}{B}".to_string()),
+                type_line: "Sorcery".to_string(),
+                oracle_text: "Destroy that creature.".to_string(),
+                power: None,
+                toughness: None,
+                loyalty: None,
+                defense: None,
+                color_indicator: None,
+            }],
+        };
+        let compiled_custom = crate::custom_card::compile_custom_card(&input, &vocab);
+        assert!(
+            compiled_custom.program.is_none(),
+            "unbound anaphora spell must not compile"
+        );
+        let report = &compiled_custom.report;
+        assert!(!report.stage2_playable);
+        let stage2_diag = report
+            .diagnostics
+            .iter()
+            .find(|d| d.stage == crate::custom_card::DiagnosticStage::Stage2)
+            .expect("expected a Stage2 diagnostic");
+        assert_ne!(stage2_diag.code, "outside-ordinary-creature-type");
+        assert!(
+            stage2_diag.code.starts_with("v2:"),
+            "expected v2:* blocker reason, got {:?}",
+            stage2_diag.code
+        );
+        assert_eq!(stage2_diag.code, "v2:subject:unbound-anaphora");
+
+        // Cost lowering now delegates to atoms::lower_counter_kind (supports shield/stun/etc.).
+        let shield_cost_card = test_card(
+            "Shield Conduit",
+            "Artifact",
+            Some("{2}"),
+            None,
+            "{T}, Remove a shield counter from Shield Conduit: Draw a card.",
+        );
+        let compiled = compile_v2_with_reason(&shield_cost_card, &vocab)
+            .expect("shield counter removal cost should lower via atoms::lower_counter_kind");
+        assert!(compiled.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn gate4_b1_b2_b3_b4_fail_closed_and_semantics_guards() {
+        use spellwake_engine::{
+            program::Instruction,
+            toolbox::{ObjectQuery, QueryZone},
+        };
+        use spellwake_oracle_compiler::{ast, v2::ir as v2};
+
+        let vocab = test_vocab();
+
+        // B1: TokenSpec::CopyOf(SelfObject) inside a SpellCast trigger creates a token copy of Self,
+        // never a StackOp copying the triggering spell.
+        let b1_card = test_card(
+            "Spell Clone Trigger",
+            "Creature \u{2014} Human",
+            Some("{2}{U}"),
+            Some(("2", "2")),
+            "Whenever you cast an instant or sorcery spell, create a token that's a copy of this creature.",
+        );
+        let b1_prog = compile_v2_with_reason(&b1_card, &vocab).expect("B1 token copy should lower");
+        assert!(b1_prog.validate(&vocab).is_ok());
+        assert!(
+            !b1_prog.triggered[0]
+                .body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::StackOp(_))),
+            "B1: TokenSpec::CopyOf(SelfObject) must NOT lower to Instruction::StackOp"
+        );
+        assert!(
+            b1_prog.triggered[0]
+                .body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::MutateObject(_))),
+            "B1: TokenSpec::CopyOf(SelfObject) must emit a token-copy MutateObject"
+        );
+
+        // B1b: Effect::CopyObject(SelfObject) inside a permanent's SpellCast trigger must NOT map
+        // to StackCopyTarget::TriggeringSpell.
+        let mut ctx_b1 = LowerCtx::new(&vocab, "Perm", "Perm");
+        ctx_b1.in_trigger = true;
+        ctx_b1.trigger_is_spell_cast = true;
+        let mut acc_b1 = crate::v2_lowering::ctx::BodyAcc::new();
+        crate::v2_lowering::token::lower_copy_object(
+            v2::PlayerRef::You,
+            &v2::SubjectRef::SelfObject,
+            &v2::ValueExpr::Const(1),
+            &v2::EntryModifiers::default(),
+            &[],
+            &mut acc_b1,
+            &mut ctx_b1,
+        )
+        .expect("token copy of self in trigger");
+        assert!(
+            !acc_b1
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::StackOp(_))),
+            "B1: CopyObject(SelfObject) on a permanent trigger must NOT emit StackOp(TriggeringSpell)"
+        );
+
+        // B2: Second distinct TargetObject embedded in ValueExpr must trigger multiple-distinct-targets,
+        // never silently alias to Target #1.
+        let mut ctx_b2 = LowerCtx::new(&vocab, "Two Target Stat", "Two Target Stat");
+        let mut acc_b2 = crate::v2_lowering::ctx::BodyAcc::new();
+        let creature_target = v2::SubjectRef::TargetObject {
+            filter: Box::new(v2::ObjectFilter {
+                any_types: ast::CardTypeMask::CREATURE,
+                ..v2::ObjectFilter::default()
+            }),
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        };
+        let artifact_target = v2::SubjectRef::TargetObject {
+            filter: Box::new(v2::ObjectFilter {
+                any_types: ast::CardTypeMask::ARTIFACT,
+                ..v2::ObjectFilter::default()
+            }),
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        };
+        let (bt1, tc1) =
+            crate::v2_lowering::atoms::lower_subject_to_target(&creature_target, &mut ctx_b2)
+                .unwrap();
+        acc_b2.register_target(bt1, tc1).unwrap();
+        let val_with_second_target = v2::ValueExpr::ObjectStat {
+            subject: Box::new(artifact_target),
+            stat: ast::StatKind::ManaValue,
+        };
+        let b2_err = crate::v2_lowering::effect::register_value_expr_player_targets(
+            &val_with_second_target,
+            &mut acc_b2,
+            &mut ctx_b2,
+        )
+        .expect_err("B2: distinct TargetObject inside ValueExpr must not silently alias target #1");
+        assert_eq!(b2_err.reason_code(), "v2:multiple-distinct-targets");
+
+        // B3a: AttachedTo(Anaphora(It)) without self_antecedent/target/trigger, or with
+        // last_moved_binding set, must fail closed.
+        let mut ctx_b3 = LowerCtx::new(&vocab, "Attach Guard", "Attach Guard");
+        let attached_it = v2::ObjectFilter {
+            any_types: ast::CardTypeMask::ENCHANTMENT,
+            predicates: vec![v2::FilterPredicate::AttachedTo(Box::new(
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            ))],
+            ..v2::ObjectFilter::default()
+        };
+        assert_eq!(
+            crate::v2_lowering::filter::lower_object_filter(&attached_it, &mut ctx_b3)
+                .expect_err("B3a: unbound AttachedTo(It) must fail closed")
+                .reason_code(),
+            "v2:filter:pred:attached-to"
+        );
+        ctx_b3.self_antecedent = true;
+        ctx_b3.last_moved_binding = Some(ctx_b3.alloc_binding().unwrap());
+        assert_eq!(
+            crate::v2_lowering::filter::lower_object_filter(&attached_it, &mut ctx_b3)
+                .expect_err("B3a: AttachedTo(It) with last_moved_binding must fail closed")
+                .reason_code(),
+            "v2:filter:pred:attached-to"
+        );
+
+        // B3b: SharesPropertyWith(CreatureType, EquippedCreature) in trigger must bind to HOST
+        // (never TriggerSubject), while unsupported SharesPropertyWith(Color, EquippedCreature) fails closed.
+        let mut ctx_b3b = LowerCtx::new(&vocab, "Share Guard", "Share Guard");
+        ctx_b3b.in_trigger = true;
+        let shares_equipped = v2::ObjectFilter {
+            any_types: ast::CardTypeMask::CREATURE,
+            predicates: vec![v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::CreatureType,
+                reference: Box::new(v2::SubjectRef::Anaphora(v2::AnaphoraRef::EquippedCreature)),
+                negated: false,
+            }],
+            ..v2::ObjectFilter::default()
+        };
+        let lowered_equipped =
+            crate::v2_lowering::filter::lower_object_filter(&shares_equipped, &mut ctx_b3b).expect(
+                "B3b: SharesPropertyWith(CreatureType, EquippedCreature) should lower to HOST flag",
+            );
+        let eq_flags = match lowered_equipped {
+            spellwake_engine::program::ObjectFilter::Clause(c) => c.flags,
+            _ => panic!("expected single clause"),
+        };
+        assert!(eq_flags.contains(
+            spellwake_engine::program::ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_HOST
+        ));
+        assert!(!eq_flags.contains(
+            spellwake_engine::program::ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_TRIGGER
+        ));
+        let shares_equipped_color = v2::ObjectFilter {
+            any_types: ast::CardTypeMask::CREATURE,
+            predicates: vec![v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::Color,
+                reference: Box::new(v2::SubjectRef::Anaphora(v2::AnaphoraRef::EquippedCreature)),
+                negated: false,
+            }],
+            ..v2::ObjectFilter::default()
+        };
+        assert_eq!(
+            crate::v2_lowering::filter::lower_object_filter(&shares_equipped_color, &mut ctx_b3b)
+                .expect_err("B3b: SharesPropertyWith(Color, EquippedCreature) must fail closed")
+                .reason_code(),
+            "v2:filter:pred:shares-property-ref"
+        );
+
+        // B4: Delayed step trigger on an exiled target tags with QueryZone::Exile (not Battlefield),
+        // and inner TargetObject takes precedence over outer delayed_tag_key.
+        let b4_card = test_card(
+            "Blink Test",
+            "Instant",
+            Some("{W}"),
+            None,
+            "Exile target creature. Return that card to the battlefield under its owner's control at the beginning of the next end step.",
+        );
+        let b4_prog = compile_v2_with_reason(&b4_card, &vocab).expect("B4 blink should compile");
+        assert!(b4_prog.validate(&vocab).is_ok());
+        let spell_body = match &b4_prog.kind {
+            spellwake_engine::program::ProgramKind::Spell(spell) => &spell.body,
+            _ => panic!("expected spell program"),
+        };
+        let delayed_body = spell_body
+            .instructions
+            .iter()
+            .find_map(|ins| match ins {
+                Instruction::ScheduleDelayedStepTrigger { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("expected delayed step trigger");
+        let has_exile_tag_query = delayed_body.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::ZoneOp(spec)
+                    if matches!(
+                        spec.source,
+                        ObjectQuery::Tagged {
+                            zone: Some(QueryZone::Exile),
+                            ..
+                        }
+                    )
+            )
+        });
+        assert!(
+            has_exile_tag_query,
+            "B4: delayed return of exiled card must query ObjectQuery::Tagged with QueryZone::Exile"
+        );
+
+        let mut ctx_b4 = LowerCtx::new(&vocab, "Inner Precedence", "Inner Precedence");
+        ctx_b4.delayed_tag_key = Some((
+            spellwake_engine::toolbox::TagKey::Label("v2:delayed:1".to_string()),
+            Some(QueryZone::Battlefield),
+        ));
+        let mut acc_b4 = crate::v2_lowering::ctx::BodyAcc::new();
+        acc_b4
+            .register_target(
+                spellwake_engine::program::BodyTarget::SINGLE_PERMANENT,
+                v2::TargetCount::Exact(1),
+            )
+            .unwrap();
+        let inner_q = crate::v2_lowering::atoms::lower_subject_to_query(
+            &v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            &mut acc_b4,
+            &mut ctx_b4,
+        )
+        .unwrap();
+        assert_eq!(
+            inner_q,
+            ObjectQuery::Targets,
+            "B4: inner target must take precedence over outer delayed_tag_key"
+        );
+    }
+
+    #[test]
+    fn gate4_b5_b6_b7_b8_m2_m5_fail_closed_guards() {
+        use spellwake_oracle_compiler::{ast, v2::ir as v2};
+
+        let vocab = test_vocab();
+
+        // B5: Split search with count=3 or inverted (Hand, Battlefield tapped) must NOT fuse.
+        let basic_land_filter = v2::ObjectFilter {
+            any_types: ast::CardTypeMask::LAND,
+            required_supertypes: ast::SupertypeMask::BASIC,
+            any_card: true,
+            ..v2::ObjectFilter::default()
+        };
+        let inverted_split_effects = vec![
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::SearchLibrary {
+                    reveal: true,
+                    shuffle: false,
+                    exact: false,
+                },
+                subject: v2::SubjectRef::Group(Box::new(basic_land_filter.clone())),
+                from: vec![v2::ZoneRef {
+                    zone: v2::ZoneKind::Library,
+                    owner: v2::ZoneOwner::You,
+                }],
+                to: None,
+                modifiers: v2::EntryModifiers::default(),
+                except: None,
+                count: Some(v2::CountSpec {
+                    count: v2::ValueExpr::Const(2),
+                    up_to: true,
+                    any_number: false,
+                }),
+            },
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1)),
+                from: vec![],
+                to: Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::You,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: v2::EntryModifiers::default(),
+                except: None,
+                count: None,
+            },
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::OtherPile),
+                from: vec![],
+                to: Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Battlefield,
+                    owner: v2::ZoneOwner::You,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: v2::EntryModifiers {
+                    tapped: true,
+                    ..v2::EntryModifiers::default()
+                },
+                except: None,
+                count: None,
+            },
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Shuffle,
+                subject: v2::SubjectRef::Player(v2::PlayerRef::You),
+                from: vec![],
+                to: None,
+                modifiers: v2::EntryModifiers::default(),
+                except: None,
+                count: None,
+            },
+        ];
+        let mut ctx_b5 = LowerCtx::new(&vocab, "Inverted Split", "Inverted Split");
+        let b5_body =
+            crate::v2_lowering::effect::lower_effect_body(&inverted_split_effects, &mut ctx_b5)
+                .expect("B5: inverted split search lowers via BindOnly without mis-fusing");
+        assert!(
+            matches!(
+                b5_body.instructions.first(),
+                Some(spellwake_engine::program::Instruction::SearchLibrary { filter })
+                    if filter.destination == spellwake_engine::program::SearchDestination::BindOnly
+                        && !filter.shuffle
+            ),
+            "B5: inverted (Hand, Battlefield tapped) split search must NOT fuse into SplitBattlefieldTappedAndHand, got {:?}",
+            b5_body.instructions
+        );
+
+        // B6: exile_if_dies fusion must NOT strip extra ObjectFilter qualifiers (e.g. color).
+        let b6_effects = vec![
+            v2::Effect::DealDamage {
+                source: v2::SubjectRef::SelfObject,
+                target: v2::SubjectRef::AnyTarget,
+                amount: v2::ValueExpr::Const(2),
+                divided_by: None,
+            },
+            v2::Effect::ApplyReplacement {
+                replacement: Box::new(v2::Replacement::EventInstead {
+                    event: v2::TriggerEvent::Dies {
+                        subject: v2::SubjectRef::Group(Box::new(v2::ObjectFilter {
+                            any_types: ast::CardTypeMask::CREATURE,
+                            any_colors: ast::ColorMask::GREEN,
+                            predicates: vec![v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::DealtDamageThisWay,
+                            )],
+                            ..v2::ObjectFilter::default()
+                        })),
+                    },
+                    instead: vec![v2::Effect::ZoneOp {
+                        actor: v2::PlayerRef::You,
+                        op: v2::ZoneOpKind::Exile {
+                            face_down: false,
+                            counters: None,
+                        },
+                        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        from: vec![],
+                        to: None,
+                        modifiers: v2::EntryModifiers::default(),
+                        except: None,
+                        count: None,
+                    }],
+                }),
+                duration: v2::Duration::UntilEndOfTurn,
+            },
+        ];
+        let mut ctx_b6 = LowerCtx::new(&vocab, "Colored Exile", "Colored Exile");
+        let b6_body = crate::v2_lowering::effect::lower_effect_body(&b6_effects, &mut ctx_b6)
+            .expect("B6: falls through to qualified temporary replacement without fusing");
+        let fused_deal_damage = b6_body.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+            )
+        });
+        assert!(
+            !fused_deal_damage,
+            "B6: qualified Dies(green creature dealt damage) => Exile must NOT fuse into unconditional exile_if_dies"
+        );
+        // And when Exile carries an unsupported modifier (`except`), neither fusion nor fallback succeeds.
+        let mut b6_except_effects = b6_effects;
+        if let v2::Effect::ApplyReplacement { replacement, .. } = &mut b6_except_effects[1]
+            && let v2::Replacement::EventInstead { instead, .. } = replacement.as_mut()
+            && let v2::Effect::ZoneOp { except, .. } = &mut instead[0]
+        {
+            *except = Some(Box::new(v2::SubjectRef::SelfObject));
+        }
+        let mut ctx_b6_except = LowerCtx::new(&vocab, "Except Exile", "Except Exile");
+        assert!(
+            crate::v2_lowering::effect::lower_effect_body(&b6_except_effects, &mut ctx_b6_except)
+                .is_err(),
+            "B6: Exile with non-empty `except` must NOT fuse and must fail closed"
+        );
+
+        // B7: KeepColorAcrossSteps(RED) on Green mana or with non-EOT duration must fail closed.
+        let b7_color_mismatch = vec![
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(v2::ManaCost {
+                    symbols: vec![v2::ManaSymbol::Green],
+                })),
+                duration: v2::Duration::Instant,
+            },
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::KeepColorAcrossSteps(
+                    ast::ColorMask::RED,
+                )),
+                duration: v2::Duration::UntilEndOfTurn,
+            },
+        ];
+        let mut ctx_b7 = LowerCtx::new(&vocab, "Mana Rule Guard", "Mana Rule Guard");
+        assert!(
+            crate::v2_lowering::effect::lower_effect_body(&b7_color_mismatch, &mut ctx_b7).is_err(),
+            "B7: KeepColorAcrossSteps(RED) must NOT fuse onto Green mana"
+        );
+        let b7_bad_duration = vec![
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(v2::ManaCost {
+                    symbols: vec![v2::ManaSymbol::Red],
+                })),
+                duration: v2::Duration::Instant,
+            },
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::KeepColorAcrossSteps(
+                    ast::ColorMask::RED,
+                )),
+                duration: v2::Duration::UntilYourNextTurn,
+            },
+        ];
+        assert!(
+            crate::v2_lowering::effect::lower_effect_body(&b7_bad_duration, &mut ctx_b7).is_err(),
+            "B7: KeepColorAcrossSteps with UntilYourNextTurn must NOT fuse into RetainedUntilCleanup"
+        );
+
+        // B8a: CopyException::HasThisAbility with a printed keyword must fail closed.
+        let b8a_card = test_card(
+            "Flying Mimic",
+            "Creature \u{2014} Human",
+            Some("{2}{U}"),
+            Some(("1", "1")),
+            "Flying\n{U}: This creature becomes a copy of target creature, except it has this ability.",
+        );
+        assert_eq!(
+            compile_v2_with_reason(&b8a_card, &vocab)
+                .expect_err("B8a: HasThisAbility on a creature with Flying must fail closed")
+                .reason_code(),
+            "v2:copy-exception-has-this-ability"
+        );
+
+        // B8b: AdditionalCombat { followed_by_main: false } lowers to AdditionalCombat with
+        // followed_by_main: false (orthogonal TurnFlowOp flag, not a new PlayerMutation variant).
+        let b8b_effects = vec![v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AdditionalCombat {
+                followed_by_main: false,
+            },
+            duration: v2::Duration::Instant,
+        }];
+        let mut ctx_b8b = LowerCtx::new(&vocab, "No Main Combat", "No Main Combat");
+        let b8b_body = crate::v2_lowering::effect::lower_effect_body(&b8b_effects, &mut ctx_b8b)
+            .expect("B8b: AdditionalCombat without main phase lowers cleanly");
+        assert!(
+            matches!(
+                b8b_body.instructions.as_slice(),
+                [spellwake_engine::program::Instruction::MutatePlayer(spec)]
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                            spellwake_engine::toolbox::TurnFlowOp::AdditionalCombat {
+                                followed_by_main: false,
+                                ..
+                            }
+                        )
+                    )
+            ),
+            "B8b: expected AdditionalCombat with followed_by_main: false, got {:?}",
+            b8b_body.instructions
+        );
+
+        // M2: Permanent NextSpellModifier with non-empty filter.zones must fail closed.
+        let mut m2_prog = spellwake_engine::program::Program::artifact(None, vec![]);
+        let mut ctx_m2 = LowerCtx::new(&vocab, "Zoned First Spell", "Zoned First Spell");
+        let m2_static = v2::StaticAbility::NextSpellModifier {
+            filter: v2::ObjectFilter {
+                any_types: ast::CardTypeMask::INSTANT,
+                zones: vec![v2::ZoneRef {
+                    zone: v2::ZoneKind::Graveyard,
+                    owner: v2::ZoneOwner::You,
+                }],
+                ..v2::ObjectFilter::default()
+            },
+            effect: Box::new(v2::StaticAbility::CostModifier {
+                subject: v2::ObjectFilter::default(),
+                self_spell: false,
+                delta: v2::ManaCost {
+                    symbols: vec![v2::ManaSymbol::Generic(1)],
+                },
+                less: true,
+                scale: None,
+                min_mana: None,
+                condition: None,
+            }),
+        };
+        assert_eq!(
+            crate::v2_lowering::static_ability::lower_static_into_program(
+                &m2_static,
+                &mut m2_prog,
+                &mut ctx_m2,
+            )
+            .expect_err("M2: NextSpellModifier with non-empty zones must fail closed")
+            .reason_code(),
+            "v2:static-next-spell-modifier-permanent"
+        );
+
+        // M5: Overload on an `another: true` or non-Exact(1) target must fail closed.
+        let m5_card = test_card(
+            "Bad Overload",
+            "Sorcery",
+            Some("{1}{R}"),
+            None,
+            "Destroy up to two target artifacts.\nOverload {4}{R}",
+        );
+        assert_eq!(
+            compile_v2_with_reason(&m5_card, &vocab)
+                .expect_err("M5: Overload on UpTo(2) target must fail closed")
+                .reason_code(),
+            "v2:kw:overload"
+        );
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn v2_lowering_corpus_coverage_audit() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let oracle_vocab = cached_oracle_vocab(&vocabulary);
+
+        let mut total_required = 0usize;
+        let mut v2_parsed_ok = 0usize;
+        let mut v2_lowered_ok = 0usize;
+        let dump_samples = std::env::var("V2_DUMP_SAMPLES").is_ok();
+        let top_n: usize = std::env::var("V2_TOP_N")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(40);
+        let inspect_codes: Vec<String> = std::env::var("V2_INSPECT_CODE")
+            .map(|v| {
+                v.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let inspect_limit: usize = std::env::var("V2_INSPECT_LIMIT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(15);
+        let mut blocker_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut blocker_samples: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+
+        for card in inventory
+            .cards
+            .iter()
+            .filter(|c| c.required_by_base_formats)
+        {
+            total_required += 1;
+
+            let face_inputs: Vec<FaceInput<'_>> = card
+                .faces
+                .iter()
+                .map(|f| FaceInput {
+                    name: &f.name,
+                    type_line: f.type_line.as_deref().unwrap_or(""),
+                    oracle_text: f.oracle_text.as_deref().unwrap_or(""),
+                })
+                .collect();
+            let input = CardInput {
+                oracle_id: card.oracle_id.as_deref().unwrap_or(""),
+                name: &card.name,
+                layout: &card.layout,
+                faces: face_inputs,
+            };
+            let compiled = compile_card_v2(&input, &oracle_vocab);
+            if compiled.strictly_compiled {
+                v2_parsed_ok += 1;
+            }
+
+            match compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                Ok(_) => {
+                    v2_lowered_ok += 1;
+                }
+                Err(err) => {
+                    let code = err.reason_code();
+                    *blocker_counts.entry(code).or_insert(0) += 1;
+                    let inspected = inspect_codes.iter().any(|c| c == code);
+                    if (dump_samples || inspected) && code != "v2:ast-parse-incomplete" {
+                        let entry = blocker_samples.entry(code).or_default();
+                        let cap = if inspected { inspect_limit } else { 3 };
+                        if entry.len() < cap {
+                            let oracle = card
+                                .faces
+                                .iter()
+                                .map(|f| f.oracle_text.as_deref().unwrap_or(""))
+                                .collect::<Vec<_>>()
+                                .join(" // ");
+                            let ir = format!("{:?}", compiled.faces);
+                            let ir_cap = if inspected { 900 } else { 420 };
+                            let ir_short: String = ir.chars().take(ir_cap).collect();
+                            entry.push(format!(
+                                "{} [{}]: {} || IR={}",
+                                card.name,
+                                card.layout,
+                                oracle.replace('\n', " | "),
+                                ir_short
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        let total_pct = if total_required == 0 {
+            0.0
+        } else {
+            (v2_lowered_ok as f64 / total_required as f64) * 100.0
+        };
+        let parsed_pct = if total_required == 0 {
+            0.0
+        } else {
+            (v2_parsed_ok as f64 / total_required as f64) * 100.0
+        };
+        let bind_of_parsed_pct = if v2_parsed_ok == 0 {
+            0.0
+        } else {
+            (v2_lowered_ok as f64 / v2_parsed_ok as f64) * 100.0
+        };
+
+        eprintln!("=== V2 LOWERING CORPUS COVERAGE AUDIT ===");
+        eprintln!("Total required cards:     {total_required}");
+        eprintln!("v2 strictly compiled:     {v2_parsed_ok} ({parsed_pct:.2}%)");
+        eprintln!(
+            "v2_lowering bound valid:  {v2_lowered_ok} ({total_pct:.2}% of corpus, {bind_of_parsed_pct:.2}% of v2 parsed)"
+        );
+        eprintln!("--- Top {top_n} blocker reasons ---");
+
+        let mut ranked: Vec<(&'static str, usize)> = blocker_counts.into_iter().collect();
+        ranked.sort_by_key(|&(code, count)| (Reverse(count), code));
+        for (idx, (code, count)) in ranked.iter().take(top_n).enumerate() {
+            eprintln!("{:>2}. {:>6}  {code}", idx + 1, count);
+        }
+        if !inspect_codes.is_empty() {
+            eprintln!("--- Inspected Blocker Samples ---");
+            for want in &inspect_codes {
+                if let Some(&(code, count)) = ranked.iter().find(|(c, _)| *c == want.as_str()) {
+                    eprintln!("=== {code} ({count}) ===");
+                    if let Some(samples) = blocker_samples.get(code) {
+                        for s in samples {
+                            eprintln!("  * {s}");
+                        }
+                    }
+                }
+            }
+        }
+        if dump_samples {
+            eprintln!("--- Blocker IR Samples (Top 30 non-parse) ---");
+            for (code, count) in ranked
+                .into_iter()
+                .filter(|(c, _)| *c != "v2:ast-parse-incomplete")
+                .take(30)
+            {
+                eprintln!("=== {code} ({count}) ===");
+                if let Some(samples) = blocker_samples.get(code) {
+                    for s in samples {
+                        eprintln!("  * {s}");
+                    }
+                }
+            }
+        }
+    }
+}

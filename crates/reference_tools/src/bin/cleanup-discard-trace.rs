@@ -98,8 +98,17 @@ fn pyrite_program() -> Program {
             mana_cost: ManaCost::one(ManaType::Red),
             source_cost: SourceCost::Sacrifice,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 2.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(2),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         }],
     )
@@ -108,8 +117,13 @@ fn bounce_program() -> Program {
     Program::instant(
         ManaCost::one(ManaType::Blue),
         ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::ReturnToOwnersHand],
+            BodyTarget::SINGLE_CREATURE,
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Hand,
+                ),
+            ))],
         ),
     )
 }
@@ -295,8 +309,12 @@ impl Fixture {
                     Program::instant(
                         ManaCost::specific(ManaType::Blue, 2.into()),
                         ExecutableBody::new(
-                            BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                            vec![Instruction::CounterSpell],
+                            BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                            vec![Instruction::StackOp(Box::new(
+                                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                    spellwake_engine::toolbox::CounterDestination::Graveyard,
+                                ),
+                            ))],
                         ),
                     ),
                     true,
@@ -315,8 +333,19 @@ impl Fixture {
                             required: BTreeMap::from([(ManaType::Red, 1.into())]),
                         },
                         ExecutableBody::new(
-                            BodyTarget::SingleCreature,
-                            vec![Instruction::Damage { amount: 3.into() }],
+                            BodyTarget::SINGLE_CREATURE,
+                            vec![Instruction::DealDamage(Box::new(
+                                spellwake_engine::toolbox::DealDamageSpec {
+                                    source:
+                                        spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                    recipients:
+                                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                        spellwake_engine::program::ValueExpr::literal(3),
+                                    ),
+                                    exile_if_dies: false,
+                                },
+                            ))],
                         ),
                     ),
                     true,

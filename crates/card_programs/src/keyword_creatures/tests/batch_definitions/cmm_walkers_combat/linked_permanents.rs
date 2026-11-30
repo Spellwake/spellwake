@@ -19,10 +19,10 @@ fn cmm_duplicant_and_phyrexian_ingester_keep_distinct_imprint_values_when_the_en
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::None,
             body: ExecutableBody::new(
-                BodyTarget::ControlledAbility {
-                    colorless_source: false,
-                },
-                vec![Instruction::CopyAbility],
+                BodyTarget::controlled_ability(false),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_ability(),
+                ))],
             ),
         });
         let mut maker = named("Dragon Fodder", 7, A, ObjectDestination::Hand);
@@ -295,9 +295,9 @@ fn cmm_warping_wail_exiles_either_low_stat_counters_only_a_sorcery_or_makes_a_sc
                 ManaCost::free(),
                 ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DrawController {
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    }],
+                    vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                        spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    )],
                 ),
             ),
         ),
@@ -307,9 +307,9 @@ fn cmm_warping_wail_exiles_either_low_stat_counters_only_a_sorcery_or_makes_a_sc
             ObjectDestination::Hand,
             free_instant(
                 BodyTarget::None,
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
             ),
         ),
     ];
@@ -381,12 +381,14 @@ fn cmm_zacama_untaps_only_its_controllers_lands_if_cast_and_has_three_separate_c
     let mut other = super::loyalty::mana_source(4, &[(Blue, 1)]);
     other.owner = B;
     other.destination = battlefield(B);
-    let enter = Instruction::PutHandPermanentsOntoBattlefield {
-        player: spellwake_engine::program::ResolvingPlayer::Controller,
-        types: [CardType::Creature].into(),
-        maximum: 1,
-        tapped: false,
-    };
+    let enter = Instruction::ZoneOp(Box::new(
+        spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(
+            spellwake_engine::program::ResolvingPlayer::Controller,
+            [CardType::Creature].into(),
+            1,
+            false,
+        ),
+    ));
     let cards = vec![
         named("Zacama, Primal Calamity", 1, A, ObjectDestination::Hand),
         super::loyalty::mana_source(2, &[(Green, 1)]),
@@ -509,7 +511,19 @@ fn cmm_grasp_of_fate_exiles_up_to_one_nonland_per_opponent_and_returns_the_exact
             6,
             A,
             ObjectDestination::Hand,
-            free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+            free_instant(
+                BodyTarget::SINGLE_PERMANENT,
+                crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                ),
+            ),
         ),
     ];
     let initial = game(vec![A, B, C], cards, &price, Step::PrecombatMain);

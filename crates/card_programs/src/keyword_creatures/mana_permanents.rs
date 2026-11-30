@@ -46,10 +46,20 @@ pub(super) fn great_henge(card: &InventoryCard, profile: Profile) -> Option<Prog
         body: ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::PutCounterOnRelatedPermanent,
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::put_counters_on_query(
+                    spellwake_engine::toolbox::ObjectQuery::Intersect(
+                        Box::new(spellwake_engine::toolbox::ObjectQuery::TriggerSubject),
+                        Box::new(spellwake_engine::toolbox::ObjectQuery::zone(
+                            spellwake_engine::toolbox::QueryZone::Battlefield,
+                            spellwake_engine::program::ObjectFilter::any(),
+                        )),
+                    ),
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
             ],
         ),
     });
@@ -132,9 +142,12 @@ pub(super) fn forsaken_monument(card: &InventoryCard, profile: Profile) -> Optio
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(2.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(2),
+            )],
         ),
     });
     Some(program)
@@ -209,11 +222,14 @@ pub(super) fn deranged_assistant(
         },
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AddMana(
-                spellwake_engine::program::EffectManaYield::Fixed(
-                    [(spellwake_engine::mana::ManaType::Colourless, 1.into())].into(),
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                    spellwake_engine::program::EffectManaYield::Fixed(
+                        [(spellwake_engine::mana::ManaType::Colourless, 1.into())].into(),
+                    ),
                 ),
-            )],
+            ))],
         ),
     });
     Some(program)
@@ -297,9 +313,14 @@ pub(super) fn bonders_ornament(card: &InventoryCard, profile: Profile) -> Option
         source_cost: spellwake_engine::activated::SourceCost::Tap,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawPlayersControllingName(
-                spellwake_contracts::names::EnglishCardName::new("Bonder's Ornament".to_owned())
-                    .ok()?,
+            vec![crate::keyword_creatures::toolbox_emit::draw_cards(
+                spellwake_engine::toolbox::PlayerSelector::ControllersOf(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::Battlefield,
+                        spellwake_engine::program::ObjectFilter::any().sharing_name_with_source(),
+                    ),
+                )),
+                spellwake_engine::program::ValueExpr::literal(1),
             )],
         ),
     });
@@ -446,9 +467,9 @@ fn draw_activation(line: &str) -> Option<ActivatedAbility> {
         source_cost: spellwake_engine::activated::SourceCost::TapSacrifice,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(count.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::Literal(count.into()),
+            )],
         ),
     })
 }

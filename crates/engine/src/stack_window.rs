@@ -433,33 +433,12 @@ pub enum StackWindowError {
 /// Type predicates stay in the characteristic executor, not this registry owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResolutionSelectionMove {
-    PutInLibrary {
-        player: SeatId,
-        object: ObjectId,
-        destination: crate::program::PublicZoneDestination,
-        placement: crate::program::LibraryPlacement,
-    },
-    LibraryEffect {
-        player: SeatId,
-        object: ObjectId,
-        destination: crate::program::PublicZoneDestination,
-    },
-    CommanderReturn {
-        player: SeatId,
-        object: ObjectId,
-        destination: crate::program::PublicZoneDestination,
-    },
     GraveyardReturn {
         player: SeatId,
         object: ObjectId,
         destination: crate::program::PublicZoneDestination,
     },
     BattlefieldEffect {
-        player: SeatId,
-        object: ObjectId,
-        destination: crate::program::PublicZoneDestination,
-    },
-    ReturnToHand {
         player: SeatId,
         object: ObjectId,
         destination: crate::program::PublicZoneDestination,
@@ -959,6 +938,28 @@ impl StackWindow {
             shuffled.entropy,
             shuffled.record,
         ))
+    }
+    pub(crate) fn move_library_card_to_top(
+        &self,
+        player: SeatId,
+        selected: ObjectId,
+    ) -> Result<Self, StackWindowError> {
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let library = self.cards.library(player);
+        let mut order = Vec::with_capacity(library.len());
+        order.push(selected);
+        order.extend(library.iter().copied().filter(|&id| id != selected));
+        let cards = self
+            .cards
+            .reorder_library(self.cards.revision(), player, order)?;
+        Ok(Self {
+            revision,
+            cards,
+            ..self.clone()
+        })
     }
     pub(crate) fn opening_bottom_with_movements(
         &self,
@@ -1928,7 +1929,10 @@ impl StackWindow {
             || admitted.controller() != actor
             || !matches!(
                 admitted.kind(),
-                StackKind::ActivatedAbility { .. } | StackKind::Emblem { .. }
+                StackKind::ActivatedAbility { .. }
+                    | StackKind::Emblem { .. }
+                    | StackKind::CardSpell(_)
+                    | StackKind::SpellCopy { .. }
             )
             || moves.is_empty()
         {
@@ -1955,7 +1959,10 @@ impl StackWindow {
                         object.zone() == ObjectZone::Hand(actor) && object.card_id().is_some()
                     }
                     crate::program::ZoneActionKind::ExileCost => {
-                        object.zone() == ObjectZone::Graveyard(actor) && object.card_id().is_some()
+                        (matches!(object.zone(), ObjectZone::Graveyard(s) | ObjectZone::Hand(s) if s == actor)
+                            && object.card_id().is_some())
+                            || (object.zone() == ObjectZone::Battlefield
+                                && object.controller() == Some(actor))
                     }
                     crate::program::ZoneActionKind::SacrificeCost => {
                         object.zone() == ObjectZone::Battlefield
@@ -2359,11 +2366,13 @@ impl StackWindow {
         id: StackEntryId,
         x: RulesInteger,
     ) -> Result<(), StackWindowError> {
-        self.stack
+        let entry = self
+            .stack
             .last_mut()
             .filter(|entry| entry.id == id)
-            .ok_or(StackWindowError::InconsistentStack)?
-            .chosen_x = Some(x);
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.chosen_x = Some(x.clone());
+        entry.chosen_x = Some(x);
         Ok(())
     }
     /// Bind X on the currently resolving stack entry (for `Instruction::BindResolutionX`).
@@ -2426,6 +2435,11 @@ impl StackWindow {
         entry.cast_summary.bargained = bargained;
         if buyback || bargained || !kicked.is_empty() {
             entry.cast_summary.additional_cost_paid = true;
+        }
+        for (&idx, count) in &kicked {
+            if count.is_positive() {
+                entry.cast_summary.kicker_indices_paid.insert(idx);
+            }
         }
         entry.buyback = buyback;
         entry.kicked = kicked;
@@ -3029,21 +3043,6 @@ impl StackWindow {
         Ok(self.cards.select_adventure(spell)?)
     }
     /// Install the selected spell characteristics on the admitted stack object.
-    pub(crate) fn meld_during_resolution(
-        &mut self,
-        entry: StackEntryId,
-        halves: [ObjectId; 2],
-        controller: SeatId,
-        back: crate::program::Program,
-    ) -> Result<GameObject, StackWindowError> {
-        if self.resolving().is_none_or(|current| current.id() != entry) {
-            return Err(StackWindowError::InvalidResolutionMove);
-        }
-        let revision = self.next_revision(self.revision)?;
-        let joined = self.cards.meld_from_exile(halves, controller, back)?;
-        self.revision = revision;
-        Ok(joined)
-    }
     pub(crate) fn select_split_half(
         &mut self,
         object: ObjectId,
@@ -3286,33 +3285,12 @@ impl StackWindow {
                     object,
                     destination,
                 }
-                | ResolutionSelectionMove::CommanderReturn {
-                    player,
-                    object,
-                    destination,
-                }
                 | ResolutionSelectionMove::GraveyardReturn {
                     player,
                     object,
                     destination,
                 }
-                | ResolutionSelectionMove::PutInLibrary {
-                    player,
-                    object,
-                    destination,
-                    ..
-                }
-                | ResolutionSelectionMove::LibraryEffect {
-                    player,
-                    object,
-                    destination,
-                }
                 | ResolutionSelectionMove::BattlefieldEffect {
-                    player,
-                    object,
-                    destination,
-                }
-                | ResolutionSelectionMove::ReturnToHand {
                     player,
                     object,
                     destination,
@@ -3329,33 +3307,12 @@ impl StackWindow {
                 .get(id)
                 .ok_or(StackWindowError::InvalidResolutionMove)?;
             let eligible = match selection {
-                ResolutionSelectionMove::PutInLibrary { .. } => {
-                    (object.zone() == ObjectZone::Battlefield
-                        && object.controller() == Some(player))
-                        || (object.card_id().is_some()
-                            && matches!(
-                                object.zone(),
-                                ObjectZone::Graveyard(seat) | ObjectZone::Hand(seat) if seat == player
-                            ))
-                        || (matches!(object.zone(), ObjectZone::Exile | ObjectZone::Stack)
-                            && object.owner() == player)
-                }
                 ResolutionSelectionMove::BattlefieldEffect { .. }
-                | ResolutionSelectionMove::ReturnToHand { .. }
                 | ResolutionSelectionMove::Sacrifice { .. } => {
                     object.zone() == ObjectZone::Battlefield && object.controller() == Some(player)
                 }
-                ResolutionSelectionMove::CommanderReturn { .. } => {
-                    object.card_id().is_some()
-                        && object.owner() == player
-                        && (object.zone() == ObjectZone::Command
-                            || object.zone() == ObjectZone::Graveyard(player))
-                }
                 ResolutionSelectionMove::GraveyardReturn { .. } => {
                     object.card_id().is_some() && object.zone() == ObjectZone::Graveyard(player)
-                }
-                ResolutionSelectionMove::LibraryEffect { .. } => {
-                    object.card_id().is_some() && object.zone() == ObjectZone::Library(player)
                 }
                 ResolutionSelectionMove::FromHand { .. } => {
                     object.card_id().is_some() && object.zone() == ObjectZone::Hand(player)
@@ -3364,31 +3321,11 @@ impl StackWindow {
             if !eligible || !unique.insert(id) {
                 return Err(StackWindowError::InvalidResolutionMove);
             }
-            let physical = if let ResolutionSelectionMove::PutInLibrary { placement, .. } =
-                selection
-                && destination == crate::program::PublicZoneDestination::Library
-            {
-                match placement {
-                    crate::program::LibraryPlacement::Top => ObjectDestination::LibraryTop,
-                    crate::program::LibraryPlacement::Bottom
-                    | crate::program::LibraryPlacement::BottomRandom => {
-                        ObjectDestination::LibraryBottom
-                    }
-                    crate::program::LibraryPlacement::FromTop(offset) => {
-                        ObjectDestination::LibraryFromTop(offset)
-                    }
-                    crate::program::LibraryPlacement::ChoiceTopOrBottom { .. } => {
-                        return Err(StackWindowError::InvalidResolutionMove);
-                    }
-                }
-            } else {
-                let controller = (destination
-                    == crate::program::PublicZoneDestination::Battlefield)
-                    .then_some(object.owner());
-                destination
-                    .physical(controller)
-                    .ok_or(StackWindowError::InvalidResolutionMove)?
-            };
+            let controller = (destination == crate::program::PublicZoneDestination::Battlefield)
+                .then_some(object.owner());
+            let physical = destination
+                .physical(controller)
+                .ok_or(StackWindowError::InvalidResolutionMove)?;
             moves.push((id, physical));
         }
         self.apply_recorded_zone_moves(revision, &moves)

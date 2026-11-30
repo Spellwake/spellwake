@@ -1,0 +1,513 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/threaten-phasing-summoning-sickness-and-vraska-non-planeswalker-ugin",
+  "title": "Threaten + Phasing control reversion on stealer's untap step without summoning sickness, and Vraska returning manifested Ugin as a non-Planeswalker Treasure with loyalty abilities",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "205.1a",
+        "summary": "Setting a permanent's card type replaces its previous card types and associated subtypes without removing supertypes like Legendary."
+      },
+      {
+        "rule": "205.1b",
+        "summary": "Effects that retain prior types specify 'in addition to its other types' or 'artifact creature'; Vraska's 'Treasure artifact ... loses all other card types' strips Planeswalker."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature's activated ability with {T} cannot be activated unless it has been under its controller's control continuously since their most recent turn began."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "Only planeswalkers enter with loyalty counters equal to their printed loyalty number."
+      },
+      {
+        "rule": "306.6",
+        "summary": "Only planeswalkers can be attacked."
+      },
+      {
+        "rule": "306.8",
+        "summary": "Only planeswalkers lose loyalty counters from damage."
+      },
+      {
+        "rule": "306.9",
+        "summary": "Only planeswalkers are put into their owner's graveyard as an SBA for having 0 loyalty."
+      },
+      {
+        "rule": "502.1",
+        "summary": "Phasing in occurs first during the untap step of the player who controlled the permanent when it phased out, before untapping."
+      },
+      {
+        "rule": "502.4",
+        "summary": "No player receives priority during the untap step, so no spells can be cast and no abilities can be activated until the upkeep step."
+      },
+      {
+        "rule": "514.2",
+        "summary": "During the cleanup step, all damage marked on permanents (including phased-out permanents) is removed and all 'until end of turn' and 'this turn' effects end simultaneously."
+      },
+      {
+        "rule": "606.3",
+        "summary": "A player may activate a loyalty ability of any permanent they control once per turn at sorcery speed."
+      },
+      {
+        "rule": "702.26a",
+        "summary": "Phased-out permanents phase in during the untap step of the player who controlled them when they phased out."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "A phased-out permanent is treated as though it does not exist."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out or in does not cause a permanent to change zones or control, and effects checking a permanent's history do not treat phasing as interrupting continuous control."
+      },
+      {
+        "rule": "702.26f",
+        "summary": "Continuous effects (like Threaten's 'until end of turn') expire normally while the affected permanent is phased out."
+      },
+      {
+        "rule": "703.4p",
+        "summary": "Immediately after the cleanup discard action, all damage is removed and all 'until end of turn' and 'this turn' effects end simultaneously (see CR 514.2)."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 205.1a, 205.1b, 302.6, 306.5b, 306.6, 306.8, 306.9, 502.1, 502.4, 514.2, 606.3, 702.26a, 702.26b, 702.26d, 702.26f, and 703.4p via Keeping It Casual (@keepingitcasualmtg) shorts M-f8S2idrJE and RIF8-vHEIxs.",
+    "scope_notes": "Preemptive declarative benchmark covering phased-out Threaten control reversion timing (correcting the erroneous summoning-sickness claim in M-f8S2idrJE under CR 514.2, 702.26d, 702.26f, and 302.6), plus non-Planeswalker permanents retaining usable loyalty abilities without Planeswalker SBA or combat baggage."
+  },
+  "required_capabilities": [
+    "keywords.phasing-reverts-threaten-without-sickness-702-26d",
+    "planeswalkers.non-planeswalker-treasure-survives-zero-loyalty-606-3"
+  ],
+  "cards": {
+    "threaten": {
+      "name": "Threaten",
+      "oracle_id": "3dc8d15a-3ca7-4d1f-a819-c1b7f947a59e",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Untap target creature and gain control of it until end of turn. That creature gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "slip_out": {
+      "name": "Slip Out the Back",
+      "oracle_id": "82506e51-3fe1-446f-83c9-69e67583cefc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)"
+    },
+    "llanowar": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "vraska": {
+      "name": "Vraska, the Silencer",
+      "oracle_id": "e7c5a568-3855-4a20-9edf-01a8a6a4ba97",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature — Gorgon Assassin",
+      "oracle_text": "Deathtouch\nWhenever a nontoken creature an opponent controls dies, you may pay {1}. If you do, return that card to the battlefield tapped under your control. It's a Treasure artifact with \"{T}, Sacrifice this artifact: Add one mana of any color,\" and it loses all other card types.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "ugin": {
+      "name": "Ugin, the Spirit Dragon",
+      "oracle_id": "eecb3047-a563-441a-9175-200421981ac3",
+      "mana_cost": "{8}",
+      "type_line": "Legendary Planeswalker — Ugin",
+      "oracle_text": "+2: Ugin deals 3 damage to any target.\n−X: Exile each permanent with mana value X or less that's one or more colors.\n−10: You gain 7 life, draw seven cards, then put up to seven permanent cards from your hand onto the battlefield."
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "threaten-then-phased-out-reverts-on-stealers-untap-without-summoning-sickness",
+      "name": "Threaten + Slip Out the Back on opponent's Llanowar Elves phases in on stealer's next untap step under owner's control WITHOUT summoning sickness",
+      "summary": "Corrects the source video's erroneous summoning-sickness ruling under CR 514.2, 702.26d, 702.26f, and 302.6. Player A steals Player B's Llanowar Elves with Threaten and phases it out with Slip Out the Back on Turn 4. Threaten's 'until end of turn' control effect expires during Turn 4's cleanup step (CR 514.2, 703.4p, 702.26f) before Player B's Turn 5 begins, so control reverted to Player B before Turn 5 began and phasing does not interrupt continuous control (CR 702.26d). Although Llanowar Elves stays phased out through Turn 5 and phases in at the start of Player A's Turn 6 untap step (CR 502.1, 702.26a) under Player B's control, once Turn 6 advances to upkeep where players receive priority (CR 502.4), Llanowar Elves has been continuously controlled by Player B since Turn 5 began and can legally tap for {G}.",
+      "rules": [
+        "302.6",
+        "502.1",
+        "502.4",
+        "514.2",
+        "702.26a",
+        "702.26b",
+        "702.26d",
+        "702.26f",
+        "703.4p"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "llanowar",
+            "card": "llanowar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "threaten",
+            "card": "threaten",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "slip_out",
+            "card": "slip_out",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "threaten",
+            "target": "llanowar",
+            "description": "Player A casts Threaten gaining control of Player B's Llanowar Elves until end of turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A controls Llanowar Elves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slip_out",
+            "target": "llanowar",
+            "description": "Player A casts Slip Out the Back phasing out Llanowar Elves while Player A controls it."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Llanowar Elves phases out under Player A's control."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 5 (Player B draws b_lib_1); Threaten expired during Turn 4's cleanup step (CR 514.2, 703.4p, 702.26f) before Turn 5 began, yet Llanowar Elves stays phased out on Player B's turn."
+          },
+          "checkpoint": {
+            "id": "elves-stays-phased-out-during-owners-turn",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "llanowar",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 6 untap step; Llanowar Elves phases in untapped (CR 502.1, 702.26a) under Player B's control (no player receives priority during untap under CR 502.4)."
+          },
+          "checkpoint": {
+            "id": "elves-phases-in-on-a-turn-under-b-control",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "llanowar",
+                "phased_out": false
+              },
+              {
+                "kind": "object-controller",
+                "object": "llanowar",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance from Turn 6 untap step into Turn 6 upkeep step so players receive priority (CR 502.4)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "llanowar",
+            "ability": "tap-add-g",
+            "description": "When Player B receives priority in Turn 6 upkeep, Player B legally taps Llanowar Elves for {G}: Threaten expired during Turn 4's cleanup before Turn 5 began and phasing does not interrupt continuous control (CR 702.26d, 302.6)."
+          },
+          "checkpoint": {
+            "id": "elves-has-no-summoning-sickness-and-taps-for-g",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "llanowar",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phased-threaten-expires-at-cleanup-preserving-continuous-control",
+          "rules": [
+            "302.6",
+            "502.1",
+            "502.4",
+            "514.2",
+            "702.26a",
+            "702.26d",
+            "702.26f",
+            "703.4p"
+          ],
+          "description": "When Threaten expires during Turn 4's cleanup while a creature is phased out, control reverts to the owner before the owner's Turn 5 begins; because phasing does not interrupt continuous control (CR 702.26d), the creature has no summoning sickness when it phases in on Turn 6 and can legally tap once priority is received in upkeep."
+        }
+      ]
+    },
+    {
+      "id": "vraska-returns-manifested-ugin-as-treasure-with-zero-loyalty-and-usable-plus-ability",
+      "name": "Vraska, the Silencer returning a dead manifested Ugin creates a Legendary Treasure Artifact with 0 loyalty that survives and activates +2",
+      "summary": "When a face-down manifested Ugin, the Spirit Dragon controlled by Player B dies, Vraska, the Silencer returns it tapped under Player A's control as a Legendary Artifact - Treasure (losing Planeswalker, CR 205.1a/205.1b). It enters with 0 loyalty counters (CR 306.5b), survives SBA (CR 306.9), cannot be attacked (CR 306.6), and can legally activate +2 to deal 3 damage and gain 2 loyalty counters (CR 606.3).",
+      "rules": [
+        "205.1a",
+        "205.1b",
+        "306.5b",
+        "306.6",
+        "306.8",
+        "306.9",
+        "606.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vraska",
+            "card": "vraska",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manifest_ugin",
+            "card": "ugin",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "dismember",
+            "card": "dismember",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dismember",
+            "target": "manifest_ugin",
+            "description": "Player A casts Dismember killing Player B's face-down manifested Ugin (2/2 creature)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vraska triggers; Player A pays {1} returning Ugin tapped under Player A's control as a Legendary Artifact - Treasure with 0 loyalty counters."
+          },
+          "checkpoint": {
+            "id": "ugin-returns-as-zero-loyalty-treasure-artifact",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "manifest_ugin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "manifest_ugin",
+                "controller": "A"
+              },
+              {
+                "kind": "object-types",
+                "object": "manifest_ugin",
+                "types": [
+                  "Artifact"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "manifest_ugin",
+                "subtypes": [
+                  "Treasure"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "manifest_ugin",
+                "counters": {
+                  "loyalty": 0
+                }
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "manifest_ugin"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "manifest_ugin",
+            "target": "B",
+            "ability": "plus-2-deal-3",
+            "description": "Player A activates Ugin's +2 loyalty ability targeting Player B (legal on a non-planeswalker permanent under CR 606.3)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ugin Treasure now has 2 loyalty counters and deals 3 damage to Player B (life 17)."
+          },
+          "checkpoint": {
+            "id": "ugin-treasure-activates-plus2-successfully",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "manifest_ugin",
+                "counters": {
+                  "loyalty": 2
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-planeswalker-permanent-survives-zero-loyalty-and-activates-loyalty-abilities",
+          "rules": [
+            "205.1a",
+            "306.5b",
+            "306.9",
+            "606.3"
+          ],
+          "description": "Stripping the Planeswalker card type removes initial loyalty counters, 0-loyalty SBA death, and combat vulnerability while keeping loyalty abilities activatable."
+        }
+      ]
+    }
+  ]
+}

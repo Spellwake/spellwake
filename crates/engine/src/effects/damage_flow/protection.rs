@@ -65,81 +65,152 @@ impl EffectWindow {
                             .or_default()
                             .push(attempt.id);
                     }
-                    for active in &self.temporary_rules {
-                        if active.consumed || !active.resolved_players.contains(&player) {
-                            continue;
-                        }
-                        let crate::program::TemporaryRuleKind::PlayerGrantKeyword {
-                            keywords, ..
-                        } = &active.rule
-                        else {
-                            continue;
-                        };
-                        for kw in keywords {
-                            let matched_effect = match kw {
-                                KeywordAbility::ProtectionFromWhite
-                                    if colors.contains(&Color::White) =>
-                                {
-                                    Some(DamageEffectId::Protection(Color::White))
-                                }
-                                KeywordAbility::ProtectionFromBlue
-                                    if colors.contains(&Color::Blue) =>
-                                {
-                                    Some(DamageEffectId::Protection(Color::Blue))
-                                }
-                                KeywordAbility::ProtectionFromBlack
-                                    if colors.contains(&Color::Black) =>
-                                {
-                                    Some(DamageEffectId::Protection(Color::Black))
-                                }
-                                KeywordAbility::ProtectionFromRed
-                                    if colors.contains(&Color::Red) =>
-                                {
-                                    Some(DamageEffectId::Protection(Color::Red))
-                                }
-                                KeywordAbility::ProtectionFromGreen
-                                    if colors.contains(&Color::Green) =>
-                                {
-                                    Some(DamageEffectId::Protection(Color::Green))
-                                }
-                                KeywordAbility::ProtectionFromMulticolored if colors.len() >= 2 => {
-                                    Some(DamageEffectId::ProtectionMulticolored)
-                                }
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Everything,
-                                ) => Some(DamageEffectId::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Everything,
-                                )),
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Colorless,
-                                ) if colors.is_empty() => Some(DamageEffectId::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Colorless,
-                                )),
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Monocolored,
-                                ) if colors.len() == 1 => Some(DamageEffectId::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Monocolored,
-                                )),
-                                KeywordAbility::ProtectionFrom(
-                                    crate::characteristics::ProtectionFromQuality::Player(seat),
-                                ) if attempt.source.controller() == *seat => {
-                                    Some(DamageEffectId::ProtectionFrom(
-                                        crate::characteristics::ProtectionFromQuality::Player(
-                                            *seat,
-                                        ),
-                                    ))
-                                }
-                                _ => None,
-                            };
-                            if let Some(effect) = matched_effect {
-                                applications
-                                    .entry(DamageApplication {
-                                        effect,
-                                        scope: DamageScope::Recipient(attempt.target),
-                                    })
-                                    .or_default()
-                                    .push(attempt.id);
+                    let (p_card_types, p_supertypes, p_mv): (
+                        BTreeSet<CardType>,
+                        BTreeSet<crate::program::Supertype>,
+                        Option<RulesInteger>,
+                    ) = match &attempt.source {
+                        DamageSource::Object { object, .. } => evaluated
+                            .get(object.id())
+                            .map(|s| {
+                                (
+                                    s.current_types.clone(),
+                                    s.current_supertypes.clone(),
+                                    Some(s.defined.mana_value.clone()),
+                                )
+                            })
+                            .or_else(|| {
+                                object.base_program(&self.programs).map(|p| {
+                                    (
+                                        p.card_types.clone(),
+                                        p.supertypes.clone(),
+                                        Some(p.mana_value()),
+                                    )
+                                })
+                            })
+                            .unwrap_or_default(),
+                        DamageSource::SpellCopy { entry, .. } => match self.payloads.get(entry) {
+                            Some(StackPayload::Instructions(p)) => p
+                                .copiable_traits
+                                .as_ref()
+                                .map(|t| {
+                                    (
+                                        t.card_types.clone(),
+                                        t.supertypes.clone(),
+                                        Some(t.mana_value.clone()),
+                                    )
+                                })
+                                .unwrap_or_default(),
+                            _ => (BTreeSet::new(), BTreeSet::new(), None),
+                        },
+                        DamageSource::Emblem { .. } => (BTreeSet::new(), BTreeSet::new(), None),
+                    };
+                    let p_is_creature = p_card_types.contains(&CardType::Creature);
+                    let player_keywords = evaluated
+                        .player_granted_keywords
+                        .get(&player)
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            self.temporary_rules
+                                .iter()
+                                .filter_map(|active| {
+                                    if active.consumed || !active.resolved_players.contains(&player)
+                                    {
+                                        return None;
+                                    }
+                                    if let crate::program::TemporaryRuleKind::PlayerGrantKeyword {
+                                        keywords,
+                                        ..
+                                    } = &active.rule
+                                    {
+                                        Some(keywords.iter())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .flatten(),
+                        );
+                    for kw in player_keywords {
+                        let matched_effect = match kw {
+                            KeywordAbility::ProtectionFromWhite
+                                if colors.contains(&Color::White) =>
+                            {
+                                Some(DamageEffectId::Protection(Color::White))
                             }
+                            KeywordAbility::ProtectionFromBlue if colors.contains(&Color::Blue) => {
+                                Some(DamageEffectId::Protection(Color::Blue))
+                            }
+                            KeywordAbility::ProtectionFromBlack
+                                if colors.contains(&Color::Black) =>
+                            {
+                                Some(DamageEffectId::Protection(Color::Black))
+                            }
+                            KeywordAbility::ProtectionFromRed if colors.contains(&Color::Red) => {
+                                Some(DamageEffectId::Protection(Color::Red))
+                            }
+                            KeywordAbility::ProtectionFromGreen
+                                if colors.contains(&Color::Green) =>
+                            {
+                                Some(DamageEffectId::Protection(Color::Green))
+                            }
+                            KeywordAbility::ProtectionFromMulticolored if colors.len() >= 2 => {
+                                Some(DamageEffectId::ProtectionMulticolored)
+                            }
+                            KeywordAbility::ProtectionFrom(quality) => {
+                                let ok = match quality {
+                                    crate::characteristics::ProtectionFromQuality::Everything => {
+                                        true
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Colorless => {
+                                        colors.is_empty()
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Monocolored => {
+                                        colors.len() == 1
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::CardType(ct) => {
+                                        p_card_types.contains(ct)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Player(seat) => {
+                                        attempt.source.controller() == *seat
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtMost(
+                                        max,
+                                    ) => p_mv
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv <= i64::from(*max).into()),
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtLeast(
+                                        min,
+                                    ) => p_mv
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv >= i64::from(*min).into()),
+                                    crate::characteristics::ProtectionFromQuality::Snow => {
+                                        p_supertypes.contains(&crate::program::Supertype::Snow)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::LegendaryCreatures => {
+                                        p_is_creature
+                                            && p_supertypes
+                                                .contains(&crate::program::Supertype::Legendary)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Opponents => {
+                                        attempt.source.controller() != player
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
+                                        p_is_creature && attempt.source.controller() != player
+                                    }
+                                };
+                                ok.then_some(DamageEffectId::ProtectionFrom(*quality))
+                            }
+                            _ => None,
+                        };
+                        if let Some(effect) = matched_effect {
+                            applications
+                                .entry(DamageApplication {
+                                    effect,
+                                    scope: DamageScope::Recipient(attempt.target),
+                                })
+                                .or_default()
+                                .push(attempt.id);
                         }
                     }
                     continue;
@@ -223,6 +294,35 @@ impl EffectWindow {
                         .or_default()
                         .push(attempt.id);
                 } else if let KeywordAbility::ProtectionFrom(quality) = keyword {
+                    let (source_supertypes, source_mv): (
+                        BTreeSet<crate::program::Supertype>,
+                        Option<RulesInteger>,
+                    ) = match &attempt.source {
+                        DamageSource::Object { object, .. } => evaluated
+                            .get(object.id())
+                            .map(|s| {
+                                (
+                                    s.current_supertypes.clone(),
+                                    Some(s.defined.mana_value.clone()),
+                                )
+                            })
+                            .or_else(|| {
+                                object
+                                    .base_program(&self.programs)
+                                    .map(|p| (p.supertypes.clone(), Some(p.mana_value())))
+                            })
+                            .unwrap_or_default(),
+                        DamageSource::SpellCopy { entry, .. } => match self.payloads.get(entry) {
+                            Some(StackPayload::Instructions(p)) => p
+                                .copiable_traits
+                                .as_ref()
+                                .map(|t| (t.supertypes.clone(), Some(t.mana_value.clone())))
+                                .unwrap_or_default(),
+                            _ => (BTreeSet::new(), None),
+                        },
+                        DamageSource::Emblem { .. } => (BTreeSet::new(), None),
+                    };
+                    let source_is_creature = source_card_types.contains(&CardType::Creature);
                     let matched = match quality {
                         crate::characteristics::ProtectionFromQuality::Colorless => {
                             colors.is_empty()
@@ -236,6 +336,34 @@ impl EffectWindow {
                         crate::characteristics::ProtectionFromQuality::Everything => true,
                         crate::characteristics::ProtectionFromQuality::Player(seat) => {
                             source_controller == Some(*seat)
+                        }
+                        crate::characteristics::ProtectionFromQuality::ManaValueAtMost(max) => {
+                            source_mv
+                                .as_ref()
+                                .is_some_and(|mv| *mv <= i64::from(*max).into())
+                        }
+                        crate::characteristics::ProtectionFromQuality::ManaValueAtLeast(min) => {
+                            source_mv
+                                .as_ref()
+                                .is_some_and(|mv| *mv >= i64::from(*min).into())
+                        }
+                        crate::characteristics::ProtectionFromQuality::Snow => {
+                            source_supertypes.contains(&crate::program::Supertype::Snow)
+                        }
+                        crate::characteristics::ProtectionFromQuality::LegendaryCreatures => {
+                            source_is_creature
+                                && source_supertypes.contains(&crate::program::Supertype::Legendary)
+                        }
+                        crate::characteristics::ProtectionFromQuality::Opponents => {
+                            source_controller.is_some_and(|ctrl| {
+                                target.controller.is_some_and(|owner| owner != ctrl)
+                            })
+                        }
+                        crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
+                            source_is_creature
+                                && source_controller.is_some_and(|ctrl| {
+                                    target.controller.is_some_and(|owner| owner != ctrl)
+                                })
                         }
                     };
                     if matched {

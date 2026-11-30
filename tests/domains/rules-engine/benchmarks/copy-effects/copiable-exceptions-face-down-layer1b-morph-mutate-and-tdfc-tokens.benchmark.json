@@ -1,0 +1,1844 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/copiable-exceptions-face-down-layer1b-morph-mutate-and-tdfc-tokens",
+  "title": "CR 707.9 copiable exceptions vs Layer 6/delayed triggers, Layer 1b face-down Cyberman copies vs Darksteel Mutation, Morph-Mutate with Ixidron, and transforming tokens vs TDFC clones and CR 712.15/712.16",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.5b",
+        "summary": "Permanents enter the battlefield untapped, unflipped, face up, and phased in unless an effect says otherwise; face-down status is not copied."
+      },
+      {
+        "rule": "111.7",
+        "summary": "A token in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "Delayed triggered abilities are created during resolution and are not characteristics of the permanent they watch."
+      },
+      {
+        "rule": "603.7c",
+        "summary": "A delayed triggered ability tracks only the specific object it was created for, not subsequent copies of that object."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies rules and effects that modify copiable values."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing continuous effects, which are not copiable."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a applies copy effects and merged-permanent characteristic changes."
+      },
+      {
+        "rule": "613.2b",
+        "summary": "Layer 1b modifies characteristics of face-down spells and permanents as defined in CR 708.2, overwriting Layer 1a abilities while face down."
+      },
+      {
+        "rule": "613.2c",
+        "summary": "After Layer 1a and Layer 1b have been applied, the object's characteristics are its copiable values."
+      },
+      {
+        "rule": "701.27a",
+        "summary": "Only permanents represented by double-faced tokens and double-faced cards can transform."
+      },
+      {
+        "rule": "701.27c",
+        "summary": "If an effect instructs a player to transform a permanent not represented by a double-faced token or card, nothing happens."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "A player may turn a face-down permanent with a Morph ability face up as a special action; face-up permanents cannot use Morph."
+      },
+      {
+        "rule": "702.140a",
+        "summary": "Mutate targets a non-Human creature with the same owner as the mutating spell (a face-down creature has no subtypes and is non-Human)."
+      },
+      {
+        "rule": "702.140c",
+        "summary": "A resolving mutating creature spell merges over or under its target creature rather than entering the battlefield."
+      },
+      {
+        "rule": "702.140d",
+        "summary": "Abilities that trigger whenever a creature mutates trigger when the spell merges, provided the resulting merged permanent has that ability."
+      },
+      {
+        "rule": "702.140e",
+        "summary": "A mutated permanent has all abilities of each component and derives all other characteristics from its topmost component."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object acquires its Layer 1 copiable values and excludes higher-layer effects (Layers 4, 6, 7) and non-copiable status."
+      },
+      {
+        "rule": "707.8a",
+        "summary": "A token created directly as a copy of a double-faced permanent is a double-faced token with both faces (entering with the same face up); copying a single-faced clone produces a single-faced token."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "Copy effects that grant an ability as part of the copy exception (e.g., Kiki-Jiki's 'except it has haste') make that ability part of the copy's copiable values."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy effects that modify characteristics such as name, types, or power/toughness as part of the copy exception (Leonardo da Vinci, Mishra's Warform) make those modifications copiable."
+      },
+      {
+        "rule": "707.9d",
+        "summary": "When a copy effect overrides a characteristic, characteristic-defining abilities for that characteristic are not copied, except when the copy exception adds card types, supertypes, or subtypes 'in addition to its other types'."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down permanents have only the characteristics defined by the effect that turned them face down, and those characteristics are copiable values."
+      },
+      {
+        "rule": "708.2a",
+        "summary": "A permanent turned face down without specified characteristics is a colorless, nameless 2/2 creature with no text, subtypes, or mana cost."
+      },
+      {
+        "rule": "712.8e",
+        "summary": "Any permanent copying the back face of a nonmodal double-faced permanent has mana value 0, even if the object representing that copy is itself a double-faced card."
+      },
+      {
+        "rule": "712.15",
+        "summary": "A double-faced card moving from another zone (such as library via manifest or exile via cloak) can enter the battlefield face down."
+      },
+      {
+        "rule": "712.15a",
+        "summary": "While face down, a double-faced permanent cannot transform; if turned face up, it turns to its front face."
+      },
+      {
+        "rule": "712.16",
+        "summary": "Double-faced permanents already on the battlefield cannot be turned face down; effects like Cyber Conversion do nothing."
+      },
+      {
+        "rule": "730.2a",
+        "summary": "A merged permanent has only the characteristics of its topmost component plus abilities specified by the merging effect (a Layer 1a copiable effect)."
+      },
+      {
+        "rule": "730.2e",
+        "summary": "A merged permanent's face-up or face-down status is determined by its topmost component."
+      },
+      {
+        "rule": "730.2f",
+        "summary": "Turning a merged permanent face down turns all its components face down, and turning it face up turns all its components face up."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 110.5b, 111.7, 603.7a/c, 613.1a/f, 613.2a-c, 701.27a/c, 702.37e, 702.140a/c/d/e, 707.2, 707.8a, 707.9a/b/d, 708.2/2a, 712.8e, 712.15/15a, 712.16, and 730.2a/e/f via Keeping It Casual (@keepingitcasualmtg) shorts m7m3kG6dB3k, bb7behv1-b8, f8oLwmT-Weo, AFdGFz501IE, SDPeCl9IcLI, and TZ9AolfDSDg.",
+    "scope_notes": "Preemptive declarative benchmark covering Layer 1 copiable boundaries: CR 707.9 copy exceptions vs Layer 6 grants and delayed triggers, Layer 1b face-down Cyberman copying vs Darksteel Mutation, Morph + Mutate under/over status and Ixidron under CR 730.2e/f, transforming tokens vs TDFC/single-faced clones under Displacement Wave X=0 (correcting SDPeCl9IcLI's trigger slip and CR 712.8e wording, updating Transform to CR 701.27, with ravager starting on the battlefield transformed with its back face Ravager of the Fells up), and DFC face-down entry under CR 712.15 vs battlefield prohibition under CR 712.16."
+  },
+  "required_capabilities": [
+    "copy.cr-707-9-exceptions-copiable-vs-layer6-and-delayed-sacrifice",
+    "copy.layer1b-face-down-cyberman-copiable-vs-darksteel-mutation-613-2b",
+    "dfc.transforming-tokens-vs-tdfc-clones-mv0-and-face-down-entry-712-15",
+    "mutate.morph-under-over-layer1b-and-ixidron-unmorph-730-2f"
+  ],
+  "cards": {
+    "leonardo": {
+      "name": "Leonardo da Vinci",
+      "oracle_id": "92a287a0-b3cc-4040-a530-fb71510cfc67",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Human Artificer",
+      "oracle_text": "{3}{U}{U}: Until end of turn, Thopters you control have base power and toughness X/X, where X is the number of cards in your hand.\n{2}{U}, {T}: Draw a card, then discard a card. If the discarded card was an artifact card, exile it from your graveyard. If you do, create a token that's a copy of it, except it's a 0/2 Thopter artifact creature with flying in addition to its other types.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sculpting_steel": {
+      "name": "Sculpting Steel",
+      "oracle_id": "6c85271c-c711-49b0-a72e-9e576c33714d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may have this artifact enter as a copy of any artifact on the battlefield."
+    },
+    "mishra": {
+      "name": "Mishra, Eminent One",
+      "oracle_id": "d3438037-3efd-4ce0-88ec-6d48ab521992",
+      "mana_cost": "{2}{U}{B}{R}",
+      "type_line": "Legendary Creature — Human Artificer",
+      "oracle_text": "At the beginning of combat on your turn, create a token that's a copy of target noncreature artifact you control, except its name is Mishra's Warform and it's a 4/4 Construct artifact creature in addition to its other types. It gains haste until end of turn. Sacrifice it at the beginning of the next end step.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "ichor_wellspring": {
+      "name": "Ichor Wellspring",
+      "oracle_id": "5b5ef43b-13fd-4461-8d2d-18be65e9a790",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters or is put into a graveyard from the battlefield, draw a card."
+    },
+    "kiki_jiki": {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "oracle_id": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Shaman",
+      "oracle_text": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sure_strike": {
+      "name": "Sure Strike",
+      "oracle_id": "fb694e7e-f66e-4958-b6ed-aa74bc9ac43e",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains first strike until end of turn. (It deals combat damage before creatures without first strike.)"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "darksteel_mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "cyber_conversion": {
+      "name": "Cyber Conversion",
+      "oracle_id": "33761c1a-9848-45bf-b934-123cebab566b",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Turn target creature face down. It's a 2/2 Cyberman artifact creature."
+    },
+    "dreamtail_heron": {
+      "name": "Dreamtail Heron",
+      "oracle_id": "1cadb1e1-19b6-4ce5-8eb5-7851cec7dfa3",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Elemental Bird",
+      "oracle_text": "Mutate {3}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlying\nWhenever this creature mutates, draw a card.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "canyon_lurkers": {
+      "name": "Canyon Lurkers",
+      "oracle_id": "a744c5d7-c903-446a-bb30-30788058d9db",
+      "mana_cost": "{4}{R}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Morph {3}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "2"
+    },
+    "ixidron": {
+      "name": "Ixidron",
+      "oracle_id": "a86587ea-14ec-45db-8bac-10b6b9eaeb25",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "huntmaster": {
+      "name": "Huntmaster of the Fells // Ravager of the Fells",
+      "oracle_id": "582328cd-660d-47a4-bb23-e91e80b9a907",
+      "mana_cost": "{2}{R}{G} // ",
+      "type_line": "Creature — Human Werewolf // Creature — Werewolf",
+      "oracle_text": "Huntmaster of the Fells ({2}{R}{G}, Creature — Human Werewolf): Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.\n//\nRavager of the Fells (, Creature — Werewolf): Trample\nWhenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "supplant_form": {
+      "name": "Supplant Form",
+      "oracle_id": "7e49f689-996a-477e-a327-32b69fbc0d85",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand. You create a token that's a copy of that creature."
+    },
+    "mirrorhall_mimic": {
+      "name": "Mirrorhall Mimic // Ghastly Mimicry",
+      "oracle_id": "5768fe50-a134-492c-a725-5ed02610c39f",
+      "mana_cost": "{3}{U} // ",
+      "type_line": "Creature — Spirit // Enchantment — Aura",
+      "oracle_text": "Mirrorhall Mimic ({3}{U}, Creature — Spirit): You may have this creature enter as a copy of any creature on the battlefield, except it's a Spirit in addition to its other types.\nDisturb {3}{U}{U} (You may cast this card from your graveyard transformed for its disturb cost.)\n//\nGhastly Mimicry (, Enchantment — Aura): Enchant creature\nAt the beginning of your upkeep, create a token that's a copy of enchanted creature, except it's a Spirit in addition to its other types.\nIf Ghastly Mimicry would be put into a graveyard from anywhere, exile it instead.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "mirror_image": {
+      "name": "Mirror Image",
+      "oracle_id": "7275fb8c-571a-4c4c-889a-829419332e51",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of a creature you control.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "quasiduplicate": {
+      "name": "Quasiduplicate",
+      "oracle_id": "76b709ae-5765-4b7a-99c9-89eade7c8cb8",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nJump-start (You may cast this card from your graveyard by discarding a card in addition to paying its other costs. Then exile this card.)"
+    },
+    "displacement_wave": {
+      "name": "Displacement Wave",
+      "oracle_id": "2b3fc609-7b19-441a-ab7e-58ccd70d955b",
+      "mana_cost": "{X}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return all nonland permanents with mana value X or less to their owners' hands."
+    },
+    "tovolar": {
+      "name": "Tovolar, Dire Overlord // Tovolar, the Midnight Scourge",
+      "oracle_id": "45d49831-548a-4a0e-9a18-9f7397913895",
+      "mana_cost": "{1}{R}{G} // ",
+      "type_line": "Legendary Creature — Human Werewolf // Legendary Creature — Werewolf",
+      "oracle_text": "Tovolar, Dire Overlord ({1}{R}{G}, Legendary Creature — Human Werewolf): Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\nAt the beginning of your upkeep, if you control three or more Wolves and/or Werewolves, it becomes night. Then transform any number of Human Werewolves you control.\nDaybound\n//\nTovolar, the Midnight Scourge (, Legendary Creature — Werewolf): Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card.\n{X}{R}{G}: Target Wolf or Werewolf you control gets +X/+0 and gains trample until end of turn.\nNightbound",
+      "power": "3",
+      "toughness": "3"
+    },
+    "reality_shift": {
+      "name": "Reality Shift",
+      "oracle_id": "70dc830e-d05b-4fc7-88dd-879e140b3fbf",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller manifests the top card of their library. (That player puts the top card of their library onto the battlefield face down as a 2/2 creature. If it's a creature card, it can be turned face up any time for its mana cost.)"
+    },
+    "become_anon": {
+      "name": "Become Anonymous",
+      "oracle_id": "bac0fcee-9c1a-46b7-86c8-ffbfcc1e96de",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards. They enter tapped. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "copiable-exceptions-leonardo-mishra-and-kiki-jiki-vs-layer6-and-delayed-triggers",
+      "name": "CR 707.9 exceptions on Leonardo da Vinci, Mishra's Warform, and Kiki-Jiki copy to clones, while Mishra haste, Sure Strike, and delayed sacrifices do not",
+      "summary": "Tests the exact boundary of CR 707.9 copiable exceptions versus separate Layer 6/7 effects and CR 603.7 delayed triggers. Sculpting Steel copying Leonardo da Vinci's Thopter Sol Ring token inherits 0/2 Thopter artifact creature with flying (CR 707.9a, 707.9b, 707.9d). Clone copying a Sure-Strike-buffed Kiki-Jiki Grizzly Bears token inherits Kiki-Jiki's 'except it has haste' (CR 707.9a) so it attacks immediately, ignores Sure Strike's Layer 6/7c +3/+0 and first strike (so they attack for 5 + 2 = 7, not 10), and is not sacrificed at end step (CR 603.7c). A second Clone copying Mishra's Warform inherits the name 'Mishra's Warform' and 4/4 Construct artifact creature types (CR 707.9b), does NOT copy Mishra's separate-sentence 'It gains haste until end of turn' (CR 613.1f), and is NOT sacrificed at end step.",
+      "rules": [
+        "603.7a",
+        "603.7c",
+        "613.1a",
+        "613.1f",
+        "707.2",
+        "707.9a",
+        "707.9b",
+        "707.9d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "R": 1,
+              "C": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leonardo",
+            "card": "leonardo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mishra",
+            "card": "mishra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ichor",
+            "card": "ichor_wellspring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kiki_jiki",
+            "card": "kiki_jiki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sculpting_steel",
+            "card": "sculpting_steel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sure_strike",
+            "card": "sure_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_kiki",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_mishra",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "leonardo",
+            "ability": "draw-discard-exile-artifact-thopter",
+            "description": "Player A activates Leonardo da Vinci, discarding and exiling Sol Ring to create a 0/2 Thopter artifact creature token copy of Sol Ring with flying."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring Thopter token enters the battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sculpting_steel",
+            "description": "Player A casts Sculpting Steel choosing to enter as a copy of the Sol Ring Thopter token."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sculpting Steel enters as a 0/2 Sol Ring Thopter Artifact Creature with flying and Sol Ring's mana ability (CR 707.9a/b/d)."
+          },
+          "checkpoint": {
+            "id": "sculpting-steel-inherits-leonardo-thopter-exceptions",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "sculpting_steel",
+                "name": "Sol Ring"
+              },
+              {
+                "kind": "object-types",
+                "object": "sculpting_steel",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "sculpting_steel",
+                "subtypes": [
+                  "Thopter"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "sculpting_steel",
+                "power": 0,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sculpting_steel",
+                "abilities": [
+                  "flying",
+                  "tap-add-cc"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki_jiki",
+            "target": "bears",
+            "ability": "create-hasty-token-copy",
+            "description": "Player A activates Kiki-Jiki targeting Grizzly Bears, creating kiki_bear_token ('except it has haste') with a delayed end-step sacrifice trigger."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "kiki_bear_token enters as a 2/2 Grizzly Bears with haste."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sure_strike",
+            "target": "kiki_bear_token",
+            "description": "Player A casts Sure Strike on kiki_bear_token (+3/+0 and first strike until end of turn, making it 5/2)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "kiki_bear_token is now 5/2 with haste and first strike."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_kiki",
+            "description": "Player A casts Clone choosing to enter as a copy of kiki_bear_token."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "clone_kiki enters as a 2/2 Grizzly Bears WITH haste (CR 707.9a) and WITHOUT Sure Strike's +3/+0 or first strike (CR 707.2)."
+          },
+          "checkpoint": {
+            "id": "clone-of-kiki-token-keeps-haste-ignores-sure-strike",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "clone_kiki",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone_kiki",
+                "abilities": [
+                  "haste"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "clone_kiki",
+                "abilities": [
+                  "first-strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_BEGIN",
+            "description": "Advance to beginning of combat; Mishra, Eminent One triggers targeting Ichor Wellspring."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "ichor",
+            "description": "Mishra creates warform_token (4/4 Mishra's Warform Construct artifact creature with Ichor Wellspring's draw triggers, separate Layer 6 haste, and a delayed end-step sacrifice trigger)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "kiki_bear_token",
+              "clone_kiki"
+            ],
+            "description": "Player A attacks Player B with both kiki_bear_token (5/2) and clone_kiki (2/2, legally attacking immediately via copied haste)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "kiki_bear_token",
+              "clone_kiki"
+            ],
+            "target": "B",
+            "description": "Both attackers go unblocked and deal 5 + 2 = 7 total combat damage to Player B (20 -> 13, not 10)."
+          },
+          "checkpoint": {
+            "id": "combat-damage-proves-haste-copied-and-sure-strike-not-copied",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to postcombat main phase."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_mishra",
+            "description": "Player A casts a second Clone entering as a copy of Mishra's Warform."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "clone_mishra enters named Mishra's Warform as a 4/4 Construct artifact creature (CR 707.9b) WITHOUT haste (Mishra's separate sentence is Layer 6, CR 613.1f)."
+          },
+          "checkpoint": {
+            "id": "clone-of-warform-keeps-name-stats-types-lacks-haste",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "clone_mishra",
+                "name": "Mishra's Warform"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone_mishra",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone_mishra",
+                "subtypes": [
+                  "Construct"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_mishra",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "clone_mishra",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to end step; Kiki-Jiki and Mishra delayed sacrifice triggers resolve."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Only the original kiki_bear_token and warform_token are sacrificed; clone_kiki and clone_mishra both remain on the battlefield permanently (CR 603.7a, 603.7c)."
+          },
+          "checkpoint": {
+            "id": "delayed-sacrifice-triggers-skip-clones",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Mishra's Warform",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone_kiki",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone_mishra",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copy-exceptions-are-layer1-separate-sentences-and-delayed-triggers-are-not",
+          "rules": [
+            "603.7a",
+            "603.7c",
+            "613.1f",
+            "707.2",
+            "707.9a",
+            "707.9b"
+          ],
+          "description": "Modifications defined inside a copy effect (CR 707.9) copy to subsequent Clones, whereas separate-sentence Layer 6/7 effects and CR 603.7 delayed sacrifice triggers never copy."
+        }
+      ]
+    },
+    {
+      "id": "kiki-jiki-copies-layer1b-face-down-cyberman-but-not-darksteel-mutation",
+      "name": "Kiki-Jiki ignores Darksteel Mutation (Layers 4/6/7b) but copies Layer 1b face-down Cyberman characteristics as a face-up nameless 2/2 Artifact Creature",
+      "summary": "Under CR 613.2 and 707.2, copy effects capture Layer 1 copiable values (Layer 1a followed by Layer 1b). Darksteel Mutation modifies Grizzly Bears in Layers 4, 6, and 7b (0/1 indestructible Insect artifact creature), so Kiki-Jiki copying it creates an unmodified 2/2 green Grizzly Bears token with haste. By contrast, Cyber Conversion turns a creature face down as a 2/2 Cyberman artifact creature in Layer 1b (CR 613.2b, 613.2c, 708.2), so Kiki-Jiki copying that face-down permanent creates a FACE-UP (CR 110.5b), colorless, nameless 2/2 Artifact Creature - Cyberman token with haste and no hidden Grizzly Bears characteristics.",
+      "rules": [
+        "110.5b",
+        "613.1a",
+        "613.2a",
+        "613.2b",
+        "613.2c",
+        "707.2",
+        "707.9a",
+        "708.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kiki_jiki",
+            "card": "kiki_jiki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_mutated",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mutation",
+            "card": "darksteel_mutation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear_mutated"
+          },
+          {
+            "alias": "bear_cyber",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cyber_conversion",
+            "card": "cyber_conversion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki_jiki",
+            "target": "bear_mutated",
+            "ability": "create-hasty-token-copy",
+            "description": "Player A activates Kiki-Jiki targeting Grizzly Bears enchanted by Darksteel Mutation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kiki-Jiki ignores Darksteel Mutation's Layers 4/6/7b effects and creates a 2/2 green Grizzly Bears token with haste (not a 0/1 indestructible Insect artifact)."
+          },
+          "checkpoint": {
+            "id": "kiki-ignores-darksteel-mutation",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-types",
+                "object": "mutated_copy_token",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "mutated_copy_token",
+                "subtypes": [
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "mutated_copy_token",
+                "abilities": [
+                  "haste"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "mutated_copy_token",
+                "abilities": [
+                  "indestructible"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next precombat main phase (Kiki-Jiki untaps; previous token was sacrificed at end step)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cyber_conversion",
+            "target": "bear_cyber",
+            "description": "Player A casts Cyber Conversion turning bear_cyber face down as a 2/2 Cyberman artifact creature (Layer 1b)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "bear_cyber is now a face-down 2/2 colorless nameless Cyberman artifact creature."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki_jiki",
+            "target": "bear_cyber",
+            "ability": "create-hasty-token-copy",
+            "description": "Player A activates Kiki-Jiki targeting the face-down Cyberman."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Because face-down characteristics apply in Layer 1b (CR 613.2b, 613.2c, 708.2) while face-down status does not copy (CR 110.5b), Kiki-Jiki creates a FACE-UP, colorless, nameless 2/2 Cyberman artifact creature token with haste."
+          },
+          "checkpoint": {
+            "id": "kiki-copies-layer1b-cyberman-as-face-up-token",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "cyber_copy_token",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "cyber_copy_token",
+                "name": ""
+              },
+              {
+                "kind": "object-colors",
+                "object": "cyber_copy_token",
+                "colors": []
+              },
+              {
+                "kind": "object-types",
+                "object": "cyber_copy_token",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "cyber_copy_token",
+                "subtypes": [
+                  "Cyberman"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "cyber_copy_token",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "cyber_copy_token",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1b-face-down-characteristics-are-copiable-layer4-6-7-are-not",
+          "rules": [
+            "110.5b",
+            "613.2b",
+            "613.2c",
+            "707.2",
+            "708.2"
+          ],
+          "description": "Copying a face-down permanent captures its Layer 1b characteristics on a face-up copy, whereas Layers 4, 6, and 7 effects like Darksteel Mutation are never copied."
+        }
+      ]
+    },
+    {
+      "id": "mutating-under-and-over-face-down-morph-canyon-lurkers-and-ixidron",
+      "name": "Mutating Dreamtail Heron under face-down Canyon Lurkers suppresses mutate triggers in Layer 1b, while mutating over enables unmorphing the whole pile after Ixidron",
+      "summary": "A face-down Morph Canyon Lurkers has no creature subtypes (CR 708.2a), making it a legal non-Human Mutate target owned by Player A (CR 702.140a) despite being a Human Rogue face up. In Branch A, mutating Dreamtail Heron UNDER face-down Canyon Lurkers keeps the merged permanent face down (CR 730.2e); Layer 1b overwrites Layer 1a merged abilities (CR 613.2a, 613.2b), suppressing Dreamtail Heron's 'Whenever this creature mutates' trigger (CR 702.140d) until Morph {3}{R} turns it face up as a 5/2 Human Rogue with Flying (CR 730.2f). In Branch B, mutating Dreamtail Heron ON TOP produces a face-up 3/4 Dreamtail Heron (triggering the draw, and rejecting Morph while face up under CR 702.37e); after Ixidron turns the entire merged permanent face down (CR 730.2f), revealing Canyon Lurkers's Morph {3}{R} legally turns the entire merged permanent back face up as a 3/4 Dreamtail Heron with Flying and Morph.",
+      "rules": [
+        "613.2a",
+        "613.2b",
+        "702.37e",
+        "702.140a",
+        "702.140c",
+        "702.140d",
+        "702.140e",
+        "708.2a",
+        "730.2a",
+        "730.2e",
+        "730.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "R": 2,
+              "C": 15
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lurkers_under",
+            "card": "canyon_lurkers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "lurkers_over",
+            "card": "canyon_lurkers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "heron_under",
+            "card": "dreamtail_heron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "heron_over",
+            "card": "dreamtail_heron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ixidron",
+            "card": "ixidron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "heron_under",
+            "target": "lurkers_under",
+            "description": "Branch A: Player A casts Dreamtail Heron for Mutate ({3}{U}) targeting face-down non-Human lurkers_under, placing Dreamtail Heron UNDERNEATH."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Merged permanent remains face down (CR 730.2e) as a colorless 2/2 with no abilities (Layer 1b overwrites Layer 1a); Dreamtail Heron's mutate-draw trigger does NOT fire (0 cards drawn)."
+          },
+          "checkpoint": {
+            "id": "mutate-under-face-down-suppresses-abilities-and-mutate-trigger",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_under",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_under",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "lurkers_under",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "lurkers_under"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "lurkers_under",
+            "ability": "morph-turn-face-up",
+            "description": "Player A pays Morph {3}{R} turning lurkers_under face up as a 5/2 Canyon Lurkers with Flying and Dreamtail Heron's mutate ability (CR 730.2f, 702.140e)."
+          },
+          "checkpoint": {
+            "id": "unmorphing-under-pile-reveals-5-2-canyon-lurkers-with-flying",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_under",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "lurkers_under",
+                "name": "Canyon Lurkers"
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_under",
+                "power": 5,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lurkers_under",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "heron_over",
+            "target": "lurkers_over",
+            "description": "Branch B: Player A casts Dreamtail Heron for Mutate ({3}{U}) targeting face-down lurkers_over, placing Dreamtail Heron ON TOP."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Merged permanent is face up (CR 730.2e) as a 3/4 Dreamtail Heron with Flying, mutate-draw, and Morph {3}{R}; mutate trigger fires and draws 1 card."
+          },
+          "checkpoint": {
+            "id": "mutate-over-face-down-is-face-up-and-triggers-draw",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_over",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "lurkers_over",
+                "name": "Dreamtail Heron"
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_over",
+                "power": 3,
+                "toughness": 4
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "lurkers_over",
+            "ability": "morph-turn-face-up",
+            "description": "Player A attempts to use Morph {3}{R} while lurkers_over is face up; rejected under CR 702.37e."
+          },
+          "checkpoint": {
+            "id": "morph-rejected-while-merged-permanent-face-up",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "permanent-is-face-up-702-37e"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ixidron",
+            "description": "Player A casts Ixidron; as it enters, it turns all other nontoken creatures (including both merged permanents) face down under CR 730.2f."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both merged permanents are turned face down as 2/2 creatures; Ixidron is 2/2."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "lurkers_over",
+            "ability": "morph-turn-face-up",
+            "description": "Player A reveals Canyon Lurkers's Morph {3}{R} cost under the face-down merged permanent and pays {3}{R}; under CR 702.37e and 730.2f, turning the merged permanent face up turns all components face up, restoring a 3/4 Dreamtail Heron with Flying and Morph."
+          },
+          "checkpoint": {
+            "id": "ixidron-face-down-merged-pile-unmorphs-via-underneath-canyon-lurkers",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_over",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "lurkers_over",
+                "name": "Dreamtail Heron"
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_over",
+                "power": 3,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lurkers_over",
+                "abilities": [
+                  "flying",
+                  "morph"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "merged-face-status-follows-top-component-and-layer1b-masks-layer1a",
+          "rules": [
+            "613.2a",
+            "613.2b",
+            "702.37e",
+            "702.140a",
+            "730.2e",
+            "730.2f"
+          ],
+          "description": "Mutating under a face-down creature keeps it face down with Layer 1b masking merged abilities and triggers, while mutating over makes it face up until Ixidron turns all components face down and allows unmorphing via an underlying Morph card."
+        }
+      ]
+    },
+    {
+      "id": "transforming-tokens-tdfc-clones-displacement-wave-and-dfc-face-down-entry",
+      "name": "Transforming tokens vs TDFC/single-faced clones under Displacement Wave X=0, plus DFC face-down entry (CR 712.15) vs Cyber Conversion (CR 712.16)",
+      "summary": "Part A compares four copies of transformed Ravager of the Fells (back face of Huntmaster of the Fells, front MV 4): a transforming double-faced token from Supplant Form (CR 707.8a), a TDFC Clone (Mirrorhall Mimic), a single-faced Clone (Mirror Image), and a single-faced token copying Mirror Image (Quasiduplicate). On upkeep after 2+ spells, only the Supplant Form token transforms into Huntmaster of the Fells (MV 4, creating a 2/2 Wolf and gaining 2 life); Mirrorhall Mimic physically turns over while its Layer 1 copy effect keeps it Ravager of the Fells; Mirror Image and Quasiduplicate token cannot transform (CR 701.27c). Under CR 712.8e, Displacement Wave with X=0 bounces Mirrorhall Mimic (MV 0 even though it is a DFC), Mirror Image (MV 0), and the Quasiduplicate token (MV 0, ceasing to exist under CR 111.7), leaving only the Supplant Form token (MV 4). Part B contrasts CR 712.16 (Cyber Conversion fails on battlefield Tovolar, Dire Overlord) against CR 712.15 (Reality Shift manifesting Tovolar face down from library and Become Anonymous cloaking Tovolar face down from exile).",
+      "rules": [
+        "111.7",
+        "701.27a",
+        "701.27c",
+        "707.2",
+        "707.8a",
+        "712.8e",
+        "712.15",
+        "712.15a",
+        "712.16"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 12,
+              "C": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 6,
+              "C": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "ravager",
+            "card": "huntmaster",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tovolar_bf",
+            "card": "tovolar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_exile",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tovolar_lib",
+            "card": "tovolar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "supplant_form",
+            "card": "supplant_form",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mirrorhall_mimic",
+            "card": "mirrorhall_mimic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mirror_image",
+            "card": "mirror_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "quasiduplicate",
+            "card": "quasiduplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cyber_conversion",
+            "card": "cyber_conversion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reality_shift",
+            "card": "reality_shift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "displacement_wave",
+            "card": "displacement_wave",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "become_anon",
+            "card": "become_anon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "supplant_form",
+            "target": "ravager",
+            "description": "End of Player B's turn: Player A casts Supplant Form targeting ravager (Huntmaster of the Fells starting on the battlefield transformed with its back face Ravager of the Fells up)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ravager returns to Player B's hand; Player A creates supplant_token as a transforming double-faced token (CR 707.8a) with Ravager of the Fells (back face) up and Huntmaster of the Fells as its front face."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's precombat main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mirrorhall_mimic",
+            "description": "Player A casts Mirrorhall Mimic (TDFC) entering as a copy of supplant_token (Ravager of the Fells, plus Spirit)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirrorhall Mimic enters copying Ravager of the Fells."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mirror_image",
+            "description": "Player A casts Mirror Image (single-faced) entering as a copy of Mirrorhall Mimic (Ravager of the Fells)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirror Image enters copying Ravager of the Fells."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "quasiduplicate",
+            "target": "mirror_image",
+            "description": "Player A casts Quasiduplicate targeting single-faced Mirror Image, creating single-faced quasi_token (CR 707.8a)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "quasi_token enters as a single-faced Ravager of the Fells token (3 spells cast by Player A this turn)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player B's upkeep; because Player A cast 3 (>= 2) spells last turn, all four Ravager of the Fells permanents trigger to transform."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "supplant_token transforms into Huntmaster of the Fells (MV 4, 2/2), creating a 2/2 Wolf token and gaining Player A 2 life (20 -> 22); Mirrorhall Mimic physically transforms while its Layer 1 copy effect keeps it Ravager of the Fells; Mirror Image and quasi_token cannot transform (CR 701.27c)."
+          },
+          "checkpoint": {
+            "id": "only-supplant-token-transforms-into-huntmaster",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "supplant_token",
+                "name": "Huntmaster of the Fells"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirrorhall_mimic",
+                "name": "Ravager of the Fells"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirror_image",
+                "name": "Ravager of the Fells"
+              },
+              {
+                "kind": "object-name",
+                "object": "quasi_token",
+                "name": "Ravager of the Fells"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Wolf",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's precombat main phase."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "displacement_wave",
+            "description": "Player B casts Displacement Wave with X=0."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 712.8e, Mirrorhall Mimic (despite being a DFC), Mirror Image, and quasi_token all copy a back face and have MV 0 so they bounce (quasi_token and Wolf token cease to exist under CR 111.7), while supplant_token (Huntmaster of the Fells, MV 4) survives."
+          },
+          "checkpoint": {
+            "id": "displacement-wave-x0-bounces-all-back-face-clones-keeps-supplant-token",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "supplant_token",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mirrorhall_mimic",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mirror_image",
+                "zone": "HAND"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ravager of the Fells",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cyber_conversion",
+            "target": "tovolar_bf",
+            "description": "Part B: Player A casts Cyber Conversion targeting Tovolar, Dire Overlord on the battlefield."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 712.16, a double-faced permanent on the battlefield cannot be turned face down; nothing happens and Tovolar remains face up as a 3/3 Human Werewolf."
+          },
+          "checkpoint": {
+            "id": "cyber-conversion-cannot-turn-battlefield-tovolar-face-down",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "tovolar_bf",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "tovolar_bf",
+                "name": "Tovolar, Dire Overlord"
+              },
+              {
+                "kind": "object-stats",
+                "object": "tovolar_bf",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reality_shift",
+            "target": "bear_exile",
+            "description": "Player A casts Reality Shift exiling bear_exile so Player B manifests tovolar_lib from top of library."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 712.15, tovolar_lib legally enters the battlefield face down from the library as a 2/2 colorless nameless creature (and cannot transform while face down under CR 712.15a)."
+          },
+          "checkpoint": {
+            "id": "reality-shift-manifests-tovolar-face-down-from-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tovolar_lib",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "tovolar_lib",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "tovolar_lib",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "become_anon",
+            "target": "tovolar_bf",
+            "description": "Player B casts Become Anonymous exiling battlefield tovolar_bf and the top two cards of library, then cloaking them onto the battlefield face down."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 712.15, tovolar_bf enters the battlefield face down from exile as a tapped 2/2 cloaked creature with ward {2}."
+          },
+          "checkpoint": {
+            "id": "become-anonymous-cloaks-tovolar-face-down-from-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tovolar_bf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "tovolar_bf",
+                "face_down": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "tovolar_bf",
+                "tapped": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "tovolar_bf",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tdfc-tokens-transform-back-face-clones-have-mv0-and-dfc-face-down-entry-only",
+          "rules": [
+            "701.27a",
+            "701.27c",
+            "707.8a",
+            "712.8e",
+            "712.15",
+            "712.16"
+          ],
+          "description": "Only transforming double-faced tokens (CR 707.8a) transform cleanly into the front face, all clones copying a back face have MV 0 (CR 712.8e), and DFCs can enter face down from library or exile (CR 712.15) but cannot be turned face down on the battlefield (CR 712.16)."
+        }
+      ]
+    }
+  ]
+}

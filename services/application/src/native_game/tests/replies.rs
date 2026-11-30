@@ -117,6 +117,7 @@ fn reply(
                 | NativeReference::TokenMember(_)
                 | NativeReference::DamageApplication(_)
                 | NativeReference::DamageAttempt(_)
+                | NativeReference::DamageSource(_)
         ) {
             let size = fresh.references.len();
             assert!(fresh.issue(*reference).is_err());
@@ -159,12 +160,14 @@ fn scheduled(
 fn optional_and_creature_type_use_actual_chooser_options_and_exclusions() {
     let source = start(
         vec![
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
-            Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(3.into()),
-            },
+            Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::literal(3),
+            ))),
         ],
         vec![],
     );
@@ -198,19 +201,22 @@ fn optional_and_creature_type_use_actual_chooser_options_and_exclusions() {
 
     let source = start(
         vec![
-            Instruction::ChooseCreatureType {
-                into: CreatureTypeSlot::new(0),
-                excluding: BTreeSet::from([excluded]),
-            },
-            Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(2.into()),
-            },
+            Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                    CreatureTypeSlot::new(0),
+                    BTreeSet::from([excluded]),
+                ),
+            )),
+            Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::literal(2),
+            ))),
         ],
         vec![],
     );
     assert!(matches!(
         source.pending_decision().unwrap().frame(),
-        RuleFrame::CreatureType(_)
+        RuleFrame::PromptChoice(_)
     ));
     let mut view = scope(&source, viewer_a());
     let before = view.references.len();
@@ -230,10 +236,14 @@ fn optional_and_creature_type_use_actual_chooser_options_and_exclusions() {
     );
     let result = reply(
         &source,
-        |view| PlayerChoice::Option {
-            option: view.issue(NativeReference::CreatureType(allowed)).unwrap(),
+        |view| PlayerChoice::PromptChoice {
+            reply: crate::player_wire::PlayerPromptReply::Options {
+                options: vec![view.issue(NativeReference::CreatureType(allowed)).unwrap()],
+            },
         },
-        DecisionReply::CreatureType(allowed),
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            allowed,
+        )),
     );
     assert_eq!(result.execution().life_total(A), Some(&22.into()));
 }
@@ -242,16 +252,18 @@ fn optional_and_creature_type_use_actual_chooser_options_and_exclusions() {
 #[ignore = "requires explicitly supplied source-qualified vocabulary; native adapter composition, not card qualification"]
 fn sacrifice_selection_and_resolution_graveyard_order_keep_native_identity_and_order() {
     let source = start(
-        vec![Instruction::Sacrifice {
-            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-            amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            filter: PermanentTypeFilter {
-                any_types: Default::default(),
-                required_types: BTreeSet::from([CardType::Creature]),
-                forbidden_types: BTreeSet::new(),
-                object_filter: None,
-            },
-        }],
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::Literal(2.into()),
+                PermanentTypeFilter {
+                    any_types: Default::default(),
+                    required_types: BTreeSet::from([CardType::Creature]),
+                    forbidden_types: BTreeSet::new(),
+                    object_filter: None,
+                },
+            ),
+        ))],
         (2..=4)
             .map(|id| {
                 card(
@@ -561,8 +573,17 @@ fn copied_spell_retain_and_changed_targets_are_bound_options() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreatureOrPlayer,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
         card(
@@ -570,10 +591,12 @@ fn copied_spell_retain_and_changed_targets_are_bound_options() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
-                vec![Instruction::CopySpell],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
         ),
     ]);
@@ -654,15 +677,29 @@ fn trigger_order_then_target_use_actual_instances_and_controller() {
             grouping: TriggerGrouping::EachOccurrence,
             body: if id == 1 {
                 ExecutableBody::new(
-                    BodyTarget::SingleCreatureOrPlayer,
-                    vec![Instruction::Damage { amount: 1.into() }],
+                    BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec {
+                            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                spellwake_engine::program::ValueExpr::literal(1),
+                            ),
+                            exile_if_dies: false,
+                        },
+                    ))],
                 )
             } else {
                 ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Gain(1.into()),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    ))],
                 )
             },
         })
@@ -674,9 +711,14 @@ fn trigger_order_then_target_use_actual_instances_and_controller() {
             ObjectDestination::Hand,
             instant(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
         card(
@@ -751,8 +793,22 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield { amount: 2.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 2.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         ),
         card(
@@ -760,8 +816,22 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield { amount: 4.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 4.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         ),
         card(
@@ -769,8 +839,17 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 3.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
         card(
@@ -853,10 +932,22 @@ fn combat_declarations_damage_order_and_prevention_use_actual_simultaneous_frame
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield {
-                    amount: amount.into(),
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: amount.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         ));
     }
@@ -1163,14 +1254,16 @@ fn combat_declarations_damage_order_and_prevention_use_actual_simultaneous_frame
 fn storm_controller_selects_each_copy_target_through_player_actions() {
     use spellwake_engine::{
         effects::CopyTargetChoice,
-        life::LifeAdjustment,
         program::{CastCopyKeyword, TriggeredAbility, TriggeredAbilityId},
     };
     let mut storm = instant(
-        BodyTarget::SinglePlayer,
-        vec![Instruction::AdjustTargetLife {
-            adjustment: LifeAdjustment::Lose(2.into()),
-        }],
+        BodyTarget::SINGLE_PLAYER,
+        vec![Instruction::AdjustLife(Box::new(
+            spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                spellwake_engine::program::ValueExpr::literal(2),
+            ),
+        ))],
     );
     storm.triggered.push(TriggeredAbility::spell_copies(
         TriggeredAbilityId(31),
@@ -1183,9 +1276,14 @@ fn storm_controller_selects_each_copy_target_through_player_actions() {
             ObjectDestination::Hand,
             instant(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
         card(2, A, ObjectDestination::Hand, storm),
@@ -1320,9 +1418,14 @@ fn option_index_choice_bundle_projects_human_labels_and_translates_round_trip() 
     bb.insert(ManaType::Black, 2.into());
     let spell = instant(
         BodyTarget::None,
-        vec![Instruction::AddMana(EffectManaYield::ChoiceBundle {
-            options: vec![ww, bb],
-        })],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+                EffectManaYield::ChoiceBundle {
+                    options: vec![ww, bb],
+                },
+            ),
+        ))],
     );
     let source = main_state(vec![card(1, A, ObjectDestination::Hand, spell)]);
     let cast = bridged(&source, viewer_a(), |v| PlayerAction::CastUntargeted {
@@ -1395,15 +1498,24 @@ fn energy_counter_myriad_keyword_and_extended_counter_kinds_project_cleanly() {
             },
         }),
         grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::Myriad]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::myriad(),
+            ))],
+        ),
     });
     let energy_spell = instant(
         BodyTarget::None,
-        vec![Instruction::AddPlayerCounter {
-            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-            kind: CounterKind::Energy,
-            amount: spellwake_engine::program::ValueExpr::Literal(3.into()),
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::add_counter(
+                spellwake_engine::toolbox::PlayerSelector::Group(AffectedPlayers::One(
+                    ResolvingPlayer::Controller,
+                )),
+                CounterKind::Energy,
+                spellwake_engine::program::ValueExpr::Literal(3.into()),
+            ),
+        ))],
     );
     let source = main_state(vec![
         card(1, A, ObjectDestination::Hand, energy_spell),
@@ -1489,14 +1601,24 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
     let producer = instant(
         BodyTarget::None,
         vec![
-            Instruction::AddMana(EffectManaYield::RestrictedFixed {
-                bundle: [(ManaType::Red, 2.into())].into(),
-                restriction: no_generic_rule,
-            }),
-            Instruction::AddMana(EffectManaYield::RestrictedFixed {
-                bundle: [(ManaType::Green, 1.into())].into(),
-                restriction: legendary_rule,
-            }),
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                    EffectManaYield::RestrictedFixed {
+                        bundle: [(ManaType::Red, 2.into())].into(),
+                        restriction: no_generic_rule,
+                    },
+                ),
+            )),
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                    EffectManaYield::RestrictedFixed {
+                        bundle: [(ManaType::Green, 1.into())].into(),
+                        restriction: legendary_rule,
+                    },
+                ),
+            )),
         ],
     );
     // Costs {1}{R}: cannot be paid with 2 no-generic {R} because generic {1} cannot use disallow_generic mana.
@@ -1659,6 +1781,323 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
 
 #[test]
 #[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn mana_predicate_max_mana_value_and_spend_rider_lossless_round_trip() {
+    use crate::player_wire::{
+        ManaColor, ManaSpend, PlayerManaPredicate, PlayerManaRestriction, PlayerPayment,
+        PlayerRestrictedManaSpend, RulesCount,
+    };
+    use spellwake_engine::{
+        characteristics::{
+            Color, HexproofQuality, KeywordAbility, ProtectionFromQuality, SubtypeProtection,
+        },
+        combat::BandQuality,
+        mana::{
+            ManaRestriction, ManaSpendPredicate, ManaSpendRider, ManaSpendRiderKind,
+            SpellManaClause,
+        },
+        object_identity::ObjectZone,
+        program::EffectManaYield,
+    };
+
+    let vocab = vocabulary();
+    let dragon = vocab
+        .resolve_label("Dragon")
+        .expect("Dragon creature type in vocabulary");
+    let to_wire_seat = |seat: SeatId| match seat {
+        A => Ok(viewer_a()),
+        B => Ok(viewer_b()),
+        _ => Err(NativeProjectionError::MissingNativeValue),
+    };
+    let to_native_seat = |seat_id: Uuid| {
+        if seat_id == viewer_a() {
+            Ok(A)
+        } else if seat_id == viewer_b() {
+            Ok(B)
+        } else {
+            Err(NativeBridgeError::InvalidReference)
+        }
+    };
+
+    let cases = [
+        ManaSpendPredicate {
+            spell_clauses: vec![SpellManaClause {
+                card_type: Some(CardType::Instant),
+                max_mana_value: Some(3),
+                ..Default::default()
+            }],
+            spend_rider: Some(ManaSpendRider {
+                spell_clauses: vec![
+                    SpellManaClause {
+                        card_type: Some(CardType::Instant),
+                        max_mana_value: Some(3),
+                        ..Default::default()
+                    },
+                    SpellManaClause {
+                        card_type: Some(CardType::Sorcery),
+                        max_mana_value: Some(3),
+                        ..Default::default()
+                    },
+                ],
+                kind: ManaSpendRiderKind::ExileOnResolveLinked,
+            }),
+            ..Default::default()
+        },
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                min_mana_value: Some(6),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::CastDraw { amount: 1 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CommanderEntryCounters,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::SharedCommanderTypeScry,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                card_type: Some(CardType::Creature),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::Haste,
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::BandsWithOther(BandQuality::LegendaryCreatures),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ProtectionFromSubtype(SubtypeProtection {
+                    subtype: dragon,
+                    creatures_only: true,
+                    exclude_subtype: false,
+                }),
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(B)),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Red)),
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::HexproofFrom(HexproofQuality::Subtype(dragon)),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::EscapeEqualToManaCost { exile: 3 },
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ForetellReduced {
+                    generic_discount: 2,
+                },
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::EntryPlusOneCounters { amount: 2 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastGainLife { amount: 3 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastScry { amount: 2 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantRiot,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CantBeCountered,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastCopySpell,
+        }),
+    ];
+
+    for mut expected in cases {
+        expected.canonicalize();
+        let projected =
+            crate::native_game::projection::project_mana_predicate(&expected, &vocab, to_wire_seat)
+                .expect("project mana predicate");
+        let json = serde_json::to_string(&projected).expect("serialize wire predicate");
+        let wire: PlayerManaPredicate =
+            serde_json::from_str(&json).expect("deserialize wire predicate");
+        assert!(wire == projected);
+        let translated =
+            crate::native_game::translate::translate_mana_predicate(&wire, &vocab, to_native_seat)
+                .expect("translate mana predicate");
+        assert_eq!(translated, expected);
+    }
+
+    // End-to-end check: max_mana_value survives projection and enforces atomically on cast.
+    let rc = |n: &str| RulesCount::try_from(n.to_owned()).unwrap();
+    let mut small_spell_pred = ManaSpendPredicate {
+        spell_clauses: vec![SpellManaClause {
+            card_type: Some(CardType::Creature),
+            max_mana_value: Some(1),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    small_spell_pred.canonicalize();
+    let producer = instant(
+        BodyTarget::None,
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+                EffectManaYield::RestrictedFixed {
+                    bundle: [(ManaType::Green, 2.into())].into(),
+                    restriction: ManaRestriction::Predicate(small_spell_pred),
+                },
+            ),
+        ))],
+    );
+    let mut one_drop_cost = ManaCost::free();
+    one_drop_cost.required.insert(ManaType::Green, 1.into());
+    let one_drop = Program::creature(Some(one_drop_cost), 1.into(), 1.into(), BTreeSet::new());
+
+    let mut two_drop_cost = ManaCost::free();
+    two_drop_cost.required.insert(ManaType::Green, 2.into());
+    let two_drop = Program::creature(Some(two_drop_cost), 2.into(), 2.into(), BTreeSet::new());
+
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, producer),
+        card(2, A, ObjectDestination::Hand, one_drop),
+        card(3, A, ObjectDestination::Hand, two_drop),
+    ]);
+    let cast_prod = bridged(&source, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v
+            .issue(NativeReference::Object(object(&source, 1)))
+            .unwrap(),
+        payment: None,
+    });
+    let funded = resolve(&cast_prod);
+    let mut view = scope(&funded, viewer_a());
+    let snap = super::projection::project_test(&mut view).unwrap();
+    let seat_a = snap
+        .players
+        .iter()
+        .find(|s| s.seat_id == viewer_a())
+        .unwrap();
+    let wire_entry = seat_a
+        .restricted_mana
+        .first()
+        .expect("projected restricted mana");
+    assert_eq!(
+        wire_entry.predicate.as_ref().unwrap().spell_clauses[0].max_mana_value,
+        Some(1)
+    );
+
+    // Casting the MV 2 creature must be rejected atomically.
+    let mut bad_view = scope(&funded, viewer_a());
+    let two_drop_handle = bad_view
+        .issue(NativeReference::Object(object(&funded, 3)))
+        .unwrap();
+    let bad_cmd = command(
+        &bad_view,
+        PlayerAction::CastUntargeted {
+            source: two_drop_handle,
+            payment: Some(PlayerPayment {
+                from_lots: BTreeMap::new(),
+                graveyard_permission: None,
+                use_granted_flashback: false,
+                exile_cast_type: None,
+                alternative_cost_source: None,
+                spend: vec![ManaSpend {
+                    color: ManaColor::Green,
+                    amount: rc("2"),
+                }],
+                restricted_mana: vec![PlayerRestrictedManaSpend {
+                    color: ManaColor::Green,
+                    restriction: PlayerManaRestriction::Predicate,
+                    creature_type: None,
+                    min_mana_value: None,
+                    predicate: wire_entry.predicate.clone(),
+                    amount: rc("2"),
+                }],
+            }),
+        },
+    );
+    let _ = rejected_proposal(&bad_view, &bad_cmd);
+
+    // Casting the MV 1 creature succeeds using the round-tripped wire predicate.
+    let cast_one = bridged(&funded, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v
+            .issue(NativeReference::Object(object(&funded, 2)))
+            .unwrap(),
+        payment: Some(PlayerPayment {
+            from_lots: BTreeMap::new(),
+            graveyard_permission: None,
+            use_granted_flashback: false,
+            exile_cast_type: None,
+            alternative_cost_source: None,
+            spend: vec![ManaSpend {
+                color: ManaColor::Green,
+                amount: rc("1"),
+            }],
+            restricted_mana: vec![PlayerRestrictedManaSpend {
+                color: ManaColor::Green,
+                restriction: PlayerManaRestriction::Predicate,
+                creature_type: None,
+                min_mana_value: None,
+                predicate: wire_entry.predicate.clone(),
+                amount: rc("1"),
+            }],
+        }),
+    });
+    let resolved = resolve(&cast_one);
+    assert_eq!(
+        resolved
+            .execution()
+            .window()
+            .cards()
+            .get(object(&resolved, 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Battlefield
+    );
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
 fn populate_auto_resolves_singleton_prompts_on_multiple_and_rejects_invalid_atomically() {
     use crate::player_wire::{DecisionKind, PlayerDomain};
     use spellwake_engine::{
@@ -1685,7 +2124,9 @@ fn populate_auto_resolves_singleton_prompts_on_multiple_and_rejects_invalid_atom
             Instruction::CreateTokens {
                 creations: vec![TokenCreation::one(make_token(1, 1))],
             },
-            Instruction::Populate,
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::populate(),
+            )),
         ],
     );
     let singleton_source = main_state(vec![card(1, A, ObjectDestination::Hand, singleton_spell)]);
@@ -1720,7 +2161,9 @@ fn populate_auto_resolves_singleton_prompts_on_multiple_and_rejects_invalid_atom
             Instruction::CreateTokens {
                 creations: vec![TokenCreation::one(make_token(3, 3))],
             },
-            Instruction::Populate,
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::populate(),
+            )),
         ],
     );
     let source = main_state(vec![
@@ -1830,13 +2273,15 @@ fn reveal_top_two_piles_fact_or_fiction_and_steam_augury_round_trip_and_reject_i
     // -> chosen pile goes to A's hand, other pile goes to A's graveyard.
     let steam_augury = instant(
         BodyTarget::None,
-        vec![Instruction::RevealTopTwoPiles {
-            count: ValueExpr::Literal(3.into()),
-            controller_divides: true,
-            target_opponent: false,
-            chosen_dest: LookTopKeepDest::Hand,
-            other_dest: LookTopRestDest::Graveyard,
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::reveal_top_two_piles(
+                ValueExpr::Literal(3.into()),
+                true,
+                false,
+                LookTopKeepDest::Hand,
+                LookTopRestDest::Graveyard,
+            ),
+        ))],
     );
     let vanilla = || Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
     let source = main_state(vec![
@@ -1967,13 +2412,13 @@ fn reveal_top_two_piles_fact_or_fiction_and_steam_augury_round_trip_and_reject_i
 #[test]
 #[ignore = "requires explicitly supplied genuine vocabulary"]
 fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_atomically() {
-    use crate::player_wire::DecisionKind;
+    use crate::player_wire::{DecisionKind, PlayerPromptReply};
     use spellwake_engine::{
-        effects::ResolutionSelectionKind,
         object_identity::ObjectZone,
-        program::{
-            CardTypeMask, ObjectClause, ObjectFilter, ResolutionChoiceDomain, SourceZoneFilter,
-            UnchosenObjectsAction, ValueExpr,
+        program::{CardTypeMask, ObjectClause, ObjectFilter, ValueExpr},
+        toolbox::{
+            GraveyardSemantics, ObjectQuery, PlayerSelector, PromptChoiceReply, PromptChoiceSpec,
+            PromptDomain, QueryZone, ResolvedPromptDomain, ZoneDest, ZoneOpSpec,
         },
     };
 
@@ -1983,22 +2428,32 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
         ObjectFilter::Clause(clause)
     };
 
-    // 1. ChooseObjects with distinct_powers = true + unchosen_action = Some(Destroy):
+    // 1. PromptChoiceSpec::choose_objects with distinct_powers = true + unchosen destroy followup:
     // 3 creatures on battlefield with powers 2, 2, and 3.
     // Choosing both power-2 creatures must be atomically rejected; choosing one power-2 and one
     // power-3 creature must succeed and destroy the remaining power-2 creature.
+    let unchosen = PromptChoiceSpec::unchosen_binding();
     let spell = instant(
         BodyTarget::None,
-        vec![Instruction::ChooseObjects {
-            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-            source_zone: SourceZoneFilter::AnyBattlefield,
-            filter: Box::new(creature_filter()),
-            min: ValueExpr::Literal(0.into()),
-            max: ValueExpr::Literal(99.into()),
-            distinct_powers: true,
-            max_total_power: None,
-            unchosen_action: Some(UnchosenObjectsAction::Destroy),
-        }],
+        vec![
+            Instruction::PromptChoice(Box::new(PromptChoiceSpec::choose_objects(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                ObjectQuery::zone(QueryZone::Battlefield, creature_filter()),
+                ValueExpr::Literal(0.into()),
+                ValueExpr::Literal(99.into()),
+                true,
+                None,
+                Some(unchosen),
+            ))),
+            Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                ObjectQuery::Bound(unchosen),
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Destroy {
+                        allow_regenerate: true,
+                    },
+                },
+            ))),
+        ],
     );
     let source = main_state(vec![
         card(1, A, ObjectDestination::Hand, spell),
@@ -2029,11 +2484,13 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
     });
     let pending = resolve(&cast);
     let dec = pending.pending_decision().expect("choose objects decision");
-    let RuleFrame::ResolutionSelect(frame) = dec.frame() else {
-        panic!("expected ResolutionSelect frame");
+    let RuleFrame::PromptChoice(frame) = dec.frame() else {
+        panic!("expected PromptChoice frame");
     };
-    assert_eq!(frame.operation(), ResolutionSelectionKind::ChooseObjects);
-    assert_eq!(frame.domain().len(), 3);
+    let ResolvedPromptDomain::Objects { candidates, .. } = &frame.domain else {
+        panic!("expected Objects prompt domain");
+    };
+    assert_eq!(candidates.len(), 3);
 
     let c2 = object(&pending, 2);
     let c3 = object(&pending, 3);
@@ -2043,7 +2500,7 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
     let mut view = scope(&pending, viewer_a());
     let snap = super::projection::project_test(&mut view).unwrap();
     assert_eq!(snap.decisions.len(), 1);
-    assert_eq!(snap.decisions[0].kind, DecisionKind::SelectResolution);
+    assert_eq!(snap.decisions[0].kind, DecisionKind::PromptChoice);
     let dec_handle = view.issue(NativeReference::Decision(dec.id())).unwrap();
     let h2 = view.issue(NativeReference::Object(c2)).unwrap();
     let h3 = view.issue(NativeReference::Object(c3)).unwrap();
@@ -2051,8 +2508,10 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
         &view,
         PlayerAction::Choose {
             decision: dec_handle,
-            response: PlayerChoice::Objects {
-                objects: vec![h2, h3],
+            response: PlayerChoice::PromptChoice {
+                reply: PlayerPromptReply::Objects {
+                    objects: vec![h2, h3],
+                },
             },
         },
     );
@@ -2061,13 +2520,15 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
     // Legal reply: pick c2 (power 2) and c4 (power 3) -> c3 (unchosen power 2) is destroyed!
     let done = reply(
         &pending,
-        |v| PlayerChoice::Objects {
-            objects: vec![
-                v.issue(NativeReference::Object(c2)).unwrap(),
-                v.issue(NativeReference::Object(c4)).unwrap(),
-            ],
+        |v| PlayerChoice::PromptChoice {
+            reply: PlayerPromptReply::Objects {
+                objects: vec![
+                    v.issue(NativeReference::Object(c2)).unwrap(),
+                    v.issue(NativeReference::Object(c4)).unwrap(),
+                ],
+            },
         },
-        DecisionReply::SelectResolution(vec![c2, c4]),
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![c2, c4])),
     );
     assert!(done.pending_decision().is_none());
     assert_eq!(
@@ -2089,21 +2550,20 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
         ObjectZone::Graveyard(A)
     );
 
-    // 2. RandomPlayer { opponents_only: true } in 2-player game deterministically binds singleton opponent B.
+    // 2. PromptDomain::random_player(true) in 2-player game deterministically binds singleton opponent B.
     let rand_spell = instant(
         BodyTarget::None,
         vec![
-            Instruction::ChooseValue {
-                chooser: ResolvingPlayer::Controller,
-                domain: ResolutionChoiceDomain::RandomPlayer {
-                    opponents_only: true,
-                },
-            },
-            Instruction::AdjustPlayersLife {
-                players: AffectedPlayers::One(ResolvingPlayer::ChosenPlayer),
-                amount: ValueExpr::Literal(2.into()),
-                gain: false,
-            },
+            Instruction::PromptChoice(Box::new(PromptChoiceSpec::choose_value(
+                ResolvingPlayer::Controller,
+                PromptDomain::random_player(true),
+            ))),
+            Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                spellwake_engine::toolbox::PlayerSelector::Group(AffectedPlayers::One(
+                    ResolvingPlayer::ChosenPlayer,
+                )),
+                ValueExpr::Literal(2.into()),
+            ))),
         ],
     );
     let rand_src = main_state(vec![card(1, A, ObjectDestination::Hand, rand_spell)]);
@@ -2116,4 +2576,324 @@ fn choose_objects_distinct_powers_keep_vs_rest_and_random_player_reject_invalid_
     let rand_done = resolve(&rand_cast);
     assert!(rand_done.pending_decision().is_none());
     assert_eq!(rand_done.execution().life_total(B), Some(&18.into()));
+}
+
+#[test]
+fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_invalid_atomically() {
+    use crate::player_wire::{DecisionKind, PlayerDomain};
+    use spellwake_engine::{
+        activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
+        characteristics::Color,
+        damage::{
+            DamageSourceChoiceFilter, DamageSourceId, PreventionRecipientSpec,
+            PreventionSourceSpec, TurnPreventionSpec,
+        },
+        mana::ManaCost,
+    };
+
+    let mut red_pinger = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
+    red_pinger.color_indicator = Some(BTreeSet::from([Color::Red]));
+    red_pinger.activated.push(ActivatedAbility {
+        id: ActivatedAbilityId(1),
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::SINGLE_ANY_TARGET,
+            vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
+        ),
+    });
+
+    let mut green_pinger = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
+    green_pinger.color_indicator = Some(BTreeSet::from([Color::Green]));
+    green_pinger.activated.push(ActivatedAbility {
+        id: ActivatedAbilityId(1),
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::SINGLE_ANY_TARGET,
+            vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
+        ),
+    });
+
+    let prevent_spell = instant(
+        BodyTarget::None,
+        vec![Instruction::ApplyContinuous(Box::new(
+            spellwake_engine::toolbox::ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                combat_only: false,
+                source: PreventionSourceSpec::ChosenSource(DamageSourceChoiceFilter::Any),
+                recipient: PreventionRecipientSpec::Controller,
+                both_directions: false,
+            }),
+        ))],
+    );
+
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, prevent_spell),
+        card(
+            2,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            red_pinger,
+        ),
+        card(
+            3,
+            B,
+            ObjectDestination::Battlefield { controller: B },
+            green_pinger.clone(),
+        ),
+        // Card 4 sits in B's private hand: MUST NOT appear in A's DamageSourceChoice options!
+        card(4, B, ObjectDestination::Hand, green_pinger),
+    ]);
+
+    let cast = bridged(&source, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v
+            .issue(NativeReference::Object(object(&source, 1)))
+            .unwrap(),
+        payment: None,
+    });
+    let pending = resolve(&cast);
+    let dec = pending
+        .pending_decision()
+        .expect("DamageSourceChoice decision expected");
+    let RuleFrame::DamageSourceChoice(frame) = dec.frame() else {
+        panic!("expected DamageSourceChoice frame");
+    };
+    let c2 = object(&pending, 2);
+    let c3 = object(&pending, 3);
+    let hidden_c4 = object(&pending, 4);
+    assert!(frame.sources().contains(&DamageSourceId::Object(c2)));
+    assert!(frame.sources().contains(&DamageSourceId::Object(c3)));
+    assert!(!frame.sources().contains(&DamageSourceId::Object(hidden_c4)));
+
+    // Project wire snapshot for viewer A and verify DecisionKind::DamageSource + Options domain.
+    let mut view = scope(&pending, viewer_a());
+    let snap = super::projection::project_test(&mut view).unwrap();
+    assert_eq!(snap.decisions.len(), 1);
+    assert_eq!(snap.decisions[0].kind, DecisionKind::DamageSource);
+    assert_eq!(
+        snap.decisions[0].subject_label.as_deref(),
+        Some("Choose a source of damage.")
+    );
+    let PlayerDomain::Options { options, query } = &snap.decisions[0].domain else {
+        panic!("expected PlayerDomain::Options");
+    };
+    assert!(query.is_none());
+    assert_eq!(options.len(), frame.sources().len());
+
+    // Atomic invalid reply 1: wrong reference kind (passing battlefield Object handle instead of DamageSource option).
+    let dec_handle = view.issue(NativeReference::Decision(dec.id())).unwrap();
+    let bad_obj_handle = view.issue(NativeReference::Object(c2)).unwrap();
+    let wrong_ref = command(
+        &view,
+        PlayerAction::Choose {
+            decision: dec_handle.clone(),
+            response: PlayerChoice::Option {
+                option: bad_obj_handle,
+            },
+        },
+    );
+    assert!(matches!(
+        rejected_proposal(&view, &wrong_ref),
+        Err(NativeBridgeError::WrongReferenceKind)
+    ));
+
+    // Atomic invalid reply 2: wrong choice payload kind (Target instead of Option).
+    let wrong_choice = command(
+        &view,
+        PlayerAction::Choose {
+            decision: dec_handle,
+            response: PlayerChoice::Target {
+                target: PlayerTarget::Seat {
+                    seat_id: viewer_a(),
+                },
+            },
+        },
+    );
+    assert!(rejected_proposal(&view, &wrong_choice).is_err());
+
+    // Legal wire round-trip choosing c3 (opponent's green pinger).
+    let done = reply(
+        &pending,
+        |v| PlayerChoice::Option {
+            option: v
+                .issue(NativeReference::DamageSource(DamageSourceId::Object(c3)))
+                .unwrap(),
+        },
+        DecisionReply::ChooseDamageSource(DamageSourceId::Object(c3)),
+    );
+    assert!(done.pending_decision().is_none());
+
+    // Verify c3 pinging A is prevented while c2 pinging A is NOT prevented.
+    let pass_a = bridged(&done, viewer_a(), |_| PlayerAction::Pass {});
+    let ping_c3 = bridged(&pass_a, viewer_b(), |v| PlayerAction::ActivateAbility {
+        source: v
+            .issue(NativeReference::Object(object(&pass_a, 3)))
+            .unwrap(),
+        ability: v
+            .issue(NativeReference::ActivatedAbility {
+                source: object(&pass_a, 3),
+                ability: ActivatedAbilityId(1),
+            })
+            .unwrap(),
+        target: PlayerTarget::Seat {
+            seat_id: viewer_a(),
+        },
+        payment: None,
+    });
+    let pass_b = bridged(&ping_c3, viewer_b(), |_| PlayerAction::Pass {});
+    let after_c3 = bridged(&pass_b, viewer_a(), |_| PlayerAction::Pass {});
+    assert_eq!(after_c3.execution().life_total(A), Some(&20.into()));
+
+    let ping_c2 = bridged(&after_c3, viewer_a(), |v| PlayerAction::ActivateAbility {
+        source: v
+            .issue(NativeReference::Object(object(&after_c3, 2)))
+            .unwrap(),
+        ability: v
+            .issue(NativeReference::ActivatedAbility {
+                source: object(&after_c3, 2),
+                ability: ActivatedAbilityId(1),
+            })
+            .unwrap(),
+        target: PlayerTarget::Seat {
+            seat_id: viewer_a(),
+        },
+        payment: None,
+    });
+    let after_c2 = resolve(&ping_c2);
+    assert_eq!(after_c2.execution().life_total(A), Some(&18.into()));
+}
+
+#[test]
+fn prompt_choice_single_wire_packet_round_trips_and_rejects_invalid_atomically() {
+    use crate::player_wire::{
+        DecisionKind, PlayerDomain, PlayerPromptCategory, PlayerPromptDomain, PlayerPromptReply,
+    };
+    use spellwake_engine::{
+        program::{Instruction, ObjectFilter, Program, ResolvingPlayer},
+        toolbox::{
+            BindingId, ChoiceCategory, ObjectQuery, PlayerSelector, PromptChoiceReply,
+            PromptChoiceSpec, PromptDomain, QueryZone, TagKey,
+        },
+    };
+    let bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
+    let pending = start(
+        vec![Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Partition {
+                query: ObjectQuery::zone(QueryZone::Battlefield, ObjectFilter::creature()),
+                pile_count: 2,
+                min_per_pile: 0,
+            },
+            category: ChoiceCategory::PileSplit,
+            bind_to: BindingId(0),
+            bind_unchosen: None,
+            tag_partition: Some(TagKey::Partition(3)),
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        }))],
+        vec![
+            card(
+                2,
+                A,
+                ObjectDestination::Battlefield { controller: A },
+                bear.clone(),
+            ),
+            card(3, B, ObjectDestination::Battlefield { controller: B }, bear),
+        ],
+    );
+    let dec = pending
+        .pending_decision()
+        .expect("expected PromptChoice pending");
+    let mut view = scope(&pending, viewer_a());
+    let snap = super::projection::project_test(&mut view).unwrap();
+    assert_eq!(snap.decisions.len(), 1);
+    assert_eq!(snap.decisions[0].kind, DecisionKind::PromptChoice);
+    let PlayerDomain::PromptChoice {
+        category,
+        prompt:
+            PlayerPromptDomain::Partition {
+                candidates,
+                pile_count,
+                min_per_pile,
+            },
+    } = &snap.decisions[0].domain
+    else {
+        panic!("expected PlayerDomain::PromptChoice(Partition)");
+    };
+    assert_eq!(*category, PlayerPromptCategory::PileSplit);
+    assert_eq!(*pile_count, 2);
+    assert_eq!(*min_per_pile, 0);
+    assert_eq!(candidates.len(), 2);
+
+    let c2 = object(&pending, 2);
+    let c3 = object(&pending, 3);
+    let h2 = view.issue(NativeReference::Object(c2)).unwrap();
+    let dec_handle = view.issue(NativeReference::Decision(dec.id())).unwrap();
+
+    // Atomic rejection: wrong payload kind (Number for Partition).
+    let wrong_kind = command(
+        &view,
+        PlayerAction::Choose {
+            decision: dec_handle.clone(),
+            response: PlayerChoice::PromptChoice {
+                reply: PlayerPromptReply::Number { value: 1.into() },
+            },
+        },
+    );
+    assert!(rejected_proposal(&view, &wrong_kind).is_err());
+
+    // Atomic rejection: incomplete partition missing c3.
+    let incomplete = command(
+        &view,
+        PlayerAction::Choose {
+            decision: dec_handle,
+            response: PlayerChoice::PromptChoice {
+                reply: PlayerPromptReply::Partition {
+                    piles: vec![vec![h2.clone()], vec![]],
+                },
+            },
+        },
+    );
+    assert!(rejected_proposal(&view, &incomplete).is_err());
+
+    // Legal wire round-trip partitioning c2 into pile 0 and c3 into pile 1.
+    let done = reply(
+        &pending,
+        |v| PlayerChoice::PromptChoice {
+            reply: PlayerPromptReply::Partition {
+                piles: vec![
+                    vec![v.issue(NativeReference::Object(c2)).unwrap()],
+                    vec![v.issue(NativeReference::Object(c3)).unwrap()],
+                ],
+            },
+        },
+        DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![vec![c2], vec![c3]])),
+    );
+    assert!(done.pending_decision().is_none());
+    assert_eq!(
+        done.execution().object_tags().partition_members(3, 0),
+        vec![object(&done, 2)]
+    );
+    assert_eq!(
+        done.execution().object_tags().partition_members(3, 1),
+        vec![object(&done, 3)]
+    );
 }

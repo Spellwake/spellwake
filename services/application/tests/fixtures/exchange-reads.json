@@ -104,20 +104,19 @@
     "accountId": "00000001-1111-4111-8111-111111111111",
     "listing": {
       "id": "00000004-1111-4111-8111-111111111111",
-      "seller": {
-        "id": "00000002-1111-4111-8111-111111111111",
-        "username": "peer_user",
-        "isDeleted": false
-      },
+      "seller": null,
       "assetId": "00000006-1111-4111-8111-111111111111",
       "asset": {
         "kind": "pack",
         "recipeId": "00000007-1111-4111-8111-111111111111"
       },
       "quantity": "2",
+      "remainingQuantity": "2",
       "totalPrice": "3000",
+      "feeCoins": "0",
       "state": "listed",
       "revision": "1",
+      "isOwnListing": false,
       "participant": null
     }
   },
@@ -125,27 +124,22 @@
     "accountId": "00000001-1111-4111-8111-111111111111",
     "listing": {
       "id": "00000004-1111-4111-8111-111111111111",
-      "seller": {
-        "id": "00000002-1111-4111-8111-111111111111",
-        "username": "peer_user",
-        "isDeleted": false
-      },
+      "seller": null,
       "assetId": "00000006-1111-4111-8111-111111111111",
       "asset": {
         "kind": "pack",
         "recipeId": "00000007-1111-4111-8111-111111111111"
       },
       "quantity": "2",
+      "remainingQuantity": "0",
       "totalPrice": "3000",
+      "feeCoins": "90",
       "state": "sold",
       "revision": "1",
+      "isOwnListing": false,
       "participant": {
-        "buyer": {
-          "id": "00000001-1111-4111-8111-111111111111",
-          "username": "reader_user",
-          "isDeleted": false
-        },
         "paidCoins": "3000",
+        "feeCoins": "90",
         "completedAt": "2026-11-02T12:01:00Z",
         "settlement": {
           "outgoing": {

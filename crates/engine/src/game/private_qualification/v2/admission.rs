@@ -67,10 +67,34 @@ mod tests {
         let input = selected(Program::instant(
             crate::mana::ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    crate::program::Instruction::Damage { amount: 1.into() },
-                    crate::program::Instruction::Damage { amount: 0.into() },
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: None,
+                            payload: crate::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 1.into(),
+                            },
+                            duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                            condition: None,
+                            one_shot: true,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    )),
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: None,
+                            payload: crate::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 0.into(),
+                            },
+                            duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                            condition: None,
+                            one_shot: true,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    )),
                 ],
             ),
         ));
@@ -95,9 +119,14 @@ mod tests {
             crate::mana::ManaCost::free(),
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![crate::program::Instruction::DrawController {
-                    amount: crate::program::ValueExpr::Literal(0.into()),
-                }],
+                vec![crate::program::Instruction::DrawCards(Box::new(
+                    crate::toolbox::DrawCardsSpec::simple(
+                        crate::toolbox::PlayerSelector::Resolving(
+                            crate::program::ResolvingPlayer::Controller,
+                        ),
+                        crate::program::ValueExpr::Literal(0.into()),
+                    ),
+                ))],
             ),
         ));
         let (_, witness) = run(&input).unwrap();

@@ -1,0 +1,1012 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/bestow-three-dog-mutate-walkers-saga-mutate-and-copy-status",
+  "title": "Three Dog copying Bestow Auras as creatures, copying mutated Planeswalkers, mutating Dirge Bat over Primal Odin Saga, and copy/face-down status rules",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.5",
+        "summary": "A permanent's status (tapped/untapped, flipped/unflipped, face up/down, phased in/out) is its physical state, not a copiable characteristic."
+      },
+      {
+        "rule": "303.4h",
+        "summary": "If an effect attempts to put a permanent that isn't an Aura, Equipment, or Fortification onto the battlefield attached to an object or player, it enters the battlefield unattached."
+      },
+      {
+        "rule": "606.3",
+        "summary": "Any permanent with a loyalty ability may activate it once per turn at sorcery speed, even if it is not a planeswalker."
+      },
+      {
+        "rule": "701.27b",
+        "summary": "Transforming a double-faced permanent is distinct from turning a permanent face up or face down."
+      },
+      {
+        "rule": "702.103a",
+        "summary": "Bestow is an alternative cost allowing a player to cast the spell bestowed instead of paying its mana cost."
+      },
+      {
+        "rule": "702.103b",
+        "summary": "As a spell cast bestowed is put onto the stack, it becomes an Aura enchantment with enchant creature and resolves as a bestowed Aura; being bestowed is not a copiable value."
+      },
+      {
+        "rule": "702.140e",
+        "summary": "A mutated permanent has all abilities of each card in the pile and derives all other characteristics from the topmost card."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "As a state-based action, if a Saga permanent with one or more chapter abilities has lore counters greater than or equal to its final chapter number and no chapter ability on the stack, its controller sacrifices it."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object acquires its copiable values (including merged permanent components) without copying non-copiable status or bestow effects."
+      },
+      {
+        "rule": "712.15",
+        "summary": "An effect may put a double-faced card onto the battlefield face down (such as cloaking it from exile)."
+      },
+      {
+        "rule": "712.16",
+        "summary": "Double-faced permanents already on the battlefield cannot be turned face down; any effect attempting to do so does nothing."
+      },
+      {
+        "rule": "714.3c",
+        "summary": "As a player's precombat main phase begins, only permanents with the Saga subtype and one or more chapter abilities receive a lore counter."
+      },
+      {
+        "rule": "714.4",
+        "summary": "Only Saga permanents sacrifice as a state-based action when lore counters reach their final chapter."
+      },
+      {
+        "rule": "730.2a",
+        "summary": "A merged permanent has only the characteristics of its topmost component plus abilities specified by the merging effect (mutate)."
+      },
+      {
+        "rule": "730.2c",
+        "summary": "Because a merged permanent is the same object that it was before, any continuous effects that affected it continue to apply to it."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 110.5, 303.4h, 606.3, 701.27b, 702.103a, 702.103b, 702.140e, 704.5s, 707.2, 712.15, 712.16, 714.3c, 714.4, 730.2a, and 730.2c via Keeping It Casual (@keepingitcasualmtg) shorts PnnTNGjEYsk, x60cGm_GIxs, 3LxLnsxnbqc, and n4Rah8qMpaU.",
+    "scope_notes": "Preemptive declarative benchmark covering Layer 1 copiable values for Bestow Auras, merged Mutate piles over Planeswalkers and Saga Creatures, flipped status isolation on copies, and DFC face-down prohibitions on the battlefield versus cloaking from exile."
+  },
+  "required_capabilities": [
+    "copy.bestow-status-not-copiable-enters-as-creature-702-103a",
+    "copy.flipped-status-not-copied-110-5",
+    "dfc.cannot-turn-face-down-on-battlefield-but-cloak-works-712-16",
+    "mutate.merged-copy-keeps-loyalty-without-planeswalker-type-730-2a",
+    "mutate.over-saga-removes-saga-sba-keeps-chapters-714-4"
+  ],
+  "cards": {
+    "three_dog": {
+      "name": "Three Dog, Galaxy News DJ",
+      "oracle_id": "cc504f00-f177-4def-956d-92a2217438bb",
+      "mana_cost": "{1}{R}{W}",
+      "type_line": "Legendary Creature — Human Bard",
+      "oracle_text": "Whenever you attack, you may pay {2} and sacrifice an Aura attached to Three Dog. When you sacrifice an Aura this way, for each other attacking creature you control, create a token that's a copy of that Aura attached to that creature.",
+      "power": "1",
+      "toughness": "5"
+    },
+    "glyph_elem": {
+      "name": "Glyph Elemental",
+      "oracle_id": "288ea954-a880-4731-8fe7-93d2ff6a043f",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment Creature — Elemental",
+      "oracle_text": "Bestow {1}{W} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nLandfall — Whenever a land you control enters, put a +1/+1 counter on this permanent.\nEnchanted creature gets +1/+1 for each +1/+1 counter on this Aura.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "teferi": {
+      "name": "Teferi, Time Raveler",
+      "oracle_id": "ae7604bb-4818-45a3-960c-cf3d83f15964",
+      "mana_cost": "{1}{W}{U}",
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "Each opponent can cast spells only any time they could cast a sorcery.\n+1: Until your next turn, you may cast sorcery spells as though they had flash.\n−3: Return up to one target artifact, creature, or enchantment to its owner's hand. Draw a card."
+    },
+    "mercurial": {
+      "name": "Mercurial Transformation",
+      "oracle_id": "c7efe6c6-3da1-47a6-a8ad-30c36502a7ab",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4."
+    },
+    "lore_drakkis": {
+      "name": "Lore Drakkis",
+      "oracle_id": "3ec271d8-8264-4574-8c4c-e57b35872b1e",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Creature — Lizard Beast",
+      "oracle_text": "Mutate {U/R}{U/R} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nWhenever this creature mutates, return target instant or sorcery card from your graveyard to your hand.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "counterpart": {
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "odin": {
+      "name": "Summon: Primal Odin",
+      "oracle_id": "032f59c3-9f47-4db3-a43c-065a99ed7efe",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Enchantment Creature — Saga Knight",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Gungnir — Destroy target creature an opponent controls.\nII — Zantetsuken — This creature gains \"Whenever this creature deals combat damage to a player, that player loses the game.\"\nIII — Hall of Sorrow — Draw two cards. Each player loses 2 life.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "dirge_bat": {
+      "name": "Dirge Bat",
+      "oracle_id": "4746828f-46ea-439f-88de-5e54cc536545",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Bat",
+      "oracle_text": "Mutate {4}{B}{B} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlash\nFlying\nWhenever this creature mutates, destroy target creature or planeswalker an opponent controls.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "grim_affliction": {
+      "name": "Grim Affliction",
+      "oracle_id": "411ba1a2-30bb-4618-b874-6be0d996f07d",
+      "mana_cost": "{2}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Put a -1/-1 counter on target creature, then proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)"
+    },
+    "jushi": {
+      "name": "Jushi Apprentice // Tomoya the Revealer",
+      "oracle_id": "2b565791-1b94-4dad-a48d-be7fc2198e19",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard // Legendary Creature — Human Wizard",
+      "oracle_text": "Jushi Apprentice ({1}{U}, Creature — Human Wizard): {2}{U}, {T}: Draw a card. If you have nine or more cards in hand, flip this creature.\n//\nTomoya the Revealer (, Legendary Creature — Human Wizard): {3}{U}{U}, {T}: Target player draws X cards, where X is the number of cards in your hand.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "bushi": {
+      "name": "Bushi Tenderfoot // Kenzo the Hardhearted",
+      "oracle_id": "82959ca2-cd96-4cca-9ce0-afb8db209860",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier // Legendary Creature — Human Samurai",
+      "oracle_text": "Bushi Tenderfoot ({W}, Creature — Human Soldier): When a creature dealt damage by this creature this turn dies, flip this creature.\n//\nKenzo the Hardhearted (, Legendary Creature — Human Samurai): Double strike; bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "true_poly": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "delver": {
+      "name": "Delver of Secrets // Insectile Aberration",
+      "oracle_id": "edd531b9-f615-4399-8c8c-1c5e18c4acbf",
+      "mana_cost": "{U} // ",
+      "type_line": "Creature — Human Wizard // Creature — Human Insect",
+      "oracle_text": "Delver of Secrets ({U}, Creature — Human Wizard): At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature.\n//\nInsectile Aberration (, Creature — Human Insect): Flying",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ixidron": {
+      "name": "Ixidron",
+      "oracle_id": "a86587ea-14ec-45db-8bac-10b6b9eaeb25",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "become_anon": {
+      "name": "Become Anonymous",
+      "oracle_id": "bac0fcee-9c1a-46b7-86c8-ffbfcc1e96de",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards. They enter tapped. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "three-dog-copying-bestowed-aura-creates-unattached-creature-tokens",
+      "name": "Sacrificing a bestowed Glyph Elemental to Three Dog creates unattached 2/2 Enchantment Creature tokens, not Auras",
+      "summary": "Glyph Elemental cast for Bestow (CR 702.103a) becomes a bestowed Aura enchantment attached to Three Dog, Galaxy News DJ (CR 702.103b), but being bestowed is not a copiable value (CR 707.2). When Three Dog sacrifices it to make a token copy for each other attacking creature, each token uses Glyph Elemental's printed Enchantment Creature characteristics and enters unattached as a 2/2 creature under CR 303.4h.",
+      "rules": [
+        "303.4h",
+        "702.103a",
+        "702.103b",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "three_dog",
+            "card": "three_dog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "glyph_aura",
+            "card": "glyph_elem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "three_dog"
+          },
+          {
+            "alias": "bear1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "three_dog",
+              "bear1",
+              "bear2"
+            ],
+            "description": "Player A attacks with Three Dog and two Grizzly Bears, triggering Three Dog."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "sacrifice": "glyph_aura",
+            "description": "Player A pays {2} and sacrifices the bestowed Glyph Elemental; Three Dog creates 2 unattached 2/2 Glyph Elemental Enchantment Creature tokens."
+          },
+          "checkpoint": {
+            "id": "glyph-tokens-are-unattached-2-2-creatures",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "glyph_aura",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Glyph Elemental",
+                "count": 2
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Glyph Elemental",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bestow-aura-state-never-copies-to-tokens",
+          "rules": [
+            "303.4h",
+            "702.103a",
+            "702.103b",
+            "707.2"
+          ],
+          "description": "Copying a bestowed permanent yields its printed Enchantment Creature characteristics rather than an Aura, so the creature tokens enter unattached."
+        }
+      ]
+    },
+    {
+      "id": "mutate-on-animated-planeswalker-copied-as-non-legendary-creature-with-loyalty",
+      "name": "Mutating Lore Drakkis over animated Teferi and copying it makes a non-legendary Creature token with Teferi's loyalty abilities",
+      "summary": "Teferi, Time Raveler animated by Mercurial Transformation (as a 4/4 blue Octopus non-Human creature) has non-legendary Lore Drakkis mutated on top (CR 702.140e, 730.2a). Under CR 730.2c, Mercurial Transformation's Layer 4/5/6/7b effect continues applying to the merged teferi until end of turn, while its Layer 1 copiable values are immediately a non-legendary 2/3 Lore Drakkis Creature with Teferi's loyalty abilities. Copying it with Cackling Counterpart copies those merged Layer 1 values (CR 707.2), producing a non-legendary 2/3 Lore Drakkis token that survives at 0 loyalty, avoids Legend Rule, and can immediately activate Teferi's +1 loyalty ability (CR 606.3).",
+      "rules": [
+        "606.3",
+        "702.140e",
+        "707.2",
+        "730.2a",
+        "730.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 7,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "teferi",
+            "card": "teferi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "mercurial",
+            "card": "mercurial",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lore_drakkis",
+            "card": "lore_drakkis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterpart",
+            "card": "counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mercurial",
+            "target": "teferi",
+            "description": "Player A casts Mercurial Transformation turning Teferi into a 4/4 blue Octopus creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Teferi is now a non-Human 4/4 blue Octopus creature."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lore_drakkis",
+            "target": "teferi",
+            "description": "Player A mutates non-legendary Lore Drakkis on top of Teferi."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Merged pile has Layer 1 copiable values of non-legendary 2/3 Lore Drakkis Lizard Beast with Teferi's loyalty abilities, while Mercurial Transformation's Layer 4/5/6/7b effect still keeps teferi a 4/4 blue Octopus with no abilities until end of turn under CR 730.2c."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "counterpart",
+            "target": "teferi",
+            "description": "Player A casts Cackling Counterpart copying the Lore Drakkis/Teferi merged permanent's Layer 1 copiable values."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Token copy enters as a non-legendary 2/3 Lore Drakkis with Teferi's loyalty abilities and 0 loyalty counters; no Legend Rule or 0-loyalty SBA occurs."
+          },
+          "checkpoint": {
+            "id": "merged-walker-token-survives-with-loyalty-abilities",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Lore Drakkis",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Lore Drakkis",
+                "power": 2,
+                "toughness": 3
+              },
+              {
+                "kind": "object-types",
+                "object": "teferi",
+                "types": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "merged-nonlegendary-walker-copy-inherits-loyalty-abilities-without-planeswalker-type",
+          "rules": [
+            "606.3",
+            "702.140e",
+            "707.2",
+            "730.2a",
+            "730.2c"
+          ],
+          "description": "Mutating a non-legendary creature on top of an animated planeswalker and copying it produces a non-legendary creature with usable loyalty abilities and zero planeswalker downsides, even while Mercurial Transformation still applies to the original merged permanent until end of turn."
+        }
+      ]
+    },
+    {
+      "id": "mutate-dirge-bat-over-primal-odin-removes-saga-sacrifice-keeps-chapters",
+      "name": "Mutating Dirge Bat over Summon: Primal Odin removes Saga type (preventing sacrifice at III) while proliferating lore still triggers Chapter III",
+      "summary": "Mutating Dirge Bat on top of Summon: Primal Odin gives the merged permanent Dirge Bat's types (Creature - Bat, NOT a Saga) plus Odin's chapter abilities (CR 702.140e). It no longer gains a lore counter on precombat main phase (CR 714.3c), yet proliferating a 3rd lore counter with Grim Affliction still triggers Chapter III (drawing 2 cards and making each player lose 2 life) and the permanent does NOT sacrifice afterward (CR 704.5s, 714.4).",
+      "rules": [
+        "702.140e",
+        "704.5s",
+        "714.3c",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "odin",
+            "card": "odin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "lore": 2
+            }
+          },
+          {
+            "alias": "dirge_bat",
+            "card": "dirge_bat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "grim_affliction",
+            "card": "grim_affliction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "opp_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears_2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dirge_bat",
+            "target": "odin",
+            "description": "Player A mutates Dirge Bat ON TOP of Summon: Primal Odin (which has 2 lore counters)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "opp_bears_2",
+            "description": "Permanent merges into a 3/3 Creature - Bat (not a Saga) with 2 lore counters and Odin's chapter abilities; Dirge Bat's mandatory mutate trigger targets and destroys opp_bears_2, leaving opp_bears on the battlefield."
+          },
+          "checkpoint": {
+            "id": "dirge-bat-on-top-not-a-saga",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "odin",
+                "subtypes": [
+                  "Bat"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "odin",
+                "counters": {
+                  "lore": 2
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "grim_affliction",
+            "target": "opp_bears",
+            "description": "Player A casts Grim Affliction targeting surviving opp_bears and proliferating the lore counter on the Dirge Bat/Odin pile to 3."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chapter III triggers and resolves (Player A draws lib1 and lib2, each player loses 2 life), and Dirge Bat/Odin stays on the battlefield without sacrificing under CR 704.5s and 714.4."
+          },
+          "checkpoint": {
+            "id": "chapter-iii-fires-and-non-saga-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "odin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "odin",
+                "counters": {
+                  "lore": 3
+                }
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "odin"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-saga-permanent-with-chapters-never-sacrifices-to-714-4",
+          "rules": [
+            "702.140e",
+            "704.5s",
+            "714.3c",
+            "714.4"
+          ],
+          "description": "Removing the Saga subtype via mutate stops automatic precombat main-phase lore counters (CR 714.3c) and Saga sacrifice SBAs (CR 704.5s, 714.4) while keeping chapter triggers functional if lore counters are added."
+        }
+      ]
+    },
+    {
+      "id": "copy-ignores-flipped-status-and-dfc-cannot-turn-face-down-on-battlefield",
+      "name": "Copying flipped Tomoya onto unflipped Bushi yields unflipped Jushi, Ixidron cannot turn Delver face down, and Become Anonymous cloaks Delver face down",
+      "summary": "Under CR 110.5 and 707.2, flipped status is not copied: making unflipped Bushi Tenderfoot a copy of flipped Tomoya the Revealer via True Polymorph produces unflipped Jushi Apprentice. Under CR 712.16, Ixidron trying to turn Delver of Secrets face down on the battlefield does nothing, whereas Become Anonymous exiling and cloaking Delver puts it onto the battlefield face down under CR 712.15.",
+      "rules": [
+        "110.5",
+        "701.27b",
+        "707.2",
+        "712.15",
+        "712.16"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 15
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bushi",
+            "card": "bushi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tomoya",
+            "card": "jushi",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "delver",
+            "card": "delver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "true_poly",
+            "card": "true_poly",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ixidron",
+            "card": "ixidron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "become_anon",
+            "card": "become_anon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_hand_1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_3",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_4",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_5",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_6",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_7",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_8",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "tomoya",
+            "ability": "draw-and-flip-at-nine",
+            "description": "When passed priority, Player B activates Jushi Apprentice ({2}{U}, {T}) to draw b_lib_1, reaching 9 cards in hand and flipping it into Tomoya the Revealer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "tomoya flips into Tomoya the Revealer (flipped status true)."
+          },
+          "checkpoint": {
+            "id": "tomoya-is-flipped-before-copy",
+            "assertions": [
+              {
+                "kind": "object-flipped",
+                "object": "tomoya",
+                "flipped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "tomoya",
+                "name": "Tomoya the Revealer"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "true_poly",
+            "targets": [
+              "bushi",
+              "tomoya"
+            ],
+            "description": "Player A casts True Polymorph making unflipped Bushi Tenderfoot become a copy of flipped Tomoya the Revealer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bushi copies Jushi Apprentice's card characteristics while retaining its unflipped status -> unflipped 1/2 Jushi Apprentice."
+          },
+          "checkpoint": {
+            "id": "copy-of-flipped-tomoya-stays-unflipped-jushi",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "bushi",
+                "name": "Jushi Apprentice"
+              },
+              {
+                "kind": "object-flipped",
+                "object": "bushi",
+                "flipped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "bushi",
+                "power": 1,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ixidron",
+            "description": "Player A casts Ixidron; as it enters, it attempts to turn all other nontoken creatures face down."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Single-faced creatures turn face down, while double-faced Delver of Secrets remains face up under CR 712.16."
+          },
+          "checkpoint": {
+            "id": "ixidron-cannot-turn-delver-face-down",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "delver",
+                "face_down": false
+              },
+              {
+                "kind": "object-face-down",
+                "object": "bushi",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "become_anon",
+            "target": "delver",
+            "description": "Player A casts Become Anonymous exiling Delver of Secrets and the top two cards of library, then cloaking them onto the battlefield face down."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 712.15, Delver of Secrets enters the battlefield face down as a 2/2 cloaked creature with ward {2}."
+          },
+          "checkpoint": {
+            "id": "become-anonymous-cloaks-delver-face-down",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "delver",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "delver",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "delver",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "status-not-copied-and-dfc-face-down-only-via-entering",
+          "rules": [
+            "110.5",
+            "707.2",
+            "712.15",
+            "712.16"
+          ],
+          "description": "Flipped status is never copied, DFCs on the battlefield ignore turn-face-down effects, and DFCs may only exist face down by entering face down."
+        }
+      ]
+    }
+  ]
+}

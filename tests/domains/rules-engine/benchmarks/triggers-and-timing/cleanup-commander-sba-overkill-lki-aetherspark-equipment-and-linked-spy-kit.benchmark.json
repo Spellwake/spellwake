@@ -1,0 +1,1230 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/cleanup-commander-sba-overkill-lki-aetherspark-equipment-and-linked-spy-kit",
+  "title": "Cleanup Commander SBA opening priority after Silence expires, Overkill negative-toughness LKI with Jaws of Defeat, Aetherspark/Slicer Equipment control triggers, and Arcane Savant + Spy Kit linked abilities",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.1b",
+        "summary": "Negative game values such as negative toughness are preserved during intermediate calculations and comparisons; clamping to zero applies only if the final result of an effect is negative."
+      },
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object refer to that object's controller (or owner if it has no controller)."
+      },
+      {
+        "rule": "301.5d",
+        "summary": "An Equipment's controller is separate from the equipped creature's controller; changing control of the creature does not change control of the Equipment, while abilities granted to the creature belong to the creature's controller."
+      },
+      {
+        "rule": "514.1",
+        "summary": "First in the cleanup step, the active player discards down to their maximum hand size as a turn-based action without using the stack."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Second in the cleanup step, marked damage is removed and all 'until end of turn' and 'this turn' effects end simultaneously without using the stack."
+      },
+      {
+        "rule": "514.3",
+        "summary": "Normally no player receives priority during the cleanup step, subject to the exception in CR 514.3a."
+      },
+      {
+        "rule": "514.3a",
+        "summary": "If any state-based actions would be performed or any triggered abilities are waiting to go on the stack during cleanup, those SBAs are performed, triggers stack, players receive priority, and another cleanup step follows."
+      },
+      {
+        "rule": "603.3a",
+        "summary": "A non-delayed triggered ability is controlled by the player who controlled its source at the time it triggered."
+      },
+      {
+        "rule": "607.1",
+        "summary": "Two abilities printed on the same object are linked when one causes actions or affects objects and the other directly refers to those actions or objects."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability referring to cards 'exiled with [this object]' is linked strictly to the printed exiling ability on that object and sees only cards exiled by that linked ability."
+      },
+      {
+        "rule": "607.2n",
+        "summary": "An ability referring to cards 'exiled with cards named [this object's name]' paired with a pre-game exile static ability is linked only to that first ability of objects that had that name before the game began."
+      },
+      {
+        "rule": "607.5",
+        "summary": "Linked abilities cannot become linked to any other ability regardless of what other abilities or names an object currently has or had in the past."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "When a resolving effect requires information from an object that has already left its expected public zone, it uses that object's last known information."
+      },
+      {
+        "rule": "612.7",
+        "summary": "Spy Kit's text-changing effect grants the equipped creature all names of nonlegendary creature cards in the Oracle database, without altering linked-ability scoping under CR 607."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.6d",
+        "summary": "In a Commander game, if a commander is in a graveyard or exile and was put there since state-based actions were last checked, its owner may put it into the command zone as a state-based action (see CR 903.9a)."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "If a commander was put into a graveyard or exile since the last time state-based actions were checked, its owner may put it into the command zone as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 107.1b, 109.5, 301.5d, 514.1, 514.2, 514.3, 514.3a, 603.3a, 607.1, 607.2a, 607.2n, 607.5, 608.2h, 612.7, 704.5a, 704.5f, 704.6d, and 903.9a via Keeping It Casual (@keepingitcasualmtg) shorts 6kPlTF0ZyLM, uO6Xvq3_Cn4, T4PUcqunhB0, and nqjiRkFW1iY.",
+    "scope_notes": "Preemptive declarative benchmark covering cleanup-step Commander SBA priority after Silence expires with zero triggers, negative toughness preservation in Overkill + Jaws of Defeat LKI math, Equipment vs granted-ability trigger control on Slicer with The Aetherspark, and Arcane Savant + Spy Kit linked-ability isolation. Corrects a minor narrator slip in T4PUcqunhB0 where Diamond Pick-Axe was described as triggering on combat damage: its Oracle text triggers on attacking, while Goldvein Pick triggers on combat damage to a player."
+  },
+  "required_capabilities": [
+    "cleanup.commander-sba-opens-priority-after-this-turn-expiry-514-3a",
+    "equipment.controller-vs-granted-trigger-scoping-301-5d",
+    "math.negative-toughness-lki-difference-calculation-107-1b",
+    "triggers.pregame-linked-ability-ignores-spy-kit-name-607-2n"
+  ],
+  "cards": {
+    "silence": {
+      "name": "Silence",
+      "oracle_id": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Your opponents can't cast spells this turn."
+    },
+    "lumra": {
+      "name": "Lumra, Bellow of the Woods",
+      "oracle_id": "97a84e9d-bfc4-4ca2-b1e8-908dba56ccdb",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Elemental Bear",
+      "oracle_text": "Reach, vigilance\nLumra's power and toughness are each equal to the number of lands you control.\nWhen Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "emergence_zone": {
+      "name": "Emergence Zone",
+      "oracle_id": "7536eb66-959d-4dca-9b75-895572ef733c",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}, Sacrifice this land: You may cast spells this turn as though they had flash."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "overkill": {
+      "name": "Overkill",
+      "oracle_id": "571cb4b6-b4e5-40a2-a970-42c1ab65c8a9",
+      "mana_cost": "{2}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -0/-9999 until end of turn."
+    },
+    "jaws_of_defeat": {
+      "name": "Jaws of Defeat",
+      "oracle_id": "46327e52-b04a-4155-bda6-9559e46fb9ed",
+      "mana_cost": "{3}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, target opponent loses life equal to the difference between that creature's power and its toughness."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "the_aetherspark": {
+      "name": "The Aetherspark",
+      "oracle_id": "483c747a-b602-4747-95bc-72c2c17ed509",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact Planeswalker — Equipment",
+      "oracle_text": "As long as The Aetherspark is attached to a creature, The Aetherspark can't be attacked and has \"Whenever equipped creature deals combat damage during your turn, put that many loyalty counters on The Aetherspark.\"\n+1: Attach The Aetherspark to up to one target creature you control. Put a +1/+1 counter on that creature.\n−5: Draw two cards.\n−10: Add ten mana of any one color."
+    },
+    "diamond_pick_axe": {
+      "name": "Diamond Pick-Axe",
+      "oracle_id": "542e7d60-3fc8-46e2-8786-f7c8b3d4c979",
+      "mana_cost": "{R}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Indestructible (Effects that say \"destroy\" don't destroy this Equipment.)\nEquipped creature gets +1/+1 and has \"Whenever this creature attacks, create a Treasure token.\" (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nEquip {2}"
+    },
+    "goldvein_pick": {
+      "name": "Goldvein Pick",
+      "oracle_id": "c1624d10-8838-4af8-aea1-a96c0fe6fd6b",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+1.\nWhenever equipped creature deals combat damage to a player, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "slicer": {
+      "name": "Slicer, Hired Muscle // Slicer, High-Speed Antagonist",
+      "oracle_id": "fa716557-8e75-4617-8310-ab23a9ca1af1",
+      "mana_cost": "{4}{R} // ",
+      "type_line": "Legendary Artifact Creature — Robot // Legendary Artifact — Vehicle",
+      "oracle_text": "Slicer, Hired Muscle ({4}{R}, Legendary Artifact Creature — Robot): More Than Meets the Eye {2}{R} (You may cast this card converted for {2}{R}.)\nDouble strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn. If you don't, convert it.\n//\nSlicer, High-Speed Antagonist (, Legendary Artifact — Vehicle): Living metal (During your turn, this Vehicle is also a creature.)\nFirst strike, haste\nWhenever Slicer deals combat damage to a player, convert it at end of combat.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "arcane_savant": {
+      "name": "Arcane Savant",
+      "oracle_id": "6b8c69ac-1856-4070-9489-798a6b224268",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Before you shuffle your deck to start the game, you may reveal this card from your deck and exile an instant or sorcery card you drafted that isn't in your deck.\nWhen this creature enters, copy a card you exiled with cards named Arcane Savant. You may cast the copy without paying its mana cost.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "spy_kit": {
+      "name": "Spy Kit",
+      "oracle_id": "4d94f5bd-42c6-4d15-a693-8be189ec3746",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+1 and has all names of nonlegendary creature cards in addition to its name.\nEquip {2}"
+    },
+    "demilich": {
+      "name": "Demilich",
+      "oracle_id": "eeb50bfc-8443-482b-bfc1-ea96b37809cd",
+      "mana_cost": "{U}{U}{U}{U}",
+      "type_line": "Creature — Skeleton Wizard",
+      "oracle_text": "This spell costs {U} less to cast for each instant and sorcery spell you've cast this turn.\nWhenever this creature attacks, exile up to one target instant or sorcery card from your graveyard. Copy it. You may cast the copy.\nYou may cast this card from your graveyard by exiling four instant and/or sorcery cards from your graveyard in addition to paying its other costs.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "time_warp": {
+      "name": "Time Warp",
+      "oracle_id": "dbd6a94b-62ff-4a10-9d52-bdd90b26e425",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player takes an extra turn after this one."
+    }
+  },
+  "cases": [
+    {
+      "id": "cleanup-commander-sba-903-9a-opens-priority-514-3a-after-silence-514-2",
+      "name": "Discarding commander Lumra to hand size and moving it via Commander SBA (CR 903.9a) opens cleanup priority (CR 514.3a) with zero triggers after Silence expires (CR 514.2)",
+      "summary": "Player A passes priority during A's end step (CR 513.1, 117.3a) and Player B resolves Silence, locking Player A from casting spells 'this turn' (verified by attempting to cast instant Shock with {R} from Mountain). With 8 cards in hand including Player A's commander Lumra, Bellow of the Woods, Player A enters cleanup: CR 514.1 discards commander Lumra to hand size; CR 514.2 simultaneously ends Silence's 'this turn' restriction; then CR 514.3a checks SBAs with zero triggered abilities waiting. Choosing to move commander Lumra from graveyard to the command zone under Commander SBA CR 704.6d / 903.9a performs an SBA in cleanup, opening a priority window in which Player A taps Forests individually to activate Emergence Zone and legally casts Sol Ring before a second cleanup step runs.",
+      "rules": [
+        "514.1",
+        "514.2",
+        "514.3",
+        "514.3a",
+        "704.6d",
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "emergence_zone",
+            "card": "emergence_zone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_bf_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_bf_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_bf_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lumra",
+            "card": "lumra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "silence",
+            "card": "silence",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A receives priority at the beginning of A's end step (CR 513.1, 117.3a) and passes priority to Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "silence",
+            "description": "During Player A's end step, Player B casts Silence to lock Player A out of casting spells for the rest of the turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Silence resolves; Player A cannot cast spells 'this turn' and receives priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_bf_1",
+            "description": "During the end step, Player A taps Mountain to add {R} to pay for an instant-speed Shock attempt."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "While still in the end step with {R} available, Player A attempts to cast instant Shock targeting Player B; Silence forbids casting spells (confirming Silence rather than sorcery-speed timing blocks the cast)."
+          },
+          "checkpoint": {
+            "id": "silence-blocks-casting-during-end-step",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "silence-this-turn-restriction"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Advance to cleanup (unspent {R} empties at end of end step per CR 500.5). In CR 514.1, Player A discards commander Lumra, Bellow of the Woods to reduce hand size from 8 to 7. In CR 514.2, Silence's 'this turn' effect expires. In CR 514.3a, zero triggers fire, but Player A performs Commander SBA CR 704.6d / 903.9a moving commander Lumra from graveyard to command zone, opening a cleanup priority window."
+          },
+          "checkpoint": {
+            "id": "commander-sba-opens-cleanup-priority-with-zero-triggers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lumra",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "trigger-count",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forest_bf_1",
+            "description": "Using cleanup priority opened by CR 514.3a + CR 704.6d / 903.9a, Player A taps forest_bf_1 to add {G} to pay {1} for Emergence Zone."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "emergence_zone",
+            "ability": "grant-flash-this-turn",
+            "sacrifice": "emergence_zone",
+            "description": "Player A pays {1}, taps, and sacrifices Emergence Zone to cast spells this turn as though they had flash."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Emergence Zone's ability resolves during the cleanup step."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forest_bf_2",
+            "description": "Player A taps forest_bf_2 to add {G} to pay {1} for Sol Ring during cleanup."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sol_ring",
+            "description": "With Silence already expired in CR 514.2 and flash granted by Emergence Zone, Player A casts Sol Ring during cleanup."
+          },
+          "checkpoint": {
+            "id": "sol-ring-legally-cast-in-cleanup-after-silence-expired",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "sol_ring"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "emergence_zone",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring resolves onto the battlefield; after both players pass on an empty stack, a second cleanup step occurs under CR 514.3a."
+          },
+          "checkpoint": {
+            "id": "sol-ring-on-battlefield-and-second-cleanup-follows",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sol_ring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lumra",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-sba-alone-opens-cleanup-priority-after-silence-expires",
+          "rules": [
+            "514.1",
+            "514.2",
+            "514.3",
+            "514.3a",
+            "704.6d",
+            "903.9a"
+          ],
+          "description": "Moving a discarded commander from graveyard to command zone via CR 704.6d / 903.9a is a state-based action that opens cleanup priority under CR 514.3a with zero triggers, after CR 514.2 has already ended 'this turn' effects like Silence."
+        }
+      ]
+    },
+    {
+      "id": "overkill-negative-toughness-lki-608-2h-jaws-of-defeat-107-1b",
+      "name": "Overkill (-0/-9999) kills Grizzly Bears before Jaws of Defeat resolves, using LKI (CR 608.2h) and negative toughness math (CR 107.1b) for 9,999 life loss",
+      "summary": "Grizzly Bears (2/2) enters the battlefield under Player A's control, triggering Jaws of Defeat targeting Player B. In response, Player A casts Overkill giving Grizzly Bears -0/-9999 (making it 2/-9997), which kills it as an SBA under CR 704.5f before Jaws of Defeat resolves. When Jaws of Defeat's trigger resolves, CR 608.2h uses Grizzly Bears's last known information (2/-9997) and CR 107.1b preserves negative toughness in intermediate math: 2 - (-9997) = 9999, causing Player B to lose 9,999 life and lose the game via CR 704.5a.",
+      "rules": [
+        "107.1b",
+        "608.2h",
+        "704.5a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "B": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jaws_of_defeat",
+            "card": "jaws_of_defeat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "grizzly_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "overkill",
+            "card": "overkill",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "grizzly_bears",
+            "description": "Player A casts Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Grizzly Bears enters as a 2/2 creature, triggering Jaws of Defeat targeting Player B."
+          },
+          "checkpoint": {
+            "id": "jaws-of-defeat-trigger-stacked-after-bears-enters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "grizzly_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "grizzly_bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "jaws_of_defeat"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overkill",
+            "target": "grizzly_bears",
+            "description": "In response to Jaws of Defeat's trigger, Player A casts Overkill targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Overkill resolves giving Grizzly Bears -0/-9999 (to 2/-9997); SBA CR 704.5f immediately moves Grizzly Bears to Player A's graveyard while Jaws of Defeat remains on the stack."
+          },
+          "checkpoint": {
+            "id": "bears-dies-at-2-neg-9997-before-jaws-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "grizzly_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "jaws_of_defeat"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jaws of Defeat resolves using LKI (2/-9997) under CR 608.2h and negative intermediate math under CR 107.1b: 2 - (-9997) = 9999 life lost by Player B (20 -> -9979), causing Player B to lose the game under CR 704.5a."
+          },
+          "checkpoint": {
+            "id": "opponent-loses-9999-life-via-lki-negative-toughness",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": -9979
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jaws-of-defeat-uses-lki-and-preserves-negative-toughness-difference",
+          "rules": [
+            "107.1b",
+            "608.2h",
+            "704.5a",
+            "704.5f"
+          ],
+          "description": "Jaws of Defeat checks the creature's power and toughness upon resolution via LKI (CR 608.2h) rather than locking stats on trigger, and preserves negative toughness (-9997) when computing the difference 2 - (-9997) = 9999 under CR 107.1b."
+        }
+      ]
+    },
+    {
+      "id": "aetherspark-slicer-equipment-control-301-5d-granted-vs-equipment-triggers",
+      "name": "On Player B's turn, Slicer keeps Player A's Equipment under A's control (CR 301.5d): Diamond Pick-Axe's granted attack trigger goes to B, Goldvein Pick's combat-damage trigger goes to A, and The Aetherspark does not trigger",
+      "summary": "Player A has The Aetherspark (4 loyalty counters), Diamond Pick-Axe, and Goldvein Pick attached to Slicer, Hired Muscle. At the beginning of Player B's upkeep in a 3-player game, Player A gives control of Slicer to Player B (untapped and goaded). Under CR 301.5d, all three Equipment stay under Player A's control. When Player B attacks Player C with Slicer (5/6 double strike), Diamond Pick-Axe's granted attack ability is controlled by Slicer's controller (Player B gets 1 Treasure, CR 603.3a). When Slicer deals unblocked first-strike and regular combat damage to Player C, Goldvein Pick's own trigger is controlled by Player A (Player A gets 2 Treasures across both combat damage steps), while The Aetherspark's own 'during your turn' ability checks Player A's turn (CR 109.5) and does not trigger on Player B's turn.",
+      "rules": [
+        "109.5",
+        "301.5d",
+        "603.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "slicer",
+            "card": "slicer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "the_aetherspark",
+            "card": "the_aetherspark",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "slicer",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "diamond_pick_axe",
+            "card": "diamond_pick_axe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "slicer"
+          },
+          {
+            "alias": "goldvein_pick",
+            "card": "goldvein_pick",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "slicer"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "At the beginning of Player B's upkeep, Slicer's trigger resolves; Player A chooses to give control of Slicer to Player B until end of turn (untapped and goaded). All three Equipment remain controlled by Player A under CR 301.5d."
+          },
+          "checkpoint": {
+            "id": "slicer-controlled-by-b-equipment-still-controlled-by-a",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "slicer",
+                "controller": "B"
+              },
+              {
+                "kind": "object-controller",
+                "object": "the_aetherspark",
+                "controller": "A"
+              },
+              {
+                "kind": "object-controller",
+                "object": "diamond_pick_axe",
+                "controller": "A"
+              },
+              {
+                "kind": "object-controller",
+                "object": "goldvein_pick",
+                "controller": "A"
+              },
+              {
+                "kind": "object-stats",
+                "object": "slicer",
+                "power": 5,
+                "toughness": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to Player B's declare attackers step."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "slicer",
+            "target": "C",
+            "description": "Player B attacks Player C with goaded Slicer. Diamond Pick-Axe's granted attack trigger ('Whenever this creature attacks, create a Treasure token') triggers on Slicer under Player B's control (CR 301.5d, CR 603.3a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slicer's granted Diamond Pick-Axe attack trigger resolves, creating 1 Treasure token under Player B's control."
+          },
+          "checkpoint": {
+            "id": "player-b-gets-treasure-from-diamond-pick-axe-granted-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "token_type": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_type": "Treasure",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "source": "slicer",
+            "target": "C",
+            "description": "Unblocked 5/6 double-strike Slicer deals 5 first-strike combat damage and 5 regular combat damage to Player C (10 total). Goldvein Pick triggers twice under Player A's control (CR 301.5d, CR 603.3a); The Aetherspark checks Player A's turn (CR 109.5) and does not trigger on Player B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Goldvein Pick combat-damage triggers resolve creating 2 Treasure tokens for Player A; The Aetherspark remains at 4 loyalty counters."
+          },
+          "checkpoint": {
+            "id": "goldvein-gives-a-treasures-and-aetherspark-does-not-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 30
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_type": "Treasure",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "token_type": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "the_aetherspark"
+              },
+              {
+                "kind": "object-counters",
+                "object": "the_aetherspark",
+                "counters": {
+                  "loyalty": 4
+                }
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "the_aetherspark",
+                "attached_to": "slicer"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equipment-control-stays-with-owner-separating-granted-vs-native-triggers",
+          "rules": [
+            "109.5",
+            "301.5d",
+            "603.3a"
+          ],
+          "description": "Changing control of an equipped creature does not change control of attached Equipment (CR 301.5d): granted abilities trigger for the creature's controller, native Equipment abilities trigger for the Equipment's controller, and 'during your turn' on The Aetherspark evaluates the Equipment controller's turn (CR 109.5)."
+        }
+      ]
+    },
+    {
+      "id": "arcane-savant-spy-kit-demilich-linked-abilities-607-2a-607-5",
+      "name": "Arcane Savant cannot cast a copy of Time Warp exiled by Spy Kit-equipped Demilich because linked abilities are strictly scoped (CR 607.2a, 607.2n, 607.5)",
+      "summary": "Player A equips Spy Kit onto Demilich, giving Demilich every nonlegendary creature card name including 'Arcane Savant' under CR 612.7. Demilich attacks and exiles Time Warp from Player A's graveyard. In postcombat main, Player A taps five Islands and casts Arcane Savant. Under CR 607.2n (the exact pre-game link rule for Arcane Savant) along with CR 607.1, 607.2a, and 607.5, Arcane Savant's non-targeted ETB ability is linked strictly to the pre-game static ability of cards named 'Arcane Savant' before the game began; it legally resolves finding zero eligible cards, leaves Time Warp in exile, casts no copy, and creates no extra turn.",
+      "rules": [
+        "607.1",
+        "607.2a",
+        "607.2n",
+        "607.5",
+        "612.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "demilich",
+            "card": "demilich",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spy_kit",
+            "card": "spy_kit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "time_warp",
+            "card": "time_warp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "arcane_savant",
+            "card": "arcane_savant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "spy_kit",
+            "target": "demilich",
+            "ability": "equip",
+            "description": "Player A pays {2} to equip Spy Kit onto Demilich, giving Demilich all nonlegendary creature card names including 'Arcane Savant' under CR 612.7."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spy Kit attaches to Demilich."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to declare attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "demilich",
+            "target": "B",
+            "description": "Demilich (currently sharing the name 'Arcane Savant' via Spy Kit) attacks Player B, triggering its attack ability targeting Time Warp in Player A's graveyard."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Demilich's attack trigger exiles Time Warp from Player A's graveyard (Player A declines to cast the copy from Demilich's trigger so Time Warp remains exiled)."
+          },
+          "checkpoint": {
+            "id": "time-warp-exiled-by-spy-kit-demilich",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "time_warp",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "spy_kit",
+                "attached_to": "demilich"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to postcombat main phase."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_1",
+            "description": "Player A taps island_1 to add {U} in postcombat main."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_2",
+            "description": "Player A taps island_2 to add {U} in postcombat main."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_3",
+            "description": "Player A taps island_3 to add {U} in postcombat main."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_4",
+            "description": "Player A taps island_4 to add {U} in postcombat main."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_5",
+            "description": "Player A taps island_5 to add {U} in postcombat main, providing {3}{U}{U} for Arcane Savant."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "arcane_savant",
+            "description": "Player A pays {3}{U}{U} to cast Arcane Savant (which exiled no cards before the game began)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arcane Savant enters and its non-targeted ETB trigger legally resolves; under CR 607.2n (the exact pre-game link rule for Arcane Savant) and CR 607.5, its linked ability sees zero eligible cards despite Spy Kit (CR 612.7), so Time Warp stays in exile, zero copies are cast, and zero extra turns are created."
+          },
+          "checkpoint": {
+            "id": "arcane-savant-cannot-copy-demilich-exiled-time-warp",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arcane_savant",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "time_warp",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "turn-order",
+                "order": [
+                  "B",
+                  "A"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shared-name-via-spy-kit-never-links-unrelated-exile-abilities",
+          "rules": [
+            "607.1",
+            "607.2a",
+            "607.2n",
+            "607.5",
+            "612.7"
+          ],
+          "description": "CR 607.2n is the exact pre-game link rule for Arcane Savant: its ETB trigger is linked solely to the pre-game static exile ability of cards named Arcane Savant before the game began (CR 607.2n, 607.5); granting Demilich the name 'Arcane Savant' via Spy Kit (CR 612.7) cannot link Demilich's attack-exile trigger to Arcane Savant, so the ETB legally resolves finding zero linked cards."
+        }
+      ]
+    }
+  ]
+}

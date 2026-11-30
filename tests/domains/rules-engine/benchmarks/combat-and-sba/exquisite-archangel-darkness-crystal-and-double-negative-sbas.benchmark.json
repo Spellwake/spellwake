@@ -1,0 +1,1318 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/exquisite-archangel-darkness-crystal-and-double-negative-sbas",
+  "title": "Simultaneous SBA Contradictory Zone Choice (Exquisite Archangel + Inferno), Simultaneous SBA Lifegain Still Losing at Positive Life (The Darkness Crystal), Double Negatives Clamping vs Doubling and Life Setting (CR 107.1b), and Type-Scoped Legend Rule Exemption (Spider-Verse)",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen (or doesn't apply), the prohibition or exemption takes precedence."
+      },
+      {
+        "rule": "107.1b",
+        "summary": "If a calculation that would determine the result of an effect yields a negative number, zero is used instead, unless that effect doubles, triples, or sets to a specific value a player's life total or the power and/or toughness of a creature or creature card."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once triggered, an ability exists on the stack independently of its source; removing abilities from Cultivator of Blades after its attack trigger is on the stack does not counter or remove the trigger."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability (other than a mana ability) resolves."
+      },
+      {
+        "rule": "117.5",
+        "summary": "Each time a player would get priority, the game performs all applicable state-based actions simultaneously as a single event, repeating until none occur, before putting waiting triggers on the stack."
+      },
+      {
+        "rule": "119.5",
+        "summary": "If an effect sets a player's life total to a specific number (including a negative number or starting life total), the player gains or loses the necessary amount of life to reach the new total."
+      },
+      {
+        "rule": "400.6",
+        "summary": "When an object would move zones and effects or rules try to do two or more contradictory or mutually exclusive things to that object simultaneously (such as Exquisite Archangel moving to graveyard via CR 704.5g and to exile via its own replacement effect), the object's controller chooses which move applies."
+      },
+      {
+        "rule": "500.5",
+        "summary": "As a step or phase ends, unspent mana left in each player's mana pool empties as a turn-based action."
+      },
+      {
+        "rule": "505.6",
+        "summary": "During a main phase, after turn-based actions are performed, the active player receives priority."
+      },
+      {
+        "rule": "508.2",
+        "summary": "After attackers are declared in the declare attackers step, the active player receives priority."
+      },
+      {
+        "rule": "510.1a",
+        "summary": "Each attacking and blocking creature assigns combat damage equal to its power; creatures that would assign 0 or less damage do not assign combat damage at all."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All assigned combat damage is dealt simultaneously as a turn-based action before state-based actions are checked."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "When a resolving ability requires information from a specific object (such as Cultivator of Blades's power), it checks that object's current information at resolution."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-removing effects such as Fresh Start removing all abilities from the enchanted creature."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and toughness without setting them, such as Fresh Start's -5/-0 and Unleash Fury's power-doubling continuous effect."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' (such as Exquisite Archangel and The Darkness Crystal) are replacement effects."
+      },
+      {
+        "rule": "614.6",
+        "summary": "When an event is replaced, the original event never happens and the modified event occurs instead; any instruction in the modified event that cannot be carried out is ignored without cancelling the rest of the modified event."
+      },
+      {
+        "rule": "701.10c",
+        "summary": "If a creature's power is less than 0 when doubled, doubling its power gives it -X/-0 where X is the difference between 0 and its power (preserving the negative sign)."
+      },
+      {
+        "rule": "701.10d",
+        "summary": "To double a player's life total, the player gains or loses an amount of life so their new life total is twice its current value (doubling -5 yields -10)."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "Putting a legendary permanent into its owner's graveyard under the legend rule is a state-based action, not a sacrifice."
+      },
+      {
+        "rule": "704.3",
+        "summary": "All applicable state-based actions are checked and performed simultaneously as a single event before any player receives priority."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "If a player has 0 or less life when state-based actions are checked, that player loses the game."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "If a creature with toughness greater than 0 has damage marked on it greater than or equal to its toughness, it has been dealt lethal damage and is destroyed."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule, if a player controls two or more legendary permanents with the same name that are subject to the rule, that player chooses one and puts the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When an object enters as a copy of another permanent, it acquires the copiable values of the original permanent's characteristics, including its supertype and creature types."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy effects that modify a characteristic as part of the copying process (such as Chameleon keeping the name Chameleon, Master of Disguise) set that modified value as part of the copy's copiable values."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 107.1b, 113.7a, 117.3b, 117.5, 119.5, 400.6, 500.5, 505.6, 508.2, 510.1a, 510.2, 608.2h, 613.1f, 613.4c, 614.1a, 614.6, 701.10c/d, 701.21a, 704.3, 704.5a/g/j, 707.2, and 707.9b via Keeping It Casual (@keepingitcasualmtg) shorts 61wG_wS0Aqs, 44PhRJI9SZs, jfL3KZ-JF_Q, o9v8pzNfnUQ, and 4FTrG2a0Nyk.",
+    "scope_notes": "Preemptive declarative benchmark covering simultaneous SBA contradictory zone-change controller choice (Exquisite Archangel + Inferno under CR 400.6), simultaneous SBA lifegain replacement failing to prevent a 0-life loss in the same SBA event (The Darkness Crystal + Cactuar), CR 107.1b negative power clamping vs power/life doubling and Repay in Kind under Phyrexian Unlife (noting CR 2026-09-25 107.1b now includes tripling as well as doubling), and type-scoped Legend Rule exemption (Spider-Verse + Chameleon, Master of Disguise)."
+  },
+  "required_capabilities": [
+    "copy.modified-name-copy-values-707-9b",
+    "math.negative-power-clamping-vs-doubling-and-life-set-107-1b",
+    "sba.contradictory-zone-move-controller-choice-400-6",
+    "sba.simultaneous-lifegain-replacement-still-loses-at-positive-life-704-3",
+    "sba.type-scoped-legend-rule-exemption-704-5j"
+  ],
+  "cards": {
+    "exquisite_archangel": {
+      "name": "Exquisite Archangel",
+      "oracle_id": "472efb69-47c8-4c93-b60a-f6dba4364b8c",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nIf you would lose the game, instead exile this creature and your life total becomes equal to your starting life total.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "inferno": {
+      "name": "Inferno",
+      "oracle_id": "69e2df4e-c7f3-4c3a-be5b-1c4afb29cead",
+      "mana_cost": "{5}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Inferno deals 6 damage to each creature and each player."
+    },
+    "the_darkness_crystal": {
+      "name": "The Darkness Crystal",
+      "oracle_id": "660f370a-b25b-4ea5-b765-7abf96899c1c",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Black spells you cast cost {1} less to cast.\nIf a nontoken creature an opponent controls would die, instead exile it and you gain 2 life.\n{4}{B}{B}, {T}: Put target creature card exiled with The Darkness Crystal onto the battlefield tapped under your control with two additional +1/+1 counters on it."
+    },
+    "cactuar": {
+      "name": "Cactuar",
+      "oracle_id": "3e61d7c4-263f-4077-bdbc-d79020f2a479",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Plant",
+      "oracle_text": "Trample\nAt the beginning of your end step, if this creature didn't enter the battlefield this turn, return it to its owner's hand.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "cultivator_of_blades": {
+      "name": "Cultivator of Blades",
+      "oracle_id": "ca4c0945-7035-47dc-aba8-fbda351d9b7b",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature — Elf Artificer",
+      "oracle_text": "Fabricate 2 (When this creature enters, put two +1/+1 counters on it or create two 1/1 colorless Servo artifact creature tokens.)\nWhenever this creature attacks, you may have other attacking creatures get +X/+X until end of turn, where X is this creature's power.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "fresh_start": {
+      "name": "Fresh Start",
+      "oracle_id": "77f1734d-ea0b-4344-8a9e-9d1a34eb6164",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Flash\nEnchant creature\nEnchanted creature gets -5/-0 and loses all abilities."
+    },
+    "unleash_fury": {
+      "name": "Unleash Fury",
+      "oracle_id": "4eaa100c-f1ef-4a2b-9370-5dad7f3a95f2",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Double the power of target creature until end of turn."
+    },
+    "phyrexian_unlife": {
+      "name": "Phyrexian Unlife",
+      "oracle_id": "6598d988-d60e-4441-88b6-8d0995c4675a",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect. (Damage is dealt to you in the form of poison counters.)"
+    },
+    "beacon_of_immortality": {
+      "name": "Beacon of Immortality",
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "mana_cost": "{5}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Double target player's life total. Shuffle Beacon of Immortality into its owner's library."
+    },
+    "repay_in_kind": {
+      "name": "Repay in Kind",
+      "oracle_id": "24b8177f-5697-4465-9305-cb84307972ae",
+      "mana_cost": "{5}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player's life total becomes the lowest life total among all players."
+    },
+    "spider_verse": {
+      "name": "Spider-Verse",
+      "oracle_id": "7ef7d902-1f05-40b3-8997-dec197b0b678",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "The \"legend rule\" doesn't apply to Spiders you control.\nWhenever you cast a spell from anywhere other than your hand, you may copy it. If you do, you may choose new targets for the copy. If the copy is a permanent spell, it gains haste. Do this only once each turn."
+    },
+    "chameleon": {
+      "name": "Chameleon, Master of Disguise",
+      "oracle_id": "1ce239f2-79ad-4a30-8e8f-f985045f78dc",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — Human Shapeshifter Villain",
+      "oracle_text": "You may have Chameleon enter as a copy of a creature you control, except his name is Chameleon, Master of Disguise.\nMayhem {2}{U} (You may cast this card from your graveyard for {2}{U} if you discarded it this turn. Timing rules still apply.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "spider_man": {
+      "name": "Spider-Man, Web-Slinger",
+      "oracle_id": "505231d8-714f-4c5b-a635-d1662bd18a78",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Spider Human Hero",
+      "oracle_text": "Web-slinging {W} (You may cast this spell for {W} if you also return a tapped creature you control to its owner's hand.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "exquisite-archangel-simultaneous-lethal-and-life-loss-sba-704-3",
+      "name": "Exquisite Archangel taking lethal damage simultaneously with its controller dropping to 0 life lets the controller choose graveyard under CR 400.6 while still resetting to starting life",
+      "summary": "Player A is at 6 life (starting life total 20) and controls Exquisite Archangel (5/5). Player B casts Inferno, dealing 6 damage to every creature and player. When SBAs are checked simultaneously as a single event (CR 704.3, 117.5), CR 704.5g attempts to destroy Exquisite Archangel (moving it to Player A's graveyard) while CR 704.5a would make Player A lose the game, which Exquisite Archangel replaces with exiling itself and setting Player A's life total to 20 (CR 614.1a, 614.6). Because contradictory rules/effects try to move Exquisite Archangel to two different zones simultaneously, CR 400.6 lets Player A choose graveyard; Exquisite Archangel moves to Player A's graveyard while Player A's life total still resets to 20 (CR 119.5) and Player A survives.",
+      "rules": [
+        "117.5",
+        "119.5",
+        "400.6",
+        "614.1a",
+        "614.6",
+        "704.3",
+        "704.5a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 6
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 7
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "archangel",
+            "card": "exquisite_archangel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "inferno",
+            "card": "inferno",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "inferno",
+            "description": "Player B casts Inferno ({5}{R}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Inferno resolves, dealing 6 damage to Exquisite Archangel (5/5), 6 damage to Player A (6 -> 0 life), and 6 damage to Player B (20 -> 14 life)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "source": "archangel",
+            "order": [
+              "sba-704-5g-graveyard",
+              "archangel-replacement-life-reset"
+            ],
+            "description": "During the simultaneous SBA event (CR 704.3), CR 704.5g tries to move Exquisite Archangel to the graveyard while CR 704.5a (replaced by Exquisite Archangel) tries to exile it and reset Player A's life to 20. Under CR 400.6, Player A chooses graveyard for Exquisite Archangel's zone change."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "The single simultaneous SBA event completes: Exquisite Archangel moves to Player A's graveyard, Player A's loss is still replaced with life total becoming 20 (CR 614.6, 119.5), and no further SBAs apply."
+          },
+          "checkpoint": {
+            "id": "archangel-in-graveyard-and-controller-alive-at-20",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "archangel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "inferno",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-400-6-contradictory-sba-zone-moves-allow-controller-choice",
+          "rules": [
+            "400.6",
+            "614.6",
+            "704.3",
+            "704.5a",
+            "704.5g"
+          ],
+          "description": "Because Exquisite Archangel's replacement effect and lethal-damage destruction occur in the same simultaneous SBA event (CR 704.3), CR 400.6 lets the Archangel's controller choose graveyard over exile while still replacing the game loss and resetting life to the starting total."
+        }
+      ]
+    },
+    {
+      "id": "darkness-crystal-simultaneous-sba-lifegain-still-loses-at-positive-life",
+      "name": "The Darkness Crystal replacing an opponent's creature dying with exile plus 2 life during the same SBA pass still leaves its controller losing the game at +1 life",
+      "summary": "Player A is at 2 life and controls The Darkness Crystal and a 3/3 Cactuar. Player B attacks with two 3/3 nontoken Cactuars; Player A blocks one Cactuar with Player A's Cactuar and leaves the second unblocked. Combat damage is dealt simultaneously (CR 510.2): both blocking/blocked Cactuars take 3 lethal damage and the unblocked Cactuar drops Player A to -1 life. In the single simultaneous SBA event (CR 704.3), The Darkness Crystal replaces Player B's dying Cactuar with exiling it and gaining Player A 2 life (raising Player A to +1 life, CR 614.1a, 614.6), yet CR 704.5a simultaneously makes Player A lose the game because Player A had 0 or less life when SBAs were checked and The Darkness Crystal does not replace losing the game.",
+      "rules": [
+        "117.5",
+        "510.2",
+        "614.1a",
+        "614.6",
+        "704.3",
+        "704.5a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 2
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "darkness_crystal",
+            "card": "the_darkness_crystal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cactuar_a",
+            "card": "cactuar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cactuar_b1",
+            "card": "cactuar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cactuar_b2",
+            "card": "cactuar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "targets": [
+              "cactuar_b1",
+              "cactuar_b2"
+            ],
+            "description": "Player B declares both 3/3 Cactuars (cactuar_b1 and cactuar_b2) as attacking Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Game advances to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "source": "cactuar_a",
+            "target": "cactuar_b1",
+            "description": "Player A blocks cactuar_b1 with cactuar_a (3/3), leaving cactuar_b2 (3/3) unblocked."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "targets": [
+              "cactuar_b1",
+              "cactuar_b2"
+            ],
+            "description": "Simultaneous combat damage (CR 510.2): cactuar_b1 and cactuar_a deal 3 damage to each other, and unblocked cactuar_b2 deals 3 damage to Player A (2 -> -1 life)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Single simultaneous SBA event (CR 704.3): cactuar_a dies (CR 704.5g), cactuar_b1 dying is replaced by The Darkness Crystal exiling it and gaining Player A 2 life (-1 -> +1 life, CR 614.6), and Player A simultaneously loses the game under CR 704.5a."
+          },
+          "checkpoint": {
+            "id": "player-a-loses-at-positive-1-life-despite-crystal-exile-lifegain",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cactuar_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cactuar_b1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cactuar_b2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "result": "B-wins",
+                "reason": "CR 704.5a checked Player A at -1 life and performed the game loss simultaneously with The Darkness Crystal's death-replacement lifegain in the same CR 704.3 SBA event"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-sba-lifegain-replacement-cannot-prevent-same-pass-loss",
+          "rules": [
+            "614.6",
+            "704.3",
+            "704.5a",
+            "704.5g"
+          ],
+          "description": "All applicable SBAs are identified and executed simultaneously as a single event (CR 704.3); replacing a creature's death with lifegain raises the player's life to a positive number in that event but does not replace or undo the simultaneous CR 704.5a loss."
+        }
+      ]
+    },
+    {
+      "id": "double-negatives-107-1b-power-clamping-vs-doubling-and-repay-in-kind",
+      "name": "Negative power clamps to +0/+0 for Cultivator of Blades's trigger (CR 107.1b) while doubling negative power (-4 to -8) and negative life (-5 to -10) plus Repay in Kind preserve negative signs",
+      "summary": "Player A is at -5 life surviving via Phyrexian Unlife and attacks with Cultivator of Blades (1/1) and Grizzly Bears (2/2). In response to Cultivator's attack trigger, Player B flashes Fresh Start onto Cultivator (making it -4/1 with no abilities; its trigger stays on the stack per CR 113.7a), and Player A casts Unleash Fury targeting Cultivator. Under CR 107.1b and 701.10c, doubling -4 power yields -8 power (not clamped to 0). When Cultivator's trigger resolves (CR 608.2h), granting +X/+X is not an exception in CR 107.1b, so -8 clamps to 0 and Grizzly Bears gets +0/+0 (remaining 2/2). In Postcombat Main, Player B doubles Player A's -5 life with Beacon of Immortality to -10 (CR 107.1b, 701.10d); Player A then casts Repay in Kind, setting Player B's life total to -10 (CR 107.1b, 119.5), so Player B loses to CR 704.5a while Player A survives via Phyrexian Unlife (CR 101.2).",
+      "rules": [
+        "101.2",
+        "107.1b",
+        "113.7a",
+        "117.3b",
+        "119.5",
+        "500.5",
+        "505.6",
+        "508.2",
+        "510.1a",
+        "608.2h",
+        "613.1f",
+        "613.4c",
+        "701.10c",
+        "701.10d",
+        "704.3",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": -5,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "phyrexian_unlife",
+            "card": "phyrexian_unlife",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cultivator",
+            "card": "cultivator_of_blades",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "unleash_fury",
+            "card": "unleash_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "repay_in_kind",
+            "card": "repay_in_kind",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fresh_start",
+            "card": "fresh_start",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "beacon",
+            "card": "beacon_of_immortality",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "cultivator",
+              "bears"
+            ],
+            "description": "Player A attacks Player B with Cultivator of Blades (1/1) and Grizzly Bears (2/2), putting Cultivator of Blades's attack trigger on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority during Declare Attackers (CR 508.2), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "fresh_start",
+            "target": "cultivator",
+            "description": "In response to Cultivator of Blades's attack trigger, Player B casts Fresh Start (Flash, {1}{U}) enchanting Cultivator of Blades."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Fresh Start resolves attached to Cultivator of Blades: Cultivator becomes -4/1 (CR 613.4c) and loses all abilities (CR 613.1f), while its trigger remains on the stack (CR 113.7a)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "unleash_fury",
+            "target": "cultivator",
+            "description": "After Fresh Start resolves (active Player A receives priority per CR 117.3b), Player A casts Unleash Fury ({1}{R}) targeting Cultivator of Blades (-4/1) before the attack trigger resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Unleash Fury resolves: under CR 107.1b and 701.10c, doubling -4 power gives Cultivator -4/-0, making it -8/1."
+          },
+          "checkpoint": {
+            "id": "negative-power-doubled-to-minus-8",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "cultivator",
+                "power": -8,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cultivator of Blades's attack trigger resolves (Player A chooses yes): checking Cultivator's power (-8, CR 608.2h), CR 107.1b clamps the negative result to 0 so Grizzly Bears gets +0/+0 instead of -8/-8."
+          },
+          "checkpoint": {
+            "id": "cultivator-trigger-clamps-negative-power-to-zero",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "cultivator",
+                "power": -8,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "bears"
+            ],
+            "description": "Unblocked Grizzly Bears deals 2 combat damage to Player B (20 -> 18 life); Cultivator of Blades (-8/1) assigns no combat damage (CR 510.1a)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Game advances to Postcombat Main Phase; any unspent combat mana empties (CR 500.5) and active Player A receives priority (CR 505.6)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority in Postcombat Main Phase (CR 505.6), giving Player B priority."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_1",
+            "description": "Player B taps b_plains_1 to add {W}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_2",
+            "description": "Player B taps b_plains_2 to add {W}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_3",
+            "description": "Player B taps b_plains_3 to add {W}."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_4",
+            "description": "Player B taps b_plains_4 to add {W}."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_5",
+            "description": "Player B taps b_plains_5 to add {W}."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_6",
+            "description": "Player B taps b_plains_6 to add {W}, providing {W}{W}{W}{W}{W}{W} to pay {5}{W}."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "beacon",
+            "target": "A",
+            "description": "Player B casts Beacon of Immortality ({5}{W}) targeting Player A (at -5 life)."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Beacon of Immortality resolves: under CR 107.1b and 701.10d, doubling -5 life causes Player A to lose 5 life to -10 life (and Beacon shuffles into Player B's library); Phyrexian Unlife keeps Player A alive (CR 101.2)."
+          },
+          "checkpoint": {
+            "id": "negative-life-doubled-to-minus-10-under-unlife",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": -10
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_1",
+            "description": "Player A taps a_swamp_1 to add {B}."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_2",
+            "description": "Player A taps a_swamp_2 to add {B}."
+          }
+        },
+        {
+          "step": 21,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_3",
+            "description": "Player A taps a_swamp_3 to add {B}."
+          }
+        },
+        {
+          "step": 22,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_4",
+            "description": "Player A taps a_swamp_4 to add {B}."
+          }
+        },
+        {
+          "step": 23,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_5",
+            "description": "Player A taps a_swamp_5 to add {B}."
+          }
+        },
+        {
+          "step": 24,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_6",
+            "description": "Player A taps a_swamp_6 to add {B}."
+          }
+        },
+        {
+          "step": 25,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_7",
+            "description": "Player A taps a_swamp_7 to add {B}, providing {B}{B}{B}{B}{B}{B}{B} to pay {5}{B}{B}."
+          }
+        },
+        {
+          "step": 26,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "repay_in_kind",
+            "description": "Player A casts Repay in Kind ({5}{B}{B})."
+          }
+        },
+        {
+          "step": 27,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Repay in Kind resolves: under CR 107.1b and 119.5, each player's life total is set to the lowest life total (-10), so Player B loses 28 life (18 -> -10)."
+          }
+        },
+        {
+          "step": 28,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5a: Player B loses the game at -10 life while Player A survives at -10 life via Phyrexian Unlife (CR 101.2)."
+          },
+          "checkpoint": {
+            "id": "repay-in-kind-sets-opponent-to-minus-10-and-wins",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": -10
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": -10
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "result": "A-wins",
+                "reason": "Repay in Kind set Player B to -10 life under CR 107.1b and 119.5, causing Player B to lose via CR 704.5a while Player A survived via Phyrexian Unlife"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-107-1b-clamps-general-effects-but-preserves-doubling-tripling-and-setting",
+          "rules": [
+            "107.1b",
+            "119.5",
+            "701.10c",
+            "701.10d"
+          ],
+          "description": "CR 107.1b clamps negative effect results (like +X/+X from Cultivator of Blades) to 0, while explicitly preserving negative values when doubling, tripling, or setting a player's life total or a creature's power/toughness."
+        }
+      ]
+    },
+    {
+      "id": "spider-verse-type-scoped-legend-rule-exemption-704-5j",
+      "name": "Spider-Verse exempts Spiders from CR 704.5j so one Spider and one non-Spider with the same legendary name both survive, and adding a second non-Spider forces choosing between only the non-Spiders",
+      "summary": "Player A controls Spider-Verse ('The \"legend rule\" doesn't apply to Spiders you control'), Spider-Man, Web-Slinger (Legendary Spider Human Hero), and Isamaru, Hound of Konda (Legendary Dog). Player A casts Chameleon, Master of Disguise copying Spider-Man (keeping the name Chameleon, Master of Disguise via CR 707.9b, so it is a Legendary Spider), then casts a second Chameleon copying Isamaru (Legendary Dog named Chameleon, Master of Disguise). Because Spider-Verse removes the Spider from CR 704.5j, only one non-Spider permanent with that name is subject to the legend rule, so both survive. Casting a third Chameleon copying Isamaru creates two non-Spider legendary permanents named Chameleon, Master of Disguise: CR 704.5j forces choosing one of the two Dogs and putting the other into the graveyard while leaving the Spider Chameleon untouched.",
+      "rules": [
+        "101.2",
+        "117.5",
+        "701.21a",
+        "704.3",
+        "704.5j",
+        "707.2",
+        "707.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spider_verse",
+            "card": "spider_verse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spider_man",
+            "card": "spider_man",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "isamaru",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chameleon_1",
+            "card": "chameleon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chameleon_2",
+            "card": "chameleon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chameleon_3",
+            "card": "chameleon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chameleon_1",
+            "description": "Player A casts chameleon_1 ({3}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "chameleon_1 enters as a copy of Spider-Man, Web-Slinger except named Chameleon, Master of Disguise (Legendary Creature - Spider Human Hero, 3/3; CR 707.2, 707.9b)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chameleon_2",
+            "description": "Player A casts chameleon_2 ({3}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "chameleon_2 enters as a copy of Isamaru, Hound of Konda except named Chameleon, Master of Disguise (Legendary Creature - Dog, 2/2; CR 707.2, 707.9b)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5j: chameleon_1 is a Spider exempted by Spider-Verse (CR 101.2), leaving only 1 permanent (chameleon_2) subject to the legend rule for the name Chameleon, Master of Disguise, so both survive."
+          },
+          "checkpoint": {
+            "id": "spider-and-single-non-spider-same-name-both-survive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "chameleon_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chameleon_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "chameleon_1",
+                "name": "Chameleon, Master of Disguise"
+              },
+              {
+                "kind": "object-name",
+                "object": "chameleon_2",
+                "name": "Chameleon, Master of Disguise"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "chameleon_1",
+                "subtypes": [
+                  "Spider",
+                  "Human",
+                  "Hero"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "chameleon_2",
+                "subtypes": [
+                  "Dog"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chameleon_3",
+            "description": "Player A casts chameleon_3 ({3}{U})."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "chameleon_3 enters as a copy of Isamaru, Hound of Konda except named Chameleon, Master of Disguise (a second Legendary Dog with that name)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5j over only the two non-Spider permanents named Chameleon, Master of Disguise (chameleon_2 and chameleon_3); Player A chooses to keep chameleon_2, putting chameleon_3 into the graveyard (not a sacrifice, CR 701.21a), while Spider chameleon_1 is completely spared."
+          },
+          "checkpoint": {
+            "id": "second-non-spider-triggers-legend-rule-sparing-spider",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "chameleon_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chameleon_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chameleon_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "chameleon_3"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "type-scoped-legend-rule-exemption-filters-candidate-set-before-counting",
+          "rules": [
+            "101.2",
+            "704.5j"
+          ],
+          "description": "When an effect states the legend rule doesn't apply to a subset of permanents (such as Spiders under Spider-Verse), CR 704.5j counts only the remaining non-exempt legendary permanents sharing that name and never puts exempt permanents into the graveyard."
+        }
+      ]
+    }
+  ]
+}

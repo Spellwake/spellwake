@@ -107,8 +107,12 @@ fn cmm_shimmer_myr_raff_capashen_and_skittering_cicada_flash_in_and_allow_exactl
 #[ignore = "requires dated Oracle source and creature vocabulary"]
 fn cmm_thryx_flashes_in_and_reduces_and_protects_its_controllers_spells_at_mana_value_five() {
     let counter = free_instant(
-        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-        Instruction::CounterSpell,
+        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+        Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                spellwake_engine::toolbox::CounterDestination::Graveyard,
+            ),
+        )),
     );
     let mut cards = draw_pile();
     cards.extend([
@@ -169,9 +173,12 @@ fn cmm_mizzix_awards_experience_only_for_instants_and_sorceries_above_the_thresh
     let spell = |instant, price: &str| {
         let body = ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(1.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(1),
+            )],
         );
         if instant {
             Program::instant(fixed_cost(price).unwrap(), body)
@@ -389,9 +396,12 @@ fn cmm_grand_abolisher_prohibits_opposing_spells_and_artifact_creature_enchantme
     let gain = || {
         ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(1.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(1),
+            )],
         )
     };
     let ability = ActivatedAbility {
@@ -490,8 +500,12 @@ fn cmm_grand_abolisher_prohibits_opposing_spells_and_artifact_creature_enchantme
 fn cmm_destiny_spinner_protects_its_own_creature_and_enchantment_spells_and_turns_a_controlled_land_into_an_elemental_for_the_turn()
  {
     let counter = free_instant(
-        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-        Instruction::CounterSpell,
+        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+        Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                spellwake_engine::toolbox::CounterDestination::Graveyard,
+            ),
+        )),
     );
     let mut cards = draw_pile();
     cards.extend([
@@ -611,13 +625,37 @@ fn cmm_soul_of_new_phyrexia_grants_indestructible_to_its_controllers_permanents_
             5,
             A,
             ObjectDestination::Hand,
-            free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+            free_instant(
+                BodyTarget::SINGLE_PERMANENT,
+                crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                ),
+            ),
         ),
         seed(
             6,
             A,
             ObjectDestination::Hand,
-            free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+            free_instant(
+                BodyTarget::SINGLE_PERMANENT,
+                crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                ),
+            ),
         ),
     ]);
     let start = game(vec![A, B], cards, &[(Colourless, 11)], Step::PrecombatMain);

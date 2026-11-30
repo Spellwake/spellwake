@@ -343,26 +343,15 @@ pub(super) fn verify_view(view: &mut NativeScope<'_>, original: Option<&PlayerCo
     {
         use spellwake_engine::effects::PileChoice;
         match frame.choice() {
-            PileChoice::OneToHand(ids)
-            | PileChoice::OneToHandRestBottom(ids)
-            | PileChoice::Creature(ids)
-            | PileChoice::Divide(ids)
+            PileChoice::Divide(ids)
             | PileChoice::BottomOrder(ids)
             | PileChoice::GraveyardOrder(ids) => {
                 revealed_by_decision.extend(ids.iter().copied());
             }
-            PileChoice::OptionalCreatureToBattlefield { looked, eligible }
-            | PileChoice::OptionalUpTo {
-                looked, eligible, ..
-            } => {
-                revealed_by_decision.extend(looked.iter().copied());
-                revealed_by_decision.extend(eligible.iter().copied());
-            }
-            PileChoice::Take { first, second } | PileChoice::Sacrifice { first, second } => {
+            PileChoice::Take { first, second } => {
                 revealed_by_decision.extend(first.iter().copied());
                 revealed_by_decision.extend(second.iter().copied());
             }
-            PileChoice::DividePermanents(_) => {}
         }
     }
     let hidden: BTreeSet<_> = source
@@ -936,8 +925,17 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
         card(
@@ -945,8 +943,13 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                ))],
             ),
         ),
         card(
@@ -992,9 +995,14 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
             ObjectDestination::Hand,
             instant(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1002,8 +1010,12 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1011,8 +1023,12 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
         ),
     ]);
@@ -1197,25 +1213,10 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
             RuleFrame::RevealedPiles(frame) => {
                 use spellwake_engine::effects::PileChoice;
                 let ids: &[_] = match frame.choice() {
-                    PileChoice::OneToHand(ids)
-                    | PileChoice::OneToHandRestBottom(ids)
-                    | PileChoice::Creature(ids)
-                    | PileChoice::Divide(ids)
+                    PileChoice::Divide(ids)
                     | PileChoice::BottomOrder(ids)
                     | PileChoice::GraveyardOrder(ids) => ids,
-                    PileChoice::OptionalCreatureToBattlefield { looked, eligible }
-                    | PileChoice::OptionalUpTo {
-                        looked, eligible, ..
-                    } => {
-                        for &id in looked.iter().chain(eligible.iter()) {
-                            let obj = source.execution().window().cards().get(id).unwrap();
-                            let prog = source.execution().copiable_program(id).unwrap();
-                            expected.push(DisplayCall::Object(obj.clone(), prog.clone()));
-                        }
-                        &[]
-                    }
-                    PileChoice::Take { first, second }
-                    | PileChoice::Sacrifice { first, second } => {
+                    PileChoice::Take { first, second } => {
                         for &id in first.iter().chain(second.iter()) {
                             let obj = source.execution().window().cards().get(id).unwrap();
                             let prog = source.execution().copiable_program(id).unwrap();
@@ -1223,12 +1224,49 @@ fn assert_display_trace(snapshot: &PlayerSnapshot, view: &NativeScope<'_>, displ
                         }
                         &[]
                     }
-                    PileChoice::DividePermanents(_) => &[],
                 };
                 for &id in ids {
                     let obj = source.execution().window().cards().get(id).unwrap();
                     let prog = source.execution().copiable_program(id).unwrap();
                     expected.push(DisplayCall::Object(obj.clone(), prog.clone()));
+                }
+            }
+            RuleFrame::DamageSourceChoice(frame) => {
+                for &damage_source in frame.sources() {
+                    if let spellwake_engine::damage::DamageSourceId::Object(id) = damage_source {
+                        if let Some(obj) = source.execution().window().cards().get(id) {
+                            if obj.face_down().is_none()
+                                && let Some(prog) =
+                                    source.execution().copiable_program(id).or_else(|| {
+                                        obj.card_id().and_then(|cid| {
+                                            source
+                                                .execution()
+                                                .programs()
+                                                .find(|(key, _)| *key == cid)
+                                                .map(|(_, p)| p)
+                                        })
+                                    })
+                            {
+                                expected.push(DisplayCall::Object(obj.clone(), prog.clone()));
+                            }
+                        } else if let Some(departed) =
+                            source.execution().departed_damage_sources().get(&id)
+                            && departed.object.face_down().is_none()
+                            && let Some(prog) =
+                                source.execution().copiable_program(id).or_else(|| {
+                                    departed.object.card_id().and_then(|cid| {
+                                        source
+                                            .execution()
+                                            .programs()
+                                            .find(|(key, _)| *key == cid)
+                                            .map(|(_, p)| p)
+                                    })
+                                })
+                        {
+                            expected
+                                .push(DisplayCall::Object(departed.object.clone(), prog.clone()));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1250,8 +1288,8 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
     use spellwake_contracts::names::{EnglishCardName, ObjectNames};
     use spellwake_engine::characteristics::{
         AbilityChange, Color, ControlRecipient, KeywordAbility, PermanentSelector,
-        PowerToughnessCounters, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
-        StaticAbilityId, StaticContinuousAbility, StaticPart, StaticParts,
+        ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticAbilityId,
+        StaticContinuousAbility, StaticPart, StaticParts,
     };
     use spellwake_engine::program::{
         CardType, Supertype, TriggerGrouping, TriggeredAbility, TriggeredAbilityId,
@@ -1284,9 +1322,14 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
         ),
     }];
     let copy = ActivatedAbility {
@@ -1294,11 +1337,19 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
         mana_cost: ManaCost::free(),
         source_cost: SourceCost::None,
         body: ExecutableBody::new(
-            BodyTarget::SinglePermanent,
-            vec![Instruction::CopyTargetToSource {
-                duration: ResolvedDuration::NoStatedDuration,
-                power_toughness: None,
-            }],
+            BodyTarget::SINGLE_PERMANENT,
+            vec![Instruction::ApplyContinuous(Box::new(
+                spellwake_engine::toolbox::ApplyContinuousSpec::become_copy(
+                    spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(
+                        spellwake_engine::program::EffectSubject::AbilitySource,
+                    )),
+                    spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                        spellwake_engine::program::MoveSubjectRef::TargetObject,
+                    ),
+                    ResolvedDuration::NoStatedDuration,
+                    spellwake_engine::program::CopyExceptions::default(),
+                ),
+            ))],
         ),
     };
     let source = main_state(vec![
@@ -1319,13 +1370,16 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                        ControlRecipient::ResolvingController,
-                    )]),
-                    duration: ResolvedDuration::NoStatedDuration,
-                }],
+                BodyTarget::SINGLE_PERMANENT,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                            ControlRecipient::ResolvingController,
+                        )]),
+                        ResolvedDuration::NoStatedDuration,
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1333,13 +1387,18 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::PutPowerToughnessCounters {
-                    counters: PowerToughnessCounters {
-                        plus_one: 2.into(),
-                        minus_one: 0.into(),
-                    },
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::MutateObject(Box::new(
+                    spellwake_engine::toolbox::MutateObjectSpec::all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ObjectMutation::Counters(
+                            spellwake_engine::toolbox::CounterOp::Add {
+                                kind: spellwake_engine::effects::CounterKind::PlusOne,
+                                amount: spellwake_engine::program::ValueExpr::literal(2),
+                            },
+                        ),
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1347,8 +1406,17 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
     ]);
@@ -1531,8 +1599,13 @@ fn captured_damage_sources_keep_public_provenance_after_departure() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1613,9 +1686,14 @@ fn captured_damage_sources_keep_public_provenance_after_departure() {
             ObjectDestination::Hand,
             instant(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
         card(
@@ -1623,10 +1701,12 @@ fn captured_damage_sources_keep_public_provenance_after_departure() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
-                vec![Instruction::CopySpell],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
         ),
     ]);
@@ -1792,9 +1872,14 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
     use spellwake_engine::program::ConditionalCastCost;
     let mut spell = instant(
         BodyTarget::None,
-        vec![Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Gain(2.into()),
-        }],
+        vec![Instruction::AdjustLife(Box::new(
+            spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(2),
+            ),
+        ))],
     );
     spell.conditional_cost = Some(ConditionalCastCost::Escape {
         mana: ManaCost::free(),
@@ -1886,8 +1971,13 @@ fn check_triggered_exile_cast(rebound: bool) {
         stack_window::WindowPhase,
     };
     let mut spell = instant(
-        BodyTarget::SinglePermanent,
-        vec![Instruction::ReturnToOwnersHand],
+        BodyTarget::SINGLE_PERMANENT,
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Hand,
+            ),
+        ))],
     );
     if rebound {
         spell
@@ -2131,10 +2221,15 @@ fn both_seats_see_player_speed_and_its_sourceless_stack_ability() {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SinglePlayer,
-                vec![Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Lose(1.into()),
-                }],
+                BodyTarget::SINGLE_PLAYER,
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
     ]);
@@ -2275,10 +2370,15 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     let burn = Program::instant(
         ManaCost::one(ManaType::Red),
         ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::AdjustTargetLife {
-                adjustment: LifeAdjustment::Lose(3.into()),
-            }],
+            BodyTarget::SINGLE_PLAYER,
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(3),
+                ),
+            ))],
         ),
     );
     let source = main_state(vec![

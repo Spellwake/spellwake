@@ -83,10 +83,18 @@ export const players = style({
 });
 export const playersHead = style({
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "space-between",
-  gap: "16px",
+  gap: "12px 16px",
   padding: "2px 4px 18px 18px",
+});
+/** The ways to bring someone in. They keep their words whole, and take their own row where the title leaves no room. */
+export const playersActions = style({
+  display: "flex",
+  gap: "10px",
+  marginLeft: "auto",
+  whiteSpace: "nowrap",
 });
 export const playersTitle = style({
   margin: 0,

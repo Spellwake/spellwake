@@ -104,100 +104,81 @@ fn spell_body(
     {
         let minimum = u8::try_from(super::ordinary_text::amount(minimum)?).ok()?;
         return Some(ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::DamageCreatureAtSpellMastery {
-                amount: ValueExpr::chosen_x(),
-                minimum,
-            }],
-        ));
-    }
-    if text.trim()
-        == "Search your library and/or graveyard for a creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until end of turn."
-    {
-        use spellwake_engine::characteristics::{KeywordAbility, PowerToughness};
-        use spellwake_engine::program::{
-            CardType, Comparison, EffectSubject, LibrarySearch, ObjectFilter, ResolutionCondition,
-            ResolvingPlayer, SearchCardMatcher, SearchManaValue, SearchSource,
-        };
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
+            BodyTarget::SINGLE_CREATURE,
             vec![
-                Instruction::OptionalSequence {
-                    chooser: ResolvingPlayer::Controller,
-                    instructions: 2,
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Compare {
+                        left: Box::new(ValueExpr::count_graveyard(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::ObjectFilter::instant_or_sorcery(),
+                        )),
+                        op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                        right: Box::new(ValueExpr::literal(i64::from(minimum))),
+                    }),
+                    destination: 3,
                 },
-                Instruction::SearchLibrary {
-                    filter: Box::new(
-                        LibrarySearch::to_battlefield(
-                            SearchCardMatcher::CardTypes([CardType::Creature].into()),
-                            false,
-                        )
-                        .with_source(SearchSource::OwnLibraryOrGraveyard)
-                        .with_mana_value(SearchManaValue::AtMostAnnouncedX),
-                    ),
-                },
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Both {
+                        objects: spellwake_engine::toolbox::ObjectQuery::Targets,
+                        players: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetController,
+                        ),
+                    },
+                    ValueExpr::chosen_x(),
+                    false,
+                ),
                 Instruction::Jump { destination: 4 },
-                Instruction::PutGraveyardCreatureAtMostX,
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
-                        left: ValueExpr::chosen_x(),
-                        comparison: Comparison::GreaterOrEqual,
-                        right: ValueExpr::Literal(10.into()),
-                    },
-                    destination: 6,
-                },
-                Instruction::ModifyGroupByAmount {
-                    group: Box::new(EffectSubject::Matching(
-                        ObjectFilter::creature().controlled(),
-                    )),
-                    scale: PowerToughness {
-                        power: 1.into(),
-                        toughness: 1.into(),
-                    },
-                    amount: ValueExpr::chosen_x(),
-                    keywords: [KeywordAbility::Haste].into(),
-                },
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    ValueExpr::chosen_x(),
+                    false,
+                ),
             ],
         ));
     }
     let (target, instruction) = match text.trim() {
         "Cast this spell only during combat on an opponent's turn.\nReturn X target creature cards from your graveyard to the battlefield. Sacrifice those creatures at the beginning of the next end step." => {
             (
-                BodyTarget::FilteredOwnGraveyardCard(
+                BodyTarget::filtered_own_graveyard(
                     spellwake_engine::program::ObjectFilter::creature(),
                 ),
-                Instruction::ReturnChosenXGraveyardCreatures,
+                Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::return_chosen_x_graveyard_creatures(),
+                )),
             )
         }
         "Each opponent loses X life. You gain life equal to the life lost this way." => (
             BodyTarget::None,
-            Instruction::DrainOpponents(ValueExpr::chosen_x()),
+            crate::keyword_creatures::toolbox_emit::drain_life(
+                spellwake_engine::toolbox::PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachOpponent,
+                ),
+                ValueExpr::chosen_x(),
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                true,
+            ),
         ),
         "All creatures get -X/-X until end of turn." => (
             BodyTarget::None,
-            Instruction::ModifyGroupByAmount {
-                group: Box::new(spellwake_engine::program::EffectSubject::Matching(
+            crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                spellwake_engine::program::EffectSubject::Matching(
                     spellwake_engine::program::ObjectFilter::creature(),
-                )),
-                scale: spellwake_engine::characteristics::PowerToughness {
-                    power: (-1).into(),
-                    toughness: (-1).into(),
-                },
-                amount: ValueExpr::chosen_x(),
-                keywords: Default::default(),
-            },
+                ),
+                ValueExpr::chosen_x().scaled(-1),
+                ValueExpr::chosen_x().scaled(-1),
+                Default::default(),
+                Default::default(),
+            ),
         ),
         "Draw X cards." => (
             BodyTarget::None,
-            Instruction::DrawController {
-                amount: ValueExpr::chosen_x(),
-            },
+            crate::keyword_creatures::toolbox_emit::draw_controller(ValueExpr::chosen_x()),
         ),
         "Target player draws X cards." => (
-            BodyTarget::SinglePlayer,
-            Instruction::DrawTargetPlayer {
-                amount: ValueExpr::chosen_x(),
-            },
+            BodyTarget::SINGLE_PLAYER,
+            crate::keyword_creatures::toolbox_emit::draw_target_player(ValueExpr::chosen_x()),
         ),
         other => {
             if let Some(recipient) = other
@@ -206,13 +187,20 @@ fn spell_body(
                 .and_then(|s| s.strip_suffix('.'))
             {
                 let target = match recipient {
-                    "any target" => BodyTarget::SingleAnyTarget,
-                    "target creature" => BodyTarget::SingleCreature,
-                    "target player" => BodyTarget::SinglePlayer,
-                    "target player or planeswalker" => BodyTarget::SinglePlayerOrPlaneswalker,
+                    "any target" => BodyTarget::SINGLE_ANY_TARGET,
+                    "target creature" => BodyTarget::SINGLE_CREATURE,
+                    "target player" => BodyTarget::SINGLE_PLAYER,
+                    "target player or planeswalker" => BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER,
                     _ => return None,
                 };
-                (target, Instruction::DamageAmount(ValueExpr::chosen_x()))
+                (
+                    target,
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        ValueExpr::chosen_x(),
+                        false,
+                    ),
+                )
             } else {
                 let template = other.strip_prefix("Create X ")?.strip_suffix('.')?;
                 let Instruction::CreateTokens { mut creations } =

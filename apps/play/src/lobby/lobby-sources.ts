@@ -1,5 +1,6 @@
 import type { BoxAppearance } from "@spellwake/deck-box";
 import type { Portrait } from "../account/account-sources";
+import type { CommanderBracket } from "../data/commander-brackets";
 import type { Outcome, PlayMode } from "../decks/deck-sources";
 
 /**
@@ -62,6 +63,8 @@ export type LobbyRules = {
   influence: string | null;
   allowCustomCards?: boolean;
   shareHostDecks?: boolean;
+  targetBracket?: CommanderBracket | null;
+  bracketIntentNotes?: string | null;
 };
 /** What the rules drawer may change. A field with no choices is shown but not editable. */
 export type RulesChoices = {
@@ -74,6 +77,7 @@ export type RulesChoices = {
   allowCustomCards?: boolean;
   shareHostDecks?: boolean;
   canEnableSupporterOptions?: boolean;
+  targetBrackets?: readonly CommanderBracket[];
 };
 
 export type Phase =

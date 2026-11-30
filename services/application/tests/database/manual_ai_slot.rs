@@ -185,22 +185,26 @@ async fn manual_ai_add_checks_qualified_capacity_competitive_state_and_private_c
         );
         c.batch_execute("RESET ROLE").await?;
     }
-    c.execute(
-        "UPDATE app.room SET competitive=true WHERE id=$1",
-        &[&f.room],
-    )
-    .await?;
+    // Private room cannot be flipped to competitive=true (Tier 2 ban).
+    assert_eq!(
+        c.execute(
+            "UPDATE app.room SET competitive=true WHERE id=$1",
+            &[&f.room],
+        )
+        .await
+        .unwrap_err()
+        .code(),
+        Some(&SqlState::CHECK_VIOLATION)
+    );
+    // Queue-claimed competitive rooms reject manual AI additions.
+    let comp = super::room_start_integrity::room_with_competition(&c, true, true).await?;
+    let (comp_subject, comp_session) = identity(&c, comp.source.actor).await?;
     c.batch_execute("SET ROLE service_role").await?;
     assert_eq!(
-        add(&c, subject, session, Uuid::new_v4(), f.room, "0").await?["data"]["room"],
+        add(&c, comp_subject, comp_session, Uuid::new_v4(), comp.id, "0").await?["data"]["room"],
         "unavailable"
     );
     c.batch_execute("RESET ROLE").await?;
-    c.execute(
-        "UPDATE app.room SET competitive=false WHERE id=$1",
-        &[&f.room],
-    )
-    .await?;
     c.batch_execute("SET ROLE service_role").await?;
     let first = add(&c, subject, session, Uuid::new_v4(), f.room, "0").await?;
     assert_eq!(first["status"], "success");

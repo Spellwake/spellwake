@@ -575,11 +575,19 @@ fn assert_different_rules_copy_mechanism(provenance: &NativeInitialProvenance) {
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::None,
             body: ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CopyTargetToSource {
-                    duration: ResolvedDuration::NoStatedDuration,
-                    power_toughness: None,
-                }],
+                BodyTarget::SINGLE_PERMANENT,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec::become_copy(
+                        spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(
+                            spellwake_engine::program::EffectSubject::AbilitySource,
+                        )),
+                        spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                            spellwake_engine::program::MoveSubjectRef::TargetObject,
+                        ),
+                        ResolvedDuration::NoStatedDuration,
+                        spellwake_engine::program::CopyExceptions::default(),
+                    ),
+                ))],
             ),
         }],
     );

@@ -24,9 +24,12 @@ fn cmm_zones_narset_exiles_four_restricts_free_casts_and_survives_by_first_strik
                     ManaCost::generic(7.into()),
                     ExecutableBody::new(
                         BodyTarget::None,
-                        vec![Instruction::GainControllerLife {
-                            amount: spellwake_engine::program::ValueExpr::Literal(3.into()),
-                        }],
+                        vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::Literal(3.into()),
+                        )],
                     ),
                 ),
             ),
@@ -38,7 +41,19 @@ fn cmm_zones_narset_exiles_four_restricts_free_casts_and_survives_by_first_strik
                 8,
                 B,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
         ],
         &price,
@@ -374,9 +389,12 @@ fn cmm_zones_grenzo_chooses_a_creature_of_the_damaged_player_or_casts_their_top_
         },
         ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::GainControllerLife {
-                amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::Literal(2.into()),
+            )],
         ),
     );
     let initial = game(

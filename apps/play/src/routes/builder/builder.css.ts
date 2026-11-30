@@ -40,6 +40,30 @@ export const wideOnly = style({
   selectors: { ':root[data-shell="compact"] &': { display: "none" } },
 });
 export const formatBox = style({ width: "204px", flexShrink: 0 });
+export const pointsPill = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minHeight: t.size.compactAction,
+  padding: "0 14px",
+  borderRadius: t.preference.pill,
+  border: `1px solid ${t.color.formEdge}`,
+  background: t.color.surface,
+  color: shellTokens.ink,
+  font: `600 ${t.font.hint}/1 ${shellTokens.serif}`,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  cursor: "help",
+  selectors: {
+    "&:focus-visible": { ...focus, outlineOffset: "2px" },
+    '&[data-over="true"]': {
+      borderColor: "#ff9d8f",
+      color: "#ffd9d2",
+      background: "#5c2824",
+    },
+  },
+});
 /** Square icon action in the task header. */
 export const iconOnly = style({ width: "46px", paddingInline: 0 });
 globalStyle(`${iconOnly}`, {

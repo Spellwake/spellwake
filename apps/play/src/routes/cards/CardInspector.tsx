@@ -3,6 +3,7 @@ import { Check, RefreshCw } from "lucide-react";
 import { ActionButton } from "@spellwake/ui";
 import {
   copiesLabel,
+  otherPrintingLabel,
   printingLabel,
   type OwnedCard,
   type OwnedPrinting,
@@ -57,6 +58,12 @@ export function CardInspector({
       )}
       <h2 className={s.inspectorName}>{card.name}</h2>
       <p className={s.copies}>{copiesLabel(card.copies)}</p>
+      {(() => {
+        const otherNote = otherPrintingLabel(card, printing.id);
+        return otherNote ? (
+          <p className={s.otherPrintingsNote}>{otherNote}</p>
+        ) : null;
+      })()}
       <h3 className={s.printingsHeading} id={`printings-${card.id}`}>
         Owned printings
       </h3>

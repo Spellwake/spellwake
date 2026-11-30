@@ -139,25 +139,30 @@ fn land_instruction(text: &str) -> Option<Instruction> {
     let amount = spellwake_engine::program::ValueExpr::Literal(1.into());
     Some(match text {
         "return a land you control to its owner's hand." => {
-            Instruction::ReturnControlledPermanents {
-                players: spellwake_engine::program::AffectedPlayers::One(
-                    ResolvingPlayer::Controller,
-                ),
+            crate::keyword_creatures::toolbox_emit::return_controlled_permanents(
+                spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::Controller),
                 amount,
-                filter: spellwake_engine::program::PermanentTypeFilter {
+                spellwake_engine::program::PermanentTypeFilter {
                     any_types: Default::default(),
                     required_types: [CardType::Land].into(),
                     forbidden_types: BTreeSet::new(),
                     object_filter: None,
                 },
-            }
+            )
         }
-        "you gain 1 life." => Instruction::AdjustControllerLife {
-            adjustment: spellwake_engine::life::LifeAdjustment::Gain(1.into()),
-        },
-        "surveil 1." | "Surveil 1." => Instruction::Surveil { player, amount },
-        "scry 1." | "Scry 1." => Instruction::Scry { player, amount },
-        "Draw a card." => Instruction::DrawController { amount },
+        "you gain 1 life." => crate::keyword_creatures::toolbox_emit::gain_life(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+            spellwake_engine::program::ValueExpr::literal(1),
+        ),
+        "surveil 1." | "Surveil 1." => Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::surveil(player, amount),
+        )),
+        "scry 1." | "Scry 1." => Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::scry(player, amount),
+        )),
+        "Draw a card." => crate::keyword_creatures::toolbox_emit::draw_controller(amount),
         _ => return None,
     })
 }
@@ -214,7 +219,7 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
                 id: ActivatedAbilityId(land.activated.len().try_into().ok()?),
                 mana_cost: fixed_cost(cost)?,
                 source_cost: spellwake_engine::activated::SourceCost::Tap,
-                body: ExecutableBody::new(BodyTarget::SingleCreature, vec![super::static_grants::unblockable_effect()]),
+                body: ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![super::static_grants::unblockable_effect()]),
             });
         } else if let Some(effect) = line.strip_prefix("When this land enters, ") {
             land.triggered.push(TriggeredAbility {
@@ -224,14 +229,27 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
                 body: ExecutableBody::new(BodyTarget::None, vec![land_instruction(effect)?]),
             });
         } else if line == "{T}: Put a +1/+1 counter on target colorless creature that entered this turn." || line == "{T}: Choose target commander that entered this turn. Put a +1/+1 counter on it if it's a creature and a loyalty counter on it if it's a planeswalker." {
-            use spellwake_engine::program::{ObjectColorFilter, ObjectFilter, PermanentTargetAction};
-            let (filter, op) = if line.starts_with("{T}: Choose") {
-                (ObjectFilter::any().commander().entered_this_turn(), Instruction::AffectPermanentTargets { minimum: 1, maximum: 1, action: PermanentTargetAction::PutCountersByCurrentType })
+            use spellwake_engine::program::{ObjectColorFilter, ObjectFilter};
+            let (filter, ops) = if line.starts_with("{T}: Choose") {
+                (
+                    ObjectFilter::any().commander().entered_this_turn(),
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_targets_by_current_type().to_vec(),
+                )
             } else {
-                (ObjectFilter::creature().with_color(ObjectColorFilter::Colorless).entered_this_turn(), Instruction::PutPowerToughnessCounters { counters: spellwake_engine::characteristics::PowerToughnessCounters { plus_one: 1.into(), minus_one: 0.into() } })
+                (
+                    ObjectFilter::creature().with_color(ObjectColorFilter::Colorless).entered_this_turn(),
+                    vec![crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                        spellwake_engine::effects::CounterKind::PlusOne,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    )],
+                )
             };
-            land.activated.push(ActivatedAbility {id:ActivatedAbilityId(land.activated.len().try_into().ok()?),mana_cost:ManaCost::free(),
-                source_cost:spellwake_engine::activated::SourceCost::Tap,body:ExecutableBody::new(BodyTarget::FilteredPermanent(filter),vec![op])});
+            land.activated.push(ActivatedAbility {
+                id: ActivatedAbilityId(land.activated.len().try_into().ok()?),
+                mana_cost: ManaCost::free(),
+                source_cost: spellwake_engine::activated::SourceCost::Tap,
+                body: ExecutableBody::new(BodyTarget::filtered_permanent(filter), ops),
+            });
         } else if let Some(price) = line.strip_suffix(", {T}, Pay life equal to the number of colors in your commanders' color identity: Draw a card.") {
             land.activated.push(ActivatedAbility {
                 id: ActivatedAbilityId(land.activated.len().try_into().ok()?),
@@ -241,7 +259,7 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
                     tap_source: true,
                     sacrifice: None,
                 },
-                body: ExecutableBody::new(BodyTarget::None, vec![Instruction::DrawController { amount: spellwake_engine::program::ValueExpr::Literal(1.into()) }]),
+                body: ExecutableBody::new(BodyTarget::None, vec![crate::keyword_creatures::toolbox_emit::draw_controller(spellwake_engine::program::ValueExpr::Literal(1.into()))]),
             });
         } else if let Some(cost) = line.strip_prefix("Basic landcycling ") {
             land.activated.push(ActivatedAbility::typecycling(ActivatedAbilityId(land.activated.len().try_into().ok()?),
@@ -260,7 +278,7 @@ fn nonbasic(face: &CatalogFace, types: &str, subtype: &str) -> Option<Program> {
             if prohibited!=keywords {return None;}
             land.activated.push(ActivatedAbility {id:ActivatedAbilityId(land.activated.len().try_into().ok()?),mana_cost:fixed_cost(cost)?,
                 source_cost:spellwake_engine::activated::SourceCost::Tap,
-                body: ExecutableBody::new(BodyTarget::None, vec![Instruction::SuppressGroupKeywords { group: Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().opposing())), keywords }])});
+                body: ExecutableBody::new(BodyTarget::None, vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().opposing()), spellwake_engine::program::ValueExpr::literal(0), spellwake_engine::program::ValueExpr::literal(0), std::collections::BTreeSet::new(), keywords)])});
         } else if let Some((cost, effect)) = line.split_once(", {T}: ") {
             land.activated.push(ActivatedAbility {
                 id: ActivatedAbilityId(land.activated.len().try_into().ok()?),

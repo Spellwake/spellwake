@@ -1,0 +1,1240 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/reflexive-persist-miracle-random-discard-braid-copy-and-linked-summation",
+  "title": "Felothar reflexive trigger under Persist destroying Solemnity first, Zurzoth plus Terminus Miracle through random discard, copying Braid of Fire Cumulative Upkeep, and CR 607.3 linked summation",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.3",
+        "summary": "Any part of an instruction that is impossible to perform is ignored."
+      },
+      {
+        "rule": "118.12a",
+        "summary": "Triggers worded '[do X] unless [pay cost]' or 'you may pay [cost]; if you don't, [do X]' treat the payment as an optional cost and the fallback as the consequence of declining."
+      },
+      {
+        "rule": "400.7",
+        "summary": "If a revealed Miracle card leaves hand before the Miracle trigger resolves, it becomes a new object and the trigger cannot cast it."
+      },
+      {
+        "rule": "603.1",
+        "summary": "Triggered abilities have a trigger condition and an effect."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Additional-trigger effects such as Panharmonicon cause matching ETB triggers to trigger an additional time."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Once an ability has triggered, it is placed on the stack the next time a player would receive priority."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Simultaneous waiting triggers are stacked in APNAP order, with each player ordering their own triggers."
+      },
+      {
+        "rule": "603.11",
+        "summary": "Some abilities combine a static ability linked to a triggered ability in one paragraph (such as Miracle)."
+      },
+      {
+        "rule": "603.12",
+        "summary": "Reflexive triggered abilities ('When you do') follow delayed trigger rules except they check immediately during resolution and stack alongside other triggers generated during resolution."
+      },
+      {
+        "rule": "607.1",
+        "summary": "Linked abilities on an object refer only to objects affected by their linked partner ability, never by other abilities."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability referencing exiled cards sees only cards exiled by its linked exiling ability."
+      },
+      {
+        "rule": "607.3",
+        "summary": "When a linked exiling ability exiles multiple cards, a linked ability computing a variable sums the answers across all exiled cards and creates a copy of each exiled card."
+      },
+      {
+        "rule": "607.5",
+        "summary": "A pair of linked abilities acquired together by a copy effect are linked to each other and to no other abilities on the object."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Instructions of a resolving spell or ability are followed in order, with replacement or cant-place-counters static abilities applying as actions occur."
+      },
+      {
+        "rule": "701.20a",
+        "summary": "A card revealed to trigger an ability remains revealed until that triggered ability leaves the stack or the card leaves that zone."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "A player cannot sacrifice a permanent they do not control."
+      },
+      {
+        "rule": "702.24a",
+        "summary": "Cumulative upkeep puts an age counter on the permanent, then lets the trigger's controller optionally pay the cost for each age counter; if they do not, they sacrifice it."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist returns a dying creature with no -1/-1 counters on it to the battlefield with a -1/-1 counter on it (unless counters are prevented by Solemnity)."
+      },
+      {
+        "rule": "702.94a",
+        "summary": "Miracle lets a player reveal the first card drawn in a turn as they draw it, triggering an ability to cast it for its miracle cost."
+      },
+      {
+        "rule": "702.94b",
+        "summary": "A card revealed for Miracle stays revealed until it leaves hand or the Miracle trigger leaves the stack."
+      },
+      {
+        "rule": "704.4",
+        "summary": "State-based actions are not checked during the resolution of a spell or ability."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.3, 118.12a, 400.7, 603.1, 603.2d, 603.3, 603.3b, 603.11, 603.12, 607.1, 607.2a, 607.3, 607.5, 608.2c, 701.20a, 701.21a, 702.24a, 702.79a, 702.94a, 702.94b, and 704.4 via Keeping It Casual (@keepingitcasualmtg) shorts zTRofwe3WA4 (corrected), gYnhKOdaMvE, vIls2i71fGA, URwTQ3TQXm0, and 55-krtvtgbU.",
+    "scope_notes": "Preemptive declarative benchmark covering Felothar's reflexive trigger stacked under Woodfall Primus's Persist (explicitly fixing zTRofwe3WA4's video error: Solemnity is still on the battlefield when Persist resolves, so Woodfall Primus enters with 0 -1/-1 counters and ends as a 7/7 with 1 +1/+1 counter and NO counter annihilation), Terminus Miracle staying revealed through Zurzoth's random discard, Return the Favor copying an opponent's Braid of Fire Cumulative Upkeep, Phyrexian Ingester + Panharmonicon CR 607.3 stat summation, and Identity Thief + Nightveil Specter unlinked exile plus Soul Foundry + Panharmonicon CR 607.3 mana-value summation and dual token creation."
+  },
+  "required_capabilities": [
+    "keywords.cumulative-upkeep-copied-by-opponent-702-24a",
+    "keywords.miracle-stays-revealed-during-random-discard-702-94b",
+    "keywords.persist-counter-prevented-by-solemnity-702-79a",
+    "triggers.linked-abilities-variable-summation-607-3",
+    "triggers.linked-copy-excludes-other-exile-607-5",
+    "triggers.reflexive-stacks-simultaneously-with-persist-603-12"
+  ],
+  "cards": {
+    "felothar": {
+      "name": "Felothar, Dawn of the Abzan",
+      "oracle_id": "fd666669-ad23-4e41-b78c-1cd7b82eb8b4",
+      "mana_cost": "{W}{B}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Trample\nWhenever Felothar enters or attacks, you may sacrifice a nonland permanent. When you do, put a +1/+1 counter on each creature you control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "solemnity": {
+      "name": "Solemnity",
+      "oracle_id": "f0b4331b-ddd3-4f11-ba16-67c651c8954c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands."
+    },
+    "woodfall_primus": {
+      "name": "Woodfall Primus",
+      "oracle_id": "2f70f1bb-29fa-4abb-afc2-653acd0a08b9",
+      "mana_cost": "{5}{G}{G}{G}",
+      "type_line": "Creature — Treefolk Shaman",
+      "oracle_text": "Trample\nWhen this creature enters, destroy target noncreature permanent.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "zurzoth": {
+      "name": "Zurzoth, Chaos Rider",
+      "oracle_id": "a7da9ec5-f82f-4a6d-9737-06a1556e2dd6",
+      "mana_cost": "{2}{R}",
+      "type_line": "Legendary Creature — Devil",
+      "oracle_text": "Whenever an opponent draws their first card each turn, if it's not their turn, you create a 1/1 red Devil creature token with \"When this token dies, it deals 1 damage to any target.\"\nWhenever one or more Devils you control attack one or more players, you and those players each draw a card, then discard a card at random.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "terminus": {
+      "name": "Terminus",
+      "oracle_id": "3dd196b6-a85a-4e3e-bb57-ec34241f8117",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put all creatures on the bottom of their owners' libraries.\nMiracle {W} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "return_the_favor": {
+      "name": "Return the Favor",
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — Copy target instant spell, sorcery spell, activated ability, or triggered ability. You may choose new targets for the copy.\n+ {1} — Change the target of target spell or ability with a single target."
+    },
+    "braid_of_fire": {
+      "name": "Braid of Fire",
+      "oracle_id": "796009b3-73b5-42c0-a490-66f12be5a42e",
+      "mana_cost": "{1}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Cumulative upkeep—Add {R}. (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)"
+    },
+    "phyrexian_ingester": {
+      "name": "Phyrexian Ingester",
+      "oracle_id": "ec9c35f2-6a68-45e7-a86e-9f5af9fe28fc",
+      "mana_cost": "{6}{U}",
+      "type_line": "Creature — Phyrexian Beast",
+      "oracle_text": "Imprint — When this creature enters, you may exile target nontoken creature.\nThis creature gets +X/+Y, where X is the exiled creature card's power and Y is its toughness.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "panharmonicon": {
+      "name": "Panharmonicon",
+      "oracle_id": "76678885-3674-443d-b9a2-2a460cf6aac0",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time."
+    },
+    "youthful_knight": {
+      "name": "Youthful Knight",
+      "oracle_id": "ef2a24f5-ce5e-4054-843a-2cae0c66318a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike",
+      "power": "2",
+      "toughness": "1"
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "identity_thief": {
+      "name": "Identity Thief",
+      "oracle_id": "a200daec-983c-4ea6-ae98-1c963b50fbb1",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Whenever this creature attacks, you may exile another target nontoken creature. If you do, this creature becomes a copy of that creature until end of turn. Return the exiled card to the battlefield under its owner's control at the beginning of the next end step.",
+      "power": "0",
+      "toughness": "3"
+    },
+    "nightveil_specter": {
+      "name": "Nightveil Specter",
+      "oracle_id": "4ce83f8c-b27e-4e5b-b19b-76b66aaa904b",
+      "mana_cost": "{U/B}{U/B}{U/B}",
+      "type_line": "Creature — Specter",
+      "oracle_text": "Flying\nWhenever this creature deals combat damage to a player, that player exiles the top card of their library.\nYou may play lands and cast spells from among cards exiled with this creature.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "soul_foundry": {
+      "name": "Soul Foundry",
+      "oracle_id": "47068c31-d07d-473c-aa89-6de8625f74df",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — When this artifact enters, you may exile a creature card from your hand.\n{X}, {T}: Create a token that's a copy of the exiled card. X is the mana value of that card."
+    },
+    "wastes": {
+      "name": "Wastes",
+      "oracle_id": "05d24b0c-904a-46b6-b42a-96a4d91a0dd4",
+      "mana_cost": "",
+      "type_line": "Basic Land",
+      "oracle_text": "{T}: Add {C}."
+    }
+  },
+  "cases": [
+    {
+      "id": "felothar-reflexive-trigger-under-woodfall-primus-persist-destroying-solemnity",
+      "name": "Stacking Persist above Felothar's reflexive trigger returns Woodfall Primus with ZERO -1/-1 counters under Solemnity, destroys Solemnity, then adds +1/+1 counters to both (4/4 and 7/7)",
+      "summary": "Sacrificing Woodfall Primus during Felothar's ETB resolution generates both Persist (CR 702.79a) and Felothar's reflexive trigger (CR 603.12), which stack simultaneously (CR 603.3b). Stacking Persist on top returns Woodfall Primus while Solemnity is STILL on the battlefield, so Solemnity prevents the -1/-1 counter (0 -1/-1 counters, correcting the video's CR 704.5q claim). Woodfall Primus's ETB destroys Solemnity, and Felothar's reflexive trigger then puts a +1/+1 counter on Felothar (4/4) and Woodfall Primus (7/7, 1 +1/+1 counter, 0 -1/-1 counters).",
+      "rules": [
+        "603.1",
+        "603.3b",
+        "603.12",
+        "608.2c",
+        "702.79a",
+        "704.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "felothar",
+            "card": "felothar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "primus",
+            "card": "woodfall_primus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "solemnity",
+            "card": "solemnity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "felothar",
+            "description": "Player A casts Felothar, Dawn of the Abzan."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Felothar enters and puts its ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "sacrifice": "primus",
+            "description": "Felothar's ETB resolves: Player A sacrifices Woodfall Primus. Both Persist and Felothar's reflexive trigger stack simultaneously (CR 603.12, 603.3b), with Persist stacked above the reflexive trigger."
+          },
+          "checkpoint": {
+            "id": "persist-stacked-above-felothar-reflexive-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "primus",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "primus",
+                  "felothar"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Persist resolves while Solemnity is still on the battlefield: Woodfall Primus returns with ZERO -1/-1 counters, and its ETB trigger targets Solemnity above Felothar's reflexive trigger."
+          },
+          "checkpoint": {
+            "id": "primus-returns-with-zero-minus-counters-under-solemnity",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "primus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "primus",
+                "counters": {
+                  "-1/-1": 0
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "primus",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "primus",
+                  "felothar"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Woodfall Primus's ETB trigger resolves, destroying Solemnity."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Felothar's reflexive trigger resolves with Solemnity gone, placing one +1/+1 counter on Felothar (4/4) and one +1/+1 counter on Woodfall Primus (7/7, 0 -1/-1 counters)."
+          },
+          "checkpoint": {
+            "id": "felothar-4-4-and-primus-7-7-with-zero-minus-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "solemnity",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "felothar",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "felothar",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "primus",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-counters",
+                "object": "primus",
+                "counters": {
+                  "+1/+1": 1,
+                  "-1/-1": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "solemnity-prevents-persist-minus-counter-before-primus-destroys-solemnity",
+          "rules": [
+            "603.3b",
+            "603.12",
+            "608.2c",
+            "702.79a"
+          ],
+          "description": "Because Solemnity is still on the battlefield when Persist resolves, Woodfall Primus enters with 0 -1/-1 counters (no counter annihilation occurs), destroys Solemnity, and receives a clean +1/+1 counter from Felothar's reflexive trigger."
+        }
+      ]
+    },
+    {
+      "id": "zurzoth-terminus-miracle-stays-revealed-through-random-discard",
+      "name": "Terminus drawn during Zurzoth's attack trigger stays revealed through random discard (CR 702.94b) and stacks above Zurzoth's Devil trigger by APNAP",
+      "summary": "When Player B draws Terminus as their first card of the turn during Zurzoth, Chaos Rider's attack trigger, Player B reveals Terminus via Miracle's static ability (CR 702.94a, 603.11) and keeps it revealed through the random discard (CR 702.94b, 701.20a). After Zurzoth's attack trigger finishes, waiting triggers stack in APNAP order (CR 603.3, 603.3b): Player A's Devil trigger on bottom and Player B's Miracle trigger on top. When the random discard hits Mountain instead of Terminus, Player B casts Terminus for {W} during combat before the new Devil token enters (whereas discarding Terminus itself would leave the trigger unable to cast it under CR 400.7).",
+      "rules": [
+        "400.7",
+        "603.3",
+        "603.3b",
+        "603.11",
+        "701.20a",
+        "702.94a",
+        "702.94b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "zurzoth",
+            "card": "zurzoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_a",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "hand_a",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "terminus",
+            "card": "terminus",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "hand_b",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "zurzoth"
+            ],
+            "description": "Player A attacks Player B with Zurzoth, triggering Zurzoth's draw-then-random-discard ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Zurzoth's attack trigger resolves: Player B draws Terminus as their first card of the turn, reveals it for Miracle (CR 702.94a), keeps it revealed during random discard (CR 702.94b), and randomly discards hand_b. APNAP stacks Player A's Devil trigger on bottom and Player B's Miracle trigger on top."
+          },
+          "checkpoint": {
+            "id": "terminus-revealed-and-miracle-stacked-above-devil-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "terminus",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "terminus",
+                  "zurzoth"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Player B's Miracle trigger resolves on top: Player B casts Terminus for {W} during Player A's combat step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Terminus resolves, putting Zurzoth and Grizzly Bears on the bottom of Player A's library."
+          },
+          "checkpoint": {
+            "id": "terminus-sweeps-creatures-before-devil-token-enters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "zurzoth",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Devil",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Zurzoth's Devil-creation trigger resolves afterward, creating one 1/1 red Devil token on an otherwise empty board."
+          },
+          "checkpoint": {
+            "id": "devil-token-created-after-terminus",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Devil",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "miracle-stays-revealed-through-random-discard-and-stacks-apnap",
+          "rules": [
+            "400.7",
+            "603.3",
+            "603.3b",
+            "701.20a",
+            "702.94a",
+            "702.94b"
+          ],
+          "description": "A Miracle card revealed mid-resolution remains revealed during random discard, stacks on top of the active player's draw trigger by APNAP, and can be cast for its Miracle cost only if that exact object is still in hand."
+        }
+      ]
+    },
+    {
+      "id": "return-the-favor-copies-opponents-braid-of-fire-cumulative-upkeep",
+      "name": "Copying an opponent's Braid of Fire Cumulative Upkeep adds an age counter, treats 'Add {R}' as optional, and leaves Braid of Fire unsacrificed if declined",
+      "summary": "Player B copies Player A's Braid of Fire Cumulative Upkeep trigger with Return the Favor (Mode 1). Under CR 702.24a and CR 118.12a, Player B's copy puts a 3rd age counter on Braid of Fire and makes paying 'Add {R}' per age counter optional; if Player B declines, sacrificing a permanent Player B does not control is impossible (CR 701.21a) and ignored (CR 101.3), leaving Braid of Fire on the battlefield (conversely, choosing to pay would add {R}{R}{R} to Player B's mana pool). Player A's original trigger then puts a 4th age counter and adds {R}{R}{R}{R}.",
+      "rules": [
+        "101.3",
+        "118.12a",
+        "701.21a",
+        "702.24a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "braid",
+            "card": "braid_of_fire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "age": 2
+            }
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_the_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "target": "braid",
+            "description": "At Player A's upkeep with Braid of Fire's Cumulative Upkeep trigger on the stack, Player B casts Return the Favor (Mode 1, paying {1}{R}{R}) copying the trigger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Return the Favor resolves, placing Player B's copy of Braid of Fire's Cumulative Upkeep trigger on top of the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Player B's copied Cumulative Upkeep resolves: puts age counter #3 on Braid of Fire, Player B declines the optional 'Add {R}' cost (CR 702.24a, 118.12a), and sacrificing Player A's permanent is impossible (CR 701.21a, 101.3) so Braid of Fire stays on the battlefield."
+          },
+          "checkpoint": {
+            "id": "braid-gets-third-age-counter-and-stays-when-b-declines",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "braid",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "braid",
+                "counters": {
+                  "age": 3
+                }
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "R": 0
+                }
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "decline-optional-cumulative-upkeep-without-sacrificing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Player A's original Cumulative Upkeep resolves: puts age counter #4 on Braid of Fire and Player A pays the upkeep cost, adding {R}{R}{R}{R}."
+          },
+          "checkpoint": {
+            "id": "original-trigger-adds-fourth-counter-and-four-red",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "braid",
+                "counters": {
+                  "age": 4
+                }
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-cumulative-upkeep-allows-optional-pay-or-impossible-sacrifice",
+          "rules": [
+            "101.3",
+            "118.12a",
+            "701.21a",
+            "702.24a"
+          ],
+          "description": "Cumulative Upkeep treats the upkeep cost as optional and sacrifice as the fallback; an opponent who copies the trigger places an age counter and may either pay or decline without sacrificing a permanent they do not control."
+        }
+      ]
+    },
+    {
+      "id": "phyrexian-ingester-panharmonicon-linked-ability-variable-summation",
+      "name": "Panharmonicon doubling Phyrexian Ingester's Imprint ETB sums power and toughness across both exiled creatures under CR 607.3",
+      "summary": "Player A controls Panharmonicon and casts Phyrexian Ingester (3/3). Its linked Imprint ETB triggers twice (CR 603.2d), exiling Youthful Knight (2/1) and Centaur Courser (3/3). Under CR 607.1, 607.2a, and 607.3, Phyrexian Ingester's linked static ability sums both powers (X = 2 + 3 = 5) and both toughnesses (Y = 1 + 3 = 4), making Phyrexian Ingester an 8/7.",
+      "rules": [
+        "603.2d",
+        "607.1",
+        "607.2a",
+        "607.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "panharmonicon",
+            "card": "panharmonicon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ingester",
+            "card": "phyrexian_ingester",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "knight",
+            "card": "youthful_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ingester",
+            "description": "Player A casts Phyrexian Ingester while controlling Panharmonicon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Phyrexian Ingester enters; Panharmonicon doubles its Imprint ETB trigger, targeting knight (2/1) and courser (3/3)."
+          },
+          "checkpoint": {
+            "id": "two-imprint-triggers-stacked",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "ingester",
+                "ability": "imprint-exile",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Imprint triggers resolve exiling knight (2/1) and courser (3/3); under CR 607.3, X = 2 + 3 = 5 and Y = 1 + 3 = 4, making 3/3 Phyrexian Ingester an 8/7."
+          },
+          "checkpoint": {
+            "id": "ingester-sums-both-exiled-creatures-to-8-7",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "knight",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ingester",
+                "power": 8,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "linked-variable-ability-sums-across-multiple-exiled-cards",
+          "rules": [
+            "603.2d",
+            "607.1",
+            "607.2a",
+            "607.3"
+          ],
+          "description": "When Panharmonicon causes a linked Imprint ETB to exile multiple creature cards, a linked +X/+Y static ability sums the powers for X and sums the toughnesses for Y."
+        }
+      ]
+    },
+    {
+      "id": "identity-thief-nightveil-specter-unlinked-and-soul-foundry-panharmonicon-summation",
+      "name": "Identity Thief copying Nightveil Specter cannot cast the Nightveil Specter it exiled (CR 607.2a/607.5), and Panharmonicon plus Soul Foundry sums mana values and copies each imprinted card (CR 607.3)",
+      "summary": "Identity Thief attacks, exiling Player B's Nightveil Specter and copying it (2/3 Flying, dealing 2 combat damage to exile a Forest from library). Under CR 607.1, 607.2a, and 607.5, Player A may play the exiled Forest (linked to Nightveil Specter's combat-damage trigger) but CANNOT cast the exiled Nightveil Specter (exiled by Identity Thief's unlinked attack trigger). Then, Panharmonicon doubles Soul Foundry's Imprint ETB to exile Grizzly Bears (MV 2) and Centaur Courser (MV 3); under CR 607.3, activating Soul Foundry requires X = 2 + 3 = 5 and creates one token copy of each exiled card.",
+      "rules": [
+        "603.2d",
+        "607.1",
+        "607.2a",
+        "607.3",
+        "607.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "thief",
+            "card": "identity_thief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "panharmonicon",
+            "card": "panharmonicon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w1",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w2",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w3",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w4",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w5",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w6",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w7",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w8",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w9",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "specter",
+            "card": "nightveil_specter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_b",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "foundry",
+            "card": "soul_foundry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_courser",
+            "card": "centaur_courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "thief"
+            ],
+            "description": "Player A attacks with Identity Thief, triggering its attack ability to exile Player B's Nightveil Specter and turn Identity Thief into a 2/3 Nightveil Specter until end of turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Nightveil Specter is exiled by Identity Thief's attack trigger and thief becomes a 2/3 copy of Nightveil Specter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "thief",
+            "target": "B",
+            "description": "Unblocked, thief (2/3 Nightveil Specter) deals 2 combat damage to Player B (20 -> 18) and triggers Nightveil Specter's linked combat-damage ability, exiling lib_b."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "lib_b is exiled by the copied Nightveil Specter combat-damage trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lib_b",
+            "from_zone": "EXILE",
+            "description": "Player A legally plays lib_b from exile via Nightveil Specter's linked ability (CR 607.5)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "specter",
+            "from_zone": "EXILE",
+            "description": "Player A attempts to cast the exiled Nightveil Specter; rejected because it was exiled by Identity Thief's unlinked attack trigger (CR 607.1, 607.2a, 607.5)."
+          },
+          "checkpoint": {
+            "id": "linked-forest-played-but-unlinked-specter-rejected",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_b",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "specter",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "action-rejected",
+                "reason": "unlinked-exile-cannot-cast-specter"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "foundry",
+            "description": "Player A taps four Wastes to cast Soul Foundry ({4}); Panharmonicon doubles its Imprint ETB trigger to exile hand_bear (MV 2) and hand_courser (MV 3) from hand."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Soul Foundry enters and exiles both hand_bear and hand_courser."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "foundry",
+            "description": "Player A taps five Wastes to activate Soul Foundry paying X = 2 + 3 = 5 ({5}, {T}) under CR 607.3."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Soul Foundry's ability resolves, creating both a 2/2 Grizzly Bears token and a 3/3 Centaur Courser token (CR 607.3)."
+          },
+          "checkpoint": {
+            "id": "soul-foundry-sums-mv-to-five-and-creates-both-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hand_bear",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_courser",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Centaur Courser",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-linked-pair-excludes-other-exiles-and-imprint-doubler-sums-mv-and-copies-each",
+          "rules": [
+            "603.2d",
+            "607.1",
+            "607.2a",
+            "607.3",
+            "607.5"
+          ],
+          "description": "A copied linked pair sees only cards exiled by its own linked exiling ability, while a doubled Imprint ETB requires X equal to the sum of exiled mana values and creates a copy of each exiled card."
+        }
+      ]
+    }
+  ]
+}

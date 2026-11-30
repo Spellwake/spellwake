@@ -23,13 +23,13 @@ pub(super) fn compile(
             source_cost: spellwake_engine::activated::SourceCost::None,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::BoostSource {
-                    power_toughness: Some(spellwake_engine::characteristics::PowerToughness {
-                        power: 1.into(),
-                        toughness: 0.into(),
-                    }),
-                    keywords: BTreeSet::new(),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                    spellwake_engine::program::EffectSubject::AbilitySource,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                    spellwake_engine::program::ValueExpr::literal(0),
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                )],
             ),
         });
         program.triggered.push(TriggeredAbility {
@@ -50,8 +50,10 @@ pub(super) fn compile(
             ]),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
-                BodyTarget::SingleAnyTarget,
-                vec![Instruction::DivideThreeDamageAmongTargets],
+                BodyTarget::SINGLE_ANY_TARGET,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec::divide_three(),
+                ))],
             ),
         });
         return Some(program);
@@ -72,11 +74,10 @@ pub(super) fn compile(
         condition: spellwake_engine::program::TriggerSpec::self_attacks(),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
-            BodyTarget::SingleAnyTarget,
-            vec![Instruction::DamageOrderedTargets {
-                first: 4.into(),
-                others: 3.into(),
-            }],
+            BodyTarget::SINGLE_ANY_TARGET,
+            vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec::ordered_targets(4.into(), 3.into()),
+            ))],
         ),
     });
     Some(program)

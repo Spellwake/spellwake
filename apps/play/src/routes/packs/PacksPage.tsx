@@ -149,6 +149,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                       setName={pack.setName}
                       product={pack.product}
                       setCode={pack.setCode}
+                      keyArtUrl={pack.keyArtUrl ?? null}
                     />
                     {/* The same count badge the Cards screen puts on a card. */}
                     <span className={cards.count} aria-hidden="true">

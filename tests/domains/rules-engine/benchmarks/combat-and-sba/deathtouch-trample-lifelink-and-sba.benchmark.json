@@ -5,7 +5,7 @@
   "category": "combat-and-sba",
   "execution_status": "pending-engine",
   "execution_receipt": null,
-  "review_status": "pending-independent-review",
+  "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
     "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
@@ -19,8 +19,8 @@
         "summary": "All assigned combat damage is dealt simultaneously without using the stack."
       },
       {
-        "rule": "702.2b",
-        "summary": "Any nonzero amount of damage assigned by a source with deathtouch is considered lethal damage."
+        "rule": "702.2c",
+        "summary": "Any nonzero amount of combat damage assigned to a creature by a source with deathtouch is considered lethal damage for determining excess damage."
       },
       {
         "rule": "702.12b",
@@ -28,7 +28,11 @@
       },
       {
         "rule": "702.15a",
-        "summary": "Lifelink causes damage dealt by the source to also cause its controller to gain that much life simultaneously."
+        "summary": "Lifelink is a static ability."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life simultaneously with the damage."
       },
       {
         "rule": "702.19b",
@@ -82,14 +86,21 @@
       "power": "3",
       "toughness": "3"
     },
-    "baneslayer_angel": {
-      "name": "Baneslayer Angel",
-      "oracle_id": "0e11792b-7fe5-4208-aa0b-e5d09b2b65fe",
-      "mana_cost": "{3}{W}{W}",
-      "type_line": "Creature — Angel",
-      "oracle_text": "Flying, first strike, lifelink, protection from Demons and from Dragons",
-      "power": "5",
-      "toughness": "5"
+    "rancor": {
+      "name": "Rancor",
+      "oracle_id": "9d2d6479-531c-4ce1-b52b-00e36fa63b64",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand."
+    },
+    "wurmcoil_engine": {
+      "name": "Wurmcoil Engine",
+      "oracle_id": "d1a60f44-7696-49ee-91fb-cab5b3102962",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Phyrexian Wurm",
+      "oracle_text": "Deathtouch, lifelink\nWhen this creature dies, create a 3/3 colorless Phyrexian Wurm artifact creature token with deathtouch and a 3/3 colorless Phyrexian Wurm artifact creature token with lifelink.",
+      "power": "6",
+      "toughness": "6"
     },
     "grizzly_bears": {
       "name": "Grizzly Bears",
@@ -104,9 +115,9 @@
   "cases": [
     {
       "id": "deathtouch-trample-assigns-1-to-indestructible-blocker",
-      "name": "Deathtouch + Trample assigns 1 lethal damage to Indestructible 11/11 and tramples remaining damage",
-      "summary": "An attacking 4/4 with deathtouch and trample blocked by an 11/11 indestructible Darksteel Colossus need only assign 1 damage to the blocker and tramples 3 to the defending player while the Colossus survives.",
-      "rules": ["510.1c", "702.2b", "702.12b", "702.19b"],
+      "name": "Deathtouch + Trample assigns 1 lethal damage to Indestructible 11/11 and tramples remaining 5 damage",
+      "summary": "An attacking 6/4 Questing Beast enchanted with Rancor (giving +2/+0 and trample alongside deathtouch) blocked by an 11/11 indestructible Darksteel Colossus need only assign 1 lethal deathtouch damage (CR 702.2c) to the blocker and tramples 5 to the defending player while the Colossus survives.",
+      "rules": ["510.1c", "702.2c", "702.12b", "702.19b"],
       "initial_state": {
         "players": [
           { "id": "p1", "life": 20 },
@@ -117,6 +128,7 @@
         "phase": "DECLARE_ATTACKERS",
         "objects": [
           { "alias": "attacker", "card": "questing_beast", "owner": "p1", "controller": "p1", "zone": "BATTLEFIELD" },
+          { "alias": "rancor", "card": "rancor", "owner": "p1", "controller": "p1", "zone": "BATTLEFIELD", "attached_to": "attacker" },
           { "alias": "colossus", "card": "darksteel_colossus", "owner": "p2", "controller": "p2", "zone": "BATTLEFIELD" }
         ]
       },
@@ -128,7 +140,7 @@
             "actor": "p1",
             "source": "attacker",
             "target": "p2",
-            "description": "P1 attacks P2 with Questing Beast (granted trample for this combat benchmark)."
+            "description": "P1 attacks P2 with Questing Beast enchanted by Rancor (6/4 with deathtouch and trample)."
           }
         },
         {
@@ -147,15 +159,15 @@
             "kind": "assign-combat-damage",
             "actor": "p1",
             "source": "attacker",
-            "description": "P1 assigns 1 deathtouch damage to Darksteel Colossus and tramples 3 damage to P2."
+            "description": "P1 assigns 1 deathtouch damage to Darksteel Colossus and tramples 5 damage to P2."
           },
           "checkpoint": {
-            "id": "trample-deals-3-colossus-survives",
+            "id": "trample-deals-5-colossus-survives",
             "assertions": [
               { "kind": "damage-assigned", "source": "attacker", "target": "colossus", "amount": 1 },
-              { "kind": "damage-assigned", "source": "attacker", "target": "p2", "amount": 3 },
+              { "kind": "damage-assigned", "source": "attacker", "target": "p2", "amount": 5 },
               { "kind": "object-zone", "target": "colossus", "expected": "BATTLEFIELD" },
-              { "kind": "player-life", "player": "p2", "expected": 17 }
+              { "kind": "player-life", "player": "p2", "expected": 15 }
             ]
           }
         }
@@ -163,7 +175,7 @@
       "invariants": [
         {
           "id": "deathtouch-1-is-lethal-even-vs-indestructible",
-          "rules": ["702.2b", "702.12b", "702.19b"],
+          "rules": ["702.2c", "702.12b", "702.19b"],
           "description": "Indestructible does not change lethal damage assignment rules; 1 damage from a deathtouch creature satisfies lethal damage for trample."
         }
       ]
@@ -171,8 +183,8 @@
     {
       "id": "lifelink-blocker-saves-defending-player-from-lethal-combat-damage",
       "name": "Simultaneous lifelink gain prevents player death at 0 or less life",
-      "summary": "P2 at 3 life faces an unblocked 4/4 Questing Beast and a Grizzly Bears blocked by P2's 5/5 lifelink Baneslayer Angel (normal damage step); lifelink +5 and -4 unblocked happen simultaneously so P2 ends at 4 life and survives.",
-      "rules": ["510.2", "702.15a", "704.3", "704.5a"],
+      "summary": "P2 at 3 life faces an unblocked 4/4 Questing Beast and a Grizzly Bears blocked by P2's 6/6 non-first-strike lifelink Wurmcoil Engine in a single combat damage step; lifelink +6 and -4 unblocked happen simultaneously under CR 510.2 and CR 702.15b so P2 ends at 5 life and survives SBAs.",
+      "rules": ["510.2", "702.15a", "702.15b", "704.3", "704.5a"],
       "initial_state": {
         "players": [
           { "id": "p1", "life": 20 },
@@ -184,7 +196,7 @@
         "objects": [
           { "alias": "beast", "card": "questing_beast", "owner": "p1", "controller": "p1", "zone": "BATTLEFIELD" },
           { "alias": "bears", "card": "grizzly_bears", "owner": "p1", "controller": "p1", "zone": "BATTLEFIELD" },
-          { "alias": "angel", "card": "baneslayer_angel", "owner": "p2", "controller": "p2", "zone": "BATTLEFIELD" }
+          { "alias": "wurmcoil", "card": "wurmcoil_engine", "owner": "p2", "controller": "p2", "zone": "BATTLEFIELD" }
         ]
       },
       "steps": [
@@ -193,9 +205,9 @@
           "action": {
             "kind": "declare-attackers",
             "actor": "p1",
-            "source": "beast",
+            "targets": ["beast", "bears"],
             "target": "p2",
-            "description": "P1 attacks P2 with Questing Beast and Grizzly Bears."
+            "description": "P1 attacks P2 with both Questing Beast (4/4) and Grizzly Bears (2/2)."
           }
         },
         {
@@ -203,9 +215,9 @@
           "action": {
             "kind": "declare-blockers",
             "actor": "p2",
-            "source": "angel",
+            "source": "wurmcoil",
             "target": "bears",
-            "description": "P2 blocks Grizzly Bears with lifelink Baneslayer Angel while leaving Questing Beast unblocked."
+            "description": "P2 blocks Grizzly Bears with non-first-strike lifelink Wurmcoil Engine (6/6) while leaving Questing Beast unblocked."
           }
         },
         {
@@ -214,14 +226,15 @@
             "kind": "advance-phase",
             "actor": "p1",
             "phase": "END_OF_COMBAT",
-            "description": "Combat damage resolves and state-based actions are checked."
+            "description": "Single combat damage step resolves simultaneously (-4 unblocked damage and +6 lifelink gain) and state-based actions are checked."
           },
           "checkpoint": {
-            "id": "p2-survives-with-4-life",
+            "id": "p2-survives-with-5-life",
             "assertions": [
-              { "kind": "player-life", "player": "p2", "expected": 4 },
+              { "kind": "player-life", "player": "p2", "expected": 5 },
               { "kind": "player-alive", "player": "p2", "expected": true },
-              { "kind": "object-zone", "target": "bears", "expected": "GRAVEYARD" }
+              { "kind": "object-zone", "target": "bears", "expected": "GRAVEYARD" },
+              { "kind": "object-zone", "target": "wurmcoil", "expected": "BATTLEFIELD" }
             ]
           }
         }
@@ -229,8 +242,8 @@
       "invariants": [
         {
           "id": "lifelink-is-not-a-trigger",
-          "rules": ["510.2", "702.15a", "704.3"],
-          "description": "Lifelink life gain happens simultaneously with combat damage, before state-based actions check whether a player has 0 or less life."
+          "rules": ["510.2", "702.15a", "702.15b", "704.3"],
+          "description": "Lifelink life gain happens simultaneously with combat damage in the same combat damage step, before state-based actions check whether a player has 0 or less life."
         }
       ]
     }

@@ -338,6 +338,11 @@ export const copies = style({
     [`${inspectorBody}[data-in-dialog] &`]: { display: "none" },
   },
 });
+export const otherPrintingsNote = style({
+  margin: "4px 0 0",
+  font: `14px/1.3 ${t.font.face}`,
+  color: t.color.muted,
+});
 export const printingsHeading = style({
   display: "flex",
   alignItems: "center",

@@ -1,9 +1,6 @@
 //! Full-text binding for represented mutate costs and triggered effects.
 use super::*;
-use spellwake_engine::{
-    life::LifeAdjustment,
-    program::{BodyTarget, ConditionalCastCost, ExecutableBody, Instruction, TriggerGrouping},
-};
+use spellwake_engine::program::{BodyTarget, ConditionalCastCost, ExecutableBody, TriggerGrouping};
 
 pub(super) fn compile(
     card: &InventoryCard,
@@ -26,14 +23,20 @@ pub(super) fn compile(
             }
         } else if let Some(effect) = line.strip_prefix("Whenever this creature mutates, ") {
             let instruction = match effect {
-                "draw a card." => Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
+                "draw a card." => crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
                 "put a +1/+1 counter on it." => {
-                    Instruction::PutCountersOnSource { amount: 1.into() }
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                        spellwake_engine::effects::CounterKind::PlusOne,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    )
                 }
                 "put two +1/+1 counters on it." => {
-                    Instruction::PutCountersOnSource { amount: 2.into() }
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                        spellwake_engine::effects::CounterKind::PlusOne,
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    )
                 }
                 _ => {
                     let life = effect
@@ -41,9 +44,12 @@ pub(super) fn compile(
                         .strip_suffix(" life.")?
                         .parse::<u16>()
                         .ok()?;
-                    Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Gain(i64::from(life).into()),
-                    }
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(i64::from(life)),
+                    )
                 }
             };
             if mutate_trigger.replace(instruction).is_some() {

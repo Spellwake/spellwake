@@ -68,7 +68,13 @@ test("exchange wire records preserve anonymous history and reject private or inc
   ])
     expect(ownedTradeSchema.safeParse(bad).success).toBe(false);
   for (const bad of [
-    { ...f.soldListing, accountId: outsider },
+    {
+      ...f.soldListing,
+      listing: {
+        ...f.soldListing.listing,
+        seller: { id: outsider, username: "leaked", isDeleted: false },
+      },
+    },
     {
       ...f.listedListing,
       listing: { ...f.listedListing.listing, participant: undefined },
@@ -91,7 +97,7 @@ test("exchange wire records preserve anonymous history and reject private or inc
       ...f.soldListing,
       listing: {
         ...f.soldListing.listing,
-        participant: { ...f.soldListing.listing.participant, buyer: null },
+        participant: null,
       },
     },
   ])

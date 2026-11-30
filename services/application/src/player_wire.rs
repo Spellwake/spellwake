@@ -215,4 +215,144 @@ mod tests {
         }
         assert!(serde_json::from_str::<PlayerHandle>("{\"opaque\":null}").is_err());
     }
+    #[test]
+    fn mana_predicate_max_mana_value_and_spend_rider_round_trip_and_validate() {
+        let seat_id = Uuid::from_u128(42);
+        let dragon = PlayerCreatureTypeLabel::try_from("Dragon".to_owned()).unwrap();
+        let predicate = PlayerManaPredicate {
+            allow_any_spell: true,
+            spell_clauses: vec![PlayerSpellManaClause {
+                card_type: Some(PlayerCardType::Instant),
+                min_mana_value: Some(1),
+                max_mana_value: Some(3),
+                ..Default::default()
+            }],
+            spend_rider: Some(PlayerManaSpendRider {
+                spell_clauses: vec![PlayerSpellManaClause {
+                    card_type: Some(PlayerCardType::Creature),
+                    max_mana_value: Some(4),
+                    ..Default::default()
+                }],
+                kind: PlayerManaSpendRiderKind::GrantKeyword {
+                    keyword: PlayerManaKeyword::ProtectionFrom {
+                        quality: PlayerProtectionQuality::Player { seat_id },
+                    },
+                    until_end_of_turn: true,
+                },
+            }),
+            ..Default::default()
+        };
+        assert!(predicate.valid());
+        let json = serde_json::to_string(&predicate).unwrap();
+        let decoded: PlayerManaPredicate = serde_json::from_str(&json).unwrap();
+        assert!(decoded == predicate);
+
+        // Rider-only predicate counts as non-empty.
+        let rider_only = PlayerManaPredicate {
+            spend_rider: Some(PlayerManaSpendRider {
+                spell_clauses: vec![],
+                kind: PlayerManaSpendRiderKind::CastDraw { amount: 1 },
+            }),
+            ..Default::default()
+        };
+        assert!(rider_only.valid());
+
+        // Zero amount, commander rider with spell clauses, colorless hexproof color,
+        // nil player seat, and non-static simple keywords are rejected.
+        let invalid_cases = [
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![],
+                    kind: PlayerManaSpendRiderKind::CastDraw { amount: 0 },
+                }),
+                ..Default::default()
+            },
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![PlayerSpellManaClause {
+                        card_type: Some(PlayerCardType::Creature),
+                        ..Default::default()
+                    }],
+                    kind: PlayerManaSpendRiderKind::CommanderEntryCounters,
+                }),
+                ..Default::default()
+            },
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![],
+                    kind: PlayerManaSpendRiderKind::GrantKeyword {
+                        keyword: PlayerManaKeyword::HexproofFrom {
+                            quality: PlayerHexproofQuality::Color {
+                                color: ManaColor::Colourless,
+                            },
+                        },
+                        until_end_of_turn: false,
+                    },
+                }),
+                ..Default::default()
+            },
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![],
+                    kind: PlayerManaSpendRiderKind::GrantKeyword {
+                        keyword: PlayerManaKeyword::ProtectionFrom {
+                            quality: PlayerProtectionQuality::Player {
+                                seat_id: Uuid::nil(),
+                            },
+                        },
+                        until_end_of_turn: false,
+                    },
+                }),
+                ..Default::default()
+            },
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![],
+                    kind: PlayerManaSpendRiderKind::GrantKeyword {
+                        keyword: PlayerManaKeyword::Simple {
+                            keyword: PlayerKeyword::Exalted,
+                        },
+                        until_end_of_turn: false,
+                    },
+                }),
+                ..Default::default()
+            },
+            PlayerManaPredicate {
+                spend_rider: Some(PlayerManaSpendRider {
+                    spell_clauses: vec![],
+                    kind: PlayerManaSpendRiderKind::GrantKeyword {
+                        keyword: PlayerManaKeyword::Simple {
+                            keyword: PlayerKeyword::HexproofFrom,
+                        },
+                        until_end_of_turn: false,
+                    },
+                }),
+                ..Default::default()
+            },
+        ];
+        for invalid in &invalid_cases {
+            assert!(!invalid.valid());
+        }
+
+        // Subtype-bearing rider keywords round-trip cleanly.
+        let subtype_rider = PlayerManaPredicate {
+            allow_any_spell: true,
+            spend_rider: Some(PlayerManaSpendRider {
+                spell_clauses: vec![],
+                kind: PlayerManaSpendRiderKind::GrantKeyword {
+                    keyword: PlayerManaKeyword::ProtectionFromSubtype {
+                        subtype: dragon,
+                        creatures_only: true,
+                        exclude_subtype: false,
+                    },
+                    until_end_of_turn: false,
+                },
+            }),
+            ..Default::default()
+        };
+        assert!(subtype_rider.valid());
+        let subtype_json = serde_json::to_string(&subtype_rider).unwrap();
+        let subtype_decoded: PlayerManaPredicate = serde_json::from_str(&subtype_json).unwrap();
+        assert!(subtype_decoded == subtype_rider);
+    }
 }

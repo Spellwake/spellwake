@@ -1,0 +1,745 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/end-step-delayed-triggers-and-oblivion-ring",
+  "title": "End-step delayed trigger timing, Oblivion Ring ETB/LTB stack order, and reflexive triggers",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "513.2",
+        "summary": "If a permanent with an ability that triggers 'at the beginning of the end step' enters during the end step, or a delayed trigger is created during the end step, it will not trigger until the next turn's end step."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Damage marked on permanents is removed and 'until end of turn' effects end simultaneously during the cleanup step."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities are placed on the stack the next time a player would receive priority and resolve in LIFO order."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A delayed triggered ability triggers only once at the specified future event."
+      },
+      {
+        "rule": "603.12",
+        "summary": "A reflexive triggered ability ('when you do') triggers only after the action is taken during resolution, putting a new ability on the stack whose targets are chosen at that time."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Two linked abilities on the same object (such as Oblivion Ring's separate ETB and LTB triggers) resolve independently even if the LTB resolves before the ETB."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 513.2, 514.2, 603.3, 603.7, 603.12, and 607.2a covering end-step delayed triggers (Eerie Interlude, Kiki-Jiki), Oblivion Ring permanent exile, and Heart-Piercer Manticore reflexive triggers.",
+    "scope_notes": "Preemptive declarative benchmark verifying delayed trigger timing across turns, LIFO resolution of linked ETB/LTB triggers, and delayed target selection on reflexive triggered abilities."
+  },
+  "required_capabilities": [
+    "stack.lifo-linked-etb-ltb",
+    "triggers.delayed-next-end-step-513-2",
+    "triggers.reflexive-when-you-do-603-12",
+    "turn-structure.cleanup-vs-end-step"
+  ],
+  "cards": {
+    "eerie_interlude": {
+      "name": "Eerie Interlude",
+      "oracle_id": "0634091a-a74c-4cea-b6d1-7324a725554a",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile any number of target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step."
+    },
+    "wrath_of_god": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "kiki_jiki": {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "oracle_id": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Legendary Creature \u2014 Goblin Shaman",
+      "oracle_text": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "oblivion_ring": {
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "boomerang": {
+      "name": "Boomerang",
+      "oracle_id": "dc4a4996-108a-4aac-850f-2d9f76403446",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target permanent to its owner's hand."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "manticore": {
+      "name": "Heart-Piercer Manticore",
+      "oracle_id": "253bec96-108c-4880-9c04-8bc99ceafa64",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature \u2014 Manticore",
+      "oracle_text": "When this creature enters, you may sacrifice another creature. When you do, this creature deals damage equal to that creature's power to any target.\nEmbalm {5}{R} ({5}{R}, Exile this card from your graveyard: Create a token that's a copy of it, except it's a white Zombie Manticore with no mana cost. Embalm only as a sorcery.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "flamefiend": {
+      "name": "Kuldotha Flamefiend",
+      "oracle_id": "e93089b1-e790-402b-a994-69a7e422e4f2",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature \u2014 Elemental",
+      "oracle_text": "When this creature enters, you may sacrifice an artifact. If you do, this creature deals 4 damage divided as you choose among any number of targets.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature \u2014 Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "eerie-interlude-in-opponents-end-step-dodges-own-wrath",
+      "name": "Eerie Interlude cast during opponent's end step keeps creatures exiled through your own Wrath of God",
+      "summary": "Casting Eerie Interlude during Player B's end step creates a delayed return trigger for the beginning of the NEXT end step (Player A's end step, CR 513.2). Player A's Grizzly Bears stays exiled through Player A's Wrath of God and returns on Player A's end step.",
+      "rules": [
+        "513.2",
+        "603.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "interlude",
+            "card": "eerie_interlude",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath_of_god",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "interlude",
+            "target": "bears",
+            "description": "During Player B's end step, Player A taps three Plains to cast Eerie Interlude targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Eerie Interlude exiles Grizzly Bears and schedules return for the beginning of the next end step."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance past Player B's cleanup into Player A's precombat main phase (untapping all four Plains and drawing lib_a1)."
+          },
+          "checkpoint": {
+            "id": "bears-still-exiled-on-own-main-phase",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Player A taps four Plains to cast Wrath of God while Grizzly Bears is safely in exile."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrath of God destroys Player B's Llanowar Elves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step; delayed return trigger fires and resolves."
+          },
+          "checkpoint": {
+            "id": "bears-returns-after-wrath",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "next-end-step-skips-current-end-step",
+          "rules": [
+            "513.2",
+            "603.7"
+          ],
+          "description": "A delayed trigger created during an end step must wait until the following turn's end step."
+        }
+      ]
+    },
+    {
+      "id": "kiki-jiki-in-opponents-end-step-token-survives-until-own-end-step",
+      "name": "Kiki-Jiki activated in opponent's end step keeps the token through cleanup to attack on your turn",
+      "summary": "Activating Kiki-Jiki during Player B's end step schedules the token's sacrifice for the beginning of Player A's end step (CR 513.2), not Player B's cleanup step (CR 514.2), letting the token untap and attack on Player A's turn.",
+      "rules": [
+        "513.2",
+        "514.2",
+        "603.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "kiki",
+            "card": "kiki_jiki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki",
+            "target": "bears",
+            "ability": "copy-nonlegendary",
+            "description": "During Player B's end step, Player A activates Kiki-Jiki targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kiki-Jiki creates a hasty Grizzly Bears token."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance past Player B's cleanup into Player A's combat step (drawing lib_a1 in Draw Step)."
+          },
+          "checkpoint": {
+            "id": "token-survives-into-own-combat",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_name": "Grizzly Bears",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step where the delayed sacrifice trigger fires and resolves."
+          },
+          "checkpoint": {
+            "id": "token-sacrificed-on-own-end-step",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_name": "Grizzly Bears",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-does-not-fire-end-step-delayed-triggers",
+          "rules": [
+            "513.2",
+            "514.2"
+          ],
+          "description": "Cleanup ends 'until end of turn' effects but does not trigger 'at the beginning of the next end step' delayed abilities."
+        }
+      ]
+    },
+    {
+      "id": "oblivion-ring-unsummon-with-etb-on-stack-exiles-permanently",
+      "name": "Bouncing Oblivion Ring with its ETB trigger on the stack exiles the target permanently",
+      "summary": "Because Oblivion Ring has separate ETB and LTB linked triggers (CR 607.2a), bouncing it with Boomerang in response to the ETB puts the LTB on top (CR 603.3). The LTB resolves first returning nothing, then the ETB exiles the target with no return trigger ever left.",
+      "rules": [
+        "603.3",
+        "607.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oring",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "boomerang",
+            "card": "boomerang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oring",
+            "description": "Player A casts Oblivion Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Oblivion Ring enters the battlefield; its ETB trigger targets Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "boomerang",
+            "target": "oring",
+            "description": "With the ETB trigger still on the stack, Player A casts Boomerang legally targeting noncreature permanent Oblivion Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Boomerang returns Oblivion Ring to hand, placing its LTB trigger on top of the ETB trigger."
+          },
+          "checkpoint": {
+            "id": "ltb-above-etb-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oring",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "oring:ltb-return",
+                  "oring:etb-exile"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "LTB resolves doing nothing; ETB resolves and permanently exiles Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "target-permanently-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "oring",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "separate-linked-triggers-allow-permanent-exile",
+          "rules": [
+            "603.3",
+            "607.2a"
+          ],
+          "description": "An LTB trigger that resolves before its linked ETB trigger does nothing and cannot return the later-exiled card."
+        }
+      ]
+    },
+    {
+      "id": "heart-piercer-manticore-reflexive-trigger-creates-second-priority-window",
+      "name": "Heart-Piercer Manticore reflexive trigger delays target choice and opens a response window after sacrifice",
+      "summary": "Heart-Piercer Manticore uses 'When you do' (CR 603.12). Unlike Kuldotha Flamefiend, no damage target is chosen when the ETB goes on the stack; after sacrificing Grizzly Bears during resolution, the reflexive trigger uses the stack, allowing Player B to Unsummon the target after the sacrifice is already paid.",
+      "rules": [
+        "603.3",
+        "603.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "manticore",
+            "card": "manticore",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "manticore",
+            "description": "Player A casts Heart-Piercer Manticore."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Heart-Piercer Manticore enters; its ETB trigger goes on the stack with no target selected yet."
+          },
+          "checkpoint": {
+            "id": "etb-trigger-has-no-damage-target-yet",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "manticore",
+                "ability": "etb-optional-sacrifice"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "sacrifice": "bears",
+            "target": "elves",
+            "description": "Player A sacrifices Grizzly Bears during ETB resolution, firing the reflexive trigger targeting Llanowar Elves."
+          },
+          "checkpoint": {
+            "id": "reflexive-trigger-on-stack-after-sacrifice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "manticore",
+                "ability": "reflexive-deal-damage"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "elves",
+            "description": "Player B responds to the reflexive trigger by casting Unsummon on Llanowar Elves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unsummon bounces Llanowar Elves; the reflexive trigger fails to resolve due to illegal target while Bears remains sacrificed."
+          },
+          "checkpoint": {
+            "id": "reflexive-fizzled-after-sacrifice-paid",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reflexive-trigger-uses-stack-separately",
+          "rules": [
+            "603.12"
+          ],
+          "description": "Reflexive 'when you do' clauses must defer target declaration and create a second priority window after the prerequisite action resolves."
+        }
+      ]
+    }
+  ]
+}

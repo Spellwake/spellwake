@@ -80,7 +80,7 @@ function CommunityAgreement(): ReactElement {
         </h4>
         <p className={s.body}>
           Open Play lets you build and play with any supported card against
-          friends or AI. Collection Play keeps the heart and soul of a trading
+          friends or AI bots. Collection Play keeps the heart and soul of a trading
           card game intact: earning coins through play, opening packs from a
           shared finite supply and trading with other players, with no way to
           buy your way ahead. Neither mode is behind a paywall.
@@ -94,9 +94,9 @@ function CommunityAgreement(): ReactElement {
           Every account is ad-free, and we never sell your data. We’d love for
           Spellwake to be sustainable enough to build full-time, and we want to
           earn that honestly: through generous community supporters and optional
-          cosmetics for the people who enjoy them. Not by selling cards, selling
-          coins or squeezing players.
+          cosmetics for the people who enjoy them.
         </p>
+        <MaterialCommitment />
       </section>
       <section className={s.part} aria-labelledby="promise-open">
         <h4 id="promise-open" className={s.partHeading}>
@@ -150,7 +150,7 @@ function PrivacyPolicy(): ReactElement {
             or stores your card number, only the transaction and entitlement
             records needed to grant or reverse items. If you link Patreon, we
             store only minimal membership and entitlement identifiers to apply
-            your badge, cosmetics and AI allowance, never your Patreon name or
+            your badge, cosmetics and AI bot allowance, never your Patreon name or
             email.
           </li>
           <li className={s.promise}>
@@ -166,7 +166,7 @@ function PrivacyPolicy(): ReactElement {
         </h4>
         <p className={s.body}>
           We use this information to run Open Play, Collection Play, trading,
-          messaging and hosted AI games, verify your sign-in, protect fair play
+          messaging and hosted AI bot games, verify your sign-in, protect fair play
           and deliver cosmetics or supporter perks. We send only essential
           account messages such as one-time sign-in codes or service notices,
           never marketing spam.
@@ -229,6 +229,15 @@ function PrivacyPolicy(): ReactElement {
   );
 }
 
+function MaterialCommitment(): ReactElement {
+  return (
+    <>
+      <p className={s.body}>We only sell or limit access to material when we have the right to do so. That can include our own work, work we commission or license, and products we make with public-domain material.</p>
+      <p className={s.body}>We never directly or indirectly sell Magic cards, Magic artwork, or other Wizards of the Coast content. We also never put that content behind a paywall. That promise is core to what Spellwake stands for.</p>
+    </>
+  );
+}
+
 function TermsAndConditions(): ReactElement {
   return (
     <>
@@ -252,7 +261,7 @@ function TermsAndConditions(): ReactElement {
           </li>
           <li className={s.promise}>
             Do not use automated bots, exploit bugs or run multiple accounts to
-            manipulate Collection Play, trading, markets or AI allowances.
+            manipulate Collection Play, trading, markets or AI bot allowances.
           </li>
         </ul>
       </section>
@@ -265,13 +274,14 @@ function TermsAndConditions(): ReactElement {
           stakes exist only inside Spellwake. They have no real-world monetary
           value, cannot be bought with real money and cannot be sold, cashed out
           or traded outside the app. Formats, seasonal supply rules and daily
-          AI-player allowances may evolve as Spellwake grows.
+          AI-bot allowances may evolve as Spellwake grows.
         </p>
       </section>
       <section className={s.part} aria-labelledby="terms-purchases">
         <h4 id="terms-purchases" className={s.partHeading}>
           Cosmetics and supporter memberships
         </h4>
+        <MaterialCommitment />
         <ul className={s.promises}>
           <li className={s.promise}>
             Optional cosmetics are sold individually through Stripe in real
@@ -281,7 +291,7 @@ function TermsAndConditions(): ReactElement {
           <li className={s.promise}>
             Cosmetics unlocked through a supporter tier stay in your account
             after normal cancellation. Your supporter badge, Discord role and
-            higher AI allowance require an active membership.
+            higher AI bot allowance require an active membership.
           </li>
           <li className={s.promise}>
             If a payment is refunded or reversed, the cosmetic grant tied to
@@ -297,25 +307,41 @@ function TermsAndConditions(): ReactElement {
         <p className={s.body}>
           Treat other players with respect everywhere on Spellwake, including
           matches, chat, trades, usernames and deck names. We don’t put up with
-          harassment, hate speech, cheating or abusing the system.
+          harassment, hate speech, cheating, draft pod collusion, rapid Turn-0/1
+          forfeit botting, deliberate client-spam exploits or abusing the
+          system.
         </p>
         <p className={s.body}>
-          If you cross that line, we reserve the right to restrict or ban your
-          account, regardless of your Patreon membership, cosmetic purchases or
-          supporter status, with no refund except where required by law. If you
-          think a ban was a mistake, you can appeal for review.
+          If you cross that line, we reserve the right to apply cooldowns,
+          forfeit matches, or restrict or ban your account, regardless of your
+          Patreon membership, cosmetic purchases or supporter status, with no
+          refund except where required by law. If you think a ban was a mistake,
+          you can appeal for review.
         </p>
       </section>
       <section className={s.part} aria-labelledby="terms-liability">
         <h4 id="terms-liability" className={s.partHeading}>
-          Availability and liability
+          Availability, server faults and liability
         </h4>
         <p className={s.body}>
           Spellwake is provided “as is” and “as available.” We work to keep
           games reliable and data safe, but we cannot guarantee uninterrupted or
-          error-free service. To the extent permitted by law, Spellwake and its
-          contributors are not liable for indirect or incidental damages, lost
-          virtual items or service interruptions.
+          error-free service or compensate for your own local network or device
+          issues.
+        </p>
+        <p className={s.body}>
+          When a verified Spellwake server crash or operational outage interrupts
+          a live Collection Play Limited, Swiss or Ante match, we pause match
+          clocks, mark unrecoverable games as no-contest, and automatically
+          restore your escrowed or burned in-game coin and pack entries without
+          penalizing honest players. Confirmed rules-engine, RNG or matchmaking
+          bugs affecting live play are disclosed publicly in our changelogs and
+          incident notes.
+        </p>
+        <p className={s.body}>
+          To the extent permitted by law, Spellwake and its contributors are not
+          liable for indirect or incidental damages, lost virtual items or
+          service interruptions.
         </p>
       </section>
       <section className={s.part} aria-labelledby="notice-wizards">

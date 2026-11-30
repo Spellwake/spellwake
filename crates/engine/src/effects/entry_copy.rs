@@ -215,7 +215,8 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::TargetOpponent
                 | crate::program::ControllerFilter::ActivePlayer
                 | crate::program::ControllerFilter::DefendingPlayer
-                | crate::program::ControllerFilter::FirstTargetController => false,
+                | crate::program::ControllerFilter::FirstTargetController
+                | crate::program::ControllerFilter::EnchantedPlayer => false,
             };
             if !ctrl_ok {
                 return false;
@@ -246,12 +247,7 @@ impl EntryCopyPool {
                 {
                     return false;
                 }
-                match filter {
-                    crate::program::ObjectFilter::Clause(a) => matches_clause(a, snap),
-                    crate::program::ObjectFilter::Either(a, b) => {
-                        matches_clause(a, snap) || matches_clause(b, snap)
-                    }
-                }
+                filter.any_clause(|&clause| matches_clause(clause, snap))
             })
             .collect()
     }
@@ -376,12 +372,20 @@ impl EntryCopyPool {
             if spec.nonlegendary {
                 def.supertypes.remove(&Supertype::Legendary);
             }
+            def.supertypes.extend(spec.extra_supertypes.iter().copied());
             def.card_types.extend(spec.extra_types.iter().copied());
             def.creature_subtypes
                 .extend(spec.extra_creature_subtypes.iter().copied());
+            def.artifact_subtypes
+                .extend(spec.extra_artifact_subtypes.iter().copied());
+            def.enchantment_subtypes
+                .extend(spec.extra_enchantment_subtypes.iter().copied());
             def.printed_keywords
                 .extend(spec.extra_keywords.iter().copied());
-            if !spec.extra_colors.is_empty() {
+            if let Some(colors) = &spec.override_colors {
+                def.color_indicator = Some(colors.clone());
+                def.effect_defined_colors = Some(colors.clone());
+            } else if !spec.extra_colors.is_empty() {
                 let mut colors = def.defined_colors();
                 colors.extend(spec.extra_colors.iter().copied());
                 def.effect_defined_colors = Some(colors);
@@ -527,7 +531,10 @@ impl EntryCopyPool {
     }
 }
 
-fn fixed_entry_counter(kind: CounterKind, count: u8) -> crate::program::EntryCounterAbility {
+pub(super) fn fixed_entry_counter(
+    kind: CounterKind,
+    count: u8,
+) -> crate::program::EntryCounterAbility {
     match kind {
         CounterKind::PlusOne => {
             crate::program::EntryCounterAbility::FixedPlusOne(i64::from(count).into())
@@ -571,6 +578,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::PaidAlternative
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
+                | SourceStateExpr::KickedIndex(_)
         ),
         ValueExpr::EventValue(kind) => matches!(
             kind,
@@ -621,10 +629,11 @@ fn condition_uses_entrant_source(cond: &crate::program::ResolutionCondition) -> 
 impl EffectWindow {
     pub(super) fn prospective_entry_face(&self, object: ObjectId) -> Option<&Program> {
         let program = self.copiable_program(object)?;
-        if self.linked_return_work.as_ref().is_some_and(|work| {
-            matches!(work.origin, LinkedReturnOrigin::GraveyardTransformed { .. })
-                && work.objects.contains(&object)
-        }) {
+        if self
+            .linked_return_work
+            .as_ref()
+            .is_some_and(|work| false && work.objects.contains(&object))
+        {
             return program.transform_back.as_deref();
         }
         Some(program)

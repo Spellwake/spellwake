@@ -16,7 +16,19 @@ fn cmm_zones_murder_of_crows_loots_for_other_deaths_but_never_for_its_own_death(
                 4,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
         ],
         &price,
@@ -156,9 +168,9 @@ fn cmm_zones_jolrael_rewards_only_the_second_draw_and_sets_allied_base_size_at_r
     let draw = || {
         free_instant(
             BodyTarget::None,
-            Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-            },
+            crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::Literal(1.into()),
+            ),
         )
     };
     let mut cards = vec![
@@ -370,10 +382,10 @@ fn cmm_zones_ghost_of_ramirez_depietro_evades_large_blockers_and_returns_recentl
                 ObjectDestination::Hand,
                 free_instant(
                     BodyTarget::None,
-                    Instruction::Discard {
-                        players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    ))),
                 ),
             ),
             seed(
@@ -381,11 +393,13 @@ fn cmm_zones_ghost_of_ramirez_depietro_evades_large_blockers_and_returns_recentl
                 A,
                 ObjectDestination::Hand,
                 free_instant(
-                    BodyTarget::SinglePlayer,
-                    Instruction::Mill {
-                        player: ResolvingPlayer::TargetPlayer,
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                    BodyTarget::SINGLE_PLAYER,
+                    Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                            ResolvingPlayer::TargetPlayer,
+                            spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        ),
+                    )),
                 ),
             ),
             named("Island", 5, A, ObjectDestination::Hand),
@@ -598,7 +612,19 @@ fn cmm_zones_padeem_protects_only_own_artifacts_and_rechecks_its_upkeep_lead_or_
                 n,
                 owner,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_PERMANENT,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ));
         }
         let initial = game(vec![A, B], cards, &price, Step::PrecombatMain);
@@ -880,8 +906,12 @@ fn cmm_zones_losheel_prevents_damage_only_to_controlled_attackers_that_are_artif
             A,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 1.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                    false,
+                ),
             ),
         ),
     ];

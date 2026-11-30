@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/collective-inferno-double-and-imposter-mech-redirect",
+  "title": "Collective Inferno damage doubling as a CR 701.10g replacement effect vs Torbran, and Imposter Mech noncreature Vehicle redirection failure under CR 614.9",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.9",
+        "summary": "If an effect would redirect damage to a permanent that is not a creature, planeswalker, or battle, that redirection effect does nothing."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to damage being dealt to a permanent, the affected permanent's controller chooses the order."
+      },
+      {
+        "rule": "701.10g",
+        "summary": "To double the amount of damage a source would deal creates a replacement effect that causes that source to deal twice that much damage instead, even without the word 'instead'."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "Split second prevents players from casting spells or activating non-mana abilities while the spell is on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 614.9, 616.1, 701.10g, and 702.61a via Keeping It Casual (@keepingitcasualmtg) shorts xv0LxRFaCEM and waylnlHCPas.",
+    "scope_notes": "Preemptive declarative benchmark verifying that 'Double all damage' is a replacement effect ordered by the affected permanent's controller alongside Torbran, and that damage redirection onto a noncreature Vehicle (Imposter Mech starting on the battlefield copying Ancient Adamantoise as an uncrewed Vehicle while Player A controls a 6/6 Colossal Dreadmaw able to pay Crew 3) fails under CR 614.9 when Split Second blocks crewing."
+  },
+  "required_capabilities": [
+    "replacement.damage-doubling-is-replacement-701-10g",
+    "replacement.redirect-fails-on-noncreature-vehicle-614-9",
+    "stack.split-second-blocks-crew-activation-702-61a"
+  ],
+  "cards": {
+    "inferno": {
+      "name": "Collective Inferno",
+      "oracle_id": "649e4969-71d4-434f-85b0-205ec2c6b24f",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nAs this enchantment enters, choose a creature type.\nDouble all damage that sources you control of the chosen type would deal."
+    },
+    "torbran": {
+      "name": "Torbran, Thane of Red Fell",
+      "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Legendary Creature — Dwarf Noble",
+      "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "mech": {
+      "name": "Imposter Mech",
+      "oracle_id": "f434e266-d9d6-4058-96ff-a1bd4029d8dc",
+      "mana_cost": "{1}{U}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle artifact with crew 3 and it loses all other card types.\nCrew 3",
+      "power": "3",
+      "toughness": "1"
+    },
+    "adamantoise": {
+      "name": "Ancient Adamantoise",
+      "oracle_id": "e6873252-653a-47a8-99b7-b2ef70aa1f7f",
+      "mana_cost": "{5}{G}{G}{G}",
+      "type_line": "Creature — Turtle",
+      "oracle_text": "Vigilance, ward {3}\nDamage isn't removed from this creature during cleanup steps.\nAll damage that would be dealt to you and other permanents you control is dealt to this creature instead.\nWhen this creature dies, exile it and create ten tapped Treasure tokens.",
+      "power": "8",
+      "toughness": "20"
+    },
+    "disaster": {
+      "name": "Molten Disaster",
+      "oracle_id": "21390513-1ed0-48f2-a7fa-020da8f803c0",
+      "mana_cost": "{X}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Kicker {R} (You may pay an additional {R} as you cast this spell.)\nIf this spell was kicked, it has split second. (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nMolten Disaster deals X damage to each creature without flying and each player."
+    }
+  },
+  "cases": [
+    {
+      "id": "collective-inferno-doubling-is-replacement-ordered-before-torbran",
+      "name": "Defending controller orders Collective Inferno (CR 701.10g) before Torbran so 2 damage becomes 6, letting an 8/8 blocker survive",
+      "summary": "Even though Collective Inferno omits the word 'instead', CR 701.10g defines doubling damage as a replacement effect. When Torbran (2/4 Dwarf) deals 2 combat damage to Player B's 8/8 blocker, Player B chooses under CR 616.1 to double first (2*2=4) and apply Torbran's +2 second (4+2=6), so the 8/8 blocker survives with 6 damage marked.",
+      "rules": [
+        "616.1",
+        "701.10g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "inferno",
+            "card": "inferno",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blocker_8_8",
+            "card": "dreadmaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "torbran",
+            "description": "Player A attacks with Torbran (2/4 Dwarf) while Collective Inferno has Dwarf chosen."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "target": "blocker_8_8",
+            "description": "Player B blocks Torbran with an 8/8 Colossal Dreadmaw (two +1/+1 counters)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "inferno",
+              "torbran"
+            ],
+            "description": "Player B (controller of affected blocker) orders Collective Inferno's doubling before Torbran's +2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "torbran",
+            "description": "Torbran deals (2 * 2) + 2 = 6 damage to the 8/8 blocker, which survives."
+          },
+          "checkpoint": {
+            "id": "blocker-takes-6-and-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blocker_8_8",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "blocker_8_8",
+                "damage": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "double-damage-is-always-a-replacement-effect",
+          "rules": [
+            "616.1",
+            "701.10g"
+          ],
+          "description": "Under CR 701.10g, 'Double all damage' is a replacement effect ordered by the affected permanent's controller alongside additive modifiers."
+        }
+      ]
+    },
+    {
+      "id": "imposter-mech-noncreature-vehicle-cannot-redirect-molten-disaster",
+      "name": "Imposter Mech copying Ancient Adamantoise as an uncrewed Vehicle fails to redirect kicked Molten Disaster damage under CR 614.9",
+      "summary": "Imposter Mech starts on the battlefield having entered as a noncreature Vehicle copy of Player B's Ancient Adamantoise (inheriting Adamantoise's damage-redirection ability and Crew 3 while losing Creature type), and Player A controls a 6/6 Colossal Dreadmaw capable of paying Crew 3. When Player B casts kicked Molten Disaster (X=5, Split Second), Player A cannot activate Crew 3 solely because of Split Second (CR 702.61a). On resolution, CR 614.9 prevents damage redirection to a noncreature, non-planeswalker, non-battle permanent, so Player A takes 5.",
+      "rules": [
+        "614.9",
+        "702.61a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 8
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "adamantoise",
+            "card": "adamantoise",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mech",
+            "card": "mech",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crew_dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "disaster",
+            "card": "disaster",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "disaster",
+            "description": "Player B casts kicked Molten Disaster for X=5 (with Split Second) while Imposter Mech is on the battlefield copying Ancient Adamantoise as an uncrewed noncreature Vehicle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "mech",
+            "ability": "crew-3",
+            "description": "Player A attempts to activate Crew 3 on Imposter Mech (tapping 6/6 Colossal Dreadmaw) while Split Second is on the stack."
+          },
+          "checkpoint": {
+            "id": "split-second-blocks-crew",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "split-second-active"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Molten Disaster resolves; redirection to noncreature Imposter Mech does nothing under CR 614.9, so Player A takes 5 damage (crew_dreadmaw takes 5 and survives as a 6/6, while Player B's Ancient Adamantoise redirects Player B's 5 damage to itself)."
+          },
+          "checkpoint": {
+            "id": "player-a-takes-5-unredirected-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 15
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "mech",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "damage-cannot-redirect-to-noncreature-vehicle",
+          "rules": [
+            "614.9",
+            "702.61a"
+          ],
+          "description": "Damage redirection onto a permanent that is neither a creature, planeswalker, nor battle does nothing."
+        }
+      ]
+    }
+  ]
+}

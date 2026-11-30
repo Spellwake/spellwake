@@ -9,10 +9,7 @@ use spellwake_engine::{
     program::{BodyTarget, DamageGroup, ExecutableBody, Instruction, TriggerGrouping},
 };
 use spellwake_engine::{
-    characteristics::{
-        PowerToughness, PowerToughnessCounters, ResolvedDuration, ResolvedPartSpec,
-        ResolvedPartsSpec,
-    },
+    characteristics::{PowerToughness, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec},
     program::{ObjectFilter, PlayerRelation, ResolvingPlayer},
 };
 pub(super) fn compile(
@@ -88,10 +85,15 @@ pub(super) fn compile(
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DamageGroup {
-                        group: DamageGroup::Opponents,
-                        amount: 2.into(),
-                    }],
+                    vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                            spellwake_engine::program::DamageRecipientsRef::Group(
+                                DamageGroup::Opponents,
+                            ),
+                        )),
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    )],
                 ),
             });
         } else if line
@@ -105,15 +107,15 @@ pub(super) fn compile(
                 ),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         ObjectFilter::creature_or_enchantment().controlled(),
                     ),
-                    vec![Instruction::PutPowerToughnessCounters {
-                        counters: PowerToughnessCounters {
-                            plus_one: 1.into(),
-                            minus_one: 0.into(),
-                        },
-                    }],
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                            spellwake_engine::effects::CounterKind::PlusOne,
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    ],
                 ),
             });
         } else if line
@@ -134,10 +136,15 @@ pub(super) fn compile(
                             chooser: ResolvingPlayer::Controller,
                             instructions: 2,
                         },
-                        Instruction::PayControllerLife(2),
-                        Instruction::DrawController {
-                            amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                        },
+                        crate::keyword_creatures::toolbox_emit::pay_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(2),
+                        ),
+                        crate::keyword_creatures::toolbox_emit::draw_controller(
+                            spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        ),
                     ],
                 ),
             });
@@ -160,7 +167,7 @@ pub(super) fn compile(
             };
             if let Some((target, part)) = match effect {
                 "Another target creature gains lifelink until end of turn." => Some((
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         ObjectFilter::creature().other_than_ability_source(),
                     ),
                     ResolvedPartSpec::Abilities(AbilityChange::grant_keywords([
@@ -168,7 +175,7 @@ pub(super) fn compile(
                     ])),
                 )),
                 "Target creature gets -2/-1 until end of turn." => Some((
-                    BodyTarget::SingleCreature,
+                    BodyTarget::SINGLE_CREATURE,
                     ResolvedPartSpec::ModifyPT(PowerToughness {
                         power: (-2).into(),
                         toughness: (-1).into(),
@@ -182,10 +189,13 @@ pub(super) fn compile(
                     source_cost,
                     body: ExecutableBody::new(
                         target,
-                        vec![Instruction::CreateContinuousEffect {
-                            parts: ResolvedPartsSpec(vec![part]),
-                            duration: ResolvedDuration::UntilEndOfTurn,
-                        }],
+                        vec![
+                            crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                ResolvedPartsSpec(vec![part]),
+                                ResolvedDuration::UntilEndOfTurn,
+                            ),
+                        ],
                     ),
                 });
                 continue;

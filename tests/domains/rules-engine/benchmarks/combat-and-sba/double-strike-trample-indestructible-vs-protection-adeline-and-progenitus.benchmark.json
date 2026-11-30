@@ -1,0 +1,515 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/double-strike-trample-indestructible-vs-protection-adeline-and-progenitus",
+  "title": "Double Strike + Trample vs Indestructible + Protection (9 damage), Adeline attacking tokens bypassing Propaganda, and Progenitus vs Wrath of God (DEBT)",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "508.1c",
+        "summary": "The active player checks each creature they control for attacking restrictions, including effects stating a creature can't attack unless a cost is paid."
+      },
+      {
+        "rule": "508.1h",
+        "summary": "If any chosen attacking creatures require paying costs to attack (such as Propaganda), the active player determines the total cost to attack during declaration."
+      },
+      {
+        "rule": "508.1j",
+        "summary": "The active player pays all total costs to attack as part of declaring attackers."
+      },
+      {
+        "rule": "508.4",
+        "summary": "If a creature is put onto the battlefield attacking, it was never declared as an attacker."
+      },
+      {
+        "rule": "508.4c",
+        "summary": "A creature put onto the battlefield attacking is not affected by requirements or restrictions (such as Propaganda taxes) that apply to the declaration of attackers."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects (such as Progenitus shuffling into its owner's library instead of going to the graveyard)."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike deals combat damage in both the first-strike and regular combat damage steps."
+      },
+      {
+        "rule": "702.16b",
+        "summary": "A permanent or player with protection can't be targeted by spells or abilities from sources with the stated quality."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "Damage that would be dealt by a source with a quality a permanent has protection from is prevented."
+      },
+      {
+        "rule": "702.16j",
+        "summary": "'Protection from everything' prevents targeting, enchanting/equipping/fortifying, blocking, and all damage (DEBT), but never prevents untargeted destroy, exile, or sacrifice effects."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample checks lethal damage taking into account damage already marked on each blocker, ignoring whether newly assigned damage will be prevented."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 508.1c, 508.1h, 508.1j, 508.4, 508.4c, 614.1a, 702.4b, 702.16b, 702.16e, 702.16j, and 702.19b via Keeping It Casual (@keepingitcasualmtg) shorts 7BzBKmUUd2g, fAdEb4jqdnM, and 830BGDR9Fis.",
+    "scope_notes": "Preemptive declarative benchmark covering two-step combat damage math with marked indestructible damage versus prevented protection damage, enters-attacking tokens bypassing Propaganda taxes, and untargeted board wipes destroying Progenitus (with its shuffle replacement)."
+  },
+  "required_capabilities": [
+    "combat.double-strike-trample-marked-vs-prevented-702-19b",
+    "combat.enters-attacking-bypasses-propaganda-508-4",
+    "keywords.protection-debt-does-not-stop-untargeted-destroy-702-16b"
+  ],
+  "cards": {
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "battle_rage": {
+      "name": "Temur Battle Rage",
+      "oracle_id": "2fdc0d17-b683-4263-949e-4f74ec76badf",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gains double strike until end of turn.\nFerocious — That creature also gains trample until end of turn if you control a creature with power 4 or greater."
+    },
+    "myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "chaplain": {
+      "name": "Beloved Chaplain",
+      "oracle_id": "a07406b7-faa1-4ed3-ab84-314c40f3f7f1",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Protection from creatures",
+      "power": "1",
+      "toughness": "1"
+    },
+    "adeline": {
+      "name": "Adeline, Resplendent Cathar",
+      "oracle_id": "38515f89-348b-4cf3-b7bd-1f6fe4ce2fba",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Vigilance\nAdeline's power is equal to the number of creatures you control.\nWhenever you attack, for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player or a planeswalker they control.",
+      "power": "*",
+      "toughness": "4"
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "progenitus": {
+      "name": "Progenitus",
+      "oracle_id": "2d7e00b6-12f0-4b03-82a6-50e3d1b5395e",
+      "mana_cost": "{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}",
+      "type_line": "Legendary Creature — Hydra Avatar",
+      "oracle_text": "Protection from everything\nIf Progenitus would be put into a graveyard from anywhere, reveal Progenitus and shuffle it into its owner's library instead.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    }
+  },
+  "cases": [
+    {
+      "id": "double-strike-trample-vs-indestructible-and-protection-deals-9",
+      "name": "6/6 Double Strike Trample blocked by Darksteel Myr (0/1 Indestructible) and Beloved Chaplain (1/1 Protection) deals 9 total damage to player",
+      "summary": "In first-strike combat damage, Dreadmaw assigns 1 to Darksteel Myr (1 marked, survives), 1 to Beloved Chaplain (prevented, 0 marked), and 4 trample to Player B (life 16). In regular combat damage, Myr already has 1 lethal damage marked (needs 0 more), while Chaplain has 0 marked (needs 1 again, prevented), leaving 5 trample to Player B (life 11, 9 total).",
+      "rules": [
+        "702.4b",
+        "702.16e",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "battle_rage",
+            "card": "battle_rage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "myr",
+            "card": "myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chaplain",
+            "card": "chaplain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Player A attacks Player B with Colossal Dreadmaw (6/6 Trample)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "myr",
+              "chaplain"
+            ],
+            "description": "Player B double-blocks Dreadmaw with Darksteel Myr (0/1 Indestructible) and Beloved Chaplain (1/1 Protection from creatures)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "battle_rage",
+            "target": "dreadmaw",
+            "description": "Player A casts Temur Battle Rage giving Dreadmaw Double Strike."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Temur Battle Rage resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "First-strike damage: assign 1 to Darksteel Myr (1 marked), 1 to Beloved Chaplain (prevented, 0 marked), and 4 trample to Player B."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-damage-4-to-player",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "myr",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "chaplain",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Regular combat damage: Myr already has 1 marked (assign 0), Chaplain has 0 marked (assign 1, prevented), trample 5 to Player B."
+          },
+          "checkpoint": {
+            "id": "after-regular-damage-9-total-to-player",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chaplain",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "myr",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "chaplain",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 11
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "marked-indestructible-damage-carries-over-prevented-protection-does-not",
+          "rules": [
+            "702.4b",
+            "702.16e",
+            "702.19b"
+          ],
+          "description": "Between first-strike and regular combat damage, marked damage on an indestructible blocker persists (requiring 0 additional assignment), while prevented damage on a protection blocker leaves 0 marked (requiring lethal assignment again)."
+        }
+      ]
+    },
+    {
+      "id": "adeline-attacking-token-bypasses-propaganda-tax",
+      "name": "Paying {2} to attack with Adeline lets her tapped-and-attacking Human token bypass Propaganda completely",
+      "summary": "Player A pays {2} for Propaganda (CR 508.1c, 508.1h, 508.1j) to declare Adeline, Resplendent Cathar as an attacker. Adeline's attack trigger creates a 1/1 Human token tapped and attacking Player B without being declared as an attacker (CR 508.4, 508.4c), so Propaganda demands no additional {2} payment.",
+      "rules": [
+        "508.1c",
+        "508.1h",
+        "508.1j",
+        "508.4",
+        "508.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "adeline",
+            "card": "adeline",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "propaganda",
+            "card": "propaganda",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "adeline",
+            "description": "Player A pays {2} for Propaganda and declares Adeline attacking Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Adeline's trigger creates a 1/1 white Human token tapped and attacking Player B with 0 mana remaining in Player A's pool."
+          },
+          "checkpoint": {
+            "id": "human-token-attacks-without-paying-propaganda",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Human",
+                "count": 1
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "adeline",
+            "description": "Unblocked Adeline (2/4 with 2 creatures controlled) and 1/1 Human token deal 3 total combat damage to Player B."
+          },
+          "checkpoint": {
+            "id": "both-adeline-and-token-deal-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "enters-attacking-never-triggers-declare-attackers-tax",
+          "rules": [
+            "508.1c",
+            "508.1h",
+            "508.1j",
+            "508.4",
+            "508.4c"
+          ],
+          "description": "Propaganda only taxes creatures declared as attackers during the declare attackers step, never creatures put onto the battlefield attacking."
+        }
+      ]
+    },
+    {
+      "id": "progenitus-protection-from-everything-destroyed-by-wrath-of-god",
+      "name": "Wrath of God destroys Progenitus because Protection from Everything only prevents DEBT",
+      "summary": "Under CR 702.16j (and CR 702.16b, 702.16e), Protection from Everything only prevents Damage, Enchanting/Equipping/Fortifying, Blocking, and Targeting (DEBT). Wrath of God destroys all creatures without targeting or dealing damage, so it destroys Progenitus (whose own replacement effect under CR 614.1a shuffles it into its owner's library instead of the graveyard).",
+      "rules": [
+        "614.1a",
+        "702.16b",
+        "702.16e",
+        "702.16j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "progenitus",
+            "card": "progenitus",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Player A casts Wrath of God."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrath of God destroys Progenitus; Progenitus's graveyard replacement shuffles it into Player B's library."
+          },
+          "checkpoint": {
+            "id": "progenitus-destroyed-and-shuffled-into-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "progenitus",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "protection-only-prevents-debt",
+          "rules": [
+            "614.1a",
+            "702.16j"
+          ],
+          "description": "Protection from everything never prevents untargeted destroy, exile, or sacrifice effects."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1400 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/cast-ownership-multi-storm-doppelgang-and-trigger-doublers",
+  "title": "Cast ownership under Commandeer, multi-Storm Prismari, Doppelgang graveyard timing before ETB targets, Isshin plus Firebender Ascension, and Tivit sequential investigates",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.5",
+        "summary": "The word 'you' on an object or ability refers to that object's or ability's controller."
+      },
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with '{T}, Sacrifice this token: Add one mana of any color.'"
+      },
+      {
+        "rule": "111.10f",
+        "summary": "A Clue token is a colorless Clue artifact token with '{2}, Sacrifice this token: Draw a card.'"
+      },
+      {
+        "rule": "113.2c",
+        "summary": "Each instance of a static cost-reduction ability functions independently; multiple Temur Battlecriers each reduce generic spell costs by {1} per creature with power 4 or greater."
+      },
+      {
+        "rule": "601.2",
+        "summary": "Casting a spell tracks which player cast it; changing a spell's controller on the stack does not change who cast it."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "The value of X is chosen before total cost reductions are applied."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total spell cost starts with mana cost or alternative cost, adds increases, then applies cost reductions."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Additional-trigger effects apply only to abilities whose trigger event directly matches the specified event."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities are placed on the stack only after the currently resolving spell or ability finishes resolving."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple simultaneous waiting triggers are placed on the stack in a two-part process: Part 1 stacks triggers whose condition is not another ability triggering (in APNAP order), and Part 2 stacks remaining triggers watching another ability trigger on top."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "Targets for a triggered ability are chosen when the ability is put onto the stack, not when the trigger event occurs."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening-if triggered ability does not trigger if its condition is false at the trigger event."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Instructions of a resolving spell or ability are followed in the order written."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final part of an instant or sorcery spell's resolution, it is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.3a",
+        "summary": "A resolving permanent spell enters the battlefield under the control of the spell's controller."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term 'dies' is two-way equivalent to 'is put into a graveyard from the battlefield'."
+      },
+      {
+        "rule": "701.16a",
+        "summary": "'Investigate' means 'Create a Clue token,' executed one token per investigate action; directly creating a Clue token does not count as investigating."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm copies the spell for each other spell cast before it this turn."
+      },
+      {
+        "rule": "702.40b",
+        "summary": "If a spell has multiple instances of storm, each instance triggers separately."
+      },
+      {
+        "rule": "702.189a",
+        "summary": "Firebending N is a triggered ability: whenever this creature attacks, add N {R}, which lasts until end of combat."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "Copy effects that cause the copy to gain abilities (such as Sakashima's other abilities) add those abilities to the copy's copiable values."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy-effect exceptions (such as nonlegendary) become part of the copy's copiable values."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copies of spells created on the stack are not cast and do not increase storm count."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.5, 111.10a, 111.10f, 113.2c, 601.2, 601.2b, 601.2f, 603.2d, 603.3, 603.3b, 603.3d, 603.4, 608.2c, 608.2n, 608.3a, 700.4, 701.16a, 702.40a, 702.40b, 702.189a, 707.9a, 707.9b, and 707.10 via Keeping It Casual (@keepingitcasualmtg) shorts rnuPwJsvxYU, FT_EDdTfEP0, 2iBBXvsdO7w, lrpS6jkcBMc, and SLCis7PTW5s.",
+    "scope_notes": "Preemptive declarative benchmark covering cast-ownership preservation across Commandeer, multiple Storm instances from Prismari copies without Storm copies incrementing Storm count, Doppelgang moving to the graveyard before newly created Eternal Witness ETB triggers choose targets, Isshin doubling Firebending without directly doubling Firebender Ascension, and Tivit's sequential investigates vs simultaneous Treasures plus Clue-creation vs Investigate."
+  },
+  "required_capabilities": [
+    "cast.cost-reduction-after-x-choice-601-2f",
+    "cast.spell-caster-distinct-from-controller-601-2",
+    "copy.copiable-exceptions-inherited-707-9b",
+    "copy.gained-abilities-copiable-707-9a",
+    "keywords.firebending-attack-trigger-702-189a",
+    "keywords.investigate-sequential-vs-clue-creation-701-16a",
+    "keywords.multiple-storm-instances-702-40b",
+    "resolution.sorcery-enters-graveyard-before-etb-targets-608-2n",
+    "triggers.additional-trigger-direct-event-only-603-2d"
+  ],
+  "cards": {
+    "the_one_ring": {
+      "name": "The One Ring",
+      "oracle_id": "3aa83ed2-f48b-4ce6-a614-2c54ddf50538",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring."
+    },
+    "commandeer": {
+      "name": "Commandeer",
+      "oracle_id": "ad7d854b-d303-40eb-acd6-03a8023e05e7",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may exile two blue cards from your hand rather than pay this spell's mana cost.\nGain control of target noncreature spell. You may choose new targets for it. (If that spell is an artifact, enchantment, or planeswalker, the permanent enters under your control.)"
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    },
+    "prismari": {
+      "name": "Prismari, the Inspiration",
+      "oracle_id": "258f5045-3aa7-4b95-a15f-3172577294a8",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying\nWard—Pay 5 life.\nInstant and sorcery spells you cast have storm. (Whenever you cast an instant or sorcery spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "irenicus_duplication": {
+      "name": "Irenicus's Vile Duplication",
+      "oracle_id": "a3faf698-1dac-45ef-9c43-c8cead489ffc",
+      "mana_cost": "{3}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control, except the token has flying and it isn't legendary."
+    },
+    "mirage_mockery": {
+      "name": "Mirage Mockery",
+      "oracle_id": "2b0c08fb-7c46-484a-a446-b26a94db7172",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose one —\n• Create a token that's a copy of target artifact creature you control.\n• Create a token that's a copy of target nonartifact creature you control.\nEntwine {2}{U} (Choose both if you pay the entwine cost.)"
+    },
+    "burning_suns_fury": {
+      "name": "Burning Sun's Fury",
+      "oracle_id": "9c0073d7-a12a-45ba-8ac3-9e2230e2fb06",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nUp to two target creatures each get +2/+0 and gain haste until end of turn."
+    },
+    "temur_battlecrier": {
+      "name": "Temur Battlecrier",
+      "oracle_id": "fadf984c-c224-432a-87b9-b34f929b8409",
+      "mana_cost": "{G}{U}{R}",
+      "type_line": "Creature — Orc Ranger",
+      "oracle_text": "During your turn, spells you cast cost {1} less to cast for each creature you control with power 4 or greater.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "sakashima": {
+      "name": "Sakashima of a Thousand Faces",
+      "oracle_id": "8ecdaf4b-4442-42da-9714-4257a83faf50",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — Human Rogue",
+      "oracle_text": "You may have Sakashima enter as a copy of another creature you control, except it has Sakashima's other abilities.\nThe \"legend rule\" doesn't apply to permanents you control.\nPartner (You can have two commanders if both have partner.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "doppelgang": {
+      "name": "Doppelgang",
+      "oracle_id": "d04c6375-25dd-4882-b8b3-a3b0d3081f32",
+      "mana_cost": "{X}{X}{X}{G}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "For each of X target permanents, create X tokens that are copies of that permanent."
+    },
+    "eternal_witness": {
+      "name": "Eternal Witness",
+      "oracle_id": "30b24e8e-3b0e-4d8e-90f3-f66eb7c1858c",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Creature — Human Shaman",
+      "oracle_text": "When this creature enters, you may return target card from your graveyard to your hand.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "isshin": {
+      "name": "Isshin, Two Heavens as One",
+      "oracle_id": "65114758-9a75-43a7-96e8-0aa68faa6b24",
+      "mana_cost": "{R}{W}{B}",
+      "type_line": "Legendary Creature — Human Samurai",
+      "oracle_text": "If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "firebender_ascension": {
+      "name": "Firebender Ascension",
+      "oracle_id": "96cc63af-69d1-4493-b241-0cb244a9e48a",
+      "mana_cost": "{1}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, create a 2/2 red Soldier creature token with firebending 1.\nWhenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on this enchantment. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy."
+    },
+    "soldier_token": {
+      "name": "Soldier",
+      "oracle_id": null,
+      "mana_cost": "",
+      "type_line": "Token Creature — Soldier",
+      "oracle_text": "Firebending 1 (Whenever this creature attacks, add {R}. This mana lasts until end of combat.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "tivit": {
+      "name": "Tivit, Seller of Secrets",
+      "oracle_id": "f4e0b557-4f80-4b7c-bfcc-6d4c468faf2e",
+      "mana_cost": "{3}{W}{U}{B}",
+      "type_line": "Legendary Creature — Sphinx Rogue",
+      "oracle_text": "Flying, ward {3}\nCouncil's dilemma — Whenever Tivit enters or deals combat damage to a player, starting with you, each player votes for evidence or bribery. For each evidence vote, investigate. For each bribery vote, create a Treasure token.\nWhile voting, you may vote an additional time. (The votes can be for different choices or for the same choice.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "mister_fantastic": {
+      "name": "Mister Fantastic, Reed Richards",
+      "oracle_id": "7fa5237e-dd79-4646-b935-cb8c6ee803ab",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — Human Scientist Hero",
+      "oracle_text": "Reach\nWhenever one or more tokens you control enter, you may draw a card.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "forecasting_fortune_teller": {
+      "name": "Forecasting Fortune Teller",
+      "oracle_id": "a5a05edd-2a30-414b-b766-f0651d5783f5",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Advisor Ally",
+      "oracle_text": "When this creature enters, create a Clue token. (It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")",
+      "power": "1",
+      "toughness": "3"
+    },
+    "erdwal_illuminator": {
+      "name": "Erdwal Illuminator",
+      "oracle_id": "5ff4ef34-acb9-46c3-8530-f4b093807066",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Flying\nWhenever you investigate for the first time each turn, investigate an additional time.",
+      "power": "1",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "commandeer-one-ring-denies-if-you-cast-it-protection",
+      "name": "Commandeering The One Ring changes controller but not caster, preventing its intervening-if protection ETB",
+      "summary": "Player A casts The One Ring and Player B steals it on the stack with Commandeer (exiling two blue cards). The One Ring enters under Player B's control (CR 608.3a), but 'if you cast it' checks whether Player B ('you', CR 109.5) cast the spell (CR 601.2); because Player A cast it, the intervening-if fails (CR 603.4) and Player B gains no protection.",
+      "rules": [
+        "109.5",
+        "601.2",
+        "603.4",
+        "608.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ring",
+            "card": "the_one_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "commandeer",
+            "card": "commandeer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blue1",
+            "card": "consider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blue2",
+            "card": "consider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ring",
+            "description": "Player A casts The One Ring by paying {4}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "commandeer",
+            "target": "ring",
+            "description": "Player B casts Commandeer via its alternative cost (exiling blue1 and blue2 from hand) targeting The One Ring on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Commandeer resolves, changing The One Ring's controller on the stack to Player B while Player A remains its caster."
+          },
+          "checkpoint": {
+            "id": "commandeer-changes-controller-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "STACK"
+              },
+              {
+                "kind": "object-controller",
+                "object": "ring",
+                "controller": "B"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blue1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blue2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The One Ring resolves onto the battlefield under Player B's control; its 'if you cast it' ETB does not trigger."
+          },
+          "checkpoint": {
+            "id": "one-ring-enters-under-b-without-protection-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "ring",
+                "controller": "B"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ring",
+                "ability": "protection-from-everything-etb"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "gaining-control-of-spell-does-not-transfer-cast-status",
+          "rules": [
+            "109.5",
+            "601.2",
+            "603.4",
+            "608.3a"
+          ],
+          "description": "Stealing a permanent spell on the stack changes its controller without making the new controller its caster, so an 'if you cast it' intervening-if ETB trigger does not fire."
+        }
+      ]
+    },
+    {
+      "id": "prismari-multiple-storm-instances-and-nonlegendary-copy-storm-count",
+      "name": "Multiple Prismari, the Inspiration permanents grant separate Storm instances (CR 702.40b) while Storm copies never increment Storm count",
+      "summary": "Player A casts Prismari (cast #1), Irenicus's Vile Duplication (cast #2, storm 1 -> 2 nonlegendary Prismari tokens, 3 total), Consider (cast #3, storm 2 x 3 Storm instances -> 7 Considers), Mirage Mockery on a nonlegendary Prismari token (cast #4, storm 3 x 3 -> 10 nonlegendary tokens via CR 707.9b, 13 Prismaris total), and Burning Sun's Fury (cast #5, storm 4 x 13 -> 52 copies + 1 original = 53 on the stack).",
+      "rules": [
+        "702.40a",
+        "702.40b",
+        "707.9b",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 12,
+              "R": 8,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "prismari",
+            "card": "prismari",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vile_dup",
+            "card": "irenicus_duplication",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mockery",
+            "card": "mirage_mockery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fury",
+            "card": "burning_suns_fury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "prismari",
+            "description": "Player A casts Prismari, the Inspiration (spell cast #1 this turn) and resolves it."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prismari enters the battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vile_dup",
+            "target": "prismari",
+            "description": "Player A casts Irenicus's Vile Duplication (cast #2, storm count = 1) targeting Prismari; 1 Storm trigger creates 1 copy."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Irenicus's Vile Duplications resolve, creating 2 nonlegendary Prismari tokens (3 Prismaris total)."
+          },
+          "checkpoint": {
+            "id": "three-prismaris-after-vile-duplication",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Prismari, the Inspiration",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "prismari",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consider",
+            "description": "Player A casts Consider (cast #3, storm count = 2); 3 separate Storm instances trigger and create 6 copies (7 Considers total)."
+          },
+          "checkpoint": {
+            "id": "consider-triggers-three-separate-storms",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "consider",
+                "ability": "storm",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All 3 Storm triggers and 7 Considers resolve (7 cards drawn; none of the 6 Storm copies count as cast spells)."
+          },
+          "checkpoint": {
+            "id": "seven-considers-resolved",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mockery",
+            "description": "Player A casts Mirage Mockery (cast #4, storm count = 3) targeting one of the nonlegendary Prismari tokens; 3 Storm triggers create 9 copies (10 total)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All 10 Mirage Mockeries resolve, creating 10 nonlegendary Prismari tokens (inheriting nonlegendary via CR 707.9b) for 12 tokens and 13 total Prismaris without triggering the Legend Rule."
+          },
+          "checkpoint": {
+            "id": "thirteen-prismaris-without-legend-rule",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Prismari, the Inspiration",
+                "count": 12
+              },
+              {
+                "kind": "object-zone",
+                "object": "prismari",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fury",
+            "target": "prismari",
+            "description": "Player A casts Burning Sun's Fury (cast #5, storm count = 4); 13 Prismaris grant 13 separate Storm instances, each creating 4 copies (52 copies + 1 original = 53)."
+          },
+          "checkpoint": {
+            "id": "fifty-three-burning-suns-furies-from-thirteen-storms",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "fury",
+                "ability": "storm",
+                "count": 13
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "storm-count-is-4-total-53-spells"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multiple-storm-instances-trigger-separately-and-copies-never-increment-storm",
+          "rules": [
+            "702.40a",
+            "702.40b",
+            "707.9b",
+            "707.10"
+          ],
+          "description": "Each Storm instance triggers separately using only spells actually cast earlier this turn (never Storm copies), and nonlegendary copy exceptions remain copiable."
+        }
+      ]
+    },
+    {
+      "id": "doppelgang-enters-graveyard-before-eternal-witness-etb-targets-and-sakashima-copy",
+      "name": "Doppelgang moves to graveyard in CR 608.2n before created Eternal Witness ETB triggers pick targets, and copying Sakashima inherits its gained abilities",
+      "summary": "Casting Sakashima of a Thousand Faces entering as a copy of Temur Battlecrier adds Sakashima's legend-rule-disabling and Partner abilities to its copiable values (CR 707.9a), so Mirage Mockery copying it inherits those abilities too. With three 4-power Temur Battlecriers on board, each Battlecrier reduces spells by {3} independently (CR 113.2c) for {9} total generic reduction, reducing Doppelgang (X=2, {6}{G}{U}) to {G}{U} (CR 601.2b/601.2f). As Doppelgang finishes resolving, it moves to the graveyard (CR 608.2n) BEFORE the newly created Eternal Witness tokens' ETB triggers go on the stack and pick targets (CR 603.3/603.3d), letting one token legally return Doppelgang itself.",
+      "rules": [
+        "113.2c",
+        "601.2b",
+        "601.2f",
+        "603.3",
+        "603.3d",
+        "608.2n",
+        "707.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 3,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "battlecrier",
+            "card": "temur_battlecrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sakashima_crier",
+            "card": "sakashima",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ewit",
+            "card": "eternal_witness",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mockery",
+            "card": "mirage_mockery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "doppelgang",
+            "card": "doppelgang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sakashima_crier",
+            "description": "With 1 Temur Battlecrier (power 4) on the battlefield reducing spells by {1}, Player A casts Sakashima of a Thousand Faces for {2}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sakashima enters as a copy of Temur Battlecrier except it has Sakashima's other abilities (CR 707.9a); Player A now controls two 4/3 Temur Battlecriers reducing spells by {4} total ({2} each under CR 113.2c)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mockery",
+            "target": "sakashima_crier",
+            "description": "With two 4/3 Temur Battlecriers reducing generic costs by {4}, Player A casts Mirage Mockery ({2}{U}) for reduced cost {U} targeting sakashima_crier."
+          },
+          "checkpoint": {
+            "id": "mirage-mockery-cost-reduced-to-u",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "spell": "mockery",
+                "cost": "{U}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirage Mockery creates a token copy of sakashima_crier (a 4/3 Temur Battlecrier inheriting Sakashima's legend-rule-disabling and Partner abilities under CR 707.9a) and moves to graveyard. Player A now controls three 4/3 Temur Battlecriers."
+          },
+          "checkpoint": {
+            "id": "sakashima-token-inherits-copiable-exceptions",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Temur Battlecrier",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "mockery",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "doppelgang",
+            "targets": [
+              "ewit",
+              "forest"
+            ],
+            "description": "Player A casts Doppelgang with X=2 ({6}{G}{U}, reduced by {9} from three Battlecriers x three power-4 creatures under CR 113.2c and 601.2f to {G}{U}) targeting Eternal Witness and Forest."
+          },
+          "checkpoint": {
+            "id": "doppelgang-x2-reduced-by-nine",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "spell": "doppelgang",
+                "cost": "{G}{U}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Doppelgang creates 2 Eternal Witness tokens and 2 Forest tokens, then moves to Player A's graveyard (CR 608.2n) before the two Eternal Witness ETB triggers are stacked and choose targets (targeting Doppelgang and Mirage Mockery)."
+          },
+          "checkpoint": {
+            "id": "doppelgang-in-graveyard-targeted-by-new-ewit-triggers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Eternal Witness",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Forest",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "doppelgang",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "ewit-token-targets-doppelgang-and-mockery"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Eternal Witness ETB triggers resolve, returning Doppelgang and Mirage Mockery from graveyard to Player A's hand."
+          },
+          "checkpoint": {
+            "id": "doppelgang-and-mockery-returned-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "doppelgang",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mockery",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "resolving-sorcery-hits-graveyard-before-created-etb-triggers-select-targets",
+          "rules": [
+            "113.2c",
+            "601.2f",
+            "603.3",
+            "603.3d",
+            "608.2n",
+            "707.9a"
+          ],
+          "description": "Multiple Temur Battlecriers stack cost reductions independently (3 x {3} = {9}, reducing X=2 Doppelgang to {G}{U}), Sakashima's gained abilities remain copiable under CR 707.9a, and Doppelgang enters the graveyard before newly created Eternal Witness triggers pick targets."
+        }
+      ]
+    },
+    {
+      "id": "isshin-doubles-firebending-so-firebender-ascension-triggers-twice-not-four",
+      "name": "Isshin doubles Firebending 1 to two triggers so Firebender Ascension triggers twice (not four times), yielding 3 red mana from 2 starting quest counters",
+      "summary": "Isshin, Two Heavens as One only adds triggers to abilities triggered directly by a creature attacking (CR 603.2d), so it doubles the Soldier token's Firebending 1 trigger (CR 702.189a) to 2 triggers without directly doubling Firebender Ascension (whose trigger event is an attacking creature's ability triggering). Firebender Ascension therefore triggers exactly twice (once per Firebending trigger). Under CR 603.3b's mandatory two-part stacking, both Firebending triggers stack in Part 1 and both Firebender Ascension triggers MUST stack on top in Part 2. Starting at 2 quest counters, the first Ascension trigger puts it at 3 counters (0 copies) and the second puts it at 4 counters (1 copy), yielding 3 total {R}.",
+      "rules": [
+        "603.2d",
+        "603.3b",
+        "702.189a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "isshin",
+            "card": "isshin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ascension",
+            "card": "firebender_ascension",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "quest": 2
+            }
+          },
+          {
+            "alias": "soldier",
+            "card": "soldier_token",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "soldier"
+            ],
+            "description": "Player A declares the 2/2 Soldier token with Firebending 1 as an attacker; Isshin doubles Firebending 1 to 2 triggers, which in turn causes Firebender Ascension to trigger 2 times (not 4). Under CR 603.3b, Part 1 stacks both Firebending triggers and Part 2 mandates stacking both Ascension triggers on top."
+          },
+          "checkpoint": {
+            "id": "two-firebending-and-two-ascension-triggers",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "soldier",
+                "ability": "firebending-1",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ascension",
+                "ability": "quest-counter-and-copy",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Because CR 603.3b Part 2 mandates stacking both Ascension triggers above Part 1's two Firebending triggers, both Ascension triggers resolve first: the first adds quest counter #3 (no copy), the second adds quest counter #4 (copying one Firebending trigger), and all 3 Firebending triggers add {R} each."
+          },
+          "checkpoint": {
+            "id": "four-quest-counters-and-three-red-mana",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "ascension",
+                "counters": {
+                  "quest": 4
+                }
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "isshin-does-not-directly-double-second-order-triggers",
+          "rules": [
+            "603.2d",
+            "603.3b",
+            "702.189a"
+          ],
+          "description": "Isshin doubles only abilities triggered directly by a creature attacking, not abilities watching another ability trigger; Firebender Ascension triggers once per Firebending trigger (2 total, not 4) and must stack above Firebending in CR 603.3b Part 2."
+        }
+      ]
+    },
+    {
+      "id": "tivit-sequential-investigate-vs-simultaneous-treasures-and-clue-vs-investigate",
+      "name": "Tivit's sequential investigates and simultaneous Treasures trigger Mister Fantastic 3 times, while directly creating a Clue does not trigger Erdwal Illuminator",
+      "summary": "In a 4-player game with 2 evidence votes and 3 bribery votes on Tivit, Seller of Secrets, 'For each evidence vote, investigate' executes two sequential investigate actions (CR 608.2c, 701.16a, 111.10f) triggering Mister Fantastic twice, and 'For each bribery vote, create a Treasure token' creates 3 Treasures simultaneously (CR 111.10a) triggering Mister Fantastic a third time (3 triggers total, not 1 and not 5). On Player A's next turn (with no prior investigates that turn), casting Erdwal Illuminator and Forecasting Fortune Teller via four untapped Islands shows that directly creating a Clue token does NOT count as investigating for Erdwal Illuminator (unlike two-way 'dies' in CR 700.4).",
+      "rules": [
+        "111.10a",
+        "111.10f",
+        "608.2c",
+        "700.4",
+        "701.16a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          },
+          {
+            "id": "D",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DAMAGE",
+        "objects": [
+          {
+            "alias": "tivit",
+            "card": "tivit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reed",
+            "card": "mister_fantastic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "erdwal",
+            "card": "erdwal_illuminator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fortune_teller",
+            "card": "forecasting_fortune_teller",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_c1",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_d1",
+            "card": "forest",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "tivit",
+            "target": "B",
+            "description": "Tivit deals 6 combat damage to Player B, triggering Council's dilemma. Votes: A casts 2 bribery, B casts 1 bribery, C and D each cast 1 evidence (2 evidence, 3 bribery)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Council's dilemma resolves: first two sequential investigates create 1 Clue then 1 Clue (2 Mister Fantastic triggers), then 3 Treasures enter simultaneously (1 Mister Fantastic trigger) for 3 total Mister Fantastic triggers."
+          },
+          "checkpoint": {
+            "id": "tivit-yields-three-mister-fantastic-triggers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 3
+              },
+              {
+                "kind": "trigger-count",
+                "source": "reed",
+                "ability": "token-enter-draw",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All 3 Mister Fantastic triggers resolve, drawing 3 cards (lib1, lib2, lib3)."
+          },
+          "checkpoint": {
+            "id": "three-cards-drawn-from-tivit-tokens",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 7 (Player B's turn; Player B draws lib_b1)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 8 (Player C's turn; Player C draws lib_c1)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 9 (Player D's turn; Player D draws lib_d1)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 10 (Player A's Precombat Main; Player A draws lib4 in Draw Step and has NOT investigated yet this turn)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "erdwal",
+            "description": "Player A taps island1 and island2 to cast Erdwal Illuminator."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Erdwal Illuminator enters the battlefield."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fortune_teller",
+            "description": "Player A taps island3 and island4 to cast Forecasting Fortune Teller ('When this creature enters, create a Clue token')."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Forecasting Fortune Teller enters and creates 1 Clue token directly; even though Player A has not investigated on Turn 10, Erdwal Illuminator does NOT trigger because creating a Clue token is not investigating (CR 701.16a), while Mister Fantastic draws lib5 (5 total cards drawn)."
+          },
+          "checkpoint": {
+            "id": "direct-clue-token-does-not-trigger-erdwal-illuminator",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "erdwal",
+                "ability": "additional-investigate"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 3
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "investigate-repeats-sequentially-and-is-one-way-from-clue-creation",
+          "rules": [
+            "111.10a",
+            "111.10f",
+            "608.2c",
+            "700.4",
+            "701.16a"
+          ],
+          "description": "Repeated investigate actions create Clues one at a time (triggering once per Clue), whereas 'For each bribery vote, create a Treasure token' creates all Treasures in one batch; creating a Clue token directly does not trigger 'whenever you investigate' abilities."
+        }
+      ]
+    }
+  ]
+}

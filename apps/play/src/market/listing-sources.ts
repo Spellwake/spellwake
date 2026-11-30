@@ -39,6 +39,7 @@ export type ListingPack = {
   product: string;
   setName: string;
   setCode: string | null;
+  keyArtUrl?: string | null;
 };
 export type ListingItem = ListingCard | ListingPack;
 

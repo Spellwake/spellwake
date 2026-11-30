@@ -94,17 +94,28 @@ async fn room_reads_keep_foreign_decks_private_and_retired_slots_out_of_current_
         .await?
         .get(0);
     assert_eq!(later["data"]["slots"]["items"].as_array().unwrap().len(), 2);
-    let page: Value = c
-        .query_one("SELECT app.read_visible_rooms(NULL,100)", &[])
-        .await?
-        .get(0);
-    assert!(
-        page["data"]["items"]
+    let mut room_cursor: Option<Uuid> = None;
+    let mut found_room = false;
+    loop {
+        let page: Value = c
+            .query_one("SELECT app.read_visible_rooms($1,100)", &[&room_cursor])
+            .await?
+            .get(0);
+        if page["data"]["items"]
             .as_array()
             .unwrap()
             .iter()
             .any(|v| v["id"] == f.room.to_string())
-    );
+        {
+            found_room = true;
+            break;
+        }
+        match page["data"]["nextCursor"].as_str() {
+            Some(next) => room_cursor = Some(next.parse()?),
+            None => break,
+        }
+    }
+    assert!(found_room);
     c.batch_execute("RESET ROLE").await?;
     c.execute("UPDATE app.room SET state='closed' WHERE id=$1", &[&f.room])
         .await?;

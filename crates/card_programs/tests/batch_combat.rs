@@ -152,9 +152,28 @@ fn instant(id: u64, owner: SeatId, target: BodyTarget, instruction: Instruction)
 }
 
 fn continuous(part: ResolvedPartSpec, duration: ResolvedDuration) -> Instruction {
-    Instruction::CreateContinuousEffect {
-        parts: ResolvedPartsSpec(vec![part]),
-        duration,
+    {
+        struct _Tmp {
+            parts: spellwake_engine::characteristics::ResolvedPartsSpec,
+            duration: spellwake_engine::characteristics::ResolvedDuration,
+        }
+        let _t = _Tmp {
+            parts: ResolvedPartsSpec(vec![part]),
+            duration,
+        };
+        spellwake_engine::program::Instruction::ApplyContinuous(Box::new(
+            spellwake_engine::toolbox::ApplyContinuousSpec {
+                selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets),
+                payload: spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                    _t.parts,
+                )),
+                duration: _t.duration,
+                condition: None,
+                one_shot: false,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        ))
     }
 }
 
@@ -342,15 +361,20 @@ fn knighthood_tracks_current_controller_types_and_source_departure() {
             creature(2, ALICE, 2, &[]),
             creature(3, BOB, 2, &[]),
             creature(4, ALICE, 2, &[]),
-            instant(5, ALICE, BodyTarget::SinglePermanent, gain.clone()),
-            instant(6, BOB, BodyTarget::SinglePermanent, gain.clone()),
-            instant(7, ALICE, BodyTarget::SinglePermanent, type_change),
-            instant(8, BOB, BodyTarget::SinglePermanent, gain),
+            instant(5, ALICE, BodyTarget::SINGLE_PERMANENT, gain.clone()),
+            instant(6, BOB, BodyTarget::SINGLE_PERMANENT, gain.clone()),
+            instant(7, ALICE, BodyTarget::SINGLE_PERMANENT, type_change),
+            instant(8, BOB, BodyTarget::SINGLE_PERMANENT, gain),
             instant(
                 9,
                 ALICE,
-                BodyTarget::SinglePermanent,
-                Instruction::ReturnToOwnersHand,
+                BodyTarget::SINGLE_PERMANENT,
+                spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                )),
             ),
         ],
     );
@@ -419,8 +443,13 @@ fn knighthood_leaving_between_damage_steps_does_not_let_its_attacker_strike_twic
             instant(
                 4,
                 ALICE,
-                BodyTarget::SinglePermanent,
-                Instruction::ReturnToOwnersHand,
+                BodyTarget::SINGLE_PERMANENT,
+                spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                )),
             ),
         ],
     );
@@ -508,7 +537,7 @@ fn defiant_elf_tramples_after_lethal_even_with_prevention_and_when_all_blockers_
             instant(
                 3,
                 ALICE,
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 continuous(
                     ResolvedPartSpec::ModifyPT(PowerToughness {
                         power: 2.into(),
@@ -520,14 +549,33 @@ fn defiant_elf_tramples_after_lethal_even_with_prevention_and_when_all_blockers_
             instant(
                 4,
                 ALICE,
-                BodyTarget::SingleCreature,
-                Instruction::CreatePreventionShield { amount: 1.into() },
+                BodyTarget::SINGLE_CREATURE,
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 1.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
             ),
             instant(
                 5,
                 ALICE,
-                BodyTarget::SinglePermanent,
-                Instruction::ReturnToOwnersHand,
+                BodyTarget::SINGLE_PERMANENT,
+                spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                )),
             ),
         ],
     );

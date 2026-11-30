@@ -376,15 +376,99 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual(report["status"], "pending-engine")
         self.assertEqual(report["badge"]["color"], "lightgrey")
         self.assertFalse(report["badge"]["isError"])
-        self.assertIn("0/15 pass", report["badge"]["message"])
-        self.assertIn("15 pending", report["badge"]["message"])
+        self.assertIn("0/312 pass", report["badge"]["message"])
+        self.assertIn("312 pending", report["badge"]["message"])
         ids = [b["id"] for b in report["benchmarks"]]
-        self.assertIn("layers-and-sagas/urzas-saga-blood-moon", ids)
-        self.assertIn("layers-and-sagas/humility-opalescence-timestamps", ids)
-        self.assertIn("replacement-effects/rest-in-peace-and-doubling-season", ids)
-        self.assertIn("copy-effects/clone-and-copyable-values", ids)
-        self.assertIn("combat-and-sba/deathtouch-trample-lifelink-and-sba", ids)
-        self.assertIn("stack-and-priority/split-second-and-apnap-triggers", ids)
+        for expected_id in (
+            "casting-and-costs/affinity-x-converge-storm-stolen-miracle-and-mayhem-adventures",
+            "casting-and-costs/alternative-costs-601-2g-hickory-woodlot-and-keyword-granter-sac",
+            "casting-and-costs/cost-lockin-601-2f-and-phyrexian-compleated-601-2b",
+            "casting-and-costs/cost-reductions-kicker-sacrifice-led-and-workhorse-convoke",
+            "casting-and-costs/lier-adventures-flashback-x-mv-and-life-payment-locks",
+            "casting-and-costs/panglacial-wurm-selvala-rollback",
+            "casting-and-costs/payment-order-halo-fountain-permission-stacking-powerbalance-and-search",
+            "casting-and-costs/pre-cast-legality-split-jumpstart-and-cascade-layouts",
+            "casting-and-costs/trinisphere-kci-and-bone-splinters",
+            "casting-and-costs/villainous-choice-unless-costs-exotic-orchard-and-put-cast-play",
+            "combat-and-sba/bolt-the-tarmogoyf-and-sba-timing",
+            "combat-and-sba/combat-damage-division-arcbond-redirect-annihilator-and-poison-stacking",
+            "combat-and-sba/deathtouch-trample-lifelink-and-sba",
+            "combat-and-sba/double-strike-trample-indestructible-vs-protection-adeline-and-progenitus",
+            "combat-and-sba/exquisite-archangel-darkness-crystal-and-double-negative-sbas",
+            "combat-and-sba/firebending-combat-windows-goad-requirements-and-banding",
+            "combat-and-sba/flash-foliage-crafty-mobilize-creature-planeswalkers-and-attacking-puts",
+            "combat-and-sba/sba-loops-saga-assault-suit-role-tokens-and-soulless-one-cda",
+            "combat-and-sba/trample-damage-doubling-and-life-exchange-locks",
+            "combat-and-sba/trample-deathtouch-double-strike-vs-protection-and-sba-counters",
+            "combat-and-sba/undying-lki-sba-mid-combat-strike-and-siege-battles",
+            "copy-effects/bestow-three-dog-mutate-walkers-saga-mutate-and-copy-status",
+            "copy-effects/card-copy-zones-permanent-spell-tokens-and-panglacial-copy",
+            "copy-effects/clone-and-copyable-values",
+            "copy-effects/copiable-exceptions-face-down-layer1b-morph-mutate-and-tdfc-tokens",
+            "copy-effects/dfc-transform-copies-monstrous-designations-and-face-down-layer1a",
+            "copy-effects/paradigm-702-192a-panoptic-mirror-linked-and-cast-vs-resolution-choices",
+            "copy-effects/preparation-room-and-prototype-copy-semantics",
+            "copy-effects/princess-yue-orvar-mirage-saga-and-earthbending-copies",
+            "copy-effects/spell-copies-splice-overload-impending-and-ertais-meddling",
+            "copy-effects/thespians-stage-moon-and-copy-chain-layer1",
+            "layers-and-sagas/blood-moon-urborg-dependency-and-pt-switch",
+            "layers-and-sagas/deadpool-layer3-text-swaps-swirl-and-volraths-licid",
+            "layers-and-sagas/dralnus-crusade-non-transitive-dependency-devoid-kindred-and-layer3-vs-4",
+            "layers-and-sagas/humility-opalescence-timestamps",
+            "layers-and-sagas/kudo-layer7b-after-layer6-toph-dependency-and-color-timestamps",
+            "layers-and-sagas/layer4-dependencies-gods-aetherspark-ashaya-and-magus-moon",
+            "layers-and-sagas/layer6-timestamps-xui-fit-inkmoth-gravity-sphere-and-kardur-611-2c",
+            "layers-and-sagas/layer7-sublayers-cdas-saga-tba-doubling-and-worldspine-hushbringer",
+            "layers-and-sagas/read-ahead-sagas-mutual-dependency-and-counter-timestamps",
+            "layers-and-sagas/static-timestamps-layer6-after-layer4-and-batching-text",
+            "layers-and-sagas/stations-timestamps-bello-impending-and-xu-ifit-grist-306-5b",
+            "layers-and-sagas/tifa-about-face-layer7d-keyword-counter-timestamps-and-arixmethes-toxicrene",
+            "layers-and-sagas/urzas-saga-blood-moon",
+            "replacement-effects/academy-manufactor-token-replacements-and-miirym-sequential-doubling",
+            "replacement-effects/collective-inferno-double-and-imposter-mech-redirect",
+            "replacement-effects/draw-discard-dredge-and-prevention-ordering-replacements",
+            "replacement-effects/etb-lookahead-god-devotion-echoing-deeps-hexproof-counters-and-exile-sacrifice",
+            "replacement-effects/lookahead-614-12-volraths-shapeshifter-clone-and-multiversal-passage-blood-moon",
+            "replacement-effects/quantum-riddler-alms-collector-pariah-sivvi-and-chains-sylvan-library",
+            "replacement-effects/rain-of-gore-kalitas-and-angraths-marauders",
+            "replacement-effects/ranar-samurai-crafty-cutpurse-brenard-manufactor-mobilize-and-rip-self-exile",
+            "replacement-effects/replacement-priority-616-1-chain-and-unpreventable-615-12",
+            "replacement-effects/rest-in-peace-and-doubling-season",
+            "stack-and-priority/extra-turns-lifo-leonin-arbiter-priority-and-target-counting",
+            "stack-and-priority/farewell-mode-order-pyroblast-vs-reb-lki-lifelink-and-branch-mana-triggers",
+            "stack-and-priority/manifest-priority-reset-deflecting-swat-redirect-and-beating-split-second",
+            "stack-and-priority/sequential-copy-fizzles-countered-sevinne-approach-and-no-priority-windows",
+            "stack-and-priority/split-second-and-apnap-triggers",
+            "stack-and-priority/ulalek-copy-order-and-aeon-engine-apnap",
+            "stack-and-priority/untargeted-resolution-choices-phasing-target-persistence-and-non-hexproof-protection",
+            "state-triggers-and-loops/caged-sun-mana-loop-and-transcendence-lichs-mastery",
+            "state-triggers-and-loops/endangered-armodon-mandatory-loop",
+            "state-triggers-and-loops/fragmented-loops-optional-exits-and-state-trigger-stifle",
+            "triggers-and-timing/cast-ownership-multi-storm-doppelgang-and-trigger-doublers",
+            "triggers-and-timing/cleanup-commander-sba-overkill-lki-aetherspark-equipment-and-linked-spy-kit",
+            "triggers-and-timing/cleanup-step-sba-before-necromancy-earthbend-negative-clamp-and-koh-linked-abilities",
+            "triggers-and-timing/cleanup-step-triggers-zidane-mirage-tower-and-gitrog-orims-chant",
+            "triggers-and-timing/cross-player-two-part-apnap-trigger-stacking",
+            "triggers-and-timing/end-step-delayed-triggers-and-oblivion-ring",
+            "triggers-and-timing/intervening-if-transform-limits-mutate-phage-and-valakut-mind-bend",
+            "triggers-and-timing/look-back-triggers-delayed-control-and-cascade-exile",
+            "triggers-and-timing/once-each-turn-limits-birgi-apnap-intervening-vs-trailing-if-and-cat-reflex",
+            "triggers-and-timing/reflexive-persist-miracle-random-discard-braid-copy-and-linked-summation",
+            "triggers-and-timing/token-exile-cavalier-vs-gerrard-yorion-steal-willbreaker-and-multiplayer-phasing",
+            "triggers-and-timing/zone-change-triggers-leaves-graveyard-same-zone-shufflers-and-mayhem-devil",
+            "zones-and-special-actions/commander-zone-changes-commanderness-meld-and-mutate-traps",
+            "zones-and-special-actions/exile-ownership-re-exile-multiplayer-leave-and-aura-protection",
+            "zones-and-special-actions/instant-sorcery-battlefield-bars-suspended-lands-max-speed-and-lotus-vale",
+            "zones-and-special-actions/mdfc-graveyard-flicker-nameless-objects-animate-dead-stifle-and-suspend-haste",
+            "zones-and-special-actions/modern-special-actions-116-2-under-split-second",
+            "zones-and-special-actions/multiplayer-departure-800-4-phased-exilers-piles-700-3-and-bare-subtypes-109-2",
+            "zones-and-special-actions/name-stickers-across-public-zones-and-karn-restart-companions",
+            "zones-and-special-actions/ozolith-skullbriar-out-of-time-and-opposition-wurm",
+            "zones-and-special-actions/threaten-phasing-summoning-sickness-and-vraska-non-planeswalker-ugin",
+            "zones-and-special-actions/zone-transitions-and-instant-suspend",
+        ):
+            self.assertIn(expected_id, ids)
+        self.assertEqual(len(ids), 86)
         with tempfile.TemporaryDirectory() as tmp:
             badges_dir = Path(tmp)
             ep = rules_benchmarks.write_benchmark_badge(report, badges_dir)

@@ -1,0 +1,49 @@
+name: WotC Schema Drift Detector & Automation Alerts
+
+on:
+  schedule:
+    # Daily CI-only check at 07:15 UTC (never touches production DB).
+    - cron: "15 7 * * *"
+  workflow_dispatch:
+    inputs:
+      dispatch_alerts:
+        description: "Open deduplicated GitHub Issues and send Resend alert emails when engineering drift is found"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: wotc-schema-drift
+  cancel-in-progress: false
+
+jobs:
+  schema-drift:
+    name: Detect new WotC keywords, subtypes, foil promoTypes, layouts & mana symbols
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: "1.3.11"
+      - name: Install locked workspace dependencies
+        run: bun install --frozen-lockfile
+      - name: Run WotC schema drift check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_REPLY_TO: ${{ secrets.EMAIL_REPLY_TO }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dispatch_alerts }}" = "false" ]; then
+            bun run scripts/check-wotc-schema-drift.ts
+          else
+            bun run scripts/check-wotc-schema-drift.ts --dispatch-alerts
+          fi

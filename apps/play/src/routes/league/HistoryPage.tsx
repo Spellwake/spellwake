@@ -1,5 +1,10 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { FeedbackMessages } from "@spellwake/ui";
+import {
+  formatMatchHistoryCsv,
+  formatMatchHistoryJson,
+  summarizeMatchHistory,
+} from "../../league/fair-play-stats";
 import {
   OUTCOME_LABEL,
   opponentsLine,
@@ -90,6 +95,20 @@ function PendingRow(): ReactElement {
 
 const NOTICE_MS = 5000;
 
+function downloadTextFile(
+  filename: string,
+  content: string,
+  mimeType: string,
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * League · History: every match the player has finished, newest first, with
  * how it came out, who it was against, the format and when.
@@ -104,6 +123,17 @@ export function HistoryPage({
 }): ReactElement {
   const ready = source.status === "ready" ? source : null;
   const entries = ready?.entries ?? [];
+  const loadedMatches = useMemo(
+    () =>
+      entries
+        .map((entry) => entry.match)
+        .filter((match): match is HistoryMatch => match !== null),
+    [entries],
+  );
+  const ledgerSummary = useMemo(
+    () => summarizeMatchHistory(loadedMatches),
+    [loadedMatches],
+  );
   const arrival = useArrival(entries.length > 0);
   const now = new Date();
   const page = useRef<HTMLElement>(null);
@@ -185,6 +215,55 @@ export function HistoryPage({
             <TitleTrail />
           </span>
         </h1>
+        {loadedMatches.length > 0 && (
+          <div className={h.ledgerBar} aria-label="Personal match statistics">
+            <div className={h.ledgerMetrics}>
+              <span>
+                Record: {ledgerSummary.wins}W-{ledgerSummary.losses}L
+                {ledgerSummary.draws > 0 ? `-${ledgerSummary.draws}D` : ""}
+                {ledgerSummary.winRatePct !== null
+                  ? ` (${ledgerSummary.winRatePct}%)`
+                  : ""}
+              </span>
+              {ledgerSummary.playFirstPct !== null && (
+                <span>
+                  On the play: {ledgerSummary.playFirstPct}% (
+                  {ledgerSummary.wentFirstCount}/
+                  {ledgerSummary.wentFirstCount + ledgerSummary.wentSecondCount}
+                  )
+                </span>
+              )}
+            </div>
+            <div className={h.ledgerActions}>
+              <button
+                type="button"
+                className={h.exportButton}
+                onClick={() =>
+                  downloadTextFile(
+                    "spellwake-match-history.csv",
+                    formatMatchHistoryCsv(loadedMatches),
+                    "text/csv;charset=utf-8",
+                  )
+                }
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                className={h.exportButton}
+                onClick={() =>
+                  downloadTextFile(
+                    "spellwake-match-history.json",
+                    formatMatchHistoryJson(loadedMatches),
+                    "application/json;charset=utf-8",
+                  )
+                }
+              >
+                Export JSON
+              </button>
+            </div>
+          </div>
+        )}
       </header>
       <div className={s.panel} role="table" aria-label="Match history">
         <div className={h.head} role="row">

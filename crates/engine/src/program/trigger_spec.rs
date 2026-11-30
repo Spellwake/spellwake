@@ -1,8 +1,8 @@
 //! Composable trigger specification unifying ordinary triggers, keyword triggers,
 //! supplemental paper formats (Planechase, Archenemy), and opt-in Tabletop Honor-System triggers.
 use super::{
-    Comparison, CounterKeyword, DefinitionError, ObjectFilter, PlayerRelation,
-    PreviousTurnCastCondition, SpellFilter, UpkeepKeyword,
+    Comparison, CounterKeyword, DefinitionError, ObjectFilter, PlayerRelation, SpellFilter,
+    UpkeepKeyword,
 };
 use crate::{effects::CounterKind, life::LifeChangeKind, object_identity::ObjectZone, turn::Step};
 use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary};
@@ -48,6 +48,8 @@ pub enum TriggerFromZone {
     Battlefield,
     /// Origin zone is neither a graveyard nor exile.
     NotGraveyardOrExile,
+    /// Origin zone is any zone other than the battlefield.
+    NotBattlefield,
 }
 
 /// Cast-origin requirement on an entering permanent trigger.
@@ -181,8 +183,13 @@ pub enum DamageTriggerRecipient {
     OpponentOrPlaneswalker,
     ControllerOrPlaneswalker,
     Creature,
+    Planeswalker,
     Battle,
     SelfObject,
+    PlayerOrBattle,
+    PlaneswalkerOrBattle,
+    OpponentOrBattle,
+    PlayerPlaneswalkerOrBattle,
 }
 
 /// Counter-change trigger kind.
@@ -245,6 +252,10 @@ pub enum PlayerTriggerAction {
     /// Player targeted an opponent, anything an opponent controls, or a card in an opponent's graveyard (CR 700.13).
     CommittedCrime,
     LandPlayed,
+    /// Player played a land matching `ObjectFilter`.
+    LandPlayedFiltered(ObjectFilter),
+    /// Player drew a card other than the first card they draw in each of their draw steps.
+    DrewCardExceptFirstInDrawStep,
     Proliferated,
     Explored,
     ShuffledLibrary,
@@ -315,6 +326,8 @@ pub enum StatusTriggerKind {
     BecomesRenowned,
     /// Permanent fights another creature (CR 701.12).
     Fought,
+    /// Player matching `PlayerRelation` loses control of `subject` (controller changes or leaves battlefield).
+    LostControl(PlayerRelation),
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.
@@ -335,166 +348,6 @@ pub enum PlanarTriggerEvent {
     PlaneswalkAwayFromSelf,
     ChaosEnsues,
     EncounterPhenomenon,
-}
-
-/// Intervening-if or trigger-time condition attached to a [`TriggerSpec`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TriggerCondition {
-    Morbid,
-    DuringStep(Step),
-    SourceHasLoyalty,
-    SourceCounterAtLeast {
-        kind: CounterKind,
-        minimum: u8,
-    },
-    NoOtherControlledCreatures,
-    DefendingPlayerHasMoreLands,
-    UnrenownedSource,
-    SourceSaddled,
-    SourceDidNotAttackThisTurn,
-    ControllerHasCityBlessing,
-    Monarch {
-        opponent: bool,
-    },
-    ControlsOwnCommander,
-    OpponentHasMoreLands,
-    ControlsGreatestArtifact,
-    NoLoyaltyActivationThisTurn,
-    OpponentLostLifeAtLeast(u8),
-    PreviousTurnCasts(PreviousTurnCastCondition),
-    ControlledCreatureCount(u16),
-    ControlledCreaturePowerAtLeast(u16),
-    TotalControlledPowerAtLeast(u16),
-    HandSizeBelow(u8),
-    ControlsMeldPair,
-    ControllersTurn,
-    OpponentsTurn,
-    Delirium,
-    Metalcraft,
-    Threshold,
-    HandSizeAtMost(u8),
-    HandSizeAtLeast(u8),
-    ControllerLifeAtLeast(u16),
-    ControllerLifeAtMost(u16),
-    ControlsCardType {
-        kind: super::CardType,
-        minimum: u8,
-    },
-    ControlsSubtype {
-        kind: CreatureTypeId,
-        minimum: u8,
-    },
-    GraveyardCardTypeCount {
-        kind: Option<super::CardType>,
-        minimum: u8,
-    },
-    SourceIsTapped,
-    SourceIsUntapped,
-    SourceIsAttacking,
-    /// Source Class permanent is currently at least this level (CR 716).
-    SourceClassLevelAtLeast(u8),
-    /// Source Case permanent is currently solved (CR 719).
-    SourceIsSolved,
-    /// Source Case permanent is not yet solved (CR 719).
-    SourceIsUnsolved,
-    /// Source permanent is currently prepared.
-    SourceIsPrepared,
-    /// Source permanent's entry option index equals this value (e.g. Siege Khans/Dragons).
-    SourceEntryOption(u8),
-    ControllerGainedLifeThisTurn,
-    ControllerLostLifeThisTurn,
-    ControllerAttackedThisTurn,
-    ControllerCastSpellsThisTurn(u16),
-    ControllerDiscardedThisTurn,
-    ControllerSacrificedThisTurn,
-    PermanentLeftBattlefieldThisTurn,
-    CreatureEnteredUnderControlThisTurn,
-    DescendedThisTurn,
-    CommittedCrimeThisTurn,
-    ControllerDrewCardsThisTurn(u16),
-    OpponentHasMoreLife,
-    OpponentControlsMoreCreatures,
-    OpponentHasMoreCardsInHand,
-    ControlsMatching {
-        filter: ObjectFilter,
-        minimum: u8,
-    },
-    OpponentControlsMatching {
-        filter: ObjectFilter,
-        minimum: u8,
-    },
-    /// The trigger source permanent matches `filter` on the battlefield.
-    SourceMatches(Box<ObjectFilter>),
-    /// Controller's graveyard contains at least `minimum` cards matching `filter`.
-    GraveyardMatching {
-        filter: Box<ObjectFilter>,
-        minimum: u8,
-    },
-    /// Triggering activated ability is not a mana ability.
-    TriggeringAbilityNotMana,
-    /// Trigger source permanent is not owned by its current controller.
-    SourceNotOwnedByController,
-    /// General world-evaluable condition expression (also re-checked on resolution per CR 603.4).
-    Eval(Box<super::ResolutionCondition>),
-    Not(Box<TriggerCondition>),
-    And(Box<TriggerCondition>, Box<TriggerCondition>),
-    Or(Box<TriggerCondition>, Box<TriggerCondition>),
-}
-
-impl TriggerCondition {
-    /// Rewrite printed creature-type words when a text-changing effect applies.
-    pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
-        match self {
-            Self::ControlsSubtype { kind, .. } => {
-                if *kind == from {
-                    *kind = to;
-                }
-            }
-            Self::ControlsMatching { filter, .. }
-            | Self::OpponentControlsMatching { filter, .. } => {
-                filter.rewrite_creature_type(from, to);
-            }
-            Self::SourceMatches(filter) | Self::GraveyardMatching { filter, .. } => {
-                filter.rewrite_creature_type(from, to);
-            }
-            Self::Eval(cond) => cond.rewrite_creature_type(from, to),
-            Self::Not(inner) => inner.rewrite_creature_type(from, to),
-            Self::And(a, b) | Self::Or(a, b) => {
-                a.rewrite_creature_type(from, to);
-                b.rewrite_creature_type(from, to);
-            }
-            _ => {}
-        }
-    }
-
-    /// Validate creature types and world-evaluable condition invariants.
-    pub(crate) fn validate_vocabulary(
-        &self,
-        vocabulary: &CreatureTypeVocabulary,
-    ) -> Result<(), DefinitionError> {
-        match self {
-            Self::ControlsSubtype { kind, .. } => {
-                if vocabulary.label(*kind).is_none() {
-                    return Err(DefinitionError::ForeignCreatureType);
-                }
-                Ok(())
-            }
-            Self::ControlsMatching { filter, .. }
-            | Self::OpponentControlsMatching { filter, .. } => {
-                filter.validate_vocabulary(vocabulary)
-            }
-            Self::SourceMatches(filter) | Self::GraveyardMatching { filter, .. } => {
-                filter.validate_vocabulary(vocabulary)
-            }
-            Self::Eval(cond) => cond.validate_trigger_world(vocabulary),
-            Self::Not(inner) => inner.validate_vocabulary(vocabulary),
-            Self::And(a, b) | Self::Or(a, b) => {
-                a.validate_vocabulary(vocabulary)?;
-                b.validate_vocabulary(vocabulary)
-            }
-            _ => Ok(()),
-        }
-    }
 }
 
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.
@@ -522,6 +375,8 @@ pub enum TriggerEvent {
         player: PlayerRelation,
         from_library: bool,
         own_turn_only: bool,
+        /// When true, ignores objects dying from the battlefield (`from anywhere other than the battlefield`).
+        exclude_battlefield: bool,
     },
     /// An object matching `subject` is put into exile (optionally restricted to `from_zone`).
     Exiled {
@@ -617,6 +472,11 @@ pub enum TriggerEvent {
         player: PlayerRelation,
         action: PlayerTriggerAction,
     },
+    /// Player-action trigger scoped by [`TriggerPlayerScope`] (e.g. enchanted player, monarch, attached host controller).
+    ScopedPlayerAction {
+        player: TriggerPlayerScope,
+        action: PlayerTriggerAction,
+    },
     StatusChanged {
         subject: ObjectFilter,
         kind: StatusTriggerKind,
@@ -626,6 +486,8 @@ pub enum TriggerEvent {
         player: PlayerRelation,
     },
     PlayerLosesGame(PlayerRelation),
+    /// Player-loses-game trigger scoped by [`TriggerPlayerScope`] (e.g. Curse of Vengeance: enchanted player loses the game).
+    ScopedPlayerLosesGame(TriggerPlayerScope),
     Keyword(TriggerKeywordEvent),
     /// Disjunction of events ("When ~ enters or attacks", compound Planechase headers, etc.).
     AnyOf(Vec<TriggerEvent>),
@@ -642,6 +504,12 @@ pub enum TriggerEvent {
     DoorUnlocked {
         subject: ObjectFilter,
         fully_unlocked_only: bool,
+        door: Option<super::SplitHalf>,
+    },
+    /// Universal interactive choice event (modal, villainous choice, dilemma, vote, etc.).
+    ChoiceMade {
+        category: Option<crate::toolbox::ChoiceCategory>,
+        player: TriggerPlayerScope,
     },
     /// A permanent matching `subject` enters the battlefield without being played as a land.
     EntersWithoutBeingPlayed {
@@ -670,9 +538,10 @@ impl TriggerEvent {
                 from_zone: TriggerFromZone::Battlefield,
                 ..
             }
-            | Self::PlayerLosesGame(_) => true,
+            | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_) => true,
             Self::StatusChanged {
-                kind: StatusTriggerKind::Phased { out: true },
+                kind: StatusTriggerKind::Phased { out: true } | StatusTriggerKind::LostControl(_),
                 ..
             } => true,
             Self::CountersChanged {
@@ -686,10 +555,23 @@ impl TriggerEvent {
                 action:
                     PlayerTriggerAction::Sacrificed(_) | PlayerTriggerAction::SagaFinalChapterResolved,
                 ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(_) | PlayerTriggerAction::SagaFinalChapterResolved,
+                ..
             } => true,
             Self::Keyword(TriggerKeywordEvent::Counter(k)) => k.death_return(),
             Self::AnyOf(events) => events.iter().any(Self::is_lookback),
             _ => false,
+        }
+    }
+
+    /// Returns `true` if this trigger event (or any leaf inside `AnyOf`) satisfies `pred`.
+    pub(crate) fn any_leaf(&self, pred: &mut impl FnMut(&Self) -> bool) -> bool {
+        match self {
+            Self::AnyOf(events) => events.iter().any(|ev| ev.any_leaf(pred)),
+            other => pred(other),
         }
     }
 
@@ -761,7 +643,17 @@ impl TriggerEvent {
                     PlayerTriggerAction::Sacrificed(filter)
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
-                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter)),
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
                 ..
             } => filter.rewrite_creature_type(from, to),
             Self::AnyOf(events) => {
@@ -772,14 +664,17 @@ impl TriggerEvent {
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }
+            | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
             | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)
             | Self::Planar(_)
             | Self::DayNightChanged
             | Self::SchemeSetInMotion
-            | Self::ManualTabletopClaim { .. } => {}
+            | Self::ManualTabletopClaim { .. }
+            | Self::ChoiceMade { .. } => {}
         }
     }
 
@@ -856,7 +751,17 @@ impl TriggerEvent {
                     PlayerTriggerAction::Sacrificed(filter)
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
-                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter)),
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
                 ..
             } => filter.validate_vocabulary(vocabulary),
             Self::AnyOf(events) => {
@@ -871,14 +776,17 @@ impl TriggerEvent {
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }
+            | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
             | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)
             | Self::Planar(_)
             | Self::DayNightChanged
             | Self::SchemeSetInMotion
-            | Self::ManualTabletopClaim { .. } => Ok(()),
+            | Self::ManualTabletopClaim { .. }
+            | Self::ChoiceMade { .. } => Ok(()),
         }
     }
 }
@@ -888,7 +796,9 @@ impl TriggerEvent {
 pub struct TriggerSpec {
     pub event: TriggerEvent,
     pub zone: TriggerZone,
-    pub intervening_if: Option<TriggerCondition>,
+    pub intervening_if: Option<crate::toolbox::ConditionExpr>,
+    /// Whether `intervening_if` should also be automatically re-checked on resolution (CR 603.4).
+    pub recheck_on_resolution: bool,
 }
 
 impl TriggerSpec {
@@ -899,6 +809,7 @@ impl TriggerSpec {
             event,
             zone: TriggerZone::Battlefield,
             intervening_if: None,
+            recheck_on_resolution: false,
         }
     }
 
@@ -909,10 +820,18 @@ impl TriggerSpec {
         self
     }
 
-    /// Attach an intervening-if or trigger-time condition.
+    /// Attach a trigger-time condition (resolution re-checking is handled by body guards if needed).
     #[must_use]
-    pub fn only_if(mut self, condition: TriggerCondition) -> Self {
+    pub fn only_if(mut self, condition: crate::toolbox::ConditionExpr) -> Self {
         self.intervening_if = Some(condition);
+        self
+    }
+
+    /// Attach an intervening-if condition that is also automatically re-checked on resolution (CR 603.4).
+    #[must_use]
+    pub fn only_if_rechecked(mut self, condition: crate::toolbox::ConditionExpr) -> Self {
+        self.intervening_if = Some(condition);
+        self.recheck_on_resolution = true;
         self
     }
 
@@ -1131,7 +1050,7 @@ impl TriggerSpec {
     ) -> Result<(), DefinitionError> {
         self.event.validate_vocabulary(vocabulary)?;
         if let Some(cond) = &self.intervening_if {
-            cond.validate_vocabulary(vocabulary)?;
+            cond.validate_trigger_world(vocabulary)?;
         }
         Ok(())
     }

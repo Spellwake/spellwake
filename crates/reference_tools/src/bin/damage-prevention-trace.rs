@@ -713,7 +713,11 @@ fn resolve_source(
 fn is_multiplier(source: &Source) -> bool {
     matches!(
         source.instructions.as_slice(),
-        [Instruction::CreateDamageMultiplier { .. }]
+        [Instruction::ApplyContinuous(spec)]
+            if matches!(
+                spec.payload,
+                spellwake_engine::toolbox::ContinuousPayload::DamageMultiplier { .. }
+            )
     )
 }
 
@@ -825,7 +829,7 @@ fn run_scenario(
             destination: ObjectDestination::Hand,
             program: Program::instant(
                 ManaCost::one(ManaType::Red),
-                ExecutableBody::new(BodyTarget::SingleCreature, source.instructions.clone()),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, source.instructions.clone()),
             ),
         });
         mana = mana.plus(&1.into());
@@ -947,9 +951,19 @@ fn shield(card: u64, alias: &'static str, checkpoint: &'static str, amount: i64)
         card: CardId(card),
         alias,
         checkpoint,
-        instructions: vec![Instruction::CreatePreventionShield {
-            amount: amount.into(),
-        }],
+        instructions: vec![Instruction::ApplyContinuous(Box::new(
+            spellwake_engine::toolbox::ApplyContinuousSpec {
+                selector: None,
+                payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                    amount: amount.into(),
+                },
+                duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                condition: None,
+                one_shot: true,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        ))],
         creation_aliases: vec![(0, alias)],
         prepared: false,
         choices: &[],
@@ -967,9 +981,16 @@ fn damage(
         card: CardId(card),
         alias,
         checkpoint,
-        instructions: vec![Instruction::Damage {
-            amount: amount.into(),
-        }],
+        instructions: vec![Instruction::DealDamage(Box::new(
+            spellwake_engine::toolbox::DealDamageSpec {
+                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                    spellwake_engine::program::ValueExpr::Literal(amount.into()),
+                ),
+                exile_if_dies: false,
+            },
+        ))],
         creation_aliases: vec![],
         prepared: false,
         choices,
@@ -981,7 +1002,9 @@ fn multiplier(card: u64, alias: &'static str) -> Source {
         card: CardId(card),
         alias,
         checkpoint: "prepared-multiplier",
-        instructions: vec![Instruction::CreateDamageMultiplier { factor: 2.into() }],
+        instructions: vec![Instruction::ApplyContinuous(Box::new(
+            spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
+        ))],
         creation_aliases: vec![(0, alias)],
         prepared: true,
         choices: &[],
@@ -1011,26 +1034,30 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
             vec![sequence(
                 2,
                 vec![
-                    Instruction::CreateContinuousEffect {
-                        parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            ResolvedPartSpec::SetPT(PowerToughness {
-                                power: 1.into(),
-                                toughness: 0.into(),
-                            }),
-                        ]),
-                        duration:
+                    Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                                ResolvedPartSpec::SetPT(PowerToughness {
+                                    power: 1.into(),
+                                    toughness: 0.into(),
+                                }),
+                            ]),
                             spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
-                    },
-                    Instruction::CreateContinuousEffect {
-                        parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            ResolvedPartSpec::ModifyPT(PowerToughness {
-                                power: 0.into(),
-                                toughness: 2.into(),
-                            }),
-                        ]),
-                        duration:
+                        ),
+                    )),
+                    Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                                ResolvedPartSpec::ModifyPT(PowerToughness {
+                                    power: 0.into(),
+                                    toughness: 2.into(),
+                                }),
+                            ]),
                             spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
-                    },
+                        ),
+                    )),
                 ],
                 &[],
             )],
@@ -1040,8 +1067,18 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
             vec![sequence(
                 2,
                 vec![
-                    Instruction::Damage { amount: 3.into() },
-                    Instruction::ReturnToOwnersHand,
+                    Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                        exile_if_dies: false,
+                    })),
+                    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ))),
                 ],
                 &[],
             )],
@@ -1051,8 +1088,25 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
             vec![sequence(
                 2,
                 vec![
-                    Instruction::CreatePreventionShield { amount: 4.into() },
-                    Instruction::Damage { amount: 3.into() },
+                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                            amount: 4.into(),
+                        },
+                        duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    })),
+                    Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                        exile_if_dies: false,
+                    })),
                 ],
                 &[],
             )],
@@ -1065,8 +1119,26 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                 sequence(
                     4,
                     vec![
-                        Instruction::Damage { amount: 5.into() },
-                        Instruction::Damage { amount: 3.into() },
+                        Instruction::DealDamage(Box::new(
+                            spellwake_engine::toolbox::DealDamageSpec {
+                                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                    spellwake_engine::program::ValueExpr::literal(5),
+                                ),
+                                exile_if_dies: false,
+                            },
+                        )),
+                        Instruction::DealDamage(Box::new(
+                            spellwake_engine::toolbox::DealDamageSpec {
+                                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                    spellwake_engine::program::ValueExpr::literal(3),
+                                ),
+                                exile_if_dies: false,
+                            },
+                        )),
                     ],
                     &["blessing"],
                 ),
@@ -1077,8 +1149,18 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
             vec![sequence(
                 2,
                 vec![
-                    Instruction::ReturnToOwnersHand,
-                    Instruction::Damage { amount: 3.into() },
+                    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ))),
+                    Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                        exile_if_dies: false,
+                    })),
                 ],
                 &[],
             )],
@@ -1316,9 +1398,44 @@ mod tests {
             alias: "probe",
             checkpoint: "settled",
             instructions: vec![
-                Instruction::CreatePreventionShield { amount: 1.into() },
-                Instruction::CreatePreventionShield { amount: 2.into() },
-                Instruction::Damage { amount: 3.into() },
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 1.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 2.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
+                Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
+                    exile_if_dies: false,
+                })),
             ],
             creation_aliases: vec![(0, "first"), (1, "second")],
             prepared: false,
@@ -1358,8 +1475,19 @@ mod tests {
 
     #[test]
     fn application_projection_orders_ten_real_attempts_numerically() {
-        let mut instructions = vec![Instruction::CreateDamageMultiplier { factor: 1.into() }];
-        instructions.extend((0..10).map(|_| Instruction::Damage { amount: 1.into() }));
+        let mut instructions = vec![Instruction::ApplyContinuous(Box::new(
+            spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(1.into()),
+        ))];
+        instructions.extend((0..10).map(|_| {
+            Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+                exile_if_dies: false,
+            }))
+        }));
         let source = Source {
             card: CardId(2),
             alias: "probe",

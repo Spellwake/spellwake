@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { otherParty, targetOf, toMarkRead, updates } from "./updates";
+import { named, otherParty, targetOf, toMarkRead, updates } from "./updates";
 
 const id = (n: number) =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -41,6 +41,31 @@ describe("the updates shown", () => {
     expect(targetOf(list[0]!)).toEqual({ to: "trade", tradeId: id(102) });
     expect(targetOf(list[1]!)).toEqual({ to: "listings" });
     expect(targetOf(list[2]!)).toBeNull();
+  });
+});
+
+describe("a game invitation", () => {
+  const invite = (n: number, body: string) =>
+    updates([item(n, "room_invite", body)])[0]!;
+  const sent = invite(1, JSON.stringify({ roomId: id(7), invitedBy: id(8) }));
+
+  test("leads to the lobby it names and is worded by who sent it", () => {
+    expect(sent.kind).toBe("game-invite");
+    expect(sent.text).toBe("You’re invited to a game");
+    expect(targetOf(sent)).toEqual({ to: "game", roomId: id(7) });
+    expect(named(sent, new Map([[id(8), "Mira"]])).text).toBe(
+      "Mira invited you to a game",
+    );
+    expect(named(sent, new Map()).text).toBe("You’re invited to a game");
+  });
+
+  test("that names no lobby is still shown, as words, and leads nowhere", () => {
+    for (const body of ["not json", JSON.stringify({ roomId: "x" }), "{}"]) {
+      const broken = invite(2, body);
+      expect(broken.kind).toBe("other");
+      expect(broken.text).toBe("You’re invited to a game");
+      expect(targetOf(broken)).toBeNull();
+    }
   });
 });
 

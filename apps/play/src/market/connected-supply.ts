@@ -126,10 +126,12 @@ function useAllSets() {
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = read;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = read;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   return read;
 }
 
@@ -156,11 +158,14 @@ export function useConnectedSupply(): SupplySource {
   const {
     hasNextPage: moreProducts,
     isFetchingNextPage: fetchingProducts,
+    isFetchNextPageError: productsFetchError,
     fetchNextPage: fetchProducts,
   } = products;
   useEffect(() => {
-    if (moreProducts && !fetchingProducts) void fetchProducts();
-  }, [moreProducts, fetchingProducts, fetchProducts]);
+    if (moreProducts && !fetchingProducts && !productsFetchError) {
+      void fetchProducts();
+    }
+  }, [moreProducts, fetchingProducts, productsFetchError, fetchProducts]);
 
   const productList = useMemo(
     () => (products.data?.pages ?? []).flatMap((page) => page.items),
@@ -182,7 +187,8 @@ export function useConnectedSupply(): SupplySource {
         id: item.id,
         setId: item.setId,
         setName: item.setName,
-        setCode: set?.code?.toUpperCase() ?? null,
+        setCode: item.setCode?.toUpperCase() ?? set?.code?.toUpperCase() ?? null,
+        keyArtUrl: item.keyArtUrl ?? set?.keyArtUrl ?? null,
         product: item.name.startsWith(item.setName)
           ? item.name.slice(item.setName.length).trim() || item.name
           : item.name,

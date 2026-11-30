@@ -6,7 +6,6 @@ use spellwake_engine::{
         AbilityChange, Color, CombatSelector, ControllerSelector, NumericExpression, NumericPair,
         PermanentSelector, StaticPart, StaticParts,
     },
-    life::LifeAdjustment,
     program::{
         AttackRequirement, BodyTarget, CardType, DamageGroup as DamageCohort, Instruction,
         PlayerRelation, PreviousTurnCastCondition, ProgramKind, ResolvingPlayer,
@@ -113,19 +112,19 @@ fn compile_face(
         let (condition, instructions) = match clause {
             "When equipped creature deals combat damage to a player, unattach Elbrus, then transform it." if !reverse => {
                 transforms = true;
-                (spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().attached_to_self(), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true), vec![Unattach, TransformSource])
+                (spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().attached_to_self(), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true), vec![crate::keyword_creatures::toolbox_emit::unattach_query(spellwake_engine::toolbox::ObjectQuery::Source), crate::keyword_creatures::toolbox_emit::transform_source()])
             }
             "Whenever a player loses the game, put thirteen +1/+1 counters on Withengar Unbound." if reverse => {
                 (spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PlayerLosesGame(PlayerRelation::AnyParticipant)),
-                    vec![PutCountersOnSource { amount: 13.into() }])
+                    vec![crate::keyword_creatures::toolbox_emit::put_counters_on_source(spellwake_engine::effects::CounterKind::PlusOne, spellwake_engine::program::ValueExpr::literal(13))])
             }
             "At the beginning of each upkeep, if no spells were cast last turn, transform this creature."
                 if !reverse =>
             {
                 transforms = true;
                 (
-                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::program::TriggerCondition::PreviousTurnCasts(PreviousTurnCastCondition::NoSpells)),
-                    vec![TransformSource],
+                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(PreviousTurnCastCondition::NoSpells)),
+                    vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 )
             }
             "At the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature."
@@ -133,8 +132,8 @@ fn compile_face(
             {
                 transforms = true;
                 (
-                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::program::TriggerCondition::PreviousTurnCasts(PreviousTurnCastCondition::OnePlayerCastAtLeastTwo,)),
-                    vec![TransformSource],
+                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(PreviousTurnCastCondition::OnePlayerCastAtLeastTwo,)),
+                    vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 )
             }
             "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature."
@@ -144,16 +143,15 @@ fn compile_face(
                 (
                     upkeep.clone(),
                     vec![
-                        MayRevealLibraryTop,
-                        BranchIfFalse {
-                            condition: ResolutionCondition {
+                        Instruction::MutatePlayer(Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::may_reveal_library_top(),
+                        )),
+                        BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                                 left: spellwake_engine::program::ValueExpr::object_matches(spellwake_engine::program::MatchObjectRef::RevealedTop, spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Instant).union(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Sorcery)))),
                                 comparison: Comparison::Equal,
                                 right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                            },
-                            destination: 3,
-                        },
-                        TransformSource,
+                            }))), destination: 3 },
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 )
             }
@@ -166,18 +164,18 @@ fn compile_face(
                     SourceCost::Tap,
                     NoTarget,
                     vec![
-                        AdjustControllerLife {
-                            adjustment: LifeAdjustment::Gain(1.into()),
-                        },
-                        BranchIfFalse {
-                            condition: ResolutionCondition {
+                        crate::keyword_creatures::toolbox_emit::gain_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                                 left: spellwake_engine::program::ValueExpr::PlayerStat(spellwake_engine::program::PlayerStatExpr::ControllerLifeAboveStarting),
                                 comparison: Comparison::GreaterOrEqual,
                                 right: spellwake_engine::program::ValueExpr::Literal(10.into()),
-                            },
-                            destination: 3,
-                        },
-                        TransformSource,
+                            }))), destination: 3 },
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 ));
                 continue;
@@ -186,10 +184,15 @@ fn compile_face(
                 program.activated.push(activation(
                     spellwake_engine::mana::ManaCost::free(),
                     SourceCost::Tap,
-                    BodyTarget::SinglePlayer,
-                    vec![AdjustTargetLife {
-                        adjustment: LifeAdjustment::Lose(5.into()),
-                    }],
+                    BodyTarget::SINGLE_PLAYER,
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::lose_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::TargetPlayer,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(5),
+                        ),
+                    ],
                 ));
                 continue;
             }
@@ -199,18 +202,46 @@ fn compile_face(
                 add_trigger(
                     &mut program,
                     spellwake_engine::program::TriggerSpec::status_changed(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::StatusTriggerKind::Transforms),
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         spellwake_engine::program::ObjectFilter::artifact(),
                     ),
                     vec![
-                        OptionalEffect {
+                        OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 3,
                         },
-                        DestroyTarget,
-                        DamageGroup {
-                            group: DamageCohort::DestroyedTargetController,
-                            amount: 3.into(),
+                        crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec {
+                                bind_snapshots: Some(spellwake_engine::toolbox::BindingId(0)),
+                                bind_succeeded: Some(spellwake_engine::toolbox::BindingId(1)),
+                                ..spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                        semantics:
+                                            spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                                allow_regenerate: true,
+                                            },
+                                    },
+                                )
+                            },
+                        ),
+                        Instruction::BranchCondition {
+                            condition: Box::new(
+                                spellwake_engine::toolbox::ConditionExpr::BoundBool(
+                                    spellwake_engine::toolbox::BindingId(1),
+                                ),
+                            ),
+                            destination: 4,
                         },
+                        crate::keyword_creatures::toolbox_emit::deal_damage(
+                            spellwake_engine::toolbox::DamageTargetQuery::Players(
+                                spellwake_engine::toolbox::PlayerSelector::Bound(
+                                    spellwake_engine::toolbox::BindingId(0),
+                                ),
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(3),
+                            false,
+                        ),
                     ],
                 );
                 continue;
@@ -230,7 +261,7 @@ fn compile_face(
                         from_graveyard: false,
                     },
                     NoTarget,
-                    vec![TransformSource],
+                    vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 );
                 program.activation_restrictions.insert(
                     ability.id,
@@ -245,22 +276,44 @@ fn compile_face(
                 (
                     upkeep.clone(),
                     vec![
-                        SacrificeMatching(spellwake_engine::program::SacrificeSelection::Subtype(
-                            vocabulary.resolve_label("Human")?,
+                        Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::simple(
+                                spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                                    spellwake_engine::program::ObjectFilter::creature()
+                                        .with_subtype(vocabulary.resolve_label("Human")?,)
+                                        .controlled(),
+                                ),
+                                spellwake_engine::toolbox::ZoneSelection::Prompt {
+                                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
+                                    ),
+                                    min: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                                    max: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                                    constraint: None,
+                                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                                    hidden: false,
+                                },
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+                                },
+                            ),
                         )),
-                        BranchIfFalse {
-                            condition: ResolutionCondition {
+                        BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                                 left: spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::LastSacrificeSucceeded),
                                 comparison: Comparison::Equal,
                                 right: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                            },
-                            destination: 4,
-                        },
-                        TapAbilitySource,
-                        DamageGroup {
-                            group: DamageCohort::Controller,
-                            amount: 9.into(),
-                        },
+                            }))), destination: 4 },
+                        crate::keyword_creatures::toolbox_emit::tap_ability_source(),
+                        crate::keyword_creatures::toolbox_emit::deal_damage(
+                            spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                                spellwake_engine::program::DamageRecipientsRef::Group(
+                                    DamageCohort::Controller,
+                                ),
+                            )),
+                            spellwake_engine::program::ValueExpr::literal(9),
+                            false,
+                        ),
                     ],
                 )
             }
@@ -269,10 +322,11 @@ fn compile_face(
                 (
                     upkeep.clone(),
                     vec![
-                        OptionalEffect {
+                        OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
-                        TransformSource,
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 )
             }
@@ -282,13 +336,16 @@ fn compile_face(
                 (
                     upkeep.clone(),
                     vec![
-                        OfferManaPayment {
-                            payer: ResolvingPlayer::Controller,
-                            cost: fixed_cost("{2}{B}{B}")?,
-                            paid_destination: 1,
-                            declined_destination: 2,
-                        },
-                        TransformSource,
+                        spellwake_engine::program::Instruction::PromptChoice(Box::new(
+                            spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                                ResolvingPlayer::Controller,
+                                fixed_cost("{2}{B}{B}")?,
+                                spellwake_engine::program::ValueExpr::Literal(0.into()),
+                                1,
+                                2,
+                            ),
+                        )),
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 )
             }
@@ -297,10 +354,11 @@ fn compile_face(
                 (
                     spellwake_engine::program::TriggerSpec::dies(spellwake_engine::program::ObjectFilter::creature().controlled().other_than_ability_source()),
                     vec![
-                        OptionalEffect {
+                        OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
-                        TransformSource,
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 )
             }
@@ -319,7 +377,7 @@ fn compile_face(
                         exclude_source: true,
                     },
                     NoTarget,
-                    vec![TransformSource],
+                    vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 );
                 ability.id = ActivatedAbilityId(program.activated.len().try_into().ok()?);
                 program.activated.push(ability);
@@ -329,11 +387,17 @@ fn compile_face(
                 let ability = activation(
                     ManaCost::free(),
                     SourceCost::Tap,
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         spellwake_engine::program::ObjectFilter::creature()
                             .with_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
                     ),
-                    vec![Damage { amount: 2.into() }],
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::deal_damage(
+                            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            spellwake_engine::program::ValueExpr::literal(2),
+                            false,
+                        ),
+                    ],
                 );
                 program.activated.push(ability);
                 continue;
@@ -361,15 +425,12 @@ fn compile_face(
                     fixed_cost("{B}")?,
                     SourceCost::None,
                     NoTarget,
-                    vec![TransformSource],
+                    vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 );
                 ability.id = ActivatedAbilityId(program.activated.len() as u64);
                 program.activation_restrictions.insert(
                     ability.id,
-                    ActivationRestriction::ControlsSubtypeCount {
-                        kind: vocabulary.resolve_label("Vampire")?,
-                        minimum: std::num::NonZeroU8::new(5)?,
-                    },
+                    ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::controls_subtype(vocabulary.resolve_label("Vampire")?, u16::from(std::num::NonZeroU8::new(5)?.get()))),
                 );
                 program.activated.push(ability);
                 transforms = true;
@@ -379,8 +440,8 @@ fn compile_face(
                 program.activated.push(activation(
                     fixed_cost("{R}")?,
                     SourceCost::Tap,
-                    BodyTarget::SingleCreature,
-                    vec![FightSourceWithTarget],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::fight(spellwake_engine::toolbox::ObjectQuery::from_move_subject(spellwake_engine::program::MoveSubjectRef::AbilitySource), spellwake_engine::toolbox::ObjectQuery::from_move_subject(spellwake_engine::program::MoveSubjectRef::TargetObject))))],
                 ));
                 continue;
             }
@@ -397,17 +458,14 @@ fn compile_face(
                     SourceCost::None,
                     NoTarget,
                     vec![
-                        PutNamedCounterOnSource { kind, amount: 1 },
-                        BranchIfFalse {
-                            condition: ResolutionCondition {
+                        crate::keyword_creatures::toolbox_emit::put_counters_on_source(kind, spellwake_engine::program::ValueExpr::literal(1)),
+                        BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                                 left: spellwake_engine::program::ValueExpr::counters(spellwake_engine::program::CounterSubjectRef::AbilitySource, Some(kind)),
                                 comparison: Comparison::GreaterOrEqual,
                                 right: spellwake_engine::program::ValueExpr::Literal(5.into()),
-                            },
-                            destination: 4,
-                        },
-                        ClearSourceCounters(kind),
-                        TransformSource,
+                            }))), destination: 4 },
+                        crate::keyword_creatures::toolbox_emit::clear_source_counters(Some(kind)),
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 ));
                 continue;
@@ -424,22 +482,24 @@ fn compile_face(
                     fixed_cost(cost)?,
                     SourceCost::None,
                     NoTarget,
-                    vec![ChangeAbilitySource {
-                        parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(
-                                spellwake_engine::characteristics::PowerToughness {
-                                    power: boost.into(),
-                                    toughness: boost.into(),
-                                },
-                            ),
-                        ]),
-                        duration:
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                            spellwake_engine::toolbox::ObjectQuery::Source,
+                            spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                                spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(
+                                    spellwake_engine::characteristics::PowerToughness {
+                                        power: boost.into(),
+                                        toughness: boost.into(),
+                                    },
+                                ),
+                            ]),
                             spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
-                    }],
+                        ),
+                    ],
                 );
                 program.activation_restrictions.insert(
                     ability.id,
-                    spellwake_engine::activated::ActivationRestriction::OnceEachTurn,
+                    spellwake_engine::activated::ActivationRestriction::once_each_turn(),
                 );
                 program.activated.push(ability);
                 continue;
@@ -451,92 +511,112 @@ fn compile_face(
                     SourceCost::Tap,
                     NoTarget,
                     vec![
-                        DrawController { amount: spellwake_engine::program::ValueExpr::Literal(1.into()) },
-                        Discard {
-                            players: spellwake_engine::program::AffectedPlayers::One(ResolvingPlayer::Controller),
-                            amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                        },
-                        BranchIfFalse {
-                            condition: ResolutionCondition {
+                        crate::keyword_creatures::toolbox_emit::draw_controller(spellwake_engine::program::ValueExpr::Literal(1.into())),
+                        Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::discard(
+                                spellwake_engine::program::AffectedPlayers::One(
+                                    ResolvingPlayer::Controller,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(1.into()),
+                            ),
+                        )),
+                        BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                                 left: spellwake_engine::program::ValueExpr::object_matches(spellwake_engine::program::MatchObjectRef::DiscardedCard, spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Creature))),
                                 comparison: Comparison::Equal,
                                 right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                            },
-                            destination: 5,
-                        },
-                        UntapAbilitySource,
-                        TransformSource,
+                            }))), destination: 5 },
+                        crate::keyword_creatures::toolbox_emit::untap_ability_source(),
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
                     ],
                 ));
                 continue;
             }
             "At the beginning of your end step, if this creature didn't attack this turn, tap this creature, then transform it." => (
-                spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::SourceDidNotAttackThisTurn),
+                spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::source_did_not_attack_this_turn()),
                 vec![
-                    BranchIfFalse {
-                        condition: ResolutionCondition {
+                    BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                             left: spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::SourceAttackedThisTurn),
                             comparison: Comparison::Equal,
                             right: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                        },
-                        destination: 3,
-                    },
-                    TapAbilitySource,
-                    TransformSource,
+                        }))), destination: 3 },
+                    crate::keyword_creatures::toolbox_emit::tap_ability_source(),
+                    crate::keyword_creatures::toolbox_emit::transform_source(),
                 ],
             ),
             "When this creature deals combat damage to a player, you may transform it. If you do, attach it to target creature that player controls." if !reverse => {
                 transforms = true;
                 add_trigger(
                     &mut program, spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
-                    BodyTarget::FilteredPermanent(spellwake_engine::program::ObjectFilter::creature().of_related_player()),
+                    BodyTarget::filtered_permanent(spellwake_engine::program::ObjectFilter::creature().of_related_player()),
                     vec![
-                        OptionalEffect { chooser: ResolvingPlayer::Controller },
-                        TransformSourceAndAttachToTarget,
+                        OptionalSequence {
+                            chooser: ResolvingPlayer::Controller,
+                            instructions: 2,
+                        },
+                        crate::keyword_creatures::toolbox_emit::transform_source(),
+                        Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Source,
+                                spellwake_engine::toolbox::ObjectMutation::Attach(spellwake_engine::toolbox::AttachOp::ToObject {
+                                    host: Box::new(spellwake_engine::toolbox::ObjectQuery::Targets),
+                                    ability: None,
+                                }),
+                            ),
+                        )),
                     ],
                 );
                 continue;
             }
             "At the beginning of your end step, you lose 1 life." => (
                 spellwake_engine::program::TriggerSpec::step_began(Step::End, PlayerRelation::Controller),
-                vec![AdjustControllerLife {
-                    adjustment: LifeAdjustment::Lose(1.into()),
-                }],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::lose_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ],
             ),
-            "When this creature dies, return it to the battlefield transformed under your control at the beginning of the next end step." if !reverse => {
-                transforms = true;
-                (
-                    spellwake_engine::program::TriggerSpec::dies(spellwake_engine::program::ObjectFilter::self_object()),
-                    vec![ScheduleGraveyardReturnAtEndStep(
-                        spellwake_engine::program::DelayedGraveyardReturn::DyingSourceTransformed,
-                    )],
-                )
-            }
             "Whenever this creature deals combat damage to a player, draw a card." => (
                 spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
-                vec![DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                )],
             ),
             "Whenever an opponent casts a spell, this creature deals 2 damage to that player." => (
                 spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Opponent, spellwake_engine::program::SpellFilter::any()),
-                vec![DamageGroup {
-                    group: DamageCohort::RelatedPlayer,
-                    amount: 2.into(),
-                }],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                            spellwake_engine::program::DamageRecipientsRef::Group(
+                                DamageCohort::RelatedPlayer,
+                            ),
+                        )),
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    ),
+                ],
             ),
             "Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life." if !reverse => (
                 spellwake_engine::program::TriggerSpec::any_of(vec![spellwake_engine::program::TriggerEvent::Enters { subject: spellwake_engine::program::ObjectFilter::self_object(), from_zone: spellwake_engine::program::TriggerFromZone::Any, cast_origin: None, attached_to_creature: false }, spellwake_engine::program::TriggerEvent::StatusChanged { subject: spellwake_engine::program::ObjectFilter::self_object(), kind: spellwake_engine::program::StatusTriggerKind::Transforms }]),
                 vec![
                     ordinary_text::create_tokens("a 2/2 green Wolf creature token", vocabulary)?,
-                    AdjustControllerLife { adjustment: LifeAdjustment::Gain(2.into()) },
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    ),
                 ],
             ),
             "Whenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls." if reverse => {
                 add_trigger(
                     &mut program, spellwake_engine::program::TriggerSpec::status_changed(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::StatusTriggerKind::Transforms),
-                    BodyTarget::OpponentOrPlaneswalkerThenCreature,
-                    vec![DamageOrderedTargets { first: 2.into(), others: 2.into() }],
+                    BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::ordered_targets(2.into(), 2.into()),
+                    ))],
                 );
                 continue;
             }

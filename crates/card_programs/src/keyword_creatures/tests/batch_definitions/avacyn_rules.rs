@@ -200,7 +200,19 @@ fn avacyn_rules_demonic_rising_rechecks_the_creature_count_at_resolution() {
                 3,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
         ],
         &[],
@@ -252,9 +264,9 @@ fn avacyn_rules_arcane_melee_reduces_spells_for_both_players() {
                         ManaCost::generic(2.into()),
                         ExecutableBody::new(
                             BodyTarget::None,
-                            vec![Instruction::DrawController {
-                                amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                            }],
+                            vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                                spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            )],
                         ),
                     ),
                 ),
@@ -295,7 +307,10 @@ fn avacyn_rules_peel_from_reality_returns_the_remaining_legal_target() {
                 4,
                 B,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SingleCreature, Instruction::ExileTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::exile_target(),
+                ),
             ),
         ],
         &price,
@@ -453,8 +468,12 @@ fn avacyn_rules_cavern_of_souls_protects_only_the_spell_that_used_its_mana() {
                     B,
                     ObjectDestination::Hand,
                     free_instant(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        Instruction::CounterSpell,
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        )),
                     ),
                 ),
             ],
@@ -683,8 +702,12 @@ fn avacyn_rules_subtype_protection_prevents_targeting_and_damage_from_kindred_sp
                 A,
                 ObjectDestination::Hand,
                 vampire_spell(
-                    BodyTarget::SingleCreature,
-                    Instruction::Damage { amount: 2.into() },
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    ),
                 ),
             ),
             seed(
@@ -693,10 +716,15 @@ fn avacyn_rules_subtype_protection_prevents_targeting_and_damage_from_kindred_sp
                 ObjectDestination::Hand,
                 vampire_spell(
                     BodyTarget::None,
-                    Instruction::DamageGroup {
-                        group: spellwake_engine::program::DamageGroup::Creatures,
-                        amount: 2.into(),
-                    },
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                            spellwake_engine::program::DamageRecipientsRef::Group(
+                                spellwake_engine::program::DamageGroup::Creatures,
+                            ),
+                        )),
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    ),
                 ),
             ),
         ],
@@ -1027,12 +1055,14 @@ fn avacyn_rules_divine_deflection_shares_capacity_across_controller_and_creature
                 A,
                 ObjectDestination::Hand,
                 free_instant(
-                    BodyTarget::SinglePlayer,
-                    Instruction::DamageTargetControllersCreatures {
-                        amount: spellwake_engine::program::ValueExpr::Literal(3.into()),
-                        include_target: true,
-                        require_damaged_creatures_to_attack: false,
-                    },
+                    BodyTarget::SINGLE_PLAYER,
+                    Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::target_controllers_creatures(
+                            spellwake_engine::program::ValueExpr::Literal(3.into()),
+                            true,
+                            false,
+                        ),
+                    )),
                 ),
             ),
         ],

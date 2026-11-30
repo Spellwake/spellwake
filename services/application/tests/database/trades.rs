@@ -1,6 +1,6 @@
 use super::{
     TestResult, account, connection,
-    pricing::buyer,
+    pricing::{buyer as new_buyer, mature_buyer as buyer},
     social::{friend, participation_pair},
 };
 use serde_json::{Value, json};
@@ -13,6 +13,63 @@ fn resource(value: Value) -> Uuid {
         ApiResponse::Success { data } => data.resource_id,
         other => panic!("expected trade acknowledgment: {other:?}"),
     }
+}
+
+async fn offer_assets(
+    client: &Client,
+    sender: Uuid,
+    recipient: Uuid,
+    give: Value,
+    want: Value,
+    request: Uuid,
+) -> Result<Value, tokio_postgres::Error> {
+    client.batch_execute("SET ROLE service_role").await?;
+    let result = super::economy_commands::execute_for_actor(
+        client,
+        sender,
+        &json!({"kind":"trade_create","command":{"requestId":request,"recipientId":recipient,"give":give,"request":want}}),
+        false,
+    )
+    .await;
+    client.batch_execute("RESET ROLE").await?;
+    result
+}
+
+async fn stock_pack(
+    client: &Client,
+    holder: Uuid,
+    quantity: i64,
+) -> Result<Uuid, Box<dyn std::error::Error + Send + Sync>> {
+    let prod = super::pricing::product(client, true).await?;
+    super::pricing::publish(
+        client,
+        prod.recipe,
+        (4, 4),
+        (1, 1),
+        "baseline",
+        &Uuid::new_v4().to_string(),
+        None,
+    )
+    .await?;
+    let card = prod.cards[0];
+    let inventory: Uuid = client
+        .query_one("SELECT app.ensure_inventory($1,$2)", &[&holder, &card])
+        .await?
+        .get(0);
+    let op = super::operation(client, holder).await?;
+    client
+        .execute(
+            "INSERT INTO app.ledger_posting(operation_id,inventory_asset_id,direction,quantity,source_kind,source_ref) VALUES($1,$2,'credit',$3::bigint,'test',$1::uuid::text)",
+            &[&op, &inventory, &quantity],
+        )
+        .await?;
+    client
+        .execute(
+            "UPDATE app.ledger_operation SET state='committed' WHERE id=$1",
+            &[&op],
+        )
+        .await?;
+    Ok(card)
 }
 
 pub(super) async fn offer(
@@ -37,11 +94,15 @@ pub(super) async fn offer(
             json!([{"assetId":coin,"quantity":quantity.to_string()}])
         }
     };
-    client.batch_execute("SET ROLE service_role").await?;
-    let result = super::economy_commands::execute_for_actor(client,sender,
-        &json!({"kind":"trade_create","command":{"requestId":request,"recipientId":recipient,"give":bundle(give),"request":bundle(want)}}),false).await;
-    client.batch_execute("RESET ROLE").await?;
-    result
+    offer_assets(
+        client,
+        sender,
+        recipient,
+        bundle(give),
+        bundle(want),
+        request,
+    )
+    .await
 }
 
 async fn respond(
@@ -71,8 +132,26 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
     let (outsider, other_subject) = account(&client).await?;
     participation_pair(&client, left, right, "open", 15, 3).await?;
     friend(&client, left, right).await?;
+    let pack = stock_pack(&client, right, 2).await?;
+    let coin: Uuid = client
+        .query_one(
+            "SELECT id FROM app.asset_definition WHERE currency_key='coin'",
+            &[],
+        )
+        .await?
+        .get(0);
+    let give_bundle = json!([{"assetId":coin,"quantity":"100"}]);
+    let want_bundle = json!([{"assetId":pack,"quantity":"1"}]);
     let request = Uuid::new_v4();
-    let created = offer(&client, left, right, 100, 110, request).await?;
+    let created = offer_assets(
+        &client,
+        left,
+        right,
+        give_bundle.clone(),
+        want_bundle.clone(),
+        request,
+    )
+    .await?;
     let trade = resource(created.clone());
     // A buggy privileged caller cannot release funds without closing its offer.
     assert!(
@@ -98,15 +177,31 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
 
     assert_eq!(
         created,
-        offer(&client, left, right, 100, 110, request).await?
+        offer_assets(
+            &client,
+            left,
+            right,
+            give_bundle.clone(),
+            want_bundle.clone(),
+            request
+        )
+        .await?
     );
     assert_eq!(
-        offer(&client, left, right, 100, 111, request).await?,
+        offer_assets(
+            &client,
+            left,
+            right,
+            give_bundle,
+            json!([{"assetId":pack,"quantity":"2"}]),
+            request
+        )
+        .await?,
         json!({"status":"fail","data":{"request":"conflict"}})
     );
     assert_eq!(client.query_one("SELECT sum(l.quantity)::text FROM app.hold_line l JOIN app.asset_hold h ON h.id=l.hold_id WHERE h.commitment_ref=$1 AND h.state='held'", &[&trade.to_string()]).await?.get::<_,String>(0),"100");
     assert_eq!(
-        offer(&client, left, right, 14500, 100, Uuid::new_v4()).await?["status"],
+        offer(&client, left, right, 14500, 0, Uuid::new_v4()).await?["status"],
         "fail"
     );
     assert!(
@@ -133,7 +228,7 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
             .get(0),
     );
     assert_eq!(
-        offer(&client, left, right, 1, 1, Uuid::new_v4()).await?["status"],
+        offer(&client, left, right, 1, 0, Uuid::new_v4()).await?["status"],
         "fail"
     );
     let accept_request = Uuid::new_v4();
@@ -143,8 +238,8 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
         accepted,
         respond(&client, right, trade, "accept", accept_request).await?
     );
-    assert_eq!(balance(&client, left).await?, "14510");
-    assert_eq!(balance(&client, right).await?, "14490");
+    assert_eq!(balance(&client, left).await?, "14400");
+    assert_eq!(balance(&client, right).await?, "14600");
     assert_eq!(client.query_one("SELECT count(*) FROM app.ledger_operation WHERE source_scope='trade_settlement' AND source_ref=$1", &[&trade.to_string()]).await?.get::<_,i64>(0),1);
     assert_eq!(
         client
@@ -213,26 +308,22 @@ async fn trade_reserves_sealed_terms_and_completes_after_friendship_expires_once
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn restricted_gifts_fail_but_mature_sender_can_give_to_a_new_recipient() -> TestResult {
     let client = connection().await?;
-    let (left, _) = super::pricing::buyer_with_age(&client, 31 * 86400).await?;
-    let (right, _) = buyer(&client).await?;
+    let (left, _) = super::pricing::buyer_with_age(&client, 8 * 86400).await?;
+    let (right, _) = new_buyer(&client).await?;
     friend(&client, left, right).await?;
-    let gift = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
+    // Tier 2 hardening: direct trades require both accounts to reach maturity (7d + 25 matchmade PvP games).
     assert_eq!(
-        respond(&client, right, gift, "accept", Uuid::new_v4()).await?["status"],
+        offer(&client, left, right, 100, 0, Uuid::new_v4()).await?["status"],
+        "fail"
+    );
+    super::mature_account(&client, left).await?;
+    assert_eq!(
+        offer(&client, left, right, 100, 0, Uuid::new_v4()).await?["status"],
         "fail"
     );
     assert_eq!(balance(&client, left).await?, "14500");
-    for index in 0..20 {
-        participation_pair(
-            &client,
-            left,
-            right,
-            if index % 2 == 0 { "open" } else { "collection" },
-            1,
-            3,
-        )
-        .await?;
-    }
+    super::mature_account(&client, right).await?;
+    let gift = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     resource(respond(&client, right, gift, "accept", Uuid::new_v4()).await?);
     assert_eq!(balance(&client, left).await?, "14400");
     assert_eq!(balance(&client, right).await?, "14600");
@@ -247,7 +338,7 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
     let (left, _) = buyer(&client).await?;
     let (right, _) = buyer(&client).await?;
     friend(&client, left, right).await?;
-    let rejected = resource(offer(&client, left, right, 10, 10, Uuid::new_v4()).await?);
+    let rejected = resource(offer(&client, left, right, 10, 0, Uuid::new_v4()).await?);
     resource(respond(&client, right, rejected, "reject", Uuid::new_v4()).await?);
     assert_eq!(
         client
@@ -260,7 +351,7 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
         "released"
     );
 
-    let first = resource(offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    let first = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     resource(
         client
             .query_one(
@@ -284,7 +375,7 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
             .await?
             .get(0),
     );
-    let second = resource(offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    let second = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     let other = connection().await?;
     let (a, b) = tokio::join!(
         respond(&client, left, second, "cancel", Uuid::new_v4()),
@@ -303,7 +394,7 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
     assert_eq!(
         balance(&client, left).await?,
         if state == "accepted" {
-            "14510"
+            "14400"
         } else {
             "14500"
         }
@@ -311,7 +402,7 @@ async fn blocks_prevent_acceptance_but_allow_cancellation_and_competing_response
     assert_eq!(
         balance(&client, right).await?,
         if state == "accepted" {
-            "14490"
+            "14600"
         } else {
             "14500"
         }
@@ -326,22 +417,30 @@ async fn both_restricted_sides_and_held_recipient_funds_are_checked_at_acceptanc
     let (left, _) = buyer(&client).await?;
     let (right, _) = buyer(&client).await?;
     friend(&client, left, right).await?;
-    for (give, want, expected) in [
-        (131, 100, "fail"),
-        (100, 131, "fail"),
-        (130, 100, "success"),
-        (100, 130, "success"),
-    ] {
-        let trade = resource(offer(&client, left, right, give, want, Uuid::new_v4()).await?);
-        assert_eq!(
-            respond(&client, right, trade, "accept", Uuid::new_v4()).await?["status"],
-            expected
-        );
-        if expected == "fail" {
-            resource(respond(&client, left, trade, "cancel", Uuid::new_v4()).await?);
-        }
-    }
-    let trade = resource(offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    // Tier 2 hardening: overlapping asset on both sides (coin for coin) is rejected.
+    assert_eq!(
+        offer(&client, left, right, 100, 100, Uuid::new_v4()).await?["status"],
+        "fail"
+    );
+    let pack = stock_pack(&client, left, 2).await?;
+    let coin: Uuid = client
+        .query_one(
+            "SELECT id FROM app.asset_definition WHERE currency_key='coin'",
+            &[],
+        )
+        .await?
+        .get(0);
+    let trade = resource(
+        offer_assets(
+            &client,
+            left,
+            right,
+            json!([{"assetId":pack,"quantity":"1"}]),
+            json!([{"assetId":coin,"quantity":"110"}]),
+            Uuid::new_v4(),
+        )
+        .await?,
+    );
     let coin_inventory: Uuid = client.query_one("SELECT i.id FROM app.inventory_asset i JOIN app.asset_definition d ON d.id=i.asset_definition_id WHERE i.owner_id=$1 AND d.currency_key='coin'", &[&right]).await?.get(0);
     let operation = super::operation(&client, right).await?;
     let hold = Uuid::new_v4();
@@ -368,7 +467,7 @@ async fn both_restricted_sides_and_held_recipient_funds_are_checked_at_acceptanc
         "fail"
     );
     resource(respond(&client, right, trade, "accept", Uuid::new_v4()).await?);
-    let pending = resource(offer(&client, left, right, 10, 10, Uuid::new_v4()).await?);
+    let pending = resource(offer(&client, left, right, 10, 0, Uuid::new_v4()).await?);
     client.execute("UPDATE app.account SET state='deletion_pending',deletion_requested_at=clock_timestamp() WHERE id=$1", &[&right]).await?;
     assert_eq!(
         respond(&client, right, pending, "accept", Uuid::new_v4()).await?["status"],
@@ -484,7 +583,7 @@ async fn stale_trade_acceptance_after_a_block_cannot_transfer_assets() -> TestRe
     let (left, _) = buyer(&client).await?;
     let (right, _) = buyer(&client).await?;
     friend(&client, left, right).await?;
-    let trade = resource(offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    let trade = resource(offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     let mut stale = connection().await?;
     let transaction = stale
         .build_transaction()
