@@ -377,8 +377,8 @@ pub use spell_filter::{
 pub use trigger_spec::{
     AttackTriggerMode, BlockTriggerKind, CastEntryKind, CounterTriggerKind, DamageTriggerRecipient,
     DiesTriggerMode, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
-    StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
-    TriggerPlayerScope, TriggerSpec, TriggerZone,
+    StatusTriggerKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+    TriggerSpec, TriggerZone,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
@@ -1659,7 +1659,7 @@ pub enum TemporaryRuleKind {
     /// optionally gated by `condition` or consumed on first application when `one_shot` is true.
     TemporaryStatic {
         ability: Box<crate::characteristics::StaticContinuousAbility>,
-        condition: Option<Box<crate::characteristics::StaticSourceCondition>>,
+        condition: Option<Box<crate::toolbox::ConditionExpr>>,
         one_shot: bool,
     },
     /// Duration-scoped damage prevention shield (all combat damage, finite or dynamic next-N
@@ -1729,7 +1729,7 @@ impl TemporaryRuleKind {
     /// Construct a conditional temporary static ability active while `condition` holds.
     #[must_use]
     pub fn conditional_temporary_static(
-        condition: crate::characteristics::StaticSourceCondition,
+        condition: crate::toolbox::ConditionExpr,
         ability: crate::characteristics::StaticContinuousAbility,
     ) -> Self {
         Self::TemporaryStatic {
@@ -2357,48 +2357,70 @@ pub enum InterveningCondition {
 impl InterveningCondition {
     /// Corresponding trigger intervening-if condition, if this guard mirrors one.
     #[must_use]
-    pub const fn expected_trigger_condition(self) -> Option<TriggerCondition> {
+    pub fn expected_trigger_condition(self) -> Option<crate::toolbox::ConditionExpr> {
+        use crate::toolbox::ConditionExpr;
         match self {
-            Self::Monarch { opponent } => Some(TriggerCondition::Monarch { opponent }),
-            Self::OpponentMoreLands => Some(TriggerCondition::OpponentHasMoreLands),
-            Self::OpponentLifeLoss(n) => Some(TriggerCondition::OpponentLostLifeAtLeast(n)),
-            Self::SourceQuestCounters(minimum) => Some(TriggerCondition::SourceCounterAtLeast {
-                kind: crate::effects::CounterKind::Quest,
-                minimum,
-            }),
-            Self::SourceLoyalty => Some(TriggerCondition::SourceHasLoyalty),
-            Self::GreatestArtifact => Some(TriggerCondition::ControlsGreatestArtifact),
+            Self::Monarch { opponent } => Some(ConditionExpr::monarch(opponent)),
+            Self::OpponentMoreLands => Some(ConditionExpr::opponent_has_more_lands()),
+            Self::OpponentLifeLoss(n) => Some(ConditionExpr::AnyOpponentLostLifeAtLeast(n)),
+            Self::SourceQuestCounters(minimum) => Some(ConditionExpr::source_counter_at_least(
+                crate::effects::CounterKind::Quest,
+                u16::from(minimum),
+            )),
+            Self::SourceLoyalty => Some(ConditionExpr::source_has_loyalty()),
             Self::ControlledCreatureCount(count) => {
-                Some(TriggerCondition::ControlledCreatureCount(count))
+                Some(ConditionExpr::controlled_creature_count(count))
             }
-            Self::NoOtherControlledCreatures => Some(TriggerCondition::NoOtherControlledCreatures),
-            Self::NoLoyaltyActivation => Some(TriggerCondition::NoLoyaltyActivationThisTurn),
-            Self::OwnCommander => Some(TriggerCondition::ControlsOwnCommander),
+            Self::NoOtherControlledCreatures => {
+                Some(ConditionExpr::no_other_controlled_creatures())
+            }
+            Self::NoLoyaltyActivation => Some(ConditionExpr::no_loyalty_activation_this_turn()),
+            Self::OwnCommander => Some(ConditionExpr::controls_own_commander()),
+            Self::GreatestArtifact => Some(ConditionExpr::controls_greatest_artifact()),
             Self::CastFromGraveyard | Self::ReturnSourceOnBattlefield => None,
         }
     }
 
-    /// Corresponding guard instruction for an intervening-if trigger condition, if required.
+    /// Corresponding resolution intervening-if guard, if this trigger condition mirrors one.
     #[must_use]
-    pub fn from_trigger_condition(cond: &TriggerCondition) -> Option<Self> {
-        match *cond {
-            TriggerCondition::Monarch { opponent } => Some(Self::Monarch { opponent }),
-            TriggerCondition::OpponentHasMoreLands => Some(Self::OpponentMoreLands),
-            TriggerCondition::OpponentLostLifeAtLeast(n) => Some(Self::OpponentLifeLoss(n)),
-            TriggerCondition::SourceCounterAtLeast {
-                kind: crate::effects::CounterKind::Quest,
-                minimum,
-            } => Some(Self::SourceQuestCounters(minimum)),
-            TriggerCondition::SourceHasLoyalty => Some(Self::SourceLoyalty),
-            TriggerCondition::ControlsGreatestArtifact => Some(Self::GreatestArtifact),
-            TriggerCondition::ControlledCreatureCount(count) => {
-                Some(Self::ControlledCreatureCount(count))
-            }
-            TriggerCondition::NoOtherControlledCreatures => Some(Self::NoOtherControlledCreatures),
-            TriggerCondition::NoLoyaltyActivationThisTurn => Some(Self::NoLoyaltyActivation),
-            TriggerCondition::ControlsOwnCommander => Some(Self::OwnCommander),
-            _ => None,
+    pub fn from_trigger_condition(condition: &crate::toolbox::ConditionExpr) -> Option<Self> {
+        use crate::toolbox::ConditionExpr;
+        if *condition == ConditionExpr::monarch(false) {
+            return Some(Self::Monarch { opponent: false });
         }
+        if *condition == ConditionExpr::monarch(true) {
+            return Some(Self::Monarch { opponent: true });
+        }
+        if *condition == ConditionExpr::opponent_has_more_lands() {
+            return Some(Self::OpponentMoreLands);
+        }
+        if let ConditionExpr::AnyOpponentLostLifeAtLeast(n) = condition {
+            return Some(Self::OpponentLifeLoss(*n));
+        }
+        if let Some((crate::effects::CounterKind::Quest, minimum)) =
+            condition.as_source_counter_at_least()
+        {
+            return Some(Self::SourceQuestCounters(minimum));
+        }
+        if *condition == ConditionExpr::source_has_loyalty() {
+            return Some(Self::SourceLoyalty);
+        }
+        if let Some(count) = condition.as_controlled_creature_count() {
+            return Some(Self::ControlledCreatureCount(count));
+        }
+        if *condition == ConditionExpr::no_other_controlled_creatures() {
+            return Some(Self::NoOtherControlledCreatures);
+        }
+        if *condition == ConditionExpr::no_loyalty_activation_this_turn() {
+            return Some(Self::NoLoyaltyActivation);
+        }
+        if *condition == ConditionExpr::controls_own_commander() {
+            return Some(Self::OwnCommander);
+        }
+        if *condition == ConditionExpr::controls_greatest_artifact() {
+            return Some(Self::GreatestArtifact);
+        }
+        None
     }
 }
 
@@ -3052,19 +3074,14 @@ impl SplitCard {
                     .x_mana_symbols
                     .checked_add(self.right.x_mana_symbols)?;
 
-                let gate_static =
-                    |existing: Option<crate::characteristics::StaticSourceCondition>,
-                     half: SplitHalf| {
-                        let door =
-                            crate::characteristics::StaticSourceCondition::RoomDoorUnlocked(half);
-                        match existing {
-                            Some(prev) => crate::characteristics::StaticSourceCondition::And(
-                                Box::new(door),
-                                Box::new(prev),
-                            ),
-                            None => door,
-                        }
-                    };
+                let gate_static = |existing: Option<crate::toolbox::ConditionExpr>,
+                                   half: SplitHalf| {
+                    let door = crate::toolbox::ConditionExpr::RoomDoorUnlocked(half);
+                    match existing {
+                        Some(prev) => crate::toolbox::ConditionExpr::and(door, prev),
+                        None => door,
+                    }
+                };
                 let gate_trigger = |mut trig: TriggeredAbility, half: SplitHalf| {
                     if let TriggerEvent::DoorUnlocked {
                         subject,
@@ -3075,11 +3092,9 @@ impl SplitCard {
                     {
                         *door = Some(half);
                     } else if trig.condition.zone == TriggerZone::Battlefield {
-                        let req = TriggerCondition::RoomDoorUnlocked(half);
+                        let req = crate::toolbox::ConditionExpr::RoomDoorUnlocked(half);
                         trig.condition.intervening_if = match trig.condition.intervening_if.take() {
-                            Some(prev) => {
-                                Some(TriggerCondition::And(Box::new(req), Box::new(prev)))
-                            }
+                            Some(prev) => Some(crate::toolbox::ConditionExpr::and(req, prev)),
                             None => Some(req),
                         };
                     }
@@ -3203,8 +3218,8 @@ impl SplitCard {
                         id,
                         gate_activation(
                             prev,
-                            crate::activated::ActivationRestriction::RoomDoorUnlocked(
-                                SplitHalf::Left,
+                            crate::activated::ActivationRestriction::condition(
+                                crate::toolbox::ConditionExpr::RoomDoorUnlocked(SplitHalf::Left),
                             ),
                         ),
                     );
@@ -3226,8 +3241,8 @@ impl SplitCard {
                         new_id,
                         gate_activation(
                             prev,
-                            crate::activated::ActivationRestriction::RoomDoorUnlocked(
-                                SplitHalf::Right,
+                            crate::activated::ActivationRestriction::condition(
+                                crate::toolbox::ConditionExpr::RoomDoorUnlocked(SplitHalf::Right),
                             ),
                         ),
                     );
@@ -3289,7 +3304,9 @@ impl SplitCard {
                         unlock_id,
                         crate::activated::ActivationRestriction::All(vec![
                             crate::activated::ActivationRestriction::Sorcery,
-                            crate::activated::ActivationRestriction::RoomDoorLocked(half),
+                            crate::activated::ActivationRestriction::condition(
+                                crate::toolbox::ConditionExpr::room_door_locked(half),
+                            ),
                         ]),
                     );
                 }
@@ -5804,11 +5821,13 @@ impl ExecutableBody {
                                         BodyContext::TriggerBound {
                                             condition: TriggerSpec {
                                                 event: TriggerEvent::Enters { subject: ObjectFilter::Clause(c), .. },
-                                                intervening_if: Some(TriggerCondition::SourceHasLoyalty),
+                                                intervening_if: Some(cond),
                                                 ..
                                             },
                                             grouping: TriggerGrouping::EachOccurrence,
-                                        } if !c.any_types.is_empty() && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) == 0
+                                        } if *cond == crate::toolbox::ConditionExpr::source_has_loyalty()
+                                            && !c.any_types.is_empty()
+                                            && (c.any_types.bits() & !CardTypeMask::PERMANENT.bits()) == 0
                                     ) || self.target != BodyTarget::None
                                         || index != 0
                                     {
@@ -6800,7 +6819,7 @@ impl ExecutableBody {
                                         use crate::characteristics::{
                                             ControllerSelector, NameFilter,
                                             StaticContinuousAbility, StaticDamageRecipient,
-                                            StaticDamageRule, StaticPart, StaticSourceCondition,
+                                            StaticDamageRule, StaticPart,
                                         };
                                         let ok = match ability {
                                             StaticContinuousAbility::Battlefield {
@@ -6825,10 +6844,10 @@ impl ExecutableBody {
                                                         NameFilter::SharesWithSource
                                                             | NameFilter::DifferentFromSource
                                                     )
-                                                    && !matches!(
-                                                        selector.source_condition,
-                                                        Some(StaticSourceCondition::HasKeyword(_))
-                                                    )
+                                                    && !selector
+                                                        .source_condition
+                                                        .as_ref()
+                                                        .is_some_and(crate::toolbox::ConditionExpr::is_source_keyword_check)
                                                     && !parts.0.iter().any(|p| {
                                                         matches!(
                                                             p,
@@ -8668,7 +8687,8 @@ impl ExecutableBody {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 if let Some(condition) = condition {
-                    crate::characteristics::validate_static_source_condition(condition, vocabulary)
+                    condition
+                        .validate_static_world(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
                 ability
@@ -9170,7 +9190,7 @@ impl CombatTriggerKeyword {
                 TriggerSpec::self_attacks()
             }
             Self::Renown(_) => TriggerSpec::self_deals_combat_damage_to_player()
-                .only_if(TriggerCondition::UnrenownedSource),
+                .only_if(crate::toolbox::ConditionExpr::unrenowned_source()),
             Self::Training => TriggerSpec::attacks(
                 ObjectFilter::self_object(),
                 AttackTriggerMode::WithStrongerCreature,
@@ -9966,10 +9986,8 @@ pub struct Program {
     /// Further printed battlefield abilities, each with an independent identity and selector.
     pub additional_battlefield_abilities: Vec<StaticContinuousAbility>,
     /// Optional source-condition gates keyed by static ability identity (Class levels, Solved Cases, "As long as ...").
-    pub static_conditions: BTreeMap<
-        crate::characteristics::StaticAbilityId,
-        crate::characteristics::StaticSourceCondition,
-    >,
+    pub static_conditions:
+        BTreeMap<crate::characteristics::StaticAbilityId, crate::toolbox::ConditionExpr>,
     /// CR 702.174 Gift: optional additional cost promising a gift to an opponent.
     pub gift: Option<GiftKind>,
     /// CR 702.153 Casualty N: optional additional cost sacrificing a creature with power >= N to copy this spell.
@@ -11488,7 +11506,7 @@ impl Program {
             if !static_ids.contains(id) {
                 return Err(DefinitionError::ContinuousEffect);
             }
-            crate::characteristics::validate_static_source_condition(cond, vocabulary)
+            cond.validate_static_world(vocabulary)
                 .map_err(|_| DefinitionError::ContinuousEffect)?;
         }
         match &self.kind {
@@ -12576,8 +12594,11 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if let Some(TriggerCondition::HandSizeBelow(required)) = self.condition.intervening_if
-            && required == 0
+        if self
+            .condition
+            .intervening_if
+            .as_ref()
+            .is_some_and(crate::toolbox::ConditionExpr::is_zero_hand_size_below)
         {
             return Err(DefinitionError::InvalidInstruction);
         }
@@ -12614,11 +12635,12 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if let Some(cond) = self
-            .condition
-            .intervening_if
-            .as_ref()
-            .and_then(InterveningCondition::from_trigger_condition)
+        if !self.condition.recheck_on_resolution
+            && let Some(cond) = self
+                .condition
+                .intervening_if
+                .as_ref()
+                .and_then(InterveningCondition::from_trigger_condition)
         {
             let needs_each_occurrence = matches!(
                 cond,

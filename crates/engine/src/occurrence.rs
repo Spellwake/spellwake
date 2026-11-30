@@ -28,8 +28,8 @@ use crate::{
     priority::SeatId,
     program::{
         AttackTriggerMode, CreatureTypeSlot, ExecutableBody, ObjectFilter, PlayerRelation,
-        PlayerTriggerAction, SpellFilter, TriggerCondition, TriggerEvent, TriggerGrouping,
-        TriggerKeywordEvent, TriggeredAbility, TriggeredAbilityId,
+        PlayerTriggerAction, SpellFilter, TriggerEvent, TriggerGrouping, TriggerKeywordEvent,
+        TriggeredAbility, TriggeredAbilityId,
     },
     shuffle::ShuffleRecord,
     stack_window::{SpellCopyObject, StackEntryId, StackKind, StackWindow},
@@ -1840,7 +1840,6 @@ impl<S, R> RulesTransition<S, R> {
 
 /// Complete relevant immutable queries at one actual cut, not a replayed journal world.
 pub(crate) struct RulesView<'a> {
-    pub(crate) morbid: bool,
     pub(crate) previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
     pub(crate) window: &'a StackWindow,
     pub(crate) cards: &'a GameObjects,
@@ -3056,8 +3055,11 @@ impl TriggerState {
                     mode: AttackTriggerMode::FirstThisTurn { .. },
                     ..
                 }
-            ) || ability.condition.intervening_if
-                == Some(TriggerCondition::SourceDidNotAttackThisTurn))
+            ) || ability
+                .condition
+                .intervening_if
+                .as_ref()
+                .is_some_and(crate::toolbox::ConditionExpr::is_source_did_not_attack_this_turn))
                 && self.attacked_this_turn(object)
             {
                 continue;
@@ -3129,8 +3131,8 @@ impl TriggerState {
                         *filter = filter.bind_related_player(player);
                     }
                 }
-                if let Some(crate::program::TriggerCondition::Eval(rc)) =
-                    &ability.condition.intervening_if
+                if ability.condition.recheck_on_resolution
+                    && let Some(cond) = &ability.condition.intervening_if
                 {
                     let prepend = |target_body: &mut ExecutableBody| {
                         for op in &mut target_body.instructions {
@@ -3140,9 +3142,7 @@ impl TriggerState {
                         target_body.instructions.insert(
                             0,
                             crate::program::Instruction::BranchCondition {
-                                condition: Box::new(crate::toolbox::ConditionExpr::Resolution(
-                                    Box::new(rc.as_ref().clone()),
-                                )),
+                                condition: Box::new(cond.clone()),
                                 destination: end,
                             },
                         );

@@ -20,8 +20,8 @@ use spellwake_engine::{
         HexproofQuality, KeywordAbility, PermanentSelector, PrintedStat, ProtectionFromQuality,
         ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticContinuousAbility,
         StaticDamageKind, StaticDamageOp, StaticDamageRecipient, StaticDamageRule,
-        StaticModifierRule, StaticPart, StaticParts, StaticSourceCondition, StaticSubtypeOperand,
-        StaticTypeChange, SubtypeOperation, SubtypeProtection, TypeOperation,
+        StaticModifierRule, StaticPart, StaticParts, StaticSubtypeOperand, StaticTypeChange,
+        SubtypeOperation, SubtypeProtection, TypeOperation,
     },
     combat::BandQuality,
     effects::CounterKind as EngineCounterKind,
@@ -38,9 +38,9 @@ use spellwake_engine::{
         PermanentTypeFilter, PlayerRelation, Program, ProgramKind, ResolutionCondition,
         ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchDestination,
         SearchManaValue, SpliceAbility, SpliceQuality, SubjectDestination, TokenKeyword,
-        TransferKeyword, TriggerCondition, TriggerEvent, TriggerFromZone, TriggerGrouping,
-        TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbility,
-        UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
+        TransferKeyword, TriggerEvent, TriggerFromZone, TriggerGrouping, TriggerKeywordEvent,
+        TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbility, UpkeepKeyword,
+        ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
@@ -1764,10 +1764,12 @@ pub(crate) fn apply_face_keyword(
                     id: ctx.alloc_static_id(),
                     selector: PermanentSelector {
                         controller: ControllerSelector::SourceItself,
-                        source_condition: Some(StaticSourceCondition::SourceCounterAtLeast {
-                            kind: EngineCounterKind::Time,
-                            minimum: 1,
-                        }),
+                        source_condition: Some(
+                            spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                                EngineCounterKind::Time,
+                                1,
+                            ),
+                        ),
                         ..PermanentSelector::default()
                     },
                     parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
@@ -1781,10 +1783,10 @@ pub(crate) fn apply_face_keyword(
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),
                 condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
-                    TriggerCondition::SourceCounterAtLeast {
-                        kind: EngineCounterKind::Time,
-                        minimum: 1,
-                    },
+                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                        EngineCounterKind::Time,
+                        1,
+                    ),
                 ),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
@@ -2475,7 +2477,9 @@ pub(crate) fn apply_face_keyword(
                     id: ctx.alloc_static_id(),
                     selector: PermanentSelector {
                         controller: ControllerSelector::SourceItself,
-                        source_condition: Some(StaticSourceCondition::ControllersTurn),
+                        source_condition: Some(
+                            spellwake_engine::toolbox::ConditionExpr::controllers_turn(),
+                        ),
                         ..PermanentSelector::default()
                     },
                     parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
@@ -2838,6 +2842,7 @@ pub(crate) fn apply_face_keyword(
                     },
                     zone: TriggerZone::Graveyard,
                     intervening_if: None,
+                    recheck_on_resolution: false,
                 },
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
@@ -3315,7 +3320,7 @@ fn build_token_attach_keyword_trigger(
     };
     let types = labels
         .iter()
-        .map(|word| ctx.vocab.resolve_label(word))
+        .map(|word| ctx.vocab.resolve_label_normalized_apostrophe(word))
         .collect::<Option<Vec<_>>>()
         .ok_or(LoweringError::Unsupported("v2:kw:token-subtype-missing"))?;
     let mut token = Program::creature(None, pt.into(), pt.into(), types.iter().copied().collect());

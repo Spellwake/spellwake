@@ -830,7 +830,7 @@ fn enchantment(
                     Step::End,
                     spellwake_engine::program::PlayerRelation::Controller,
                 )
-                .only_if(spellwake_engine::program::TriggerCondition::ControlledCreatureCount(1)),
+                .only_if(spellwake_engine::toolbox::ConditionExpr::controlled_creature_count(1)),
                 BodyTarget::None,
                 vec![
                     Instruction::MutatePlayer(Box::new(
@@ -1522,7 +1522,7 @@ fn creature(
             (
                 "Hexproof",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player().only_if(spellwake_engine::program::TriggerCondition::NoOtherControlledCreatures),
+                    spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player().only_if(spellwake_engine::toolbox::ConditionExpr::no_other_controlled_creatures()),
                     NoTarget,
                     {
                         let mut ops = vec![Instruction::MutatePlayer(Box::new(

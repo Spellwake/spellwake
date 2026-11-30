@@ -546,7 +546,7 @@ fn triggered(
                     spellwake_engine::turn::Step::Upkeep,
                     spellwake_engine::program::PlayerRelation::Controller,
                 )
-                .only_if(spellwake_engine::program::TriggerCondition::OpponentHasMoreLands),
+                .only_if(spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands()),
                 body,
             ));
             program.validate(vocabulary).ok()?;

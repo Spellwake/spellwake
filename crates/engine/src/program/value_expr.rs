@@ -2,8 +2,8 @@
 use super::{
     AttackTriggerMode, BodyContext, CardTypeMask, CastEntryKind, ColorMask, Comparison,
     CreatureTypeSlot, DefinitionError, DiesTriggerMode, FlowFacts, ObjectFilter,
-    PlayerTriggerAction, ResolvingPlayer, TriggerCondition, TriggerEvent, TriggerGrouping,
-    TriggerPlayerScope, TriggerSpec,
+    PlayerTriggerAction, ResolvingPlayer, TriggerEvent, TriggerGrouping, TriggerPlayerScope,
+    TriggerSpec,
 };
 use crate::effects::CounterKind;
 use spellwake_contracts::{
@@ -2822,11 +2822,11 @@ impl ValueExpr {
                             context,
                             BodyContext::TriggerBound {
                                 condition: TriggerSpec {
-                                    intervening_if: Some(TriggerCondition::HandSizeBelow(required)),
+                                    intervening_if: Some(cond),
                                     ..
                                 },
                                 ..
-                            } if *required == *limit
+                            } if cond.as_hand_size_below() == Some(*limit)
                         )
                     {
                         Ok(())
@@ -3507,11 +3507,11 @@ impl ValueExpr {
                         context,
                         BodyContext::TriggerBound {
                             condition: TriggerSpec {
-                                intervening_if: Some(TriggerCondition::SourceDidNotAttackThisTurn),
+                                intervening_if: Some(cond),
                                 ..
                             },
                             ..
-                        }
+                        } if cond.is_source_did_not_attack_this_turn()
                     ) {
                         Ok(())
                     } else {

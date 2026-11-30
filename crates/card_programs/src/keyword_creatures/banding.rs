@@ -105,7 +105,11 @@ pub(super) fn compile(
             land.supertypes.insert(Supertype::Legendary);
             land.activation_restrictions.insert(
                 ActivatedAbilityId(0),
-                spellwake_engine::activated::ActivationRestriction::DuringUpkeep,
+                spellwake_engine::activated::ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(
+                        spellwake_engine::turn::Step::Upkeep,
+                    ),
+                ),
             );
             (land, AbilityRemoval::Banding)
         } else {

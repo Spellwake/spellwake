@@ -398,7 +398,7 @@ pub enum StaticDamageRule {
     },
     /// Generalized static damage modification gated by a rule-local world condition (works in TemporaryStatic & emblems).
     ConditionalModifyDamage {
-        condition: Box<super::StaticSourceCondition>,
+        condition: Box<crate::toolbox::ConditionExpr>,
         source: Option<crate::program::ObjectFilter>,
         source_controller: crate::program::PlayerRelation,
         recipient: StaticDamageRecipient,
@@ -917,7 +917,7 @@ pub enum StaticContinuousAbility {
     EventReplacement {
         id: StaticAbilityId,
         event: ReplaceableEvent,
-        condition: Option<Box<crate::characteristics::StaticSourceCondition>>,
+        condition: Option<Box<crate::toolbox::ConditionExpr>>,
         action: StaticReplacementAction,
     },
 }
@@ -1456,9 +1456,7 @@ impl StaticContinuousAbility {
                         ..
                     } => {
                         if let StaticDamageRule::ConditionalModifyDamage { condition, .. } = rule {
-                            crate::characteristics::validate_static_source_condition(
-                                condition, vocabulary,
-                            )?;
+                            condition.validate_static_world(vocabulary)?;
                         }
                         if let Some(filter) = source {
                             filter
@@ -1542,7 +1540,7 @@ impl StaticContinuousAbility {
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 }
                 if let Some(cond) = condition {
-                    crate::characteristics::validate_static_source_condition(cond, vocabulary)?;
+                    cond.validate_static_world(vocabulary)?;
                 }
                 match action {
                     StaticReplacementAction::ModifyAmount { add, multiply } => {

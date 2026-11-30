@@ -1546,7 +1546,7 @@ impl EffectWindow {
     }
 
     /// Evaluate a universal [`ConditionExpr`] against live game state and `ExecEnv`.
-    pub(super) fn eval_condition_expr_at(
+    pub(in crate::effects) fn eval_condition_expr_at(
         &self,
         controller: SeatId,
         entry: Option<&StackEntry>,
@@ -1633,6 +1633,37 @@ impl EffectWindow {
                     source_id,
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
+            }
+            ConditionExpr::RoomDoorUnlocked(_)
+            | ConditionExpr::ClassLevel { .. }
+            | ConditionExpr::SelectorCount { .. }
+            | ConditionExpr::AttachedHostMatches(_)
+            | ConditionExpr::PreviousTurnCasts(_)
+            | ConditionExpr::TriggeringAbilityNotMana
+            | ConditionExpr::ControlsMeldPair
+            | ConditionExpr::ControlsSameNameCount { .. }
+            | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {
+                let evaluated = self.evaluated_characteristics()?;
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: source_id.unwrap_or(ObjectId::SENTINEL),
+                    controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                };
+                Ok(crate::characteristics::eval_world_condition_expr(
+                    &ctx, cond,
+                ))
             }
         }
     }

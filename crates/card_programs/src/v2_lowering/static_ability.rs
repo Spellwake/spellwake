@@ -25,9 +25,9 @@ use spellwake_engine::{
         StaticAbilityId, StaticColorOperand, StaticContinuousAbility, StaticDamageKind,
         StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
         StaticLandSubtypeOperand, StaticModifierRule, StaticNameOperand, StaticPart, StaticParts,
-        StaticRestriction, StaticSourceCondition, StaticSubtypeOperand, StaticTypeChange,
-        StaticUntapRule, StaticZone, SubtypeOperation, TriggerMultiplierEvent,
-        TriggerMultiplierRule, TypeChangeSpec, TypeOperation,
+        StaticRestriction, StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone,
+        SubtypeOperation, TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec,
+        TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::{BasicLandType, EntryTap},
@@ -40,7 +40,7 @@ use spellwake_engine::{
         LibrarySearch, NextSpellCastKeyword, ObjectClause, ObjectFilter, ObjectFilterFlags,
         PlayerRelation, PlayerStatExpr, Program, ProgramKind, ResolutionCondition, ResolvingPlayer,
         SearchCardMatcher, SelfFlashPermission, SourceStateExpr, SpellFilter, Supertype,
-        TemporaryRuleKind, TriggerCondition, TriggerGrouping, TriggerSpec, TriggeredAbility,
+        TemporaryRuleKind, TriggerGrouping, TriggerSpec, TriggeredAbility,
         ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{ApplyContinuousSpec, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp},
@@ -1090,11 +1090,13 @@ pub(crate) fn lower_static_into_program(
                 inner.as_ref(),
                 v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::MayExertOnAttack)
             ) {
-                let not_exerted_cond = TriggerCondition::Eval(Box::new(ResolutionCondition {
-                    left: EngineValueExpr::SourceState(SourceStateExpr::ExertedThisTurn),
-                    comparison: Comparison::Equal,
-                    right: EngineValueExpr::literal(0),
-                }));
+                let not_exerted_cond = spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                    ResolutionCondition {
+                        left: EngineValueExpr::SourceState(SourceStateExpr::ExertedThisTurn),
+                        comparison: Comparison::Equal,
+                        right: EngineValueExpr::literal(0),
+                    },
+                );
                 program.triggered.push(TriggeredAbility {
                     id: ctx.alloc_triggered_id(),
                     condition: TriggerSpec::attacks(
@@ -1103,7 +1105,7 @@ pub(crate) fn lower_static_into_program(
                             capture_defender: false,
                         },
                     )
-                    .only_if(not_exerted_cond),
+                    .only_if_rechecked(not_exerted_cond),
                     grouping: TriggerGrouping::EachOccurrence,
                     body: ExecutableBody::new(
                         BodyTarget::None,
@@ -1223,7 +1225,7 @@ pub(crate) fn lower_static_into_program(
                 if let Some(prev) = program.static_conditions.remove(&id) {
                     program.static_conditions.insert(
                         id,
-                        StaticSourceCondition::And(Box::new(prev), Box::new(cond.clone())),
+                        spellwake_engine::toolbox::ConditionExpr::and(prev, cond.clone()),
                     );
                 } else {
                     program.static_conditions.insert(id, cond.clone());
@@ -2737,11 +2739,11 @@ pub(crate) fn lower_temporary_static(
 
 /// Insert a [`StaticContinuousAbility`] into `program.continuous` or
 /// `program.additional_battlefield_abilities`, registering any optional
-/// [`StaticSourceCondition`] under its `StaticAbilityId`.
+/// [`spellwake_engine::toolbox::ConditionExpr`] under its `StaticAbilityId`.
 pub(super) fn push_static_ability(
     program: &mut Program,
     ability: StaticContinuousAbility,
-    condition: Option<StaticSourceCondition>,
+    condition: Option<spellwake_engine::toolbox::ConditionExpr>,
 ) -> LowerResult<()> {
     if !matches!(program.kind, ProgramKind::Permanent(_)) {
         // Non-permanents may only carry statics that do not require a permanent body
@@ -3332,7 +3334,7 @@ fn try_lower_keyword_cost_formula_slice(
 fn lower_opt_static_cond(
     cond: Option<&v2::ConditionExpr>,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<Option<StaticSourceCondition>> {
+) -> LowerResult<Option<spellwake_engine::toolbox::ConditionExpr>> {
     match cond {
         None => Ok(None),
         Some(c) => Ok(Some(lower_static_source_condition(c, ctx)?)),
@@ -3682,7 +3684,9 @@ fn lower_grant_keywords_into_program(
                     "v2:static-grant-self-cascade-nonworld",
                 ));
             }
-            trig.condition = trig.condition.only_if(TriggerCondition::Eval(Box::new(rc)));
+            trig.condition = trig.condition.only_if_rechecked(
+                spellwake_engine::toolbox::ConditionExpr::from_resolution(rc),
+            );
         }
         program.triggered.push(trig);
         return Ok(());
@@ -3896,7 +3900,7 @@ fn lower_non_battlefield_typecycling_matcher(
 fn lower_non_battlefield_keyword_grants(
     selector: PermanentSelector,
     keywords: &[v2::KeywordSpec],
-    cond: Option<StaticSourceCondition>,
+    cond: Option<spellwake_engine::toolbox::ConditionExpr>,
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -10114,7 +10118,12 @@ fn lower_filter_rule_into_program(
 fn try_combine_win_lose_compound(
     parts: &[v2::StaticAbility],
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<Option<(StaticContinuousAbility, Option<StaticSourceCondition>)>> {
+) -> LowerResult<
+    Option<(
+        StaticContinuousAbility,
+        Option<spellwake_engine::toolbox::ConditionExpr>,
+    )>,
+> {
     if parts.len() != 2 {
         return Ok(None);
     }
@@ -12104,8 +12113,8 @@ fn lower_permanent_next_spell_modifier(
     let mut clean_for_obj = filter.clone();
     clean_for_obj.controller = None;
     let obj_filter = lower_object_filter(&clean_for_obj, ctx)?;
-    let first_spell_cond =
-        StaticSourceCondition::Eval(Box::new(spellwake_engine::program::ResolutionCondition {
+    let first_spell_cond = spellwake_engine::toolbox::ConditionExpr::from_resolution(
+        spellwake_engine::program::ResolutionCondition {
             left: EngineValueExpr::PlayerStat(
                 spellwake_engine::program::PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players: AffectedPlayers::One(ResolvingPlayer::Controller),
@@ -12115,7 +12124,8 @@ fn lower_permanent_next_spell_modifier(
             ),
             comparison: spellwake_engine::program::Comparison::Equal,
             right: EngineValueExpr::literal(0),
-        }));
+        },
+    );
     let matching = lower_spell_filter(filter, ctx)?;
 
     let is_plain_spell_placeholder = |f: &v2::ObjectFilter| {

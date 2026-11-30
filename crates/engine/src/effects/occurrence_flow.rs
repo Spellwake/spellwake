@@ -33,7 +33,6 @@ pub(super) struct RulesSnapshot {
     step: Option<crate::turn::Step>,
     turn: Option<TurnScheduler>,
     previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
-    morbid: bool,
 }
 impl RulesSnapshot {
     pub(super) fn view(&self) -> RulesView<'_> {
@@ -80,7 +79,6 @@ impl RulesSnapshot {
             step: self.step,
             turn: self.turn.as_ref(),
             previous_turn_casts: self.previous_turn_casts,
-            morbid: self.morbid,
         }
     }
 }
@@ -1595,7 +1593,6 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn: turn.cloned(),
             previous_turn_casts: self.previous_turn_casts,
-            morbid: self.creatures_died_this_turn.is_positive(),
         })
     }
     fn rules_view_with_evaluated<'a>(
@@ -1617,7 +1614,6 @@ impl EffectWindow {
             step: turn.map(|turn| turn.position().step).or(self.current_step),
             turn,
             previous_turn_casts: self.previous_turn_casts,
-            morbid: self.creatures_died_this_turn.is_positive(),
         }
     }
     /// Actual operations alone call this seam. Scratch layer/probe changes never

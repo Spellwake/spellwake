@@ -1107,9 +1107,7 @@ pub(super) fn compile(
     }
     use BodyTarget::None as NoTarget;
     use Instruction::*;
-    use spellwake_engine::characteristics::{
-        NumericExpression, NumericPair, StaticSourceCondition, StaticSubtypeOperand,
-    };
+    use spellwake_engine::characteristics::{NumericExpression, NumericPair, StaticSubtypeOperand};
     use spellwake_engine::program::AttackRequirement;
     let price = || fixed_cost(face.mana_cost.as_deref()?);
     let literal_stats = |p: i64, t: i64| {
@@ -1520,7 +1518,7 @@ pub(super) fn compile(
                 NoTarget,
                 vec![tokens("a 5/5 black Demon creature token with flying", amount(1), false, vocabulary)?],
             );
-            program.activation_restrictions.insert(ability.id, ActivationRestriction::CreatureDiedThisTurn);
+            program.activation_restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
             program.activated.push(ability);
             return Some(program);
         }
@@ -1891,7 +1889,7 @@ pub(super) fn compile(
                 &mut program,
                 PermanentSelector {
                     controller: ControllerSelector::SourceItself,
-                    source_condition: Some(StaticSourceCondition::OpponentsTurn),
+                    source_condition: Some(spellwake_engine::toolbox::ConditionExpr::opponents_turn()),
                     ..Default::default()
                 },
                 StaticParts(vec![
@@ -2237,7 +2235,7 @@ pub(super) fn compile(
         "Morbid — When this creature enters, if a creature died this turn, return a creature card at random from your graveyard to your hand." => (
             "",
             vec![(
-                spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                 NoTarget,
                 vec![crate::keyword_creatures::toolbox_emit::return_random_graveyard_cards(Some(ObjectFilter::creature()), std::num::NonZeroU8::new(1)?, false)],
             )],
@@ -2501,7 +2499,7 @@ pub(super) fn compile(
             let mut program = base(if angel { "Flying" } else { "" })?;
             let (source_condition, grant) = if angel {
                 (
-                    StaticSourceCondition::ControllerControlsSubtype(human()?),
+                    spellwake_engine::toolbox::ConditionExpr::controls_subtype(human()?, 1),
                     AbilityChange::grant_keywords([
                         KeywordAbility::Hexproof,
                         KeywordAbility::Indestructible,
@@ -2509,7 +2507,7 @@ pub(super) fn compile(
                 )
             } else {
                 (
-                    StaticSourceCondition::OpponentControlsSubtype(human()?),
+                    spellwake_engine::toolbox::ConditionExpr::opponent_controls_subtype(human()?),
                     AbilityChange::grant_keywords([KeywordAbility::Haste]),
                 )
             };
@@ -2573,7 +2571,7 @@ pub(super) fn compile(
                 &mut program,
                 PermanentSelector {
                     controller: ControllerSelector::SourceItself,
-                    source_condition: Some(StaticSourceCondition::HasKeyword(
+                    source_condition: Some(spellwake_engine::toolbox::ConditionExpr::source_has_keyword(
                         KeywordAbility::Defender,
                     )),
                     ..Default::default()
@@ -2619,7 +2617,7 @@ pub(super) fn compile(
         "Morbid — When this creature enters, if a creature died this turn, you gain 5 life." => (
             "",
             vec![(
-                spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                 NoTarget,
                 morbid(
                     crate::keyword_creatures::toolbox_emit::gain_life(
@@ -2635,7 +2633,7 @@ pub(super) fn compile(
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     BodyTarget::SINGLE_CREATURE,
                     morbid(modify(vec![ResolvedPartSpec::ModifyPT(stats(-4, -4))])),
                 )],
@@ -2645,7 +2643,7 @@ pub(super) fn compile(
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     NoTarget,
                     morbid(tokens(
                         "a 2/2 black Zombie creature token",
@@ -2660,7 +2658,7 @@ pub(super) fn compile(
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     BodyTarget::SINGLE_CREATURE,
                     morbid(crate::keyword_creatures::toolbox_emit::put_counters_on_target(
                         spellwake_engine::effects::CounterKind::PlusOne,
@@ -2673,7 +2671,7 @@ pub(super) fn compile(
             (
                 "Flying",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::step_began(Step::End, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::program::TriggerCondition::Morbid),
+                    spellwake_engine::program::TriggerSpec::step_began(Step::End, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     BodyTarget::filtered_permanent(ObjectFilter::creature().without_subtype(
                         vocabulary.resolve_label("Demon")?,
                     )),
@@ -2858,7 +2856,7 @@ pub(super) fn compile(
             );
             program
                 .activation_restrictions
-                .insert(ability.id, ActivationRestriction::OnceEachTurn);
+                .insert(ability.id, ActivationRestriction::once_each_turn());
             program.activated.push(ability);
             return Some(program);
         }

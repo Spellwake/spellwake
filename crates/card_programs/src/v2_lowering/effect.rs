@@ -17685,6 +17685,15 @@ fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
         EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
             cs.iter().all(is_supported_inline_prevent_condition)
         }
+        EngineConditionExpr::RoomDoorUnlocked(_)
+        | EngineConditionExpr::ClassLevel { .. }
+        | EngineConditionExpr::SelectorCount { .. }
+        | EngineConditionExpr::AttachedHostMatches(_)
+        | EngineConditionExpr::PreviousTurnCasts(_)
+        | EngineConditionExpr::TriggeringAbilityNotMana
+        | EngineConditionExpr::ControlsMeldPair
+        | EngineConditionExpr::ControlsSameNameCount { .. }
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_) => true,
         EngineConditionExpr::HasTag { .. } => false,
     }
 }

@@ -135,7 +135,7 @@ pub(super) fn compile(
                 ),
             ));
         } else if line == "Whenever a planeswalker you control enters, if this artifact has loyalty counters on it, you may move a loyalty counter from this artifact onto that planeswalker." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Planeswalker)).controlled()).only_if(spellwake_engine::program::TriggerCondition::SourceHasLoyalty),
+            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Planeswalker)).controlled()).only_if(spellwake_engine::toolbox::ConditionExpr::source_has_loyalty()),
                 ExecutableBody::new(BodyTarget::None, vec![
                     Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::SourceLoyalty))),
                     Instruction::OptionalSequence { chooser: ResolvingPlayer::Controller, instructions: 1 },
@@ -186,14 +186,14 @@ pub(super) fn compile(
             let n=threshold.parse::<u8>().ok().filter(|v|*v>0)?;
             let mut effect=body(consequence,&card.name,vocabulary)?;
             effect.instructions.insert(0,Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(n)))));
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::OpponentLostLifeAtLeast(n)),effect));
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
         } else if let Some((threshold,consequence))=line.strip_prefix("Whenever a card is put into an opponent's graveyard from anywhere, if this enchantment has ")
             .and_then(|text|text.split_once(" or more quest counters on it, you may have that player lose ")) {
             let threshold=u8::try_from(amount(threshold)?).ok().filter(|n|*n>0)?;
             let (lose,gain)=consequence.split_once(" life. If you do, you gain ")?;
             let lose=lose.parse::<u8>().ok().filter(|n|*n>0)?;
             let gain=gain.strip_suffix(" life.")?.parse::<u8>().ok().filter(|n|*n>0)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false, exclude_battlefield: false }).only_if(spellwake_engine::program::TriggerCondition::SourceCounterAtLeast { kind: spellwake_engine::effects::CounterKind::Quest, minimum: threshold }),ExecutableBody::new(BodyTarget::None,vec![
+            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false, exclude_battlefield: false }).only_if(spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(spellwake_engine::effects::CounterKind::Quest, u16::from(threshold ))),ExecutableBody::new(BodyTarget::None,vec![
                 Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::SourceQuestCounters(threshold)))),Instruction::OptionalSequence {chooser:ResolvingPlayer::Controller,instructions:2},
                 crate::keyword_creatures::toolbox_emit::lose_life(
                     spellwake_engine::toolbox::PlayerSelector::Resolving(
@@ -326,7 +326,7 @@ pub(super) fn compile(
             use spellwake_engine::program::{Comparison, ResolutionCondition};
             let minimum = threshold.parse::<u16>().ok().filter(|value| *value > 0)?;
             let keyword = static_keyword(effect.strip_prefix("target creature you control gains ")?.strip_suffix(" until end of turn.")?)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::BeginningCombat, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::TotalControlledPowerAtLeast(minimum)),
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::BeginningCombat, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::total_controlled_power_at_least(minimum)),
                 ExecutableBody::new(BodyTarget::filtered_permanent(ObjectFilter::creature().controlled()), vec![
                     Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                         left: spellwake_engine::program::ValueExpr::aggregate(spellwake_engine::program::ObjectFilter::creature().controlled(), spellwake_engine::program::ObjectStatKind::Power, spellwake_engine::program::StatAggregate::Sum),
@@ -742,9 +742,8 @@ pub(super) fn trigger<'a>(
         line.strip_prefix("When you cast this spell, if you have fewer than seven cards in hand, ")
     {
         return Some((
-            spellwake_engine::program::TriggerSpec::self_cast().only_if(
-                spellwake_engine::program::TriggerCondition::HandSizeBelow(7),
-            ),
+            spellwake_engine::program::TriggerSpec::self_cast()
+                .only_if(spellwake_engine::toolbox::ConditionExpr::hand_size_below(7)),
             effect,
         ));
     }
@@ -1235,8 +1234,9 @@ pub(super) fn trigger<'a>(
         ),
         (
             "deals combat damage to a player who controls more lands than you, ",
-            spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player()
-                .only_if(spellwake_engine::program::TriggerCondition::DefendingPlayerHasMoreLands),
+            spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands(),
+            ),
         ),
         (
             "deals combat damage to a player, ",

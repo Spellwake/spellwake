@@ -92,6 +92,151 @@ pub(crate) fn eval_world_condition(
     condition.comparison.evaluate(&left, &right)
 }
 
+/// Optional trigger-time overlay for [`eval_world_condition_expr_with_overlay`].
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TriggerEvalOverlay {
+    pub previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
+    pub triggering_ability_is_mana: Option<bool>,
+}
+
+/// Evaluate any world-evaluable [`crate::toolbox::ConditionExpr`] against a borrowed world cut.
+pub(crate) fn eval_world_condition_expr(
+    ctx: &WorldEvalCtx<'_>,
+    condition: &crate::toolbox::ConditionExpr,
+) -> bool {
+    eval_world_condition_expr_with_overlay(ctx, condition, TriggerEvalOverlay::default())
+}
+
+/// Evaluate any world-evaluable [`crate::toolbox::ConditionExpr`] with an optional trigger overlay.
+pub(crate) fn eval_world_condition_expr_with_overlay(
+    ctx: &WorldEvalCtx<'_>,
+    condition: &crate::toolbox::ConditionExpr,
+    overlay: TriggerEvalOverlay,
+) -> bool {
+    use crate::toolbox::ConditionExpr;
+    match condition {
+        ConditionExpr::Always(v) => *v,
+        ConditionExpr::Compare { left, op, right } => {
+            let lhs = eval_world_value_expr(ctx, left);
+            let rhs = eval_world_value_expr(ctx, right);
+            op.evaluate(&lhs, &rhs)
+        }
+        ConditionExpr::Resolution(rc) => eval_world_condition(ctx, rc),
+        ConditionExpr::And(cs) => cs
+            .iter()
+            .all(|c| eval_world_condition_expr_with_overlay(ctx, c, overlay)),
+        ConditionExpr::Or(cs) => cs
+            .iter()
+            .any(|c| eval_world_condition_expr_with_overlay(ctx, c, overlay)),
+        ConditionExpr::Not(c) => !eval_world_condition_expr_with_overlay(ctx, c, overlay),
+        ConditionExpr::RoomDoorUnlocked(half) => ctx
+            .state
+            .unlocked_doors
+            .get(&ctx.source)
+            .is_some_and(|doors| doors.is_unlocked(*half)),
+        ConditionExpr::ClassLevel { op, level } => {
+            let current = RulesInteger::from(i64::from(
+                ctx.state
+                    .class_levels
+                    .get(&ctx.source)
+                    .copied()
+                    .unwrap_or(1),
+            ));
+            let target = RulesInteger::from(i64::from(*level));
+            op.evaluate(&current, &target)
+        }
+        ConditionExpr::SelectorCount {
+            selector,
+            op,
+            count,
+        } => {
+            let battlefield: BTreeSet<ObjectId> = ctx
+                .objects
+                .values()
+                .filter(|o| o.zone == ObjectZone::Battlefield)
+                .map(|o| o.object)
+                .collect();
+            let actual = super::evaluation::count_matching(
+                selector,
+                ctx.source,
+                ctx.controller,
+                ctx.objects,
+                &battlefield,
+                ctx.name_rules,
+                ctx.combat,
+                Some(ctx.state),
+            );
+            let target = RulesInteger::from(i64::from(*count));
+            op.evaluate(&actual, &target)
+        }
+        ConditionExpr::AttachedHostMatches(selector) => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => Some(host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                let battlefield: BTreeSet<ObjectId> = ctx
+                    .objects
+                    .values()
+                    .filter(|o| o.zone == ObjectZone::Battlefield)
+                    .map(|o| o.object)
+                    .collect();
+                super::evaluation::select_affected(
+                    selector,
+                    ctx.source,
+                    ctx.controller,
+                    ctx.objects,
+                    &battlefield,
+                    ctx.name_rules,
+                    ctx.combat,
+                    Some(ctx.state),
+                )
+                .contains(&host)
+            }),
+        ConditionExpr::PreviousTurnCasts(expected) => {
+            overlay.previous_turn_casts == Some(*expected)
+        }
+        ConditionExpr::TriggeringAbilityNotMana => overlay.triggering_ability_is_mana != Some(true),
+        ConditionExpr::ControlsMeldPair => false,
+        ConditionExpr::ControlsSameNameCount { filter, minimum } => {
+            let needed = usize::from(*minimum);
+            let mut counts: BTreeMap<spellwake_contracts::names::EnglishCardName, usize> =
+                BTreeMap::new();
+            ctx.objects
+                .values()
+                .filter(|p| {
+                    p.zone == ObjectZone::Battlefield
+                        && p.controller == Some(ctx.controller)
+                        && matches_world_object_filter(ctx, **filter, p)
+                })
+                .any(|p| {
+                    ctx.name_rules
+                        .comparison_forms(&p.current_names)
+                        .into_iter()
+                        .any(|name| {
+                            let entry = counts.entry(name.clone()).or_insert(0usize);
+                            *entry += 1;
+                            *entry >= needed
+                        })
+                })
+        }
+        ConditionExpr::AnyOpponentLostLifeAtLeast(min) => {
+            let target = RulesInteger::from(i64::from(*min));
+            ctx.state
+                .life_lost_this_turn
+                .iter()
+                .any(|(&seat, amount)| seat != ctx.controller && amount >= &target)
+        }
+        ConditionExpr::BoundBool(_)
+        | ConditionExpr::NonEmpty(_)
+        | ConditionExpr::AllMatch { .. }
+        | ConditionExpr::AnyMatch { .. }
+        | ConditionExpr::HasTag { .. } => false,
+    }
+}
+
 fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option<SeatId> {
     match role {
         ResolvingPlayer::Controller => Some(ctx.controller),
@@ -129,7 +274,7 @@ fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option
     }
 }
 
-fn source_zone_matches(
+pub(crate) fn source_zone_matches(
     recorded: crate::program::SourceZoneFilter,
     required: crate::program::SourceZoneFilter,
 ) -> bool {
@@ -162,7 +307,7 @@ fn source_zone_matches(
     }
 }
 
-fn supertypes_from_mask(
+pub(crate) fn supertypes_from_mask(
     mask: crate::program::SupertypeMask,
 ) -> BTreeSet<crate::program::Supertype> {
     use crate::program::Supertype;
@@ -184,7 +329,7 @@ fn supertypes_from_mask(
     out
 }
 
-fn colors_from_mask(mask: crate::program::ColorMask) -> BTreeSet<Color> {
+pub(crate) fn colors_from_mask(mask: crate::program::ColorMask) -> BTreeSet<Color> {
     let mut out = BTreeSet::new();
     if !mask.is_empty() {
         for color in [
@@ -202,7 +347,7 @@ fn colors_from_mask(mask: crate::program::ColorMask) -> BTreeSet<Color> {
     out
 }
 
-fn matches_compact_clause(
+pub(crate) fn matches_compact_clause(
     clause: ObjectClause,
     types: crate::program::CardTypeMask,
     colors: crate::program::ColorMask,
@@ -274,7 +419,7 @@ fn matches_compact_clause(
     true
 }
 
-fn matches_cast_spell_record(
+pub(crate) fn matches_cast_spell_record(
     filter: ObjectFilter,
     rec: &super::CastSpellTurnRecord,
     from_zone: Option<crate::program::SourceZoneFilter>,
@@ -312,7 +457,7 @@ fn matches_cast_spell_record(
     filter.any_clause(|&c| check(c))
 }
 
-fn matches_zone_move_record(
+pub(crate) fn matches_zone_move_record(
     filter: ObjectFilter,
     rec: &super::ZoneMoveTurnRecord,
     controller: SeatId,

@@ -17,9 +17,10 @@ pub(crate) mod private_qualification;
 mod static_rules;
 mod text;
 pub(crate) use text::rewrite_program as rewrite_program_creature_types;
+pub(crate) use text::rewrite_selector_creature_type;
 mod types;
 mod world;
-mod world_eval;
+pub(crate) mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
 pub(crate) use evaluation::{
@@ -28,8 +29,8 @@ pub(crate) use evaluation::{
 pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
-    WorldEvalCtx, compute_party_size, eval_world_condition, eval_world_value_expr,
-    matches_world_object_filter,
+    TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
+    eval_world_condition_expr_with_overlay, eval_world_value_expr, matches_world_object_filter,
 };
 
 use crate::priority::SeatId;

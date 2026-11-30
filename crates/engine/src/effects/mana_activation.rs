@@ -189,11 +189,7 @@ impl EffectWindow {
             crate::characteristics::ActivationOriginPath::direct(mana_synth_id, mana_origin),
         );
         for cond in &activation_conditions {
-            if matches!(
-                cond,
-                crate::activated::ActivationRestriction::Sorcery
-                    | crate::activated::ActivationRestriction::SorceryOnceEachTurn
-            ) {
+            if matches!(cond, crate::activated::ActivationRestriction::Sorcery) {
                 if self.window.active_player() != actor
                     || !self.window.entries().is_empty()
                     || !matches!(

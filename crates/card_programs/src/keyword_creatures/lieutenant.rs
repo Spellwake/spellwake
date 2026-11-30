@@ -149,7 +149,7 @@ pub(super) fn compile(
                 spellwake_engine::turn::Step::BeginningCombat,
                 spellwake_engine::program::PlayerRelation::Controller,
             )
-            .only_if(spellwake_engine::program::TriggerCondition::ControlsOwnCommander),
+            .only_if(spellwake_engine::toolbox::ConditionExpr::controls_own_commander()),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(BodyTarget::None, body),
         });

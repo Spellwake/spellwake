@@ -51,30 +51,40 @@ impl Vocabulary {
     #[must_use]
     pub fn from_creature_members(members: &[String]) -> Self {
         let mut subtypes = HashMap::with_capacity(members.len() * 2 + 128);
+        let insert_with_plural =
+            |map: &mut HashMap<String, String>, low: String, canonical: &str| {
+                let plural = if low.ends_with('y')
+                    && !low.ends_with("ay")
+                    && !low.ends_with("ey")
+                    && !low.ends_with("oy")
+                    && !low.ends_with("uy")
+                {
+                    format!("{}ies", &low[..low.len() - 1])
+                } else if low.ends_with('s')
+                    || low.ends_with('x')
+                    || low.ends_with('z')
+                    || low.ends_with("ch")
+                    || low.ends_with("sh")
+                {
+                    format!("{low}es")
+                } else if low.ends_with('f') {
+                    format!("{}ves", &low[..low.len() - 1])
+                } else if low.ends_with("fe") {
+                    format!("{}ves", &low[..low.len() - 2])
+                } else {
+                    format!("{low}s")
+                };
+                map.insert(low, canonical.to_string());
+                map.insert(plural, canonical.to_string());
+            };
         for name in members {
             let low = name.to_ascii_lowercase();
-            subtypes.insert(low.clone(), name.clone());
-            if low.ends_with('y')
-                && !low.ends_with("ay")
-                && !low.ends_with("ey")
-                && !low.ends_with("oy")
-                && !low.ends_with("uy")
-            {
-                subtypes.insert(format!("{}ies", &low[..low.len() - 1]), name.clone());
-            } else if low.ends_with('s')
-                || low.ends_with('x')
-                || low.ends_with('z')
-                || low.ends_with("ch")
-                || low.ends_with("sh")
-            {
-                subtypes.insert(format!("{low}es"), name.clone());
-            } else if low.ends_with('f') {
-                subtypes.insert(format!("{}ves", &low[..low.len() - 1]), name.clone());
-            } else if low.ends_with("fe") {
-                subtypes.insert(format!("{}ves", &low[..low.len() - 2]), name.clone());
-            } else {
-                subtypes.insert(format!("{low}s"), name.clone());
+            if low.contains('\u{2019}') {
+                insert_with_plural(&mut subtypes, low.replace('\u{2019}', "'"), name);
+            } else if low.contains('\'') {
+                insert_with_plural(&mut subtypes, low.replace('\'', "\u{2019}"), name);
             }
+            insert_with_plural(&mut subtypes, low, name);
         }
 
         // Irregular creature plurals and non-creature subtypes (land, artifact, enchantment, spell)
@@ -94,7 +104,18 @@ impl Vocabulary {
     /// Look up a canonical creature or noncreature subtype from a lowercase token.
     #[must_use]
     pub fn lookup_subtype(&self, lower_tok: &str) -> Option<&str> {
-        self.subtypes.get(lower_tok).map(String::as_str)
+        if let Some(found) = self.subtypes.get(lower_tok) {
+            return Some(found.as_str());
+        }
+        if lower_tok.contains('\'') {
+            let alt = lower_tok.replace('\'', "\u{2019}");
+            return self.subtypes.get(&alt).map(String::as_str);
+        }
+        if lower_tok.contains('\u{2019}') {
+            let alt = lower_tok.replace('\u{2019}', "'");
+            return self.subtypes.get(&alt).map(String::as_str);
+        }
+        None
     }
 
     /// True if `lower_tok` is a known standalone CR 702 keyword.
@@ -552,3 +573,22 @@ const EVERGREEN_KEYWORDS: &[&str] = &[
     "unearth",
     "paradigm",
 ];
+
+#[cfg(test)]
+mod apostrophe_tests {
+    use super::Vocabulary;
+
+    #[test]
+    fn lookup_subtype_normalizes_ascii_and_curly_apostrophes() {
+        let vocab = Vocabulary::from_creature_members(&[
+            "C\u{2019}tan".to_string(),
+            "Shi\u{2019}ar".to_string(),
+        ]);
+        assert_eq!(vocab.lookup_subtype("c'tan"), Some("C\u{2019}tan"));
+        assert_eq!(vocab.lookup_subtype("c'tans"), Some("C\u{2019}tan"));
+        assert_eq!(vocab.lookup_subtype("c\u{2019}tan"), Some("C\u{2019}tan"));
+        assert_eq!(vocab.lookup_subtype("shi'ar"), Some("Shi\u{2019}ar"));
+        assert_eq!(vocab.lookup_subtype("shi'ars"), Some("Shi\u{2019}ar"));
+        assert_eq!(vocab.lookup_subtype("shi\u{2019}ar"), Some("Shi\u{2019}ar"));
+    }
+}

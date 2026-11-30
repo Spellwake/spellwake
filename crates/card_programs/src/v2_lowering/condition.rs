@@ -5,7 +5,6 @@ use std::{collections::BTreeMap, num::NonZeroU16};
 
 use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
-    characteristics::StaticSourceCondition,
     mana::ManaType,
     program::{
         AffectedPlayers, AttachedCountKind, BodyTarget, CombatFilter, Comparison, ControllerFilter,
@@ -5387,7 +5386,7 @@ fn lower_event_check_condition(
 pub(crate) fn lower_static_source_condition(
     cond: &v2::ConditionExpr,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<StaticSourceCondition> {
+) -> LowerResult<EngineConditionExpr> {
     let prev_has_target = ctx.has_object_target;
     let prev_in_trigger = ctx.in_trigger;
     ctx.has_object_target = false;
@@ -5401,55 +5400,55 @@ pub(crate) fn lower_static_source_condition(
 fn lower_static_source_condition_inner(
     cond: &v2::ConditionExpr,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<StaticSourceCondition> {
+) -> LowerResult<EngineConditionExpr> {
     match cond {
-        v2::ConditionExpr::Not(inner) => Ok(StaticSourceCondition::Not(Box::new(
-            lower_static_source_condition_inner(inner, ctx)?,
-        ))),
-        v2::ConditionExpr::And(a, b) => Ok(StaticSourceCondition::And(
-            Box::new(lower_static_source_condition_inner(a, ctx)?),
-            Box::new(lower_static_source_condition_inner(b, ctx)?),
+        v2::ConditionExpr::Not(inner) => {
+            Ok(lower_static_source_condition_inner(inner, ctx)?.negated())
+        }
+        v2::ConditionExpr::And(a, b) => Ok(EngineConditionExpr::and(
+            lower_static_source_condition_inner(a, ctx)?,
+            lower_static_source_condition_inner(b, ctx)?,
         )),
-        v2::ConditionExpr::Or(a, b) => Ok(StaticSourceCondition::Or(
-            Box::new(lower_static_source_condition_inner(a, ctx)?),
-            Box::new(lower_static_source_condition_inner(b, ctx)?),
+        v2::ConditionExpr::Or(a, b) => Ok(EngineConditionExpr::or(
+            lower_static_source_condition_inner(a, ctx)?,
+            lower_static_source_condition_inner(b, ctx)?,
         )),
         v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
-            Ok(StaticSourceCondition::ControllersTurn)
+            Ok(EngineConditionExpr::controllers_turn())
         }
         v2::ConditionExpr::Flag(v2::ConditionFlag::HasCitysBlessing) => {
-            Ok(StaticSourceCondition::ControllerHasCityBlessing)
+            Ok(EngineConditionExpr::has_city_blessing())
         }
         v2::ConditionExpr::SubjectState { subject, state } if is_static_self_subject(subject) => {
             match state {
-                v2::ObjectStateKind::Tapped => Ok(StaticSourceCondition::SourceIsTapped),
-                v2::ObjectStateKind::Untapped => Ok(StaticSourceCondition::SourceIsUntapped),
-                v2::ObjectStateKind::Equipped => Ok(StaticSourceCondition::SourceIsEquipped),
-                v2::ObjectStateKind::Enchanted => Ok(StaticSourceCondition::SourceIsEnchanted),
-                v2::ObjectStateKind::Paired => Ok(StaticSourceCondition::SourcePaired),
-                v2::ObjectStateKind::Prepared => Ok(StaticSourceCondition::SourceIsPrepared),
+                v2::ObjectStateKind::Tapped => Ok(EngineConditionExpr::source_is_tapped()),
+                v2::ObjectStateKind::Untapped => Ok(EngineConditionExpr::source_is_untapped()),
+                v2::ObjectStateKind::Equipped => Ok(EngineConditionExpr::source_is_equipped()),
+                v2::ObjectStateKind::Enchanted => Ok(EngineConditionExpr::source_is_enchanted()),
+                v2::ObjectStateKind::Paired => Ok(EngineConditionExpr::source_paired()),
+                v2::ObjectStateKind::Prepared => Ok(EngineConditionExpr::source_is_prepared()),
                 _ => lower_static_via_world_eval(cond, ctx),
             }
         }
         v2::ConditionExpr::SubjectCheck {
             subject,
             kind: v2::SubjectConditionKind::EnteredThisTurn,
-        } if is_static_self_subject(subject) => Ok(StaticSourceCondition::SourceEnteredThisTurn),
+        } if is_static_self_subject(subject) => Ok(EngineConditionExpr::source_entered_this_turn()),
         v2::ConditionExpr::SubjectCheck {
             subject,
             kind: v2::SubjectConditionKind::HasCounters(opt_ck),
         } if is_static_self_subject(subject) => match opt_ck {
             None | Some(v2::CounterKind::Any) => {
-                Ok(StaticSourceCondition::SourceAnyCounterAtLeast(1))
+                Ok(EngineConditionExpr::source_any_counter_at_least(1))
             }
-            Some(other) => Ok(StaticSourceCondition::SourceCounterAtLeast {
-                kind: lower_counter_kind(other)?,
-                minimum: 1,
-            }),
+            Some(other) => Ok(EngineConditionExpr::source_counter_at_least(
+                lower_counter_kind(other)?,
+                1,
+            )),
         },
         v2::ConditionExpr::HasKeyword { subject, keyword } if is_static_self_subject(subject) => {
             if let Ok(ab) = lower_keyword_kind_plain(*keyword) {
-                Ok(StaticSourceCondition::HasKeyword(ab))
+                Ok(EngineConditionExpr::source_has_keyword(ab))
             } else {
                 lower_static_via_world_eval(cond, ctx)
             }
@@ -5459,7 +5458,7 @@ fn lower_static_source_condition_inner(
         {
             let subj = v2::SubjectRef::All(target.clone());
             if let Ok(sel) = lower_permanent_selector(&subj, ctx) {
-                return Ok(StaticSourceCondition::AttachedHostMatches(Box::new(sel)));
+                return Ok(EngineConditionExpr::AttachedHostMatches(Box::new(sel)));
             }
             lower_static_via_world_eval(cond, ctx)
         }
@@ -5470,10 +5469,9 @@ fn lower_static_source_condition_inner(
         } if *min_count >= 1 => {
             let subj = v2::SubjectRef::All(filter.clone());
             if let Ok(sel) = lower_permanent_selector(&subj, ctx) {
-                return Ok(StaticSourceCondition::ControlsMatching {
-                    selector: Box::new(sel),
-                    minimum: *min_count,
-                });
+                return Ok(EngineConditionExpr::controls_selector_at_least(
+                    sel, *min_count,
+                ));
             }
             lower_static_via_world_eval(cond, ctx)
         }
@@ -5484,10 +5482,9 @@ fn lower_static_source_condition_inner(
         } if *min_count >= 1 => {
             let subj = v2::SubjectRef::All(filter.clone());
             if let Ok(sel) = lower_permanent_selector(&subj, ctx) {
-                return Ok(StaticSourceCondition::OpponentControlsMatching {
-                    selector: Box::new(sel),
-                    minimum: *min_count,
-                });
+                return Ok(EngineConditionExpr::opponent_controls_selector_at_least(
+                    sel, *min_count,
+                ));
             }
             lower_static_via_world_eval(cond, ctx)
         }
@@ -5499,16 +5496,15 @@ fn lower_static_source_condition_inner(
                 },
             kind: v2::ZoneMetricKind::DistinctCardTypes,
             min_count: 4,
-        } => Ok(StaticSourceCondition::Delirium),
+        } => Ok(EngineConditionExpr::delirium()),
         v2::ConditionExpr::EventCheck(v2::EventCheckKind::MostCommonColor(mask)) => {
             let set = lower_color_set(*mask);
             if set.len() == 1
                 && let Some(color) = set.into_iter().next()
             {
-                return Ok(StaticSourceCondition::MostCommonPermanentColor {
-                    color,
-                    or_tied: true,
-                });
+                return Ok(EngineConditionExpr::most_common_permanent_color(
+                    color, true,
+                ));
             }
             Err(LoweringError::Unsupported(
                 "v2:static-cond:most-common-color",
@@ -5521,12 +5517,12 @@ fn lower_static_source_condition_inner(
 fn lower_static_via_world_eval(
     cond: &v2::ConditionExpr,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<StaticSourceCondition> {
+) -> LowerResult<EngineConditionExpr> {
     let rc = lower_resolution_condition(cond, ctx)?;
     if !rc.is_world_evaluable() {
         return Err(LoweringError::Unsupported(
             "v2:static-cond:not-world-evaluable",
         ));
     }
-    Ok(StaticSourceCondition::Eval(Box::new(rc)))
+    Ok(EngineConditionExpr::from_resolution(rc))
 }

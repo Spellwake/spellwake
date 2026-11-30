@@ -50,27 +50,14 @@ fn static_subtype(change: CreatureTypeTextChange, value: &mut StaticSubtypeOpera
 }
 pub(crate) fn static_source_condition(
     change: CreatureTypeTextChange,
-    cond: &mut StaticSourceCondition,
+    cond: &mut crate::toolbox::ConditionExpr,
 ) {
-    match cond {
-        StaticSourceCondition::ControllerControlsSubtype(kind)
-        | StaticSourceCondition::OpponentControlsSubtype(kind) => word(change, kind),
-        StaticSourceCondition::ControlsMatching { selector: sel, .. }
-        | StaticSourceCondition::OpponentControlsMatching { selector: sel, .. }
-        | StaticSourceCondition::AttachedHostMatches(sel)
-        | StaticSourceCondition::ControlsExactCount { selector: sel, .. } => {
-            selector(change, sel);
-        }
-        StaticSourceCondition::Eval(rc) => rc.rewrite_creature_type(change.from, change.to),
-        StaticSourceCondition::Not(inner) => static_source_condition(change, inner),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            static_source_condition(change, a);
-            static_source_condition(change, b);
-        }
-        _ => {}
-    }
+    cond.rewrite_creature_type(change.from, change.to);
 }
-fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
+pub(crate) fn rewrite_selector_creature_type(
+    change: CreatureTypeTextChange,
+    value: &mut PermanentSelector,
+) {
     if let Some(kind) = &mut value.controlled_creatures_and_typed_tokens {
         word(change, kind);
     }
@@ -97,7 +84,7 @@ fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
         static_source_condition(change, cond);
     }
     for branch in &mut value.any_of {
-        selector(change, branch);
+        rewrite_selector_creature_type(change, branch);
     }
 }
 fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
@@ -111,7 +98,7 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         | NumericExpression::ConditionalBonus { .. } => {}
         NumericExpression::Count {
             selector: value, ..
-        } => selector(change, value),
+        } => rewrite_selector_creature_type(change, value),
         NumericExpression::Eval(expr) => expr.rewrite_creature_type(change.from, change.to),
         NumericExpression::Add(lhs, rhs) => {
             numeric(change, lhs);
@@ -145,7 +132,7 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
         | StaticRestriction::PreventCounters {
             selector: Some(sel),
             ..
-        } => selector(change, sel),
+        } => rewrite_selector_creature_type(change, sel),
         _ => {}
     }
 }
@@ -223,7 +210,7 @@ fn rewrite_static_ability(change: CreatureTypeTextChange, ability: &mut StaticCo
         ..
     } = ability
     {
-        selector(change, target);
+        rewrite_selector_creature_type(change, target);
         rewrite_battlefield_static_parts(change, parts);
     }
 }
@@ -348,7 +335,21 @@ fn rewrite_condition_expr(
     cond: &mut crate::toolbox::ConditionExpr,
 ) {
     match cond {
-        crate::toolbox::ConditionExpr::Always(_) | crate::toolbox::ConditionExpr::BoundBool(_) => {}
+        crate::toolbox::ConditionExpr::Always(_)
+        | crate::toolbox::ConditionExpr::BoundBool(_)
+        | crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
+        | crate::toolbox::ConditionExpr::ClassLevel { .. }
+        | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
+        | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
+        | crate::toolbox::ConditionExpr::ControlsMeldPair
+        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {}
+        crate::toolbox::ConditionExpr::SelectorCount { selector, .. }
+        | crate::toolbox::ConditionExpr::AttachedHostMatches(selector) => {
+            rewrite_selector_creature_type(change, selector);
+        }
+        crate::toolbox::ConditionExpr::ControlsSameNameCount { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
         crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
             left.rewrite_creature_type(change.from, change.to);
             right.rewrite_creature_type(change.from, change.to);
@@ -841,7 +842,9 @@ fn trigger(change: CreatureTypeTextChange, ability: &mut crate::program::Trigger
 }
 fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) {
     match output {
-        ManaOutput::Counted { permanents, .. } => selector(change, permanents),
+        ManaOutput::Counted { permanents, .. } => {
+            rewrite_selector_creature_type(change, permanents)
+        }
         ManaOutput::Modified { modifier, output } => {
             match modifier {
                 crate::mana::ManaOutputModifier::Sacrifice(
@@ -850,14 +853,14 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
                 crate::mana::ManaOutputModifier::RequirePermanents {
                     selector: quality, ..
                 } => {
-                    selector(change, quality);
+                    rewrite_selector_creature_type(change, quality);
                 }
                 _ => {}
             }
             rewrite_mana_output(change, output);
         }
         ManaOutput::SpecialColor(crate::mana::SpecialColorYield::ColorsAmong(quality)) => {
-            selector(change, quality);
+            rewrite_selector_creature_type(change, quality);
         }
         ManaOutput::Fixed(_)
         | ManaOutput::ChooseColor { .. }
@@ -935,7 +938,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
     for reduction in &mut text.cast_reductions {
         match reduction {
             crate::program::CastReduction::Affinity(quality) => {
-                selector(change, quality);
+                rewrite_selector_creature_type(change, quality);
             }
             crate::program::CastReduction::CountZone { filter, .. }
             | crate::program::CastReduction::IfTargets { filter, .. } => {
@@ -1054,7 +1057,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         else {
             continue;
         };
-        selector(change, target);
+        rewrite_selector_creature_type(change, target);
         rewrite_battlefield_static_parts(change, parts);
     }
     for cond in text.static_conditions.values_mut() {

@@ -55,7 +55,7 @@ use spellwake_engine::{
         KeywordAbility, PermanentSelector, PowerToughness, ProtectionFromQuality, ResolvedDuration,
         ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier, StaticAbilityId,
         StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
-        StaticDamageRule, StaticModifierRule, StaticRestriction, StaticSourceCondition,
+        StaticDamageRule, StaticModifierRule, StaticRestriction,
     },
     checks::CheckDecision,
     combat::{AttackDeclaration, BlockDeclaration, CombatDecision},

@@ -1026,7 +1026,7 @@ pub(super) fn loyalty_support(
                 spellwake_engine::turn::Step::End,
                 spellwake_engine::program::PlayerRelation::Controller,
             )
-            .only_if(spellwake_engine::program::TriggerCondition::NoLoyaltyActivationThisTurn),
+            .only_if(spellwake_engine::toolbox::ConditionExpr::no_loyalty_activation_this_turn()),
             ExecutableBody::new(
                 BodyTarget::None,
                 vec![

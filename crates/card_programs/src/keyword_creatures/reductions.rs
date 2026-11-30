@@ -51,7 +51,7 @@ pub(super) fn padeem(
             spellwake_engine::turn::Step::Upkeep,
             spellwake_engine::program::PlayerRelation::Controller,
         )
-        .only_if(spellwake_engine::program::TriggerCondition::ControlsGreatestArtifact),
+        .only_if(spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact()),
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,

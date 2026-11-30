@@ -516,35 +516,49 @@ pub(super) fn parse(
         return None;
     }
     let mana_cost = price;
-    let (rest, restriction) = [
-        (
-            " Activate only if you created a token this turn.",
-            ActivationRestriction::CreatedTokenThisTurn,
-        ),
-        (
-            " Activate only as a sorcery.",
-            ActivationRestriction::Sorcery,
-        ),
-        (
-            " Activate only during your turn, before attackers are declared.",
-            ActivationRestriction::OwnTurnBeforeAttackers,
-        ),
-        (
-            " Activate only if you have no cards in hand.",
-            ActivationRestriction::EmptyHand,
-        ),
-        (
-            " Activate only if you control a creature with power 4 or greater.",
-            ActivationRestriction::ControlsCreaturePowerFourOrGreater,
-        ),
-        (
-            " Activate only if you control three or more lands with the same name.",
-            ActivationRestriction::ControlsThreeLandsWithSameName,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(suffix, rule)| rest.strip_suffix(suffix).map(|effect| (effect, Some(rule))))
-    .unwrap_or((rest, None));
+    let (rest, restriction) =
+        [
+            (
+                " Activate only if you created a token this turn.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::created_token_this_turn(),
+                ),
+            ),
+            (
+                " Activate only as a sorcery.",
+                ActivationRestriction::Sorcery,
+            ),
+            (
+                " Activate only during your turn, before attackers are declared.",
+                ActivationRestriction::OwnTurnBeforeAttackers,
+            ),
+            (
+                " Activate only if you have no cards in hand.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::empty_hand(),
+                ),
+            ),
+            (
+                " Activate only if you control a creature with power 4 or greater.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(4),
+                ),
+            ),
+            (
+                " Activate only if you control three or more lands with the same name.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::ControlsSameNameCount {
+                        filter: Box::new(
+                            spellwake_engine::program::ObjectFilter::land().controlled(),
+                        ),
+                        minimum: 3,
+                    },
+                ),
+            ),
+        ]
+        .into_iter()
+        .find_map(|(suffix, rule)| rest.strip_suffix(suffix).map(|effect| (effect, Some(rule))))
+        .unwrap_or((rest, None));
     if let Some(limit) = rest
         .strip_prefix("Another target creature with power ")
         .and_then(|s| s.strip_suffix(" or less can't be blocked this turn."))
