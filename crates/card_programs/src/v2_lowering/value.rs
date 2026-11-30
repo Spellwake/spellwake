@@ -1110,9 +1110,7 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
-        | v2::ValueExpr::ChromaInManaCost { .. }
         | v2::ValueExpr::ChromaInActivationCosts { .. }
-        | v2::ValueExpr::ChromaInZone { .. }
         | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
         | v2::ValueExpr::EnergyTurnCount { .. }
         | v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
@@ -1120,21 +1118,11 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::PriorDifference
         | v2::ValueExpr::HighBid
-        | v2::ValueExpr::TargetCount
-        | v2::ValueExpr::TargetsMatchingCount { .. }
-        | v2::ValueExpr::MaxSharedCreatureTypeCount(_)
         | v2::ValueExpr::PlayersAttackedThisTurn { .. }
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
         | v2::ValueExpr::TimesDescendedThisTurn(_)
-        | v2::ValueExpr::DistinctColorPairsAmong(_)
-        | v2::ValueExpr::DistinctSubtypesAmong { .. }
-        | v2::ValueExpr::DistinctSubtypesOfSubject(_)
-        | v2::ValueExpr::DistinctCounterKindsOfSubject(_)
-        | v2::ValueExpr::TotalTypesAndSubtypes(_)
-        | v2::ValueExpr::GenericManaInCost(_)
         | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
-        | v2::ValueExpr::DistinctManaCostsAmong(_)
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::ExtremeChosenNumber(_)
         | v2::ValueExpr::ManaGroupSpentToCast(_)
@@ -1151,6 +1139,107 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::MinimumDeckSize
         | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::TargetCount => {
+            Ok(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Targets)))
+        }
+        v2::ValueExpr::TargetsMatchingCount { spell, filter } => {
+            let is_self_spell = matches!(
+                spell.as_ref(),
+                v2::SubjectRef::SelfObject
+                    | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell)
+            );
+            if !is_self_spell || !filter.zones.is_empty() {
+                return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"));
+            }
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::QueryCount(Box::new(
+                ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::Targets),
+                    filter: Box::new(ef),
+                },
+            )))
+        }
+        v2::ValueExpr::ChromaInManaCost { color, subject } => {
+            let q = lower_subject_to_value_object_query(subject, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(*color)),
+            })
+        }
+        v2::ValueExpr::ChromaInZone { color, filter } => {
+            let q = lower_filter_to_value_object_query(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(*color)),
+            })
+        }
+        v2::ValueExpr::MaxSharedCreatureTypeCount(filter) => {
+            let q = lower_filter_to_value_object_query(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::MaxSharedCreatureType,
+            })
+        }
+        v2::ValueExpr::DistinctColorPairsAmong(filter) => {
+            let q = lower_filter_to_value_object_query(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctColorPairs,
+            })
+        }
+        v2::ValueExpr::DistinctSubtypesAmong { filter, category } => {
+            let q = lower_filter_to_value_object_query(filter, ctx)?;
+            let ct = match category {
+                None => None,
+                Some(mask) => {
+                    let cts = super::atoms::lower_card_type_set(*mask);
+                    if cts.len() == 1 {
+                        cts.into_iter().next()
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"));
+                    }
+                }
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctSubtypes(ct),
+            })
+        }
+        v2::ValueExpr::DistinctSubtypesOfSubject(subject) => {
+            let q = lower_subject_to_value_object_query(subject, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctSubtypes(None),
+            })
+        }
+        v2::ValueExpr::DistinctCounterKindsOfSubject(subject) => {
+            let q = lower_subject_to_value_object_query(subject, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctCounterKinds,
+            })
+        }
+        v2::ValueExpr::TotalTypesAndSubtypes(subject) => {
+            let q = lower_subject_to_value_object_query(subject, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::TotalTypesAndSubtypes,
+            })
+        }
+        v2::ValueExpr::GenericManaInCost(subject) => {
+            let q = lower_subject_to_value_object_query(subject, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::GenericManaInCost,
+            })
+        }
+        v2::ValueExpr::DistinctManaCostsAmong(filter) => {
+            let q = lower_filter_to_value_object_query(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(q),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctManaCosts,
+            })
         }
         v2::ValueExpr::CountersChangedThisWay {
             kind: _,
@@ -2887,8 +2976,10 @@ fn try_lower_prior_set_aggregate(
         };
         return Ok(Some(EngineValueExpr::QueryAggregate {
             query: Box::new(query),
-            stat: stat_kind,
-            op: agg_op,
+            op: spellwake_engine::program::QueryAggregateOp::Stat {
+                stat: stat_kind,
+                op: agg_op,
+            },
         }));
     }
     if prior.had_among && ctx.in_trigger {
@@ -2953,8 +3044,10 @@ fn lower_aggregate_stat_expr(
         let qz = lower_world_query_zone(filter.zones[0], ctx)?;
         return Ok(EngineValueExpr::QueryAggregate {
             query: Box::new(ObjectQuery::zone(qz, obj_filter)),
-            stat: stat_kind,
-            op: agg_op,
+            op: spellwake_engine::program::QueryAggregateOp::Stat {
+                stat: stat_kind,
+                op: agg_op,
+            },
         });
     }
 
@@ -2965,8 +3058,10 @@ fn lower_aggregate_stat_expr(
     }
     Ok(EngineValueExpr::QueryAggregate {
         query: Box::new(ObjectQuery::Union(parts)),
-        stat: stat_kind,
-        op: agg_op,
+        op: spellwake_engine::program::QueryAggregateOp::Stat {
+            stat: stat_kind,
+            op: agg_op,
+        },
     })
 }
 
@@ -3614,5 +3709,95 @@ pub(crate) fn lower_pt_delta(
         v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
             Err(LoweringError::Unsupported("v2:stage4c:pt-delta"))
         }
+    }
+}
+
+fn lower_filter_to_value_object_query(
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ObjectQuery> {
+    use spellwake_engine::toolbox::{PlayerSelector, QuerySlice, QueryZone};
+    let mut cleaned = filter.clone();
+    let zone = if cleaned.zones.is_empty() {
+        QueryZone::Battlefield
+    } else if cleaned.zones.len() == 1 {
+        let z = cleaned.zones.remove(0);
+        match (z.zone, z.owner) {
+            (v2::ZoneKind::Battlefield, _) => QueryZone::Battlefield,
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                QueryZone::Graveyard(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )))
+            }
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::EachPlayer) => {
+                QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachPlayer,
+                )))
+            }
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachOpponent,
+                )))
+            }
+            (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => QueryZone::Hand(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+            ),
+            (v2::ZoneKind::Hand, v2::ZoneOwner::Any | v2::ZoneOwner::EachPlayer) => {
+                QueryZone::Hand(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachPlayer,
+                )))
+            }
+            (v2::ZoneKind::Exile, v2::ZoneOwner::Any | v2::ZoneOwner::Default) => QueryZone::Exile,
+            (v2::ZoneKind::Exile, v2::ZoneOwner::You) => QueryZone::ExileOwnedBy(Box::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            )),
+            (v2::ZoneKind::Stack, _) => QueryZone::Stack,
+            _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+        }
+    } else {
+        return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"));
+    };
+    let ef = lower_object_filter(&cleaned, ctx)?;
+    Ok(ObjectQuery::ZoneScan {
+        zone,
+        filter: Box::new(ef),
+        slice: QuerySlice::All,
+    })
+}
+
+fn lower_subject_to_value_object_query(
+    subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ObjectQuery> {
+    match subject {
+        v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature
+            | v2::AnaphoraRef::EnchantedPermanent,
+        ) => Ok(ObjectQuery::AttachedHost),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents,
+        ) => {
+            if let Some(b) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(b))
+            } else if ctx.has_object_target {
+                Ok(ObjectQuery::Targets)
+            } else {
+                Ok(ObjectQuery::Source)
+            }
+        }
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            lower_filter_to_value_object_query(f, ctx)
+        }
+        _ => Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
     }
 }

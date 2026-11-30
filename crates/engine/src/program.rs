@@ -382,8 +382,8 @@ pub use trigger_spec::{
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
-    OpponentTurnStat, PhaseCheck, PlayerStatExpr, SourceStateExpr, SourceZoneKind, StatAggregate,
-    ValueExpr, ValueObjectRef, ValueZone,
+    OpponentTurnStat, PhaseCheck, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
+    SourceZoneKind, StatAggregate, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -4162,6 +4162,42 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    pub fn references_target(&self) -> bool {
+        if self.target != BodyTarget::None {
+            return true;
+        }
+        self.instructions.iter().any(|inst| match inst {
+            Instruction::ApplyContinuous(spec) => spec.uses_target(),
+            Instruction::DealDamage(spec) => {
+                matches!(
+                    spec.recipients,
+                    crate::toolbox::DamageTargetQuery::BoundTargets(_)
+                ) || matches!(&spec.amount, DamageAmountSpec::Expr(v) if v.uses_target())
+            }
+            Instruction::DrawCards(spec) => spec.players.uses_target() || spec.amount.uses_target(),
+            Instruction::AdjustLife(spec) => spec.players.uses_target(),
+            Instruction::ZoneOp(spec) => spec.source.uses_target(),
+            Instruction::MutateObject(spec) => spec.source.uses_target(),
+            Instruction::MutatePlayer(spec) => spec.players.uses_target(),
+            Instruction::StackOp(spec) => spec.uses_target(),
+            Instruction::BranchCondition { condition, .. } => condition.uses_target(),
+            Instruction::ForEach { query, body, .. } => {
+                query.uses_target() || body.references_target()
+            }
+            Instruction::ForEachPlayerQuery { selector, body, .. } => {
+                selector.uses_target() || body.references_target()
+            }
+            Instruction::RepeatLoop(spec) => {
+                spec.count.as_ref().is_some_and(ValueExpr::uses_target)
+                    || spec.body.references_target()
+            }
+            Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body) => body.references_target(),
+            _ => false,
+        })
+    }
     pub(crate) fn dependent_targets(&self) -> Option<DependentTargets> {
         match (&self.target, self.instructions.first()) {
             (BodyTarget::AnyTarget(AnyTargetKind::OpponentOrPlaneswalkerThenCreature), _) => {
@@ -5019,6 +5055,13 @@ impl ExecutableBody {
                         ) {
                             facts.definitely_sacrificed = true;
                             facts.maybe_sacrificed = true;
+                            if matches!(
+                                spec.selection,
+                                crate::toolbox::ZoneSelection::Prompt { .. }
+                            ) {
+                                facts.defined_resolution_x = true;
+                                facts.maybe_defined_resolution_x = true;
+                            }
                         }
                         if matches!(
                             spec.destination,
@@ -5565,6 +5608,8 @@ impl ExecutableBody {
                                 )
                             ) {
                                 facts.definitely_selected_graveyard_exile = true;
+                                facts.defined_resolution_x = true;
+                                facts.maybe_defined_resolution_x = true;
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             amount.required_operand_family(&self.target)?
@@ -6948,9 +6993,11 @@ impl ExecutableBody {
                                     label,
                                     continuous,
                                     triggered,
-                                } => {
+                                                                    } => {
                                     if label.trim().is_empty()
-                                        || (continuous.is_empty() && triggered.is_empty())
+                                        || (continuous.is_empty()
+                                            && triggered.is_empty()
+                                            )
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
@@ -7316,6 +7363,8 @@ impl ExecutableBody {
                                 family =
                                     merge_family(family, inherited_target_family(&self.target))?;
                             }
+                        } else if self.target != BodyTarget::None && branch.references_target() {
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
                     }
                     family
@@ -7451,6 +7500,8 @@ impl ExecutableBody {
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(&self.target))?;
                         }
+                    } else if self.target != BodyTarget::None && inner.references_target() {
+                        family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
                 }
@@ -7493,6 +7544,13 @@ impl ExecutableBody {
                             ) {
                                 facts.definitely_sacrificed = true;
                                 facts.maybe_sacrificed = true;
+                                if matches!(
+                                    spec.selection,
+                                    crate::toolbox::ZoneSelection::Prompt { .. }
+                                ) {
+                                    facts.defined_resolution_x = true;
+                                    facts.maybe_defined_resolution_x = true;
+                                }
                             }
                             if matches!(
                                 spec.destination,
@@ -7529,6 +7587,8 @@ impl ExecutableBody {
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(&self.target))?;
                         }
+                    } else if self.target != BodyTarget::None && inner.references_target() {
+                        family = merge_family(family, inherited_target_family(&self.target))?;
                     }
                     family
                 }
@@ -8298,15 +8358,34 @@ impl ExecutableBody {
                     ) {
                         delayed_spec.zone = TriggerZone::Graveyard;
                     }
-                    body.validate_in_with_x(
-                        vocabulary,
-                        BodyContext::TriggerBound {
-                            condition: &delayed_spec,
-                            grouping: TriggerGrouping::EachOccurrence,
-                        },
-                        facts.defined_resolution_x || facts.maybe_defined_resolution_x,
-                    )?;
-                    owner_family
+                    let allow_x = facts.defined_resolution_x
+                        || facts.maybe_defined_resolution_x
+                        || !matches!(context, BodyContext::TriggerBound { .. });
+                    let delayed_ctx = BodyContext::TriggerBound {
+                        condition: &delayed_spec,
+                        grouping: TriggerGrouping::EachOccurrence,
+                    };
+                    let mut delayed_family = owner_family;
+                    if body
+                        .validate_in_with_x(vocabulary, delayed_ctx, allow_x)
+                        .is_err()
+                    {
+                        if self.target == BodyTarget::None || body.target != BodyTarget::None {
+                            body.validate_in_with_x(vocabulary, delayed_ctx, allow_x)?;
+                        } else {
+                            let mut inherited = body.as_ref().clone();
+                            inherited.target = self.target.clone();
+                            inherited.validate_in_with_x(vocabulary, delayed_ctx, allow_x)?;
+                            delayed_family = merge_family(
+                                delayed_family,
+                                inherited_target_family(&self.target),
+                            )?;
+                        }
+                    } else if self.target != BodyTarget::None && body.references_target() {
+                        delayed_family =
+                            merge_family(delayed_family, inherited_target_family(&self.target))?;
+                    }
+                    delayed_family
                 }
                 Instruction::EmitReflexiveTrigger { body } => {
                     let inherited_facts = FlowFacts {
@@ -8372,7 +8451,9 @@ impl ExecutableBody {
                     };
                     temp.validate_body_with_x(
                         vocabulary,
-                        facts.defined_resolution_x || facts.maybe_defined_resolution_x,
+                        facts.defined_resolution_x
+                            || facts.maybe_defined_resolution_x
+                            || !matches!(context, BodyContext::TriggerBound { .. }),
                     )?;
                     if *bind_target {
                         Some(toolbox_object_target_family(&self.target)?)
@@ -8900,6 +8981,7 @@ impl ExecutableBody {
                     && !matches!(
                         ability.as_ref(),
                         crate::characteristics::StaticContinuousAbility::EventReplacement { .. }
+                            | crate::characteristics::StaticContinuousAbility::DrawRule { .. }
                     )
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -12485,6 +12567,17 @@ impl Program {
                     } if n.get() == 1
                 )
             });
+            let extra_sacrifice_context = extra_costs.iter().find_map(|cost| match cost {
+                crate::activated::ExtraActivationCost::SacrificePermanent {
+                    filter,
+                    count: Some(n),
+                } if n.get() == 1 => Some(if filter.guarantees_creature() {
+                    BodyContext::SacrificedCreature
+                } else {
+                    BodyContext::SacrificedPermanent
+                }),
+                _ => None,
+            });
             let context = match ability.source_cost {
                 SourceCost::Counter { kind, .. } if !kind.is_permanent() => {
                     return Err(DefinitionError::InvalidInstruction);
@@ -12539,6 +12632,9 @@ impl Program {
                     ..
                 } => BodyContext::SacrificedCreature,
                 SourceCost::SacrificeSelected { count: 1, from_graveyard: false, .. } => BodyContext::SacrificedPermanent,
+                _ if extra_sacrifice_context.is_some() => {
+                    extra_sacrifice_context.unwrap_or(BodyContext::ACTIVATED)
+                }
                 _ if matches!(
                     ability.body.target,
                     BodyTarget::Object {

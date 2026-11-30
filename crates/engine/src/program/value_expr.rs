@@ -38,6 +38,38 @@ pub enum ValueZone {
     TriggerSubjects,
 }
 
+/// Orthogonal aggregation operator evaluated by [`ValueExpr::QueryAggregate`] over any [`crate::toolbox::ObjectQuery`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryAggregateOp {
+    /// Aggregate an [`ObjectStatKind`] via [`StatAggregate`] (`Max` / `Min` / `Sum` / `CountDistinct`).
+    Stat {
+        stat: ObjectStatKind,
+        op: StatAggregate,
+    },
+    /// Number of distinct card types among returned objects.
+    DistinctCardTypes,
+    /// Number of distinct subtypes among returned objects (optionally restricted to one `CardType`).
+    DistinctSubtypes(Option<super::CardType>),
+    /// Number of distinct counter kinds present (>0) on returned objects.
+    DistinctCounterKinds,
+    /// Number of distinct colors among returned objects (0..=5).
+    DistinctColors,
+    /// Number of distinct unordered 2-color pairs among returned objects.
+    DistinctColorPairs,
+    /// Number of distinct printed mana costs among returned objects.
+    DistinctManaCosts,
+    /// Number of distinct card names among returned objects.
+    DistinctNames,
+    /// Maximum number of returned objects sharing a single creature subtype.
+    MaxSharedCreatureType,
+    /// Sum of distinct card types and distinct subtypes across returned objects.
+    TotalTypesAndSubtypes,
+    /// Sum of generic mana amounts in printed mana costs across returned objects.
+    GenericManaInCost,
+    /// Total colored mana symbols matching `ColorMask` in printed mana costs (Chroma/Devotion).
+    Chroma(ColorMask),
+}
+
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectStatKind {
@@ -730,11 +762,10 @@ pub enum ValueExpr {
     },
     /// Count objects returned by any composable `ObjectQuery`.
     QueryCount(Box<crate::toolbox::ObjectQuery>),
-    /// Aggregate a stat across objects returned by any composable `ObjectQuery`.
+    /// Aggregate an orthogonal property across objects returned by any composable `ObjectQuery`.
     QueryAggregate {
         query: Box<crate::toolbox::ObjectQuery>,
-        stat: ObjectStatKind,
-        op: StatAggregate,
+        op: QueryAggregateOp,
     },
     /// Read a numeric generic state track from `StateTrackStore` (summed across matched keys).
     StateTrackInt(Box<crate::toolbox::StateTrackKeySpec>),
@@ -1014,10 +1045,9 @@ impl ValueExpr {
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::QueryCount(_)
-            | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
+            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1287,10 +1317,9 @@ impl ValueExpr {
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::QueryCount(_)
-            | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
+            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,

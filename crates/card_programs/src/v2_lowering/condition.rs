@@ -5679,14 +5679,79 @@ fn lower_subject_check_condition(
                     .with_flags(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN),
             )))
         }
+        v2::SubjectConditionKind::AttackedOrBlockedSinceLastUpkeep => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP,
+                        ctx,
+                    )?,
+                    min_count,
+                ));
+            }
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any()
+                    .with_flags(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP),
+            )))
+        }
+        v2::SubjectConditionKind::IsDeclaredAsAttacker => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any()
+                        .with_flags(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER),
+                ),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(0),
+            })
+        }
+        v2::SubjectConditionKind::AttackedYouOrPlaneswalker => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::ATTACKED_CONTROLLER_THIS_TURN,
+                        ctx,
+                    )?,
+                    min_count,
+                ));
+            }
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any()
+                    .with_flags(ObjectFilterFlags::ATTACKED_CONTROLLER_THIS_TURN),
+            )))
+        }
+        v2::SubjectConditionKind::FirstTimeTappedThisTurn => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any()
+                    .with_flags(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN),
+            )))
+        }
+        v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(None) => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any()
+                    .with_flags(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN),
+            )))
+        }
+        v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(Some(_)) => Err(
+            LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
+        ),
         v2::SubjectConditionKind::AttackedLastTurn
-        | v2::SubjectConditionKind::AttackedOrBlockedSinceLastUpkeep
         | v2::SubjectConditionKind::WasBlockedThisTurn
         | v2::SubjectConditionKind::WasCrewedByCount { .. }
         | v2::SubjectConditionKind::CrewedByFilter(_)
         | v2::SubjectConditionKind::EnlistedThisCombat
         | v2::SubjectConditionKind::PutCountersOnThisTurn { .. }
-        | v2::SubjectConditionKind::IsDeclaredAsAttacker
         | v2::SubjectConditionKind::WasCastSpellCountered { .. }
         | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::WasAttackedByFilterThisTurn(_)
@@ -5695,9 +5760,6 @@ fn lower_subject_check_condition(
         | v2::SubjectConditionKind::CameUnderYourControlThisTurn
         | v2::SubjectConditionKind::RegeneratesThisWay
         | v2::SubjectConditionKind::HadToAttack { .. }
-        | v2::SubjectConditionKind::AttackedYouOrPlaneswalker
-        | v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(_)
-        | v2::SubjectConditionKind::FirstTimeTappedThisTurn
         | v2::SubjectConditionKind::StatDifferentFromBase(_)
         | v2::SubjectConditionKind::HasAbilityText(_)
         | v2::SubjectConditionKind::ProtectedByOpponent

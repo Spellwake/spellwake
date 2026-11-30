@@ -9606,8 +9606,10 @@ fn lower_adjust_life(
         ) {
         EngineValueExpr::QueryAggregate {
             query: Box::new(ObjectQuery::LastMoved),
-            stat: atoms::lower_stat_kind(*stat),
-            op: StatAggregate::Sum,
+            op: spellwake_engine::program::QueryAggregateOp::Stat {
+                stat: atoms::lower_stat_kind(*stat),
+                op: StatAggregate::Sum,
+            },
         }
     } else if ctx.in_loop_player {
         let normalized = zone_op::normalize_loop_player_value_expr(amount);
@@ -21279,8 +21281,10 @@ fn try_lower_source_bound_damage_expr(
         {
             Some(EngineValueExpr::QueryAggregate {
                 query: Box::new(ObjectQuery::Bound(src_slot_id)),
-                stat: atoms::lower_stat_kind(*stat),
-                op: StatAggregate::Sum,
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat: atoms::lower_stat_kind(*stat),
+                    op: StatAggregate::Sum,
+                },
             })
         }
         v2::ValueExpr::Add(a, b) => Some(EngineValueExpr::Add(

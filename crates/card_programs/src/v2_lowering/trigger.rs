@@ -13,11 +13,11 @@ use spellwake_engine::{
         ArtifactSubtype, AttackTriggerMode, BlockTriggerKind, BodyTarget, CastEntryKind,
         Comparison, ControllerFilter, CounterSubjectRef,
         CounterTriggerKind as EngineCounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode,
-        EventValueKind, ExecutableBody, Instruction, KeywordTag, MatchObjectRef, ModalUniqueness,
-        ObjectClause, ObjectFilter, ObjectFilterFlags, PhaseCheck, PlayerRelation, PlayerStatExpr,
-        PlayerTriggerAction, ResolutionCondition, ResolvingPlayer, SpellCastZoneFilter,
-        SpellFilter, SpellSpecialFilter, SpellTargetShape, StateThresholdKind, StatusTriggerKind,
-        TriggerEvent as EngineTriggerEvent, TriggerGrouping, TriggerPlayerScope,
+        DynamicModalCount, EventValueKind, ExecutableBody, Instruction, KeywordTag, MatchObjectRef,
+        ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags, PhaseCheck, PlayerRelation,
+        PlayerStatExpr, PlayerTriggerAction, ResolutionCondition, ResolvingPlayer,
+        SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetShape, StateThresholdKind,
+        StatusTriggerKind, TriggerEvent as EngineTriggerEvent, TriggerGrouping, TriggerPlayerScope,
         TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
         ValueExpr as EngineValueExpr, ValueZone,
     },
@@ -202,6 +202,61 @@ fn lower_triggered_ability_with_engine_guards(
         };
         &merged_spec_storage
     };
+
+    // Split a top-level `BranchCondition { condition, then_body: [Modal], else_body: [Modal] }`
+    // (e.g. `Depth Defiler`: "choose one. If it was kicked, choose both instead.") into two
+    // mutually exclusive triggered abilities with world-evaluable intervening-if conditions so each
+    // branch retains native `TriggeredModes` target selection.
+    if let [
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        },
+    ] = exec_effects.as_slice()
+        && !then_body.is_empty()
+        && !else_body.is_empty()
+        && extract_modal_choice(then_body).is_some()
+        && extract_modal_choice(else_body).is_some()
+    {
+        let negated = v2::ConditionExpr::Not(Box::new(condition.clone()));
+        let merge_cond = |base: Option<v2::ConditionExpr>, extra: v2::ConditionExpr| match base {
+            Some(existing) => Some(v2::ConditionExpr::And(Box::new(existing), Box::new(extra))),
+            None => Some(extra),
+        };
+        let then_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: merge_cond(effective_spec.intervening_if.clone(), condition.clone()),
+        };
+        let else_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: merge_cond(effective_spec.intervening_if.clone(), negated),
+        };
+        if let (Ok(mut then_trigs), Ok(else_trigs)) = (
+            lower_triggered_ability_with_engine_guards(
+                &then_spec,
+                then_body,
+                is_attachment,
+                &extra_engine_conds,
+                ctx,
+            ),
+            lower_triggered_ability_with_engine_guards(
+                &else_spec,
+                else_body,
+                is_attachment,
+                &extra_engine_conds,
+                ctx,
+            ),
+        ) {
+            then_trigs.extend(else_trigs);
+            if inline_once_each_turn {
+                for trig in &mut then_trigs {
+                    trig.grouping = TriggerGrouping::OneOrMoreOnceEachTurn;
+                }
+            }
+            return Ok(then_trigs);
+        }
+    }
 
     if effective_spec.events.len() > 1
         && !inline_once_each_turn
@@ -524,7 +579,24 @@ fn lower_triggered_body_inner(
                 "v2:modal:unsupported-choice-count",
             ));
         }
-        if let Some(dynamic_count) = modal_spec.dynamic_count {
+        let triggered_random = matches!(
+            modal_spec.dynamic_count.as_deref(),
+            Some(DynamicModalCount::Random(n)) if *n == modal_spec.min && *n == modal_spec.max
+        );
+        let triggered_up_to_x = matches!(
+            modal_spec.dynamic_count.as_deref(),
+            Some(DynamicModalCount::UpToExpr(EngineValueExpr::EventValue(
+                EventValueKind::ChosenX
+            )))
+        );
+        let triggered_distinct_players = matches!(
+            modal_spec.dynamic_count.as_deref(),
+            Some(DynamicModalCount::EachModeDifferentPlayer)
+        ) && modal_spec.min <= 1;
+        let native_triggered_modes =
+            triggered_random || triggered_up_to_x || triggered_distinct_players;
+
+        if !native_triggered_modes && let Some(dynamic_count) = modal_spec.dynamic_count {
             if modal_spec.uniqueness != ModalUniqueness::None {
                 return Err(LoweringError::Unsupported(
                     "v2:modal:unsupported-choice-count",
@@ -661,7 +733,7 @@ fn lower_triggered_body_inner(
         return Ok(ExecutableBody::with_triggered_modes(TriggeredModes {
             minimum: modal_spec.min,
             maximum: modal_spec.max,
-            distinct_targets: false,
+            distinct_targets: triggered_distinct_players,
             allow_repeat: modal_spec.allow_repeat,
             uniqueness: modal_spec.uniqueness,
             prefix,
@@ -755,6 +827,34 @@ fn lower_trigger_events_inner(
                 ctx,
             )?;
             lowered_specs.push(built);
+            idx += 2;
+            continue;
+        }
+
+        // Fold adjacent `Dies` + `ZoneChange { from: None, to: Some(CommandZone) }` on the same
+        // subject into `DiesTriggerMode::OrCommandZone` (e.g. `Reyhan, Last of the Abzan`).
+        if let (
+            v2::TriggerEvent::Dies { subject: dies_subj },
+            Some(v2::TriggerEvent::ZoneChange {
+                from: None,
+                exclude_from: None,
+                to: Some(v2::ZoneKind::CommandZone),
+                subject: cmd_subj,
+            }),
+        ) = (&spec.events[idx], spec.events.get(idx + 1))
+            && dies_subj == cmd_subj
+        {
+            let (filters, ev_grouping) = lower_trigger_subject_list(dies_subj, ctx)?;
+            grouping = merge_grouping(grouping, ev_grouping)?;
+            for mut f in filters {
+                if extracted.dies_or_leaves_had_counters {
+                    f = f.with_flags(ObjectFilterFlags::WITH_ANY_COUNTER);
+                }
+                lowered_specs.push(EngineTriggerSpec::new(EngineTriggerEvent::Dies {
+                    subject: f,
+                    mode: DiesTriggerMode::OrCommandZone,
+                }));
+            }
             idx += 2;
             continue;
         }
@@ -2491,6 +2591,7 @@ fn lower_single_trigger_event(
             subject,
             extracted.damaged_by_attached_host,
             extracted.dies_or_leaves_had_counters,
+            is_attachment,
             ctx,
         ),
         v2::TriggerEvent::SpellCast {
@@ -2623,64 +2724,7 @@ fn lower_single_trigger_event(
             ))
         }
         v2::TriggerEvent::CounterPlaced { subject, kind } => {
-            if let v2::SubjectRef::Player(player) = subject {
-                let scope = lower_trigger_player_scope(*player, is_attachment)?;
-                if matches!(kind, Some(v2::CounterKind::Energy)) {
-                    return Ok((
-                        vec![player_action_spec(scope, PlayerTriggerAction::GainedEnergy)],
-                        TriggerGrouping::EachOccurrence,
-                    ));
-                }
-                let engine_kind = match kind {
-                    None | Some(v2::CounterKind::Any) => None,
-                    Some(k) => {
-                        let ek = lower_counter_kind(k)?;
-                        if !ek.is_player_counter() {
-                            return Err(LoweringError::Unsupported(
-                                "v2:trigger-counter-placed-nonplayer",
-                            ));
-                        }
-                        Some(ek)
-                    }
-                };
-                return Ok((
-                    vec![EngineTriggerSpec::new(
-                        EngineTriggerEvent::PlayerCountersChanged {
-                            player: scope,
-                            kind: engine_kind,
-                            added: true,
-                        },
-                    )],
-                    TriggerGrouping::EachOccurrence,
-                ));
-            }
-            let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
-            let engine_kind = match kind {
-                None | Some(v2::CounterKind::Any) => None,
-                Some(k) => {
-                    let ek = lower_counter_kind(k)?;
-                    if !ek.is_permanent() {
-                        return Err(LoweringError::Unsupported(
-                            "v2:trigger-counter-placed-nonpermanent",
-                        ));
-                    }
-                    Some(ek)
-                }
-            };
-            let specs = filters
-                .into_iter()
-                .map(|f| {
-                    EngineTriggerSpec::counters_changed(
-                        f,
-                        EngineCounterTriggerKind::CounterChanged {
-                            kind: engine_kind,
-                            added: true,
-                            by_controller_only: false,
-                        },
-                    )
-                })
-                .collect();
-            Ok((specs, grouping))
+            lower_counter_placed_trigger(subject, kind.as_ref(), is_attachment, ctx)
         }
         v2::TriggerEvent::CounterEvent {
             subject,
@@ -3540,6 +3584,13 @@ fn lower_zone_change_trigger(
                 .collect();
             Ok((specs, grouping))
         }
+        (None, Some(v2::ZoneKind::Hand)) if subject_is_permanent_bounce(subject) => {
+            let specs = filters
+                .into_iter()
+                .map(|f| EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand { subject: f }))
+                .collect();
+            Ok((specs, grouping))
+        }
         (from_opt, Some(v2::ZoneKind::Exile)) => {
             let from_zone = if exclude_from == Some(v2::ZoneKind::Battlefield) {
                 spellwake_engine::program::TriggerFromZone::NotBattlefield
@@ -3626,8 +3677,24 @@ fn lower_dies_trigger(
     subject: &v2::SubjectRef,
     damaged_by_attached_host: bool,
     had_counters: bool,
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    // Haunt spells ("When the creature this card haunts dies") compile as
+    // `Dies { subject: Group(ObjectFilter { any_types: Creature, predicates: [AttachedTo(SelfObject)] }) }`
+    // on a non-attachment card; route directly to `TriggerEvent::HauntedCreatureDies`.
+    if !is_attachment
+        && !damaged_by_attached_host
+        && !had_counters
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
+        && matches!(
+            f.predicates.as_slice(),
+            [v2::FilterPredicate::AttachedTo(target)]
+                if matches!(target.as_ref(), v2::SubjectRef::SelfObject)
+        )
+    {
+        return Err(LoweringError::Unsupported("v2:trigger-haunted-dies"));
+    }
     // Detect "Whenever a creature dealt damage by equipped/enchanted creature this turn dies".
     if damaged_by_attached_host
         && let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) = subject
@@ -4195,7 +4262,12 @@ fn lower_deals_damage_trigger(
         Some(tgt) => match lower_damage_trigger_recipient(tgt) {
             Ok(rec) => (rec, None),
             Err(err) => {
-                if matches!(tgt, v2::SubjectRef::Player(v2::PlayerRef::ActivePlayer)) {
+                if combat_only
+                    && !noncombat_only
+                    && matches!(tgt, v2::SubjectRef::Player(v2::PlayerRef::DefendingPlayer))
+                {
+                    (DamageTriggerRecipient::AnyPlayer, None)
+                } else if matches!(tgt, v2::SubjectRef::Player(v2::PlayerRef::ActivePlayer)) {
                     let rc = ResolutionCondition {
                         left: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(
                             ResolvingPlayer::UniqueRelatedPlayer,
@@ -4574,9 +4646,122 @@ fn lower_counter_event_trigger(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::CounterTriggerKind::NthPut { .. } => {
-            Err(LoweringError::Unsupported("v2:trigger-counter-nth-put"))
+        v2::CounterTriggerKind::NthPut { nth } => {
+            if nth == 0 {
+                return Err(LoweringError::Unsupported("v2:trigger-counter-nth-put"));
+            }
+            let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+            let _ = (filters, grouping, ek, nth);
+            Err(LoweringError::Unsupported("v2:trigger-nth-counter-placed"))
         }
+    }
+}
+
+fn lower_counter_placed_trigger(
+    subject: &v2::SubjectRef,
+    kind: Option<&v2::CounterKind>,
+    is_attachment: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    if let v2::SubjectRef::Compound(items) = subject {
+        if items.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:trigger-empty-compound-subject",
+            ));
+        }
+        let mut specs = Vec::new();
+        let mut grouping = TriggerGrouping::EachOccurrence;
+        for item in items {
+            let (mut sub_specs, sub_grouping) =
+                lower_counter_placed_trigger(item, kind, is_attachment, ctx)?;
+            grouping = merge_grouping(grouping, sub_grouping)?;
+            specs.append(&mut sub_specs);
+        }
+        return Ok((specs, grouping));
+    }
+    if let v2::SubjectRef::Player(player) = subject {
+        let scope = lower_trigger_player_scope(*player, is_attachment)?;
+        if matches!(kind, Some(v2::CounterKind::Energy)) {
+            return Ok((
+                vec![player_action_spec(scope, PlayerTriggerAction::GainedEnergy)],
+                TriggerGrouping::EachOccurrence,
+            ));
+        }
+        let engine_kind = match kind {
+            None | Some(v2::CounterKind::Any) => None,
+            Some(k) => {
+                let ek = lower_counter_kind(k)?;
+                if !ek.is_player_counter() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-counter-placed-nonplayer",
+                    ));
+                }
+                Some(ek)
+            }
+        };
+        return Ok((
+            vec![EngineTriggerSpec::new(
+                EngineTriggerEvent::PlayerCountersChanged {
+                    player: scope,
+                    kind: engine_kind,
+                    added: true,
+                },
+            )],
+            TriggerGrouping::EachOccurrence,
+        ));
+    }
+    let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+    let engine_kind = match kind {
+        None | Some(v2::CounterKind::Any) => None,
+        Some(k) => {
+            let ek = lower_counter_kind(k)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-counter-placed-nonpermanent",
+                ));
+            }
+            Some(ek)
+        }
+    };
+    let specs = filters
+        .into_iter()
+        .map(|f| {
+            EngineTriggerSpec::counters_changed(
+                f,
+                EngineCounterTriggerKind::CounterChanged {
+                    kind: engine_kind,
+                    added: true,
+                    by_controller_only: false,
+                },
+            )
+        })
+        .collect();
+    Ok((specs, grouping))
+}
+
+fn subject_is_permanent_bounce(subject: &v2::SubjectRef) -> bool {
+    let filter_is_permanent = |f: &v2::ObjectFilter| {
+        f.zones.is_empty()
+            && !f.any_card
+            && !f.any_spell
+            && (f.any_permanent
+                || (!f.all_types.is_empty()
+                    && (f.all_types.0 & (AstCardTypeMask::INSTANT.0 | AstCardTypeMask::SORCERY.0))
+                        == 0)
+                || (!f.any_types.is_empty()
+                    && (f.any_types.0 & (AstCardTypeMask::INSTANT.0 | AstCardTypeMask::SORCERY.0))
+                        == 0)
+                || !f.forbidden_types.is_empty())
+    };
+    match subject {
+        v2::SubjectRef::Group(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. } => filter_is_permanent(f),
+        v2::SubjectRef::Compound(items) => {
+            !items.is_empty() && items.iter().all(subject_is_permanent_bounce)
+        }
+        _ => false,
     }
 }
 
@@ -5171,7 +5356,7 @@ fn lower_subject_state_trigger(
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::BecomesUnattached)
             }
             v2::SubjectTriggerKind::DiesOrHauntedDies => {
-                return Err(LoweringError::Unsupported("v2:trigger-dies-or-haunted"));
+                return Err(LoweringError::Unsupported("v2:trigger-haunted-dies"));
             }
             v2::SubjectTriggerKind::Mutates => {
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::Mutated)
