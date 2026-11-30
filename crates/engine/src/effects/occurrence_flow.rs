@@ -1133,6 +1133,7 @@ impl EffectWindow {
                                 _ => continue,
                             };
                             let applies = match rel {
+                                crate::program::AffectedPlayers::BoundSlot(_) => false,
                                 crate::program::AffectedPlayers::One(
                                     crate::program::ResolvingPlayer::Controller,
                                 ) => player == perm_ctrl,
@@ -1263,6 +1264,7 @@ impl EffectWindow {
                         _ => continue,
                     };
                     let applies = match rel {
+                        crate::program::AffectedPlayers::BoundSlot(_) => false,
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::Controller,
                         ) => player == active.controller,

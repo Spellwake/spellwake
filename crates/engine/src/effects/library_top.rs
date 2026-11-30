@@ -942,6 +942,7 @@ impl EffectWindow {
             };
             if let Some(rel) = rel_opt {
                 let applies = match rel {
+                    crate::program::AffectedPlayers::BoundSlot(_) => false,
                     crate::program::AffectedPlayers::One(
                         crate::program::ResolvingPlayer::Controller,
                     ) => player == ctrl,

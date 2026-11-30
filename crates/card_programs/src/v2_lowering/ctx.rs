@@ -10,11 +10,16 @@ use spellwake_engine::{
     land::LandType,
     mana::ManaAbilityId,
     program::{
-        ArtifactSubtype, BodyTarget, EnchantmentSubtype, EventValueKind, ExecutableBody,
-        Instruction, MultiTargetSpec, PlaneswalkerSubtype, ResolvingPlayer, SpellSubtype,
-        TargetSlotSpec, TriggeredAbilityId, ValueExpr as EngineValueExpr, ZoneReplacementAbilityId,
+        AffectedPlayers, ArtifactSubtype, BodyTarget, EnchantmentSubtype, EventValueKind,
+        ExecutableBody, Instruction, MultiTargetSpec, ObjectFilter, PlaneswalkerSubtype,
+        PlayerTargetFilter, ResolvingPlayer, SingleTargetKind, SpellSubtype, TargetBound,
+        TargetChooser, TargetRelationConstraint, TargetSlotRelation, TargetSlotSpec, TargetZone,
+        TriggeredAbilityId, ValueExpr as EngineValueExpr, ZoneReplacementAbilityId,
     },
-    toolbox::{BindingId, TagKey},
+    toolbox::{
+        BindingId, DamageTargetQuery, ExecValue, ObjectQuery, PlayerSelector, QueryZone,
+        StackTargetSelector, TagKey, TagValue,
+    },
 };
 use spellwake_oracle_compiler::{Vocabulary as OracleVocabulary, v2::ir::TargetCount};
 
@@ -499,7 +504,49 @@ impl BodyAcc {
         Ok(())
     }
 
+    /// Convert a `v2::TargetCount` into a `(min, max)` [`TargetBound`] pair for a [`TargetSlotSpec`].
+    #[allow(dead_code)]
+    pub fn target_count_to_bounds(count: TargetCount) -> LowerResult<(TargetBound, TargetBound)> {
+        match count {
+            TargetCount::Exact(n) if n > 0 => Ok((TargetBound::Fixed(n), TargetBound::Fixed(n))),
+            TargetCount::UpTo(n) if n > 0 => Ok((TargetBound::Fixed(0), TargetBound::Fixed(n))),
+            TargetCount::VariableX => Ok((TargetBound::ChosenX, TargetBound::ChosenX)),
+            TargetCount::UpToX => Ok((TargetBound::Fixed(0), TargetBound::ChosenX)),
+            TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
+            _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
+        }
+    }
+
+    /// Promote an already-registered single legacy [`BodyTarget`] into slot 0 of a
+    /// [`BodyTarget::MultiTarget`], rewriting existing instructions to reference `bind_to`.
+    /// Returns `Ok(Some(0))` if promoted, `Ok(None)` if no target was set yet or already multi.
+    #[allow(dead_code)]
+    pub fn promote_legacy_target_to_multi(
+        &mut self,
+        bind_to: BindingId,
+    ) -> LowerResult<Option<u8>> {
+        if !self.target_set || matches!(self.target, BodyTarget::MultiTarget(_)) {
+            return Ok(None);
+        }
+        let Some(kind) = body_target_to_single_kind(&self.target) else {
+            return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+        };
+        let (min_b, max_b) = self.legacy_bounds_to_target_bounds();
+        let slot = TargetSlotSpec::new(kind, min_b, max_b, bind_to);
+        let rewrote = rewrite_instructions_legacy_target(&mut self.instructions, bind_to);
+        if !rewrote && !self.instructions.is_empty() {
+            self.instructions.push(make_slot_touch_instruction(&slot));
+        }
+        self.target = BodyTarget::multi(MultiTargetSpec::new(vec![slot]));
+        self.target_bounds = None;
+        self.up_to_one = false;
+        self.x_target_count = false;
+        self.up_to_x_target_count = false;
+        Ok(Some(0))
+    }
+
     /// Register a typed slot on `BodyTarget::MultiTarget(Box<MultiTargetSpec>)`, returning its slot index.
+    /// Preserves any existing `division_slot` and `constraints` when appending additional slots.
     #[allow(dead_code)]
     pub fn register_multi_slot(&mut self, slot: TargetSlotSpec) -> LowerResult<u8> {
         if !self.target_set {
@@ -516,24 +563,260 @@ impl BodyAcc {
         Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
     }
 
-    /// Finalize this accumulator into a validated [`ExecutableBody`].
-    pub fn into_body(self) -> LowerResult<ExecutableBody> {
-        if self.instructions.is_empty() {
-            return Err(LoweringError::Unsupported("v2:empty-body"));
+    /// Register a multi-target slot while preserving any existing `division_slot` or attaching
+    /// `division` to the newly registered slot.
+    #[allow(dead_code)]
+    pub fn register_multi_slot_with_division(
+        &mut self,
+        slot: TargetSlotSpec,
+        division: Option<EngineValueExpr>,
+    ) -> LowerResult<u8> {
+        let idx = self.register_multi_slot(slot)?;
+        if let Some(total) = division {
+            self.set_division_slot(idx, total)?;
         }
+        Ok(idx)
+    }
+
+    /// Attach a divided-effect total expression to `slot_index` on an active `MultiTargetSpec`.
+    #[allow(dead_code)]
+    pub fn set_division_slot(&mut self, slot_index: u8, total: EngineValueExpr) -> LowerResult<()> {
+        if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            if spec.division_slot.is_some() {
+                return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+            }
+            spec.division_slot = Some((slot_index, total));
+            return Ok(());
+        }
+        Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
+    }
+
+    /// Append a cross-slot or aggregate [`TargetRelationConstraint`] to an active `MultiTargetSpec`.
+    #[allow(dead_code)]
+    pub fn add_target_constraint(
+        &mut self,
+        constraint: TargetRelationConstraint,
+    ) -> LowerResult<()> {
+        if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            spec.constraints.push(constraint);
+            return Ok(());
+        }
+        Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
+    }
+
+    /// Register a `SingleTargetKind::PermanentOrPlayer` slot on `MultiTarget`.
+    #[allow(dead_code)]
+    pub fn register_permanent_or_player_slot(
+        &mut self,
+        permanent: ObjectFilter,
+        opponents_only: bool,
+        count: TargetCount,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        self.register_multi_slot(TargetSlotSpec::new(
+            SingleTargetKind::PermanentOrPlayer {
+                permanent,
+                opponents_only,
+            },
+            min_b,
+            max_b,
+            bind_to,
+        ))
+    }
+
+    /// Register a `SingleTargetKind::PlayerFiltered` slot on `MultiTarget`.
+    #[allow(dead_code)]
+    pub fn register_player_filtered_slot(
+        &mut self,
+        filter: PlayerTargetFilter,
+        count: TargetCount,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        self.register_multi_slot(TargetSlotSpec::new(
+            SingleTargetKind::PlayerFiltered(filter),
+            min_b,
+            max_b,
+            bind_to,
+        ))
+    }
+
+    /// Register an `AnyNumber` target-players slot (`min = 0, max = AnyNumber`) for use with
+    /// `AffectedPlayers::BoundSlot(bind_to)`.
+    #[allow(dead_code)]
+    pub fn register_any_number_of_target_players_slot(
+        &mut self,
+        opponents_only: bool,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        self.register_multi_slot(TargetSlotSpec::new(
+            SingleTargetKind::Player { opponents_only },
+            TargetBound::Fixed(0),
+            TargetBound::AnyNumber,
+            bind_to,
+        ))
+    }
+
+    /// Register a target slot whose kind widens to `widened_kind` when kicked.
+    #[allow(dead_code)]
+    pub fn register_kicker_widened_slot(
+        &mut self,
+        base_kind: SingleTargetKind,
+        widened_kind: SingleTargetKind,
+        count: TargetCount,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        self.register_multi_slot(
+            TargetSlotSpec::new(base_kind, min_b, max_b, bind_to)
+                .with_kicker_widened_kind(widened_kind),
+        )
+    }
+
+    /// Register a target slot whose target is chosen by `chooser` instead of the spell/ability controller.
+    #[allow(dead_code)]
+    pub fn register_chosen_by_slot(
+        &mut self,
+        kind: SingleTargetKind,
+        count: TargetCount,
+        chooser: TargetChooser,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        self.register_multi_slot(
+            TargetSlotSpec::new(kind, min_b, max_b, bind_to).with_chooser(chooser),
+        )
+    }
+
+    /// Register a target slot whose exact count scales with multikicker (`base + kicker_count`).
+    #[allow(dead_code)]
+    pub fn register_kicker_count_slot(
+        &mut self,
+        kind: SingleTargetKind,
+        base: u16,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        self.register_multi_slot(TargetSlotSpec::new(
+            kind,
+            TargetBound::KickerCount { base },
+            TargetBound::KickerCount { base },
+            bind_to,
+        ))
+    }
+
+    /// Register a target slot with explicit cross-slot [`TargetSlotRelation`] constraints
+    /// (e.g. `OwnedByPlayerSlot(0)` or `DistinctFromSlot(0)`).
+    #[allow(dead_code)]
+    pub fn register_related_slot(
+        &mut self,
+        kind: SingleTargetKind,
+        count: TargetCount,
+        bind_to: BindingId,
+        relations: Vec<TargetSlotRelation>,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        let mut slot = TargetSlotSpec::new(kind, min_b, max_b, bind_to);
+        slot.relations = relations;
+        self.register_multi_slot(slot)
+    }
+
+    fn legacy_bounds_to_target_bounds(&self) -> (TargetBound, TargetBound) {
+        if self.x_target_count {
+            (TargetBound::ChosenX, TargetBound::ChosenX)
+        } else if self.up_to_x_target_count {
+            (TargetBound::Fixed(0), TargetBound::ChosenX)
+        } else if self.up_to_one {
+            (TargetBound::Fixed(0), TargetBound::Fixed(1))
+        } else if let Some((min, max)) = self.target_bounds {
+            let max_b = if max == u16::MAX {
+                TargetBound::AnyNumber
+            } else {
+                TargetBound::Fixed(max)
+            };
+            (TargetBound::Fixed(min), max_b)
+        } else {
+            (TargetBound::Fixed(1), TargetBound::Fixed(1))
+        }
+    }
+
+    /// Finalize this accumulator into a validated [`ExecutableBody`].
+    pub fn into_body(mut self) -> LowerResult<ExecutableBody> {
+        if self.instructions.is_empty() {
+            if self.target_set && !matches!(self.target, BodyTarget::None) {
+                self.instructions
+                    .extend(make_target_touch_instructions(&self.target));
+            } else {
+                return Err(LoweringError::Unsupported("v2:empty-body"));
+            }
+        }
+
+        let is_gy_or_exile_obj = matches!(
+            self.target,
+            BodyTarget::Object {
+                zone: TargetZone::OwnGraveyard
+                    | TargetZone::AnyGraveyard { .. }
+                    | TargetZone::Exile {
+                        owned_flashback_only: false
+                    },
+                ..
+            }
+        );
+        let is_battlefield_obj = matches!(
+            self.target,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            }
+        );
+        let is_up_to_one_spell = matches!(
+            self.target,
+            BodyTarget::Spell { .. } | BodyTarget::SpellOrPermanent { .. }
+        ) && self.target_bounds.is_none()
+            && !self.x_target_count
+            && !self.up_to_x_target_count;
+
+        let has_non_single_cardinality = self.target_bounds.is_some()
+            || self.up_to_one
+            || self.x_target_count
+            || self.up_to_x_target_count;
+
+        // Route multi-cardinality (or up-to-one Player/AnyTarget/StackEntry) non-battlefield
+        // targets to a 1-slot `BodyTarget::MultiTarget` and rewrite legacy target references to
+        // `Bound(bind_to)` so `permanent_target_bounds` is never set on non-battlefield targets.
+        if has_non_single_cardinality
+            && !is_gy_or_exile_obj
+            && !is_battlefield_obj
+            && !is_up_to_one_spell
+            && !matches!(self.target, BodyTarget::None | BodyTarget::MultiTarget(_))
+            && let Some(kind) = body_target_to_single_kind(&self.target)
+        {
+            const PROMOTED_SLOT_BINDING: BindingId = BindingId(u16::MAX - 4);
+            let (min_b, max_b) = self.legacy_bounds_to_target_bounds();
+            let slot = TargetSlotSpec::new(kind, min_b, max_b, PROMOTED_SLOT_BINDING);
+            let rewrote =
+                rewrite_instructions_legacy_target(&mut self.instructions, PROMOTED_SLOT_BINDING);
+            if !rewrote {
+                self.instructions.push(make_slot_touch_instruction(&slot));
+            }
+            return Ok(ExecutableBody::new(
+                BodyTarget::multi(MultiTargetSpec::new(vec![slot])),
+                self.instructions,
+            ));
+        }
+
+        // `with_x_target_count` / `with_up_to_x_target_count` require `0..=u16::MAX` bounds on
+        // Battlefield/Graveyard/Exile object targets.
+        if (self.x_target_count || self.up_to_x_target_count)
+            && (is_battlefield_obj || is_gy_or_exile_obj)
+            && self.target_bounds.is_none()
+        {
+            self.target_bounds = Some((0, u16::MAX));
+        }
+
         let mut body = ExecutableBody::new(self.target, self.instructions);
         if let Some((min, max)) = self.target_bounds {
-            if matches!(
-                body.target,
-                BodyTarget::Object {
-                    zone: spellwake_engine::program::TargetZone::OwnGraveyard
-                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. }
-                        | spellwake_engine::program::TargetZone::Exile {
-                            owned_flashback_only: false
-                        },
-                    ..
-                }
-            ) {
+            if is_gy_or_exile_obj {
                 body = body.with_graveyard_target_bounds(usize::from(min), usize::from(max));
             } else {
                 body = body.with_permanent_target_bounds(min, max);
@@ -549,5 +832,249 @@ impl BodyAcc {
             body = body.with_up_to_x_target_count();
         }
         Ok(body)
+    }
+}
+
+const TARGET_TOUCH_BINDING: BindingId = BindingId(u16::MAX - 2);
+
+fn body_target_to_single_kind(target: &BodyTarget) -> Option<SingleTargetKind> {
+    match target {
+        BodyTarget::Object { zone, filter } => Some(SingleTargetKind::Object {
+            zone: *zone,
+            filter: *filter,
+        }),
+        BodyTarget::Player { opponents_only } => Some(SingleTargetKind::Player {
+            opponents_only: *opponents_only,
+        }),
+        BodyTarget::AnyTarget(kind) => Some(SingleTargetKind::AnyTarget(*kind)),
+        BodyTarget::Spell {
+            filter,
+            include_abilities,
+        } => Some(SingleTargetKind::Spell {
+            filter: *filter,
+            include_abilities: *include_abilities,
+        }),
+        BodyTarget::StackEntry(kind) => Some(SingleTargetKind::StackEntry(*kind)),
+        BodyTarget::SpellOrPermanent { spell, permanent } => {
+            Some(SingleTargetKind::SpellOrPermanent {
+                spell: *spell,
+                permanent: *permanent,
+            })
+        }
+        BodyTarget::None | BodyTarget::MultiTarget(_) => None,
+    }
+}
+
+fn make_slot_touch_instruction(slot: &TargetSlotSpec) -> Instruction {
+    match slot.kind {
+        SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_) => {
+            Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::BoundSlot(
+                    slot.bind_to,
+                ))),
+                bind_player: TARGET_TOUCH_BINDING,
+                body: Box::new(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::BindEnv {
+                        binding: TARGET_TOUCH_BINDING,
+                        value: Box::new(ExecValue::Bool(true)),
+                    }],
+                )),
+            }
+        }
+        _ => Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Bound(slot.bind_to)),
+            key: TagKey::Label(String::from("__chosen_target")),
+            value: Some(TagValue::Unit),
+        },
+    }
+}
+
+fn make_target_touch_instructions(target: &BodyTarget) -> Vec<Instruction> {
+    match target {
+        BodyTarget::None => Vec::new(),
+        BodyTarget::Player { .. } => vec![Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)),
+            bind_player: TARGET_TOUCH_BINDING,
+            body: Box::new(ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::BindEnv {
+                    binding: TARGET_TOUCH_BINDING,
+                    value: Box::new(ExecValue::Bool(true)),
+                }],
+            )),
+        }],
+        BodyTarget::MultiTarget(spec) => {
+            spec.slots.iter().map(make_slot_touch_instruction).collect()
+        }
+        _ => vec![Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Targets),
+            key: TagKey::Label(String::from("__chosen_target")),
+            value: Some(TagValue::Unit),
+        }],
+    }
+}
+
+fn rewrite_instructions_legacy_target(
+    instructions: &mut [Instruction],
+    bind_to: BindingId,
+) -> bool {
+    let mut changed = false;
+    for ins in instructions {
+        changed |= rewrite_instruction_legacy_target(ins, bind_to);
+    }
+    changed
+}
+
+fn rewrite_instruction_legacy_target(ins: &mut Instruction, bind_to: BindingId) -> bool {
+    match ins {
+        Instruction::ZoneOp(spec) => {
+            let mut c = rewrite_object_query_legacy_target(&mut spec.source, bind_to);
+            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
+            c
+        }
+        Instruction::MutateObject(spec) => {
+            let mut c = rewrite_object_query_legacy_target(&mut spec.source, bind_to);
+            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
+            c
+        }
+        Instruction::DrawCards(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
+        }
+        Instruction::AdjustLife(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
+        }
+        Instruction::DealDamage(spec) => {
+            rewrite_damage_target_legacy_target(&mut spec.recipients, bind_to)
+        }
+        Instruction::MutatePlayer(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
+        }
+        Instruction::ApplyContinuous(spec) => {
+            let mut c = false;
+            if let Some(sel) = &mut spec.selector {
+                c |= rewrite_object_query_legacy_target(sel, bind_to);
+            }
+            if let Some(emblem) = &mut spec.as_emblem {
+                c |= rewrite_player_selector_legacy_target(emblem, bind_to);
+            }
+            c
+        }
+        Instruction::PromptChoice(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.chooser, bind_to)
+        }
+        Instruction::ForEach { query, body, .. } => {
+            let mut c = rewrite_object_query_legacy_target(query, bind_to);
+            c |= rewrite_instructions_legacy_target(&mut body.instructions, bind_to);
+            c
+        }
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            let mut c = rewrite_player_selector_legacy_target(selector, bind_to);
+            c |= rewrite_instructions_legacy_target(&mut body.instructions, bind_to);
+            c
+        }
+        Instruction::SetObjectTag { query, .. } => {
+            rewrite_object_query_legacy_target(query, bind_to)
+        }
+        Instruction::StackOp(spec) => {
+            if matches!(spec.target, StackTargetSelector::Targeted) {
+                spec.target = StackTargetSelector::Bound(bind_to);
+                true
+            } else {
+                false
+            }
+        }
+        Instruction::RepeatLoop(spec) => {
+            rewrite_instructions_legacy_target(&mut spec.body.instructions, bind_to)
+        }
+        Instruction::ScheduleDelayedEventTrigger { body, .. }
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            rewrite_instructions_legacy_target(&mut body.instructions, bind_to)
+        }
+        Instruction::CreateTokens { .. } => false,
+        _ => false,
+    }
+}
+
+fn rewrite_zone_selection_legacy_target(
+    selection: &mut spellwake_engine::toolbox::ZoneSelection,
+    bind_to: BindingId,
+) -> bool {
+    match selection {
+        spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
+        | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } => {
+            rewrite_player_selector_legacy_target(chooser, bind_to)
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_object_query_legacy_target(query: &mut ObjectQuery, bind_to: BindingId) -> bool {
+    match query {
+        ObjectQuery::Targets => {
+            *query = ObjectQuery::Bound(bind_to);
+            true
+        }
+        ObjectQuery::ZoneScan { zone, .. } => rewrite_query_zone_legacy_target(zone, bind_to),
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            rewrite_object_query_legacy_target(source, bind_to)
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_query_zone_legacy_target(zone: &mut QueryZone, bind_to: BindingId) -> bool {
+    match zone {
+        QueryZone::BattlefieldControlledBy(p)
+        | QueryZone::Hand(p)
+        | QueryZone::Library(p)
+        | QueryZone::Graveyard(p)
+        | QueryZone::ExileOwnedBy(p)
+        | QueryZone::OutsideTheGame(p) => rewrite_player_selector_legacy_target(p, bind_to),
+        _ => false,
+    }
+}
+
+fn rewrite_player_selector_legacy_target(sel: &mut PlayerSelector, bind_to: BindingId) -> bool {
+    match sel {
+        PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+        | PlayerSelector::Group(AffectedPlayers::One(ResolvingPlayer::TargetPlayer)) => {
+            *sel = PlayerSelector::Group(AffectedPlayers::BoundSlot(bind_to));
+            true
+        }
+        PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
+            rewrite_object_query_legacy_target(q, bind_to)
+        }
+        PlayerSelector::Filtered { base, .. } => {
+            rewrite_player_selector_legacy_target(base, bind_to)
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_damage_target_legacy_target(
+    recipients: &mut DamageTargetQuery,
+    bind_to: BindingId,
+) -> bool {
+    match recipients {
+        DamageTargetQuery::Targets | DamageTargetQuery::AnnouncedTargets { .. } => {
+            *recipients = DamageTargetQuery::BoundTargets(bind_to);
+            true
+        }
+        DamageTargetQuery::Objects(q) => rewrite_object_query_legacy_target(q, bind_to),
+        DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
+        DamageTargetQuery::Both { objects, players } => {
+            let a = rewrite_object_query_legacy_target(objects, bind_to);
+            let b = rewrite_player_selector_legacy_target(players, bind_to);
+            a || b
+        }
+        DamageTargetQuery::Fight { first, second } => {
+            let a = rewrite_object_query_legacy_target(first, bind_to);
+            let b = rewrite_object_query_legacy_target(second, bind_to);
+            a || b
+        }
+        _ => false,
     }
 }

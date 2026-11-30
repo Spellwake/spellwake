@@ -555,6 +555,13 @@ impl Default for CharacteristicState {
     }
 }
 impl CharacteristicState {
+    #[must_use]
+    pub(crate) fn damaged_by_source_this_turn(&self, source: ObjectId, target: ObjectId) -> bool {
+        self.creature_damage_pairs
+            .as_ref()
+            .is_some_and(|pairs| pairs.contains(&(source, target)))
+    }
+
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 4] {
         [
             self.next_effect,

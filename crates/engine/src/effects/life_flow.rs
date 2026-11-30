@@ -192,6 +192,7 @@ impl EffectWindow {
                             };
                             if let Some(relation) = rel_opt {
                                 let applies = match relation {
+                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
                                     crate::program::AffectedPlayers::One(
                                         crate::program::ResolvingPlayer::Controller,
                                     ) => player == active.controller,
@@ -384,6 +385,7 @@ impl EffectWindow {
                             };
                             if let Some(relation) = rel_opt {
                                 let applies = match relation {
+                                    crate::program::AffectedPlayers::BoundSlot(_) => false,
                                     crate::program::AffectedPlayers::One(
                                         crate::program::ResolvingPlayer::Controller,
                                     ) => player == source_ctrl,

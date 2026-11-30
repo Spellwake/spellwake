@@ -516,6 +516,7 @@ fn resolve_world_affected_players(
             .copied()
             .filter(|&p| p != ctx.controller)
             .collect(),
+        AffectedPlayers::BoundSlot(_) => Vec::new(),
     }
 }
 
@@ -894,7 +895,19 @@ fn object_has_keyword_tag(p: &ObjectCharacteristics, tag: crate::program::Keywor
         | KeywordTag::Bloodrush
         | KeywordTag::CumulativeUpkeep
         | KeywordTag::Echo
-        | KeywordTag::Compleated => false,
+        | KeywordTag::Compleated
+        | KeywordTag::Fading
+        | KeywordTag::LevelUp
+        | KeywordTag::Eternalize
+        | KeywordTag::Embalm
+        | KeywordTag::Soulbond
+        | KeywordTag::Storied
+        | KeywordTag::Teamwork
+        | KeywordTag::Disturb => false,
+        KeywordTag::Dethrone => false,
+        KeywordTag::Sunburst => false,
+        KeywordTag::Bloodthirst => false,
+        KeywordTag::Rampage => false,
     }
 }
 
@@ -1162,6 +1175,21 @@ fn matches_world_clause(
                 c.attacker(id)
                     .is_some_and(|a| a.defender() == seat && a.defending_planeswalker().is_none())
             })
+        }),
+        CombatFilter::NotAttackingOrBlocking => ctx
+            .combat
+            .is_none_or(|c| c.attacker(id).is_none() && c.blocker(id).is_none()),
+        CombatFilter::AttackingBattle => ctx.combat.is_some_and(|c| {
+            c.attacker(id)
+                .is_some_and(|a| a.defending_planeswalker().is_some())
+        }),
+        CombatFilter::AttackingOwner => ctx.objects.get(&ctx.source).is_some_and(|src| {
+            ctx.combat
+                .is_some_and(|c| c.attacker(id).is_some_and(|a| a.defender() == src.owner))
+        }),
+        CombatFilter::AttackingOpponentOrPermanent => ctx.combat.is_some_and(|c| {
+            c.attacker(id)
+                .is_some_and(|a| a.defender() != ctx.controller)
         }),
     };
     if !combat_ok {
@@ -5410,6 +5438,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 };
                 let mut total = RulesInteger::from(0);
                 match players {
+                    crate::program::AffectedPlayers::BoundSlot(_) => {}
                     crate::program::AffectedPlayers::EachPlayer => {
                         for &seat in ctx.participants {
                             total = total.plus(&seat_count(seat));

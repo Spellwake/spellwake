@@ -2587,6 +2587,9 @@ impl EffectWindow {
                     from_zone,
                 } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -2681,6 +2684,9 @@ impl EffectWindow {
                 }
                 PlayerStatExpr::SacrificedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -3258,6 +3264,9 @@ impl EffectWindow {
                 }
                 PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let seats = match *players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::One(role) => {
                             vec![if role == crate::program::ResolvingPlayer::Controller {
                                 controller
@@ -3907,6 +3916,9 @@ impl EffectWindow {
                 }
                 PlayerStatExpr::PlayerCounterTotal { players, kind } => {
                     let seats: Vec<SeatId> = match players {
+                        crate::program::AffectedPlayers::BoundSlot(slot) => cursor
+                            .map(|c| c.env.players(*slot).to_vec())
+                            .unwrap_or_default(),
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }

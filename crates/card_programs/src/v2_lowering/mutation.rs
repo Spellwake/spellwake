@@ -5537,7 +5537,7 @@ fn emit_player_counter_op(
     }
 }
 
-fn try_extract_permanent_or_player_target(
+pub(crate) fn try_extract_permanent_or_player_target(
     subject: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<(EngineObjectFilter, bool, v2::TargetCount)>> {

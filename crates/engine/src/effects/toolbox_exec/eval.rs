@@ -770,7 +770,8 @@ impl EffectWindow {
                         .opponents(self.window.participants(), controller)?,
                 );
             }
-            PlayerSelector::Bound(binding) => {
+            PlayerSelector::Bound(binding)
+            | PlayerSelector::Group(AffectedPlayers::BoundSlot(binding)) => {
                 if let Some(cur) = cursor {
                     match cur.env.get(*binding) {
                         Some(ExecValue::Players(seats)) => out.extend(seats.iter().copied()),

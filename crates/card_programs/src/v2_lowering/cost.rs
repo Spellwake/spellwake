@@ -26,7 +26,7 @@ use spellwake_engine::{
         BodyTarget, CardType, Comparison, ConditionalCastCost, ControllerFilter, DynamicModalCount,
         EventValueKind, ExecutableBody, Instruction, ModalUniqueness, ObjectClause, ObjectFilter,
         ObjectFilterFlags, PlaneswalkerSubtype, Program, ProgramKind, ResolutionCondition,
-        SpellModes, ValueExpr as EngineValueExpr, ValueZone,
+        SourceZoneKind, SpellModes, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::MutateObjectSpec,
     turn::Step,
@@ -219,6 +219,64 @@ pub(crate) fn lower_activated_ability(
             }
         } else {
             exec_effects.push(eff.clone());
+        }
+    }
+
+    // Extract uniform `SpendOnlyColorOnX` present inside every mode of an activated modal ability
+    // (e.g. `Atalya, Samite Master`).
+    if spend_only_color_on_x.is_none()
+        && let [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::Modal { count, modes },
+            },
+        ] = exec_effects.as_slice()
+        && !modes.is_empty()
+    {
+        let mut uniform_mt: Option<ManaType> = None;
+        let mut stripped_modes: Vec<v2::ModalMode> = Vec::with_capacity(modes.len());
+        let mut all_match = true;
+        for m in modes {
+            let mut mode_mt: Option<ManaType> = None;
+            let mut kept = Vec::with_capacity(m.body.len());
+            for me in &m.body {
+                if let v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation:
+                        v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendOnlyColorOnX(mask)),
+                    duration: v2::Duration::Instant,
+                } = me
+                    && mode_mt.is_none()
+                    && let Some(mt) = single_color_mask_to_mana_type(*mask)
+                {
+                    mode_mt = Some(mt);
+                } else {
+                    kept.push(me.clone());
+                }
+            }
+            match (mode_mt, uniform_mt) {
+                (Some(mt), None) if !kept.is_empty() => {
+                    uniform_mt = Some(mt);
+                    stripped_modes.push(v2::ModalMode { body: kept });
+                }
+                (Some(mt), Some(prev)) if mt == prev && !kept.is_empty() => {
+                    stripped_modes.push(v2::ModalMode { body: kept });
+                }
+                _ => {
+                    all_match = false;
+                    break;
+                }
+            }
+        }
+        if all_match && let Some(mt) = uniform_mt {
+            spend_only_color_on_x = Some(mt);
+            exec_effects = vec![v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::Modal {
+                    count: *count,
+                    modes: stripped_modes,
+                },
+            }];
         }
     }
 
@@ -1027,6 +1085,16 @@ pub(crate) fn lower_extra_cost_atom(
                 let mc = lower_v2_fixed_mana_cost(&v2::ManaCost { symbols: repeated })?;
                 return Ok(ExtraActivationCost::PayMana(mc));
             }
+            if !base.symbols.is_empty() {
+                let mc = lower_v2_fixed_mana_cost(base)?;
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let scale_res = crate::v2_lowering::value::lower_value_expr(scale, ctx);
+                ctx.self_antecedent = prev_self;
+                let scale_expr = scale_res?;
+                let _ = (mc, scale_expr);
+                return Err(LoweringError::Unsupported("v2:cost:unsupported-atom"));
+            }
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
         v2::Cost::Behold(filter) => {
@@ -1056,6 +1124,9 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::PutZone { subject, dest } => {
             if is_process_exiled_card_cost(subject, dest) {
                 Ok(ExtraActivationCost::ProcessExiledCard)
+            } else if let Some(count) = extract_move_exiled_with_self_to_gy_count(subject, dest) {
+                let _ = count;
+                Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
             } else {
                 Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
             }
@@ -1080,7 +1151,8 @@ pub(crate) fn lower_extra_cost_atom(
             Err(LoweringError::Unsupported("v2:cost:pay-up-to-times"))
         }
         v2::Cost::UnattachEquipment => Ok(ExtraActivationCost::Unattach { self_source: false }),
-        v2::Cost::PayAnyAmountMana | v2::Cost::ChooseObject(_) | v2::Cost::RevealChosenPlayer => {
+        v2::Cost::ChooseObject(subject) => lower_choose_object_cost(subject, ctx),
+        v2::Cost::PayAnyAmountMana | v2::Cost::RevealChosenPlayer => {
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
         v2::Cost::HavePlayerGainLife { .. } => Err(LoweringError::Unsupported(
@@ -1147,6 +1219,115 @@ fn try_lower_behold_or_cost(
         count: NonZeroU8::MIN,
         allow_controlled: true,
     }))
+}
+
+fn lower_choose_object_cost(
+    subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ExtraActivationCost> {
+    match subject {
+        v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+            let mut zones = Vec::new();
+            for zr in &f.zones {
+                let sz = match zr.zone {
+                    v2::ZoneKind::Battlefield => SourceZoneKind::Battlefield,
+                    v2::ZoneKind::Graveyard => SourceZoneKind::Graveyard,
+                    v2::ZoneKind::Hand => SourceZoneKind::Hand,
+                    v2::ZoneKind::Exile => SourceZoneKind::Exile,
+                    v2::ZoneKind::CommandZone => SourceZoneKind::Command,
+                    v2::ZoneKind::Stack => SourceZoneKind::Stack,
+                    v2::ZoneKind::Library => SourceZoneKind::Library,
+                    v2::ZoneKind::OutsideTheGame
+                    | v2::ZoneKind::PlanarDeck
+                    | v2::ZoneKind::DraftPool
+                    | v2::ZoneKind::BoosterPack => {
+                        return Err(LoweringError::Unsupported("v2:cost:unsupported-atom"));
+                    }
+                };
+                if !zones.contains(&sz) {
+                    zones.push(sz);
+                }
+            }
+            if zones.is_empty() {
+                zones.push(SourceZoneKind::Battlefield);
+            }
+            let obj_filter = lower_object_filter(f, ctx)?;
+            let _ = (obj_filter, zones);
+            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+        }
+        v2::SubjectRef::Compound(items) if !items.is_empty() => {
+            let mut iter = items.iter();
+            let first = iter
+                .next()
+                .ok_or(LoweringError::Unsupported("v2:cost:unsupported-atom"))?;
+            let mut acc = lower_choose_object_cost(first, ctx)?;
+            for next in iter {
+                let rhs = lower_choose_object_cost(next, ctx)?;
+                acc = ExtraActivationCost::Either(Box::new(acc), Box::new(rhs));
+            }
+            Ok(acc)
+        }
+        _ => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
+    }
+}
+
+fn extract_move_exiled_with_self_to_gy_count(
+    subject: &v2::SubjectRef,
+    dest: &v2::ZoneDest,
+) -> Option<u8> {
+    if dest.zone != v2::ZoneKind::Graveyard
+        || dest.library_position.is_some()
+        || dest.under_control.is_some()
+        || !matches!(
+            dest.owner,
+            v2::ZoneOwner::ItsOwner | v2::ZoneOwner::Default | v2::ZoneOwner::ThatPlayer
+        )
+    {
+        return None;
+    }
+    let (flt, count) = match subject {
+        v2::SubjectRef::Group(f) => (f.as_ref(), 1u8),
+        v2::SubjectRef::Counted { filter, count } if !count.up_to && !count.any_number => {
+            let v2::ValueExpr::Const(n) = count.count else {
+                return None;
+            };
+            let n = u8::try_from(n).ok()?;
+            if n == 0 {
+                return None;
+            }
+            (filter.as_ref(), n)
+        }
+        _ => return None,
+    };
+    let is_plain_exiled_with_self = flt.flags == v2::FilterFlags::EXILED_WITH_SELF
+        && flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.predicates.is_empty()
+        && (flt.zones.is_empty()
+            || matches!(
+                flt.zones.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Exile,
+                    ..
+                }]
+            ));
+    is_plain_exiled_with_self.then_some(count)
 }
 
 fn is_process_exiled_card_cost(subject: &v2::SubjectRef, dest: &v2::ZoneDest) -> bool {
@@ -2659,6 +2840,14 @@ pub(crate) fn try_lower_mana_spend_rule(
 }
 
 fn lower_mana_spend_forbidden(purpose: &v2::ManaSpendPurpose) -> Option<ManaRestriction> {
+    if matches!(purpose, v2::ManaSpendPurpose::CastSpells(None)) {
+        return Some(ManaRestriction::Predicate(ManaSpendPredicate {
+            allow_any_spell: false,
+            allow_any_ability: true,
+            special_actions: ManaSpecialAction::ALL.into_iter().collect(),
+            ..Default::default()
+        }));
+    }
     let v2::ManaSpendPurpose::CastSpells(Some(flt)) = purpose else {
         return None;
     };
@@ -2686,6 +2875,14 @@ fn lower_mana_spend_forbidden(purpose: &v2::ManaSpendPurpose) -> Option<ManaRest
     }
     if flt.forbidden_types == AstCardTypeMask::ARTIFACT && flt.zones.is_empty() {
         return Some(ManaRestriction::NotNonartifactSpell);
+    }
+    if flt.forbidden_types.is_empty() && flt.zones.is_empty() {
+        return Some(ManaRestriction::Predicate(ManaSpendPredicate {
+            allow_any_spell: false,
+            allow_any_ability: true,
+            special_actions: ManaSpecialAction::ALL.into_iter().collect(),
+            ..Default::default()
+        }));
     }
     if flt.forbidden_types.is_empty()
         && matches!(
@@ -2849,9 +3046,22 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
-        v2::ManaSpendPurpose::PayMorphCost
-        | v2::ManaSpendPurpose::CastLastExiledWithSelf
-        | v2::ManaSpendPurpose::TurnManifestedFaceUp
+        v2::ManaSpendPurpose::PayMorphCost => {
+            let mut pred = ManaSpendPredicate::default();
+            pred.special_actions.insert(ManaSpecialAction::TurnFaceUp);
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::TurnManifestedFaceUp => {
+            let mut pred = ManaSpendPredicate::default();
+            pred.special_actions
+                .insert(ManaSpecialAction::TurnCreatureFaceUp);
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::CastLastExiledWithSelf
         | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
     }
 }
@@ -2976,9 +3186,16 @@ fn append_purpose_to_predicate(
             pred.special_actions.insert(ManaSpecialAction::UnlockDoor);
             Some(())
         }
-        v2::ManaSpendPurpose::PayMorphCost
-        | v2::ManaSpendPurpose::CastLastExiledWithSelf
-        | v2::ManaSpendPurpose::TurnManifestedFaceUp
+        v2::ManaSpendPurpose::PayMorphCost => {
+            pred.special_actions.insert(ManaSpecialAction::TurnFaceUp);
+            Some(())
+        }
+        v2::ManaSpendPurpose::TurnManifestedFaceUp => {
+            pred.special_actions
+                .insert(ManaSpecialAction::TurnCreatureFaceUp);
+            Some(())
+        }
+        v2::ManaSpendPurpose::CastLastExiledWithSelf
         | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
     }
 }

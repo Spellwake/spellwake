@@ -590,6 +590,7 @@ impl EffectWindow {
                 opponents.contains(&ctrl)
             }
             AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
         };
 
         for perm in evaluated
@@ -797,6 +798,7 @@ impl EffectWindow {
                 opponents.contains(&ctrl)
             }
             AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
         };
         struct LoseGameReplacementMatch {
             source: Option<ObjectId>,
@@ -968,6 +970,7 @@ impl EffectWindow {
                 opponents.contains(&ctrl)
             }
             AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
         };
         let mut current_tokens: Vec<(Program, usize)> = vec![(base_program.clone(), base_count)];
         let mut applied_keys: BTreeSet<(Option<ObjectId>, StaticAbilityId)> = BTreeSet::new();
@@ -1190,6 +1193,7 @@ impl EffectWindow {
                         opponents.contains(&ctrl)
                     }
                     AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+                    AffectedPlayers::BoundSlot(_) => false,
                 }),
             };
             if !target_ok {

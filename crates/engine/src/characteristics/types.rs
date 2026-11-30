@@ -1113,6 +1113,23 @@ pub enum SelectorZoneScope {
     Graveyard(ControllerSelector),
     Library(ControllerSelector),
     Exile(ControllerSelector),
+    Stack(ControllerSelector),
+    NonBattlefield(OwnerSelector),
+    /// Bitmask of zones (`Self::ZONE_*`) owned/controlled by `owner`.
+    MultiZone {
+        zones: u8,
+        owner: ControllerSelector,
+    },
+}
+
+impl SelectorZoneScope {
+    pub const ZONE_BATTLEFIELD: u8 = 1 << 0;
+    pub const ZONE_HAND: u8 = 1 << 1;
+    pub const ZONE_GRAVEYARD: u8 = 1 << 2;
+    pub const ZONE_LIBRARY: u8 = 1 << 3;
+    pub const ZONE_EXILE: u8 = 1 << 4;
+    pub const ZONE_STACK: u8 = 1 << 5;
+    pub const ZONE_COMMAND: u8 = 1 << 6;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
