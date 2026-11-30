@@ -146,7 +146,7 @@ fn is_valid_iso_timestamp(value: &str) -> bool {
 // ---------------------------------------------------------------------------
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SealedCatalogQuery {
+pub(super) struct SealedCatalogQuery {
     set_code: Option<String>,
     product_line: Option<String>,
 }
@@ -313,7 +313,7 @@ pub(super) async fn game_entropy_reveal(
 // ---------------------------------------------------------------------------
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct EventCalendarQuery {
+pub(super) struct EventCalendarQuery {
     from: Option<String>,
     until: Option<String>,
 }
