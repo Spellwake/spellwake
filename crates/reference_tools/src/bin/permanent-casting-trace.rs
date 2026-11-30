@@ -277,8 +277,17 @@ fn fixture(
                     mana_cost: ManaCost::generic(3.into()),
                     source_cost: SourceCost::Tap,
                     body: ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::Damage { amount: 1.into() }],
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![Instruction::DealDamage(Box::new(
+                            spellwake_engine::toolbox::DealDamageSpec {
+                                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                    spellwake_engine::program::ValueExpr::literal(1),
+                                ),
+                                exile_if_dies: false,
+                            },
+                        ))],
                     ),
                 }],
             ),
@@ -305,8 +314,12 @@ fn fixture(
             Program::instant(
                 ManaCost::specific(ManaType::Blue, 2.into()),
                 ExecutableBody::new(
-                    BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                    vec![Instruction::CounterSpell],
+                    BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                    vec![Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                            spellwake_engine::toolbox::CounterDestination::Graveyard,
+                        ),
+                    ))],
                 ),
             ),
         ));

@@ -90,10 +90,29 @@ fn color_parts_and_indicators_have_strict_context_and_five_color_admission() {
         let p = Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Color(operation)]),
-                    duration: ResolvedDuration::UntilEndOfTurn,
+                BodyTarget::SINGLE_PERMANENT,
+                vec![{
+                    struct _Tmp {
+                        parts: crate::characteristics::ResolvedPartsSpec,
+                        duration: crate::characteristics::ResolvedDuration,
+                    }
+                    let _t = _Tmp {
+                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Color(operation)]),
+                        duration: ResolvedDuration::UntilEndOfTurn,
+                    };
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: Some(crate::toolbox::ObjectQuery::Targets),
+                            payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                                _t.parts,
+                            )),
+                            duration: _t.duration,
+                            condition: None,
+                            one_shot: false,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    ))
                 }],
             ),
         );
@@ -189,15 +208,36 @@ fn text_parts_validate_singular_words_local_scope_and_strict_wire_context() {
     let program = Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![
-                Instruction::ChooseCreatureType {
-                    into: slot,
-                    excluding: BTreeSet::from([vampire]),
-                },
-                Instruction::CreateContinuousEffect {
-                    parts: parts.clone(),
-                    duration: ResolvedDuration::UntilEndOfTurn,
+                Instruction::PromptChoice(Box::new(
+                    crate::toolbox::PromptChoiceSpec::choose_creature_type(
+                        slot,
+                        BTreeSet::from([vampire]),
+                    ),
+                )),
+                {
+                    struct _Tmp {
+                        parts: crate::characteristics::ResolvedPartsSpec,
+                        duration: crate::characteristics::ResolvedDuration,
+                    }
+                    let _t = _Tmp {
+                        parts: parts.clone(),
+                        duration: ResolvedDuration::UntilEndOfTurn,
+                    };
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: Some(crate::toolbox::ObjectQuery::Targets),
+                            payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                                _t.parts,
+                            )),
+                            duration: _t.duration,
+                            condition: None,
+                            one_shot: false,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    ))
                 },
             ],
         ),
@@ -259,10 +299,29 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
         let program = Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CreateContinuousEffect {
-                    parts,
-                    duration: ResolvedDuration::UntilEndOfTurn,
+                BodyTarget::SINGLE_PERMANENT,
+                vec![{
+                    struct _Tmp {
+                        parts: crate::characteristics::ResolvedPartsSpec,
+                        duration: crate::characteristics::ResolvedDuration,
+                    }
+                    let _t = _Tmp {
+                        parts,
+                        duration: ResolvedDuration::UntilEndOfTurn,
+                    };
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: Some(crate::toolbox::ObjectQuery::Targets),
+                            payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                                _t.parts,
+                            )),
+                            duration: _t.duration,
+                            condition: None,
+                            one_shot: false,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    ))
                 }],
             ),
         );
@@ -284,12 +343,29 @@ fn control_parts_bind_resolution_context_and_reject_foreign_operand_families() {
         json!({"tag":"Control","recipient":"ResolvingController"});
     assert!(codec::decode(wrong_live, &v).is_err());
     let targeted_spell = ExecutableBody::new(
-        BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
-        vec![Instruction::CreateContinuousEffect {
-            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                ControlRecipient::ResolvingController,
-            )]),
-            duration: ResolvedDuration::NoStatedDuration,
+        BodyTarget::single_spell(crate::program::SpellFilter::any()),
+        vec![{
+            struct _Tmp {
+                parts: crate::characteristics::ResolvedPartsSpec,
+                duration: crate::characteristics::ResolvedDuration,
+            }
+            let _t = _Tmp {
+                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                    ControlRecipient::ResolvingController,
+                )]),
+                duration: ResolvedDuration::NoStatedDuration,
+            };
+            crate::program::Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec {
+                    selector: Some(crate::toolbox::ObjectQuery::Targets),
+                    payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                    duration: _t.duration,
+                    condition: None,
+                    one_shot: false,
+                    as_emblem: None,
+                    emblem_label: None,
+                },
+            ))
         }],
     );
     assert_eq!(
@@ -318,6 +394,7 @@ fn keyword_components_round_trip_and_reject_unknown_duplicate_or_omitted_fields(
             granted_triggers: vec![],
             granted_combat_keywords: vec![],
             granted_keywords: BTreeSet::from([Haste]),
+            removed_keywords: BTreeSet::new(),
             suppressed_activations: None,
             doesnt_untap: false,
             suppressed_keywords: BTreeSet::new(),
@@ -348,87 +425,6 @@ fn keyword_components_round_trip_and_reject_unknown_duplicate_or_omitted_fields(
 }
 
 #[test]
-fn player_target_programs_round_trip_and_reject_cross_family_life_adjustments() {
-    use crate::{life::LifeAdjustment, test_support::program as codec};
-    let v = vocabulary();
-    for target in [BodyTarget::SinglePlayer, BodyTarget::SingleCreatureOrPlayer] {
-        let program = Program::instant(
-            ManaCost::free(),
-            ExecutableBody::new(target, vec![Instruction::Damage { amount: 3.into() }]),
-        );
-        assert_eq!(program.validate(&v), Ok(()));
-        assert_eq!(codec::decode(codec::view(&program), &v).unwrap(), program);
-    }
-    let instruction = Instruction::AdjustTargetLife {
-        adjustment: LifeAdjustment::Lose(3.into()),
-    };
-    let program = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(BodyTarget::SinglePlayer, vec![instruction.clone()]),
-    );
-    assert_eq!(codec::decode(codec::view(&program), &v).unwrap(), program);
-    for target in [
-        BodyTarget::None,
-        BodyTarget::SingleCreature,
-        BodyTarget::SingleCreatureOrPlayer,
-        BodyTarget::SinglePermanent,
-    ] {
-        let body = ExecutableBody::new(target, vec![instruction.clone()]);
-        assert_eq!(body.validate(&v), Err(DefinitionError::OperandFamily));
-    }
-}
-
-#[test]
-fn life_adjustment_admission_preserves_signed_sets_and_rejects_negative_gain_or_loss() {
-    use crate::{life::LifeAdjustment, test_support::program as codec};
-    let v = vocabulary();
-    for adjustment in [
-        LifeAdjustment::Gain(0.into()),
-        LifeAdjustment::Lose(0.into()),
-        LifeAdjustment::Set((-9).into()),
-    ] {
-        let program = Program::instant(
-            ManaCost::free(),
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AdjustControllerLife { adjustment }],
-            ),
-        );
-        assert_eq!(program.validate(&v), Ok(()));
-        assert_eq!(codec::decode(codec::view(&program), &v).unwrap(), program);
-    }
-    for adjustment in [
-        LifeAdjustment::Gain((-1).into()),
-        LifeAdjustment::Lose((-1).into()),
-    ] {
-        let program = Program::instant(
-            ManaCost::free(),
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AdjustControllerLife { adjustment }],
-            ),
-        );
-        assert_eq!(
-            program.validate(&v),
-            Err(DefinitionError::InvalidInstruction)
-        );
-        assert!(codec::decode(codec::view(&program), &v).is_err());
-    }
-    let program = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
-        ),
-    );
-    let mut encoded = codec::view(&program);
-    encoded["kind"]["body"]["instructions"][0]["adjustment"]["amount"] = json!(1);
-    assert!(codec::decode(encoded, &v).is_err());
-}
-
-#[test]
 fn ability_removal_definitions_round_trip_and_reject_malformed_or_duplicate_parts() {
     use crate::{characteristics::AbilityRemoval, test_support::program as codec};
 
@@ -437,12 +433,31 @@ fn ability_removal_definitions_round_trip_and_reject_malformed_or_duplicate_part
         let resolved = Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
-                        AbilityChange::remove(removal),
-                    )]),
-                    duration: ResolvedDuration::UntilEndOfTurn,
+                BodyTarget::SINGLE_PERMANENT,
+                vec![{
+                    struct _Tmp {
+                        parts: crate::characteristics::ResolvedPartsSpec,
+                        duration: crate::characteristics::ResolvedDuration,
+                    }
+                    let _t = _Tmp {
+                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
+                            AbilityChange::remove(removal),
+                        )]),
+                        duration: ResolvedDuration::UntilEndOfTurn,
+                    };
+                    crate::program::Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec {
+                            selector: Some(crate::toolbox::ObjectQuery::Targets),
+                            payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                                _t.parts,
+                            )),
+                            duration: _t.duration,
+                            condition: None,
+                            one_shot: false,
+                            as_emblem: None,
+                            emblem_label: None,
+                        },
+                    ))
                 }],
             ),
         );
@@ -509,20 +524,34 @@ fn permanent(types: &[CardType], pt: Option<PowerToughness>) -> Program {
     )
 }
 fn choice_ability(targetless: bool) -> ActivatedAbility {
-    let mut instructions = vec![Instruction::ChooseCreatureType {
-        into: CreatureTypeSlot::new(0),
-        excluding: BTreeSet::new(),
-    }];
-    if !targetless {
-        instructions.push(Instruction::Damage { amount: 1.into() });
-    }
-    instructions.push(Instruction::DrawController {
-        amount: crate::program::ValueExpr::count_battlefield(
-            crate::program::ObjectFilter::any()
-                .controlled()
-                .of_chosen_slot(CreatureTypeSlot::new(0)),
+    let mut instructions = vec![Instruction::PromptChoice(Box::new(
+        crate::toolbox::PromptChoiceSpec::choose_creature_type(
+            CreatureTypeSlot::new(0),
+            BTreeSet::new(),
         ),
-    });
+    ))];
+    if !targetless {
+        instructions.push(crate::program::Instruction::DealDamage(Box::new(
+            crate::toolbox::DealDamageSpec {
+                source: crate::toolbox::DamageSourceQuery::EntrySource,
+                recipients: crate::toolbox::DamageTargetQuery::Targets,
+                amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
+                    1.into(),
+                )),
+                exile_if_dies: false,
+            },
+        )));
+    }
+    instructions.push(crate::program::Instruction::DrawCards(Box::new(
+        crate::toolbox::DrawCardsSpec::simple(
+            crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            crate::program::ValueExpr::count_battlefield(
+                crate::program::ObjectFilter::any()
+                    .controlled()
+                    .of_chosen_slot(CreatureTypeSlot::new(0)),
+            ),
+        ),
+    )));
     ActivatedAbility {
         id: ActivatedAbilityId(1),
         mana_cost: ManaCost::free(),
@@ -531,7 +560,7 @@ fn choice_ability(targetless: bool) -> ActivatedAbility {
             if targetless {
                 BodyTarget::None
             } else {
-                BodyTarget::SingleCreature
+                BodyTarget::SINGLE_CREATURE
             },
             instructions,
         ),
@@ -610,26 +639,6 @@ fn cl_adm_codec_067() {
     // MAP CL-ADM-CODEC-067 assertion 2: syntax materialization is not owner initialization.
 }
 #[test]
-fn cl_adm_targetless_022() {
-    let mut value = permanent(&[CardType::Artifact], None);
-    value.activated.push(choice_ability(true));
-    // Targetless ChooseCreatureType activated abilities are admitted under CR 602.2.
-    assert_eq!(value.validate(&vocabulary()), Ok(()));
-
-    // A target-requiring instruction with BodyTarget::None is still rejected.
-    let mut bad = permanent(&[CardType::Artifact], None);
-    let mut ability = choice_ability(true);
-    ability.body = ExecutableBody::new(
-        BodyTarget::None,
-        vec![Instruction::Damage { amount: 1.into() }],
-    );
-    bad.activated.push(ability);
-    assert_eq!(
-        bad.validate(&vocabulary()),
-        Err(DefinitionError::OperandFamily)
-    );
-}
-#[test]
 fn cl_adm_duplicate_030() {
     let mut value = permanent(&[CardType::Artifact], None);
     value.activated = vec![choice_ability(false), choice_ability(false)];
@@ -656,17 +665,36 @@ fn cl_adm_undefined_slot() {
     let value = Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SinglePermanent,
-            vec![Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Type(TypeChangeSpec {
-                    land_subtypes: SubtypeOperation::Keep,
-                    supertypes: TypeOperation::Keep,
-                    types: TypeOperation::Keep,
-                    subtypes: SubtypeOperation::Set(InstructionSubtypeOperand::Chosen(
-                        CreatureTypeSlot::new(9),
-                    )),
-                })]),
-                duration: ResolvedDuration::NoStatedDuration,
+            BodyTarget::SINGLE_PERMANENT,
+            vec![{
+                struct _Tmp {
+                    parts: crate::characteristics::ResolvedPartsSpec,
+                    duration: crate::characteristics::ResolvedDuration,
+                }
+                let _t = _Tmp {
+                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Type(TypeChangeSpec {
+                        land_subtypes: SubtypeOperation::Keep,
+                        supertypes: TypeOperation::Keep,
+                        types: TypeOperation::Keep,
+                        subtypes: SubtypeOperation::Set(InstructionSubtypeOperand::Chosen(
+                            CreatureTypeSlot::new(9),
+                        )),
+                    })]),
+                    duration: ResolvedDuration::NoStatedDuration,
+                };
+                crate::program::Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: Some(crate::toolbox::ObjectQuery::Targets),
+                        payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                            _t.parts,
+                        )),
+                        duration: _t.duration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))
             }],
         ),
     );

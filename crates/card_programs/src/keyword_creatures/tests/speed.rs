@@ -43,10 +43,13 @@ fn swiftwing_assailant_walking_sarcophagus_and_streaking_oilgorger_reach_max_spe
             program: Program::instant(
                 ManaCost::free(),
                 ExecutableBody::new(
-                    BodyTarget::SinglePlayer,
-                    vec![Instruction::AdjustTargetLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Lose(1.into()),
-                    }],
+                    BodyTarget::SINGLE_PLAYER,
+                    vec![crate::keyword_creatures::toolbox_emit::lose_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    )],
                 ),
             ),
         });

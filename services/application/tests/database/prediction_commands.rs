@@ -1,5 +1,5 @@
 //! Live-session facade over actual synthetic prediction matching and holds.
-use super::{TestResult, connection, pricing::buyer};
+use super::{TestResult, connection, pricing::mature_buyer as buyer};
 use serde_json::{Value, json};
 use tokio_postgres::Client;
 use uuid::Uuid;

@@ -3,13 +3,10 @@ use super::{
     ordinary_text::{amount, create_tokens},
     *,
 };
-use spellwake_engine::{
-    characteristics::PowerToughnessCounters,
-    program::{
-        AffectedPlayers, BodyTarget, EffectSubject, ExecutableBody, Instruction, ManaValueFilter,
-        ObjectFilter, PermanentTypeFilter, PlayerRelation, ResolvingPlayer, TriggerGrouping,
-        TriggerSpec, ValueExpr,
-    },
+use spellwake_engine::program::{
+    AffectedPlayers, BodyTarget, EffectSubject, ExecutableBody, Instruction, ManaValueFilter,
+    ObjectFilter, PermanentTypeFilter, PlayerRelation, ResolvingPlayer, TriggerGrouping,
+    TriggerSpec, ValueExpr,
 };
 
 pub(super) fn compile(
@@ -26,42 +23,12 @@ pub(super) fn compile(
     let text = without_reminder(face.oracle_text.as_deref()?)?;
     let mut triggers = Vec::new();
     let mut once_each_turn = BTreeSet::new();
-    let mut by_player = BTreeSet::new();
     let mut other = Vec::new();
     let mut lines = text
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .peekable();
-    if text.trim()
-        == "Whenever you attack a player with one or more equipped creatures, draw a card.\n{W}: You may unattach an Equipment from a creature you control. If you do, tap that creature and it gains indestructible until end of turn."
-    {
-        let mut program = ordinary_creature(card, vocabulary, Profile::Current, Some("")).ok()?;
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::attacks(
-                spellwake_engine::program::ObjectFilter::any(),
-                spellwake_engine::program::AttackTriggerMode::EquippedAtPlayer,
-            ),
-            grouping: TriggerGrouping::OneOrMoreByPlayer,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                }],
-            ),
-        });
-        program.activated.push(ActivatedAbility {
-            id: ActivatedAbilityId(0),
-            mana_cost: fixed_cost("{W}")?,
-            source_cost: spellwake_engine::activated::SourceCost::None,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::UnattachEquipmentAndProtectHost],
-            ),
-        });
-        return Some(program);
-    }
     if let Some((kicker, remaining)) = text.trim().split_once('\n')
         && let Some(cost) = kicker.trim().strip_prefix("Kicker ")
         && let Some((counters, target_trigger)) = remaining.split_once('\n')
@@ -81,7 +48,9 @@ pub(super) fn compile(
             condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Targeted { subject: spellwake_engine::program::ObjectFilter::self_object(), by_opponent: false, spell_only: true, instant_or_sorcery_only: false }),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(BodyTarget::None, vec![
-                Instruction::SacrificeStateTriggerSource,
+                Instruction::MutateObject(Box::new(
+                    spellwake_engine::toolbox::MutateObjectSpec::sacrifice_state_trigger_source(),
+                )),
                 Instruction::CreateTokens { creations },
             ]),
         });
@@ -108,7 +77,14 @@ pub(super) fn compile(
             grouping: TriggerGrouping::OneOrMoreByPlayer,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::LinkedPlayerLosesDamageAmount],
+                vec![crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::event(
+                        spellwake_engine::program::EventValueKind::DamageReceived,
+                    ),
+                )],
             ),
         });
         return Some(program);
@@ -127,38 +103,48 @@ pub(super) fn compile(
             };
             Some((condition, minimum, maximum, distinct_targets))
         });
-        if line == "Will of the council — When this creature enters, starting with you, each player votes for an artifact, creature, or enchantment card in your graveyard. Return each card with the most votes or tied for most votes to your hand." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::self_object()),ExecutableBody::new(BodyTarget::None,vec![
-                Instruction::VoteForGraveyardCards {types:[CardType::Artifact,CardType::Creature,CardType::Enchantment].into()},
-            ])));
-        } else if line == "Whenever one or more creatures you control deal combat damage to a player, you may sacrifice one of them. If you do, reveal cards from the top of your library until you reveal a creature card that shares a creature type with the sacrificed creature. Put that card onto the battlefield and the rest on the bottom of your library in a random order." {
-            by_player.insert(triggers.len());
-            triggers.push((spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::creature().controlled(), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true),ExecutableBody::new(BodyTarget::None,vec![
-                Instruction::OptionalSequence {chooser:ResolvingPlayer::Controller,instructions:2},Instruction::SacrificeCombatContributor,Instruction::RevealCreatureOfSacrificedType,
-            ])));
-        } else if line == "Imprint — When this artifact enters, you may exile target land you control." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::self_object()), ExecutableBody::new(
-                BodyTarget::FilteredPermanent(ObjectFilter::land().controlled()),
-                vec![Instruction::OptionalEffect {chooser:ResolvingPlayer::Controller},Instruction::ImprintTargetLand])));
-        } else if line=="Myriad" {
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::Myriad,Instruction::ScheduleCreatedTokenExile(spellwake_engine::turn::Step::EndCombat)])));
-        } else if let Some((subject,effect))=line.strip_prefix("Whenever you cast an instant or sorcery spell that targets only ").and_then(|s|s.split_once(", "))
-            && (subject==card.name || Some(subject)==card.name.split(',').next())
-            && effect=="copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures." {
-            triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(spellwake_engine::program::PlayerRelation::Controller, spellwake_engine::program::SpellFilter::instant_or_sorcery().targeting_only_source()),ExecutableBody::new(BodyTarget::None,vec![Instruction::CopyForOtherCreatures])));
+        if line=="Myriad" {
+            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::myriad())),Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::Step::EndCombat, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) }])));
         } else if line == "Whenever you cast a planeswalker spell, you may return this card from your graveyard to the battlefield." {
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(spellwake_engine::program::PlayerRelation::Controller, spellwake_engine::program::SpellFilter::of_type(spellwake_engine::program::CardType::Planeswalker)).in_zone(spellwake_engine::program::TriggerZone::Graveyard),ExecutableBody::new(BodyTarget::None,vec![
-                Instruction::OptionalEffect {chooser:ResolvingPlayer::Controller},Instruction::ReturnSourceGraveyardToBattlefield {tapped:false},
+                Instruction::OptionalSequence { chooser:ResolvingPlayer::Controller, instructions: 1 },crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_battlefield(false),
             ])));
         } else if line == "Whenever the final chapter ability of a Saga you control resolves, each opponent loses X life and you gain X life, where X is that Saga's mana value." {
-            triggers.push((spellwake_engine::program::TriggerSpec::player_action(spellwake_engine::program::PlayerRelation::Controller, spellwake_engine::program::PlayerTriggerAction::SagaFinalChapterResolved),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::OpponentsLoseAndControllerGains(spellwake_engine::program::ValueExpr::object_stat(spellwake_engine::program::ValueObjectRef::FinalSaga, spellwake_engine::program::ObjectStatKind::ManaValue))])));
+            triggers.push((
+                spellwake_engine::program::TriggerSpec::player_action(
+                    spellwake_engine::program::PlayerRelation::Controller,
+                    spellwake_engine::program::PlayerTriggerAction::SagaFinalChapterResolved,
+                ),
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::drain_life(
+                            spellwake_engine::toolbox::PlayerSelector::Group(
+                                AffectedPlayers::EachOpponent,
+                            ),
+                            spellwake_engine::program::ValueExpr::object_stat(
+                                spellwake_engine::program::ValueObjectRef::FinalSaga,
+                                spellwake_engine::program::ObjectStatKind::ManaValue,
+                            ),
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            false,
+                        ),
+                    ],
+                ),
+            ));
         } else if line == "Whenever a planeswalker you control enters, if this artifact has loyalty counters on it, you may move a loyalty counter from this artifact onto that planeswalker." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Planeswalker)).controlled()).only_if(spellwake_engine::program::TriggerCondition::SourceHasLoyalty),
+            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::any_types(spellwake_engine::program::CardTypeMask::from_card_type(CardType::Planeswalker)).controlled()).only_if(spellwake_engine::toolbox::ConditionExpr::source_has_loyalty()),
                 ExecutableBody::new(BodyTarget::None, vec![
-                    Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::SourceLoyalty),
-                    Instruction::OptionalEffect { chooser: ResolvingPlayer::Controller },
-                    Instruction::MoveLoyaltyCounterToEnteringPermanent,
+                    Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::SourceLoyalty))),
+                    Instruction::OptionalSequence { chooser: ResolvingPlayer::Controller, instructions: 1 },
+                    crate::keyword_creatures::toolbox_emit::move_counters(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                        spellwake_engine::toolbox::ObjectQuery::TriggerSubject,
+                        Some(spellwake_engine::effects::CounterKind::Loyalty),
+                        Some(spellwake_engine::program::ValueExpr::literal(1)),
+                    ),
                 ])));
         } else if let Some((quantity, subject)) = line.strip_prefix("When you control ").and_then(|text| text.split_once(" or more "))
             && let Some((kind, reference)) = subject.split_once(", sacrifice ")
@@ -168,13 +154,13 @@ pub(super) fn compile(
             let subtype = vocabulary.resolve_label(kind.strip_suffix('s')?)?;
             let minimum = u16::try_from(amount(quantity)?).ok()?;
             triggers.push((spellwake_engine::program::TriggerSpec::state_threshold(spellwake_engine::program::StateThresholdKind::ControlledSubtype { subtype, minimum }),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::SacrificeStateTriggerSource])));
+                ExecutableBody::new(BodyTarget::None, vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::sacrifice_state_trigger_source()))])));
         } else if let Some(subtype) = line.strip_prefix("Whenever a ")
             .or_else(|| line.strip_prefix("Whenever an "))
             .and_then(|text| text.strip_suffix(" deals damage to you, destroy it."))
         {
             triggers.push((spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().with_subtype(vocabulary.resolve_label(subtype)?), spellwake_engine::program::DamageTriggerRecipient::Controller, false),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::DestroyCapturedDamageSource])));
+                ExecutableBody::new(BodyTarget::None, vec![crate::keyword_creatures::toolbox_emit::destroy_subject(spellwake_engine::program::EffectSubject::TriggerSubject, false)])));
         } else if let Some((subtype, effect)) = line.strip_prefix("Whenever a nontoken ")
             .and_then(|text| text.split_once(" you control dies, "))
             && let Some(subtype) = vocabulary.resolve_label(subtype)
@@ -188,38 +174,129 @@ pub(super) fn compile(
             let subtype = vocabulary.resolve_label(subtype)?;
             let minimum_power = threshold.parse::<u16>().ok()?;
             triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::creature().controlled().token().with_subtype(subtype).with_power(spellwake_engine::program::PowerFilter::AtLeast((minimum_power) as i16)), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: false }),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::ModifyGroupUntilEndOfTurn {
-                    group: Box::new(EffectSubject::TriggeringAttacker), power_toughness: None,
-                    keywords: [KeywordAbility::Lifelink].into(),
-                }])));
+                ExecutableBody::new(BodyTarget::None, vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                    EffectSubject::TriggeringAttacker,
+                    spellwake_engine::program::ValueExpr::literal(0),
+                    spellwake_engine::program::ValueExpr::literal(0),
+                    [KeywordAbility::Lifelink].into(),
+                    BTreeSet::new(),
+                )])));
         } else if let Some((threshold,consequence))=line.strip_prefix("At the beginning of each end step, if an opponent lost ").and_then(|text|text.split_once(" or more life this turn, "))
             && consequence=="you may put a quest counter on this enchantment." {
             let n=threshold.parse::<u8>().ok().filter(|v|*v>0)?;
             let mut effect=body(consequence,&card.name,vocabulary)?;
-            effect.instructions.insert(0,Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(n)));
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::OpponentLostLifeAtLeast(n)),effect));
+            effect.instructions.insert(0,Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(n)))));
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(n)),effect));
         } else if let Some((threshold,consequence))=line.strip_prefix("Whenever a card is put into an opponent's graveyard from anywhere, if this enchantment has ")
             .and_then(|text|text.split_once(" or more quest counters on it, you may have that player lose ")) {
             let threshold=u8::try_from(amount(threshold)?).ok().filter(|n|*n>0)?;
             let (lose,gain)=consequence.split_once(" life. If you do, you gain ")?;
             let lose=lose.parse::<u8>().ok().filter(|n|*n>0)?;
             let gain=gain.strip_suffix(" life.")?.parse::<u8>().ok().filter(|n|*n>0)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false }).only_if(spellwake_engine::program::TriggerCondition::SourceCounterAtLeast { kind: spellwake_engine::effects::CounterKind::Quest, minimum: threshold }),ExecutableBody::new(BodyTarget::None,vec![
-                Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::SourceQuestCounters(threshold)),Instruction::OptionalSequence {chooser:ResolvingPlayer::Controller,instructions:2},
-                Instruction::RelatedPlayerLosesLife(lose),Instruction::AdjustControllerLife {adjustment:spellwake_engine::life::LifeAdjustment::Gain(i64::from(gain).into())}
+            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false, exclude_battlefield: false }).only_if(spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(spellwake_engine::effects::CounterKind::Quest, u16::from(threshold ))),ExecutableBody::new(BodyTarget::None,vec![
+                Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::SourceQuestCounters(threshold)))),Instruction::OptionalSequence {chooser:ResolvingPlayer::Controller,instructions:2},
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(i64::from(lose)),
+                ),
+                crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(i64::from(gain)),
+                ),
             ])));
         } else if let Some((minimum,amount))=line.strip_prefix("When there are ").and_then(|text|text.split_once(" or more page counters on this artifact, exile it. If you do, you gain ")) {
             let minimum=u8::try_from(super::ordinary_text::amount(minimum)?).ok().filter(|value|*value>0)?;
             let amount=amount.strip_suffix(" life.")?.parse::<u8>().ok().filter(|value|*value>0)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::state_threshold(spellwake_engine::program::StateThresholdKind::SourceCounters { kind: spellwake_engine::effects::CounterKind::Page, comparison: spellwake_engine::program::Comparison::GreaterOrEqual, amount: minimum }),ExecutableBody::new(BodyTarget::None,vec![Instruction::ExileSourceAndGainLife(amount)])));
+            triggers.push((
+                spellwake_engine::program::TriggerSpec::state_threshold(
+                    spellwake_engine::program::StateThresholdKind::SourceCounters {
+                        kind: spellwake_engine::effects::CounterKind::Page,
+                        comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+                        amount: minimum,
+                    },
+                ),
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec {
+                                source: spellwake_engine::toolbox::ObjectQuery::Source,
+                                selection: spellwake_engine::toolbox::ZoneSelection::All,
+                                destination: spellwake_engine::toolbox::ZoneDest::exile(),
+                                bind_moved: None,
+                                bind_snapshots: None,
+                                bind_unchosen: None,
+                                bind_succeeded: Some(spellwake_engine::toolbox::BindingId(1)),
+                                tag_moved: None,
+                                shuffle_library: None,
+                            },
+                        ),
+                        Instruction::BranchCondition {
+                            condition: Box::new(spellwake_engine::toolbox::ConditionExpr::BoundBool(
+                                spellwake_engine::toolbox::BindingId(1),
+                            )),
+                            destination: 3,
+                        },
+                        crate::keyword_creatures::toolbox_emit::gain_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(i64::from(amount)),
+                        ),
+                    ],
+                ),
+            ));
         } else if line == "Whenever an opponent sacrifices a nontoken permanent, put that card onto the battlefield under your control." {
             triggers.push((spellwake_engine::program::TriggerSpec::player_action(PlayerRelation::Opponent, spellwake_engine::program::PlayerTriggerAction::Sacrificed(spellwake_engine::program::ObjectFilter::any().nontoken())),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::ReturnSacrificedCardToBattlefield])));
+                ExecutableBody::new(BodyTarget::None, vec![
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Intersect(
+                                Box::new(spellwake_engine::toolbox::ObjectQuery::TriggerSubject),
+                                Box::new(spellwake_engine::toolbox::ObjectQuery::Union(vec![
+                                    spellwake_engine::toolbox::ObjectQuery::zone(
+                                        spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+                                            spellwake_engine::toolbox::PlayerSelector::Group(
+                                                spellwake_engine::program::AffectedPlayers::EachPlayer,
+                                            ),
+                                        )),
+                                        spellwake_engine::program::ObjectFilter::permanent(),
+                                    ),
+                                    spellwake_engine::toolbox::ObjectQuery::zone(
+                                        spellwake_engine::toolbox::QueryZone::Exile,
+                                        spellwake_engine::program::ObjectFilter::permanent(),
+                                    ),
+                                    spellwake_engine::toolbox::ObjectQuery::zone(
+                                        spellwake_engine::toolbox::QueryZone::Command,
+                                        spellwake_engine::program::ObjectFilter::permanent(),
+                                    ),
+                                ])),
+                            ),
+                            spellwake_engine::toolbox::ZoneDest::Battlefield {
+                                controller: spellwake_engine::toolbox::ZoneController::Player(
+                                    Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
+                                    )),
+                                ),
+                                tapped: false,
+                                attacking: false,
+                                transformed: false,
+                                face_down: None,
+                                entering_counters: Vec::new(),
+                                attach_to: None,
+                            },
+                        ),
+                    ),
+                ])));
         } else if let Some(token) = line.strip_prefix("Whenever one or more creature cards are put into your graveyard from anywhere during your turn, create ")
             .and_then(|effect| effect.strip_suffix(". This ability triggers only once each turn."))
         {
             once_each_turn.insert(triggers.len());
-            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: spellwake_engine::program::PlayerRelation::Controller, from_library: false, own_turn_only: true }),
+            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: spellwake_engine::program::PlayerRelation::Controller, from_library: false, own_turn_only: true, exclude_battlefield: false }),
                 ExecutableBody::new(BodyTarget::None, vec![create_tokens(token, vocabulary)?])));
         } else if let Some(effect) = line.strip_prefix("Whenever one or more artifact creatures you control enter, ")
             .and_then(|text| text.strip_suffix(" This ability triggers only once each turn."))
@@ -249,17 +326,18 @@ pub(super) fn compile(
             use spellwake_engine::program::{Comparison, ResolutionCondition};
             let minimum = threshold.parse::<u16>().ok().filter(|value| *value > 0)?;
             let keyword = static_keyword(effect.strip_prefix("target creature you control gains ")?.strip_suffix(" until end of turn.")?)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::BeginningCombat, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::TotalControlledPowerAtLeast(minimum)),
-                ExecutableBody::new(BodyTarget::FilteredPermanent(ObjectFilter::creature().controlled()), vec![
-                    Instruction::BranchIfFalse { condition: ResolutionCondition {
+            triggers.push((spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::BeginningCombat, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::total_controlled_power_at_least(minimum)),
+                ExecutableBody::new(BodyTarget::filtered_permanent(ObjectFilter::creature().controlled()), vec![
+                    Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                         left: spellwake_engine::program::ValueExpr::aggregate(spellwake_engine::program::ObjectFilter::creature().controlled(), spellwake_engine::program::ObjectStatKind::Power, spellwake_engine::program::StatAggregate::Sum),
                         comparison: Comparison::GreaterOrEqual,
                         right: spellwake_engine::program::ValueExpr::Literal(i64::from(minimum).into()),
-                    }, destination: 2 },
-                    Instruction::CreateContinuousEffect {
-                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::grant_keywords([keyword]))]),
-                        duration: ResolvedDuration::UntilEndOfTurn,
-                    },
+                    }))), destination: 2 },
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::grant_keywords([keyword]))]),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
                 ])));
         } else if let Some((kind, cost)) = line.strip_prefix("Whenever a ")
             .and_then(|rule| rule.split_once(" creature you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays "))
@@ -272,11 +350,11 @@ pub(super) fn compile(
             .and_then(|clause|clause.strip_prefix("are attacking you and/or planeswalkers you control, ")) {
             use spellwake_engine::program::{Comparison,ResolutionCondition};
             let mut consequence=body(effect,&card.name,vocabulary)?;
-            if consequence.target!=BodyTarget::None || !matches!(consequence.instructions.as_slice(),[Instruction::DrawController {..}]) {return None;}
-            consequence.instructions.insert(0,Instruction::BranchIfFalse {condition:ResolutionCondition {
+            if consequence.target!=BodyTarget::None || !matches!(consequence.instructions.as_slice(),[Instruction::DrawCards(_)]) {return None;}
+            consequence.instructions.insert(0,Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                 left:spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredAttackersAtController),comparison:Comparison::GreaterOrEqual,
                 right:spellwake_engine::program::ValueExpr::Literal(2.into()),
-            },destination:2});
+            }))), destination:2 });
             triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::OpponentsAtController { minimum: 2 }),consequence));
         } else if let Some((position,effect))=line.strip_prefix("Whenever an opponent casts their ")
             .and_then(|clause|clause.split_once(" spell each turn, ")) {
@@ -287,42 +365,103 @@ pub(super) fn compile(
             .and_then(|rule|rule.strip_suffix(" until end of turn.")) {
             let keywords=keywords.split(" and ").map(static_keyword).collect::<Option<BTreeSet<_>>>()?;
             triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::AtOpponentOrPlaneswalker),ExecutableBody::new(BodyTarget::None,
-                vec![Instruction::ModifyGroupUntilEndOfTurn {group:Box::new(EffectSubject::TriggeringAttackGroup),power_toughness:None,keywords}])));
+                vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(EffectSubject::TriggeringAttackGroup,spellwake_engine::program::ValueExpr::literal(0),spellwake_engine::program::ValueExpr::literal(0),keywords,BTreeSet::new())])));
         } else if let Some((ordinal,effect))=line.strip_prefix("Whenever you cast your ").and_then(|clause|clause.split_once(" spell each turn, ")) {
             let ordinal=match ordinal {"first"=>1,"second"=>2,"third"=>3,"fourth"=>4,_=>return None};
             let effect=effect.strip_prefix("put a +1/+1 counter on ")?;
             let (subject,damage)=effect.split_once(", then it deals damage equal to its power to ")?;
             if (subject!=card.name && Some(subject)!=card.name.split(',').next() && subject!="this creature") || damage!="any target." {return None;}
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::any().ordinal_this_turn(std::num::NonZeroU32::from(std::num::NonZeroU16::new(ordinal)?))),
-                ExecutableBody::new(BodyTarget::SingleAnyTarget,vec![Instruction::PutCountersOnSource {amount:1.into()},
-                    Instruction::DamageFromPower(spellwake_engine::program::PowerDamageSource::AbilitySource)])));
+                ExecutableBody::new(BodyTarget::SINGLE_ANY_TARGET,vec![crate::keyword_creatures::toolbox_emit::put_counters_on_source(spellwake_engine::effects::CounterKind::PlusOne,spellwake_engine::program::ValueExpr::literal(1)),
+                    Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::from_power(spellwake_engine::program::PowerDamageSource::AbilitySource)))])));
         } else if let Some((kind,effect)) = line.strip_prefix("Whenever one or more +1/+1 counters are put on another non-").and_then(|s|s.split_once(" creature you control, ")) {
             triggers.push((spellwake_engine::program::TriggerSpec::counters_changed(spellwake_engine::program::ObjectFilter::creature().controlled().other_than_ability_source().without_subtype(vocabulary.resolve_label(kind)?), spellwake_engine::program::CounterTriggerKind::PlusOnePlaced { by_controller_only: false }),body(effect,&card.name,vocabulary)?));
         } else if line=="Whenever a commander you control attacks, put a +1/+1 counter on it." {
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any().controlled().commander(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: false }),ExecutableBody::new(BodyTarget::None,vec![Instruction::PutCounterOnRelatedPermanent])));
+            triggers.push((
+                spellwake_engine::program::TriggerSpec::attacks(
+                    spellwake_engine::program::ObjectFilter::any().controlled().commander(),
+                    spellwake_engine::program::AttackTriggerMode::Individual {
+                        capture_defender: false,
+                    },
+                ),
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::put_counters_on_query(
+                            spellwake_engine::toolbox::ObjectQuery::Intersect(
+                                Box::new(spellwake_engine::toolbox::ObjectQuery::TriggerSubject),
+                                Box::new(spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                                    spellwake_engine::program::ObjectFilter::any(),
+                                )),
+                            ),
+                            spellwake_engine::effects::CounterKind::PlusOne,
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    ],
+                ),
+            ));
         } else if let Some((condition,words)) = [
             ("Whenever a creature you control attacks alone, it gains ",spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::Alone)),
             ("Whenever another creature you control attacks, it gains ",spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::creature().controlled().other_than_ability_source(), spellwake_engine::program::AttackTriggerMode::Individual { capture_defender: false })),
         ].into_iter().find_map(|(prefix,condition)|line.strip_prefix(prefix).and_then(|s|s.strip_suffix(" until end of turn.")).map(|s|(condition,s))) {
             let keywords=words.split(" and ").map(static_keyword).collect::<Option<BTreeSet<_>>>()?;
-            triggers.push((condition,ExecutableBody::new(BodyTarget::None,vec![Instruction::ModifyGroupUntilEndOfTurn {
-                group:Box::new(EffectSubject::TriggeringAttacker),power_toughness:None,keywords}])));
+            triggers.push((condition,ExecutableBody::new(BodyTarget::None,vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                EffectSubject::TriggeringAttacker,spellwake_engine::program::ValueExpr::literal(0),spellwake_engine::program::ValueExpr::literal(0),keywords,BTreeSet::new())])));
         } else if let Some((kind, action)) = line.strip_prefix("Whenever you cast an instant, sorcery, or ").and_then(|s|s.split_once(" spell, ")) {
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::instant_sorcery_or_subtype(vocabulary.resolve_label(kind)?)),
                 body(action,&card.name,vocabulary)?));
         } else if line == "When this creature enters, it deals X damage to target creature an opponent controls, where X is the number of instant and sorcery cards in your graveyard." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::self_object()),ExecutableBody::new(BodyTarget::FilteredPermanent(ObjectFilter::creature().opposing()),
-                vec![Instruction::DamageAmount(spellwake_engine::program::ValueExpr::count_graveyard(spellwake_engine::program::ResolvingPlayer::Controller, spellwake_engine::program::ObjectFilter::instant_or_sorcery()))])));
+            triggers.push((
+                spellwake_engine::program::TriggerSpec::enters(
+                    spellwake_engine::program::ObjectFilter::self_object(),
+                ),
+                ExecutableBody::new(
+                    BodyTarget::filtered_permanent(ObjectFilter::creature().opposing()),
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::deal_damage(
+                            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            spellwake_engine::program::ValueExpr::count_graveyard(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                                spellwake_engine::program::ObjectFilter::instant_or_sorcery(),
+                            ),
+                            false,
+                        ),
+                    ],
+                ),
+            ));
         } else if line == "When this creature enters, it deals 1 damage to target opponent for each creature card in your graveyard." {
-            triggers.push((spellwake_engine::program::TriggerSpec::enters(spellwake_engine::program::ObjectFilter::self_object()), ExecutableBody::new(BodyTarget::SingleOpponent,
-                vec![Instruction::DamageAmount(spellwake_engine::program::ValueExpr::count_graveyard(spellwake_engine::program::ResolvingPlayer::Controller, spellwake_engine::program::ObjectFilter::creature()))])));
+            triggers.push((
+                spellwake_engine::program::TriggerSpec::enters(
+                    spellwake_engine::program::ObjectFilter::self_object(),
+                ),
+                ExecutableBody::new(
+                    BodyTarget::SINGLE_OPPONENT,
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::deal_damage(
+                            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            spellwake_engine::program::ValueExpr::count_graveyard(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                                spellwake_engine::program::ObjectFilter::creature(),
+                            ),
+                            false,
+                        ),
+                    ],
+                ),
+            ));
         } else if let Some(action) = line.strip_prefix("Whenever you cast an artifact spell, you may pay ") {
             let (price, action) = action.split_once(". If you do, create ")?;
             let creation = create_tokens(action.strip_suffix('.')?,vocabulary)?;
             triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::of_type(CardType::Artifact)),
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::OfferManaPayment {
-                    cost:fixed_cost(price)?,payer:ResolvingPlayer::Controller,paid_destination:1,declined_destination:2,
-                }, creation])));
+                ExecutableBody::new(BodyTarget::None, vec![Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::Controller,
+                        fixed_cost(price)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        1,
+                        2,
+                    ),
+                )), creation])));
         } else if let Some((subject, effect)) = line.strip_prefix("Whenever ").and_then(|s|s.split_once(" or another nontoken creature you control dies, create "))
             && (subject == face.name || Some(subject) == face.name.split(',').next()) {
             let (template, threshold) = effect.split_once(" If the creature had power ")?;
@@ -336,31 +475,51 @@ pub(super) fn compile(
         } else if let Some((kind,effect))=line.strip_prefix("Whenever a ").and_then(|s|s.split_once(" deals combat damage to a player, its controller may ")) {
             let kind=vocabulary.resolve_label(kind)?;
             let chooser=ResolvingPlayer::CombatDamageSourceController;
-            let consequence=if effect=="draw a card." { Instruction::DrawCombatDamageSourceController } else {
+            let consequence = if effect == "draw a card." {
+                crate::keyword_creatures::toolbox_emit::draw_resolving_player(
+                    ResolvingPlayer::CombatDamageSourceController,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                )
+            } else {
                 let Instruction::CreateTokens {mut creations}=create_tokens(effect.strip_prefix("create ")?.strip_suffix('.')?,vocabulary)? else {return None;};
                 for spec in &mut creations {spec.recipients=spellwake_engine::token::TokenRecipients::CombatDamageSourceController;}
                 Instruction::CreateTokens {creations}
             };
-            triggers.push((spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().with_subtype(kind), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true),ExecutableBody::new(BodyTarget::None,vec![Instruction::OptionalEffect {chooser},consequence])));
-        } else if let Some(kind)=line.strip_prefix("Whenever a ").and_then(|s|s.strip_suffix(" you control deals combat damage to a player, reveal the top card of your library and put that card into your hand. Each opponent loses life equal to that card's mana value.")) {
-            triggers.push((spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().controlled().with_subtype(vocabulary.resolve_label(kind)?), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true),
-                ExecutableBody::new(BodyTarget::None,vec![Instruction::RevealTopHandLoseManaValue {gain_life:false}])));
+            triggers.push((spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::any().with_subtype(kind), spellwake_engine::program::DamageTriggerRecipient::AnyPlayer, true),ExecutableBody::new(BodyTarget::None,vec![Instruction::OptionalSequence { chooser, instructions: 1 },consequence])));
         } else if let Some(reference)=line.strip_prefix("Whenever you put one or more +1/+1 counters on another colorless creature, you may put a +1/+1 counter on ").and_then(|s|s.strip_suffix('.')) && (reference==face.name || Some(reference)==face.name.split_once(", ").map(|(name,_)|name)) {
-            triggers.push((spellwake_engine::program::TriggerSpec::counters_changed(spellwake_engine::program::ObjectFilter::creature().with_color(spellwake_engine::program::ObjectColorFilter::Colorless).other_than_ability_source(), spellwake_engine::program::CounterTriggerKind::PlusOnePlaced { by_controller_only: true }), ExecutableBody::new(BodyTarget::None,vec![Instruction::OptionalEffect {chooser:ResolvingPlayer::Controller},Instruction::PutCountersOnSource {amount:1.into()}])));
+            triggers.push((spellwake_engine::program::TriggerSpec::counters_changed(spellwake_engine::program::ObjectFilter::creature().with_color(spellwake_engine::program::ObjectColorFilter::Colorless).other_than_ability_source(), spellwake_engine::program::CounterTriggerKind::PlusOnePlaced { by_controller_only: true }), ExecutableBody::new(BodyTarget::None,vec![Instruction::OptionalSequence { chooser:ResolvingPlayer::Controller, instructions: 1 },crate::keyword_creatures::toolbox_emit::put_counters_on_source(spellwake_engine::effects::CounterKind::PlusOne,spellwake_engine::program::ValueExpr::literal(1))])));
         } else if line=="Whenever you cast a colorless creature spell, manifest the top card of your library." {
-            triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::creature().with_colorless()), ExecutableBody::new(BodyTarget::None,vec![Instruction::ManifestTop {player:ResolvingPlayer::Controller,amount:spellwake_engine::program::ValueExpr::Literal(1.into())}])));
+            triggers.push((spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::creature().with_colorless()), ExecutableBody::new(BodyTarget::None,vec![Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::manifest_top(ResolvingPlayer::Controller, spellwake_engine::program::ValueExpr::Literal(1.into()))))])));
         } else if let Some(minimum)=line.strip_prefix("Whenever you attack with creatures with total power ").and_then(|s|s.strip_suffix(" or greater, you may turn a face-down creature you control face up.")) {
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::GroupTotalPowerAtLeast(minimum.parse().ok()?)),ExecutableBody::new(BodyTarget::None,vec![Instruction::MayTurnControlledCreatureFaceUp])));
+            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::GroupTotalPowerAtLeast(minimum.parse().ok()?)),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec {
+                source: spellwake_engine::toolbox::ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    )),
+                    spellwake_engine::program::ObjectFilter::creature().with_flags(
+                        spellwake_engine::program::ObjectFilterFlags::FACE_DOWN,
+                    ),
+                ),
+                selection: spellwake_engine::toolbox::ZoneSelection::Prompt {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    min: Box::new(spellwake_engine::program::ValueExpr::literal(0)),
+                    max: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                    constraint: None,
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                op: spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::TurnFaceUp),
+                bind_mutated: None,
+                bind_succeeded: None,
+            }))])));
         } else if let Some((kind,effect))=line.strip_prefix("Whenever a ").and_then(|s|s.split_once(" you control dies, "))
             && let Some(kind)=vocabulary.resolve_label(kind) {
             triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Dies { subject: spellwake_engine::program::ObjectFilter::any().controlled().with_subtype(kind), mode: spellwake_engine::program::DiesTriggerMode::Permanent }),body(effect,&card.name,vocabulary)?));
         } else if let Some((condition, effect)) = trigger(line, &card.name, types) {
             let body = if condition==spellwake_engine::program::TriggerSpec::deals_damage(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::DamageTriggerRecipient::PlayerOrPlaneswalker, true) && effect=="copy the next loyalty ability you activate this turn when you activate it. You may choose new targets for the copy." {
-                ExecutableBody::new(BodyTarget::None,vec![Instruction::WatchNextLoyaltyCopy])
+                ExecutableBody::new(BodyTarget::None,vec![Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::watch_next_spell_or_loyalty(true)))])
             } else if condition == (spellwake_engine::program::TriggerSpec::status_changed(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::StatusTriggerKind::Phased { out: false })) && effect == "put a +1/+1 counter on it." {
-                ExecutableBody::new(BodyTarget::None, vec![Instruction::PutCountersOnSource { amount: 1.into() }])
-            } else if condition==spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player() && effect=="choose a planeswalker type. Until end of turn, whenever you activate an ability of a planeswalker of that type, copy that ability. You may choose new targets for the copies." {
-                ExecutableBody::new(BodyTarget::None,vec![Instruction::ChoosePlaneswalkerTypeForCopies])
+                ExecutableBody::new(BodyTarget::None, vec![crate::keyword_creatures::toolbox_emit::put_counters_on_source(spellwake_engine::effects::CounterKind::PlusOne, spellwake_engine::program::ValueExpr::literal(1))])
             } else if let Some(token) = effect.strip_prefix("create that many ") {
                 let amount = if condition == spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player()
                     || condition == spellwake_engine::program::TriggerSpec::deals_damage(
@@ -451,9 +610,7 @@ pub(super) fn compile(
     for (index, (condition, body)) in triggers.into_iter().enumerate() {
         program.triggered.push(TriggeredAbility {
             id: TriggeredAbilityId(id),
-            grouping: if by_player.contains(&index) {
-                TriggerGrouping::OneOrMoreByPlayer
-            } else if once_each_turn.contains(&index) {
+            grouping: if once_each_turn.contains(&index) {
                 TriggerGrouping::OneOrMoreOnceEachTurn
             } else if matches!(
                 condition.event,
@@ -575,6 +732,7 @@ pub(super) fn trigger<'a>(
                     player: PlayerRelation::Controller,
                     from_library: true,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 },
             ),
             effect,
@@ -584,9 +742,8 @@ pub(super) fn trigger<'a>(
         line.strip_prefix("When you cast this spell, if you have fewer than seven cards in hand, ")
     {
         return Some((
-            spellwake_engine::program::TriggerSpec::self_cast().only_if(
-                spellwake_engine::program::TriggerCondition::HandSizeBelow(7),
-            ),
+            spellwake_engine::program::TriggerSpec::self_cast()
+                .only_if(spellwake_engine::toolbox::ConditionExpr::hand_size_below(7)),
             effect,
         ));
     }
@@ -1077,8 +1234,9 @@ pub(super) fn trigger<'a>(
         ),
         (
             "deals combat damage to a player who controls more lands than you, ",
-            spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player()
-                .only_if(spellwake_engine::program::TriggerCondition::DefendingPlayerHasMoreLands),
+            spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands(),
+            ),
         ),
         (
             "deals combat damage to a player, ",
@@ -1144,7 +1302,6 @@ pub(super) fn body(
     name: &str,
     vocabulary: &CreatureTypeVocabulary,
 ) -> Option<ExecutableBody> {
-    use spellwake_engine::program::PhasingSubject;
     if let Some(cost) = text
         .strip_prefix("this creature phases out unless you pay ")
         .and_then(|rest| rest.strip_suffix('.'))
@@ -1152,56 +1309,70 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OfferManaPayment {
-                    payer: ResolvingPlayer::Controller,
-                    cost: fixed_cost(cost)?,
-                    paid_destination: 2,
-                    declined_destination: 1,
-                },
-                Instruction::PhaseOut(PhasingSubject::Source),
+                Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::Controller,
+                        fixed_cost(cost)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        2,
+                        1,
+                    ),
+                )),
+                crate::keyword_creatures::toolbox_emit::phase_out_query(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                ),
             ],
         ));
     }
     if text == "target creature phases out." {
         return Some(ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::PhaseOut(PhasingSubject::Target)],
+            BodyTarget::SINGLE_CREATURE,
+            vec![crate::keyword_creatures::toolbox_emit::phase_out_query(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+            )],
         ));
     }
     if text == "all lands you control phase out." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PhaseOut(PhasingSubject::ControlledLands)],
-        ));
-    }
-    if text
-        == "exile up to one target non-Aura enchantment card from your graveyard. Create a token that's a copy of that card, except it's a 3/3 black Zombie creature in addition to its other types."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::enchantment().non_aura()),
-            vec![Instruction::ExileForBlackToken {
-                subtype: vocabulary.resolve_label("Zombie")?,
-                size: 3,
-                add_types: true,
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::phase_out_query(
+                spellwake_engine::toolbox::ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ObjectFilter::land().controlled(),
+                ),
+            )],
         ));
     }
     if text
         == "each opponent loses X life and you scry X, where X is the number of Zombies you control."
     {
+        let zombie = vocabulary.resolve_label("Zombie")?;
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::LoseLifeAndScryForSubtype(
-                vocabulary.resolve_label("Zombie")?,
-            )],
-        ));
-    }
-    if text == "return it to its owner's hand at the beginning of the next end step." {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::ScheduleGraveyardReturnAtEndStep(
-                spellwake_engine::program::DelayedGraveyardReturn::DyingSourceToHand,
-            )],
+            vec![
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Compare {
+                        left: Box::new(spellwake_engine::program::ValueExpr::controlled_subtype(
+                            zombie,
+                        )),
+                        op: spellwake_engine::program::Comparison::Greater,
+                        right: Box::new(spellwake_engine::program::ValueExpr::literal(0)),
+                    }),
+                    destination: 3,
+                },
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Group(
+                        spellwake_engine::program::AffectedPlayers::EachOpponent,
+                    ),
+                    spellwake_engine::program::ValueExpr::controlled_subtype(zombie),
+                ),
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                        ResolvingPlayer::Controller,
+                        spellwake_engine::program::ValueExpr::controlled_subtype(zombie),
+                    ),
+                )),
+            ],
         ));
     }
     if text
@@ -1211,27 +1382,23 @@ pub(super) fn body(
             AbilityChange, ControlRecipient, PowerToughness, ResolvedDuration, ResolvedPartSpec,
             ResolvedPartsSpec,
         };
-        use spellwake_engine::program::{
-            PermanentTargetAction, TriggeredAbility, TriggeredAbilityId,
-        };
+        use spellwake_engine::program::{TriggeredAbility, TriggeredAbilityId};
         let until_end = ResolvedDuration::UntilEndOfTurn;
         let grant = TriggeredAbility::annihilator(TriggeredAbilityId(0), 2.into());
         return Some(ExecutableBody::new(
-            BodyTarget::SingleCreature,
+            BodyTarget::SINGLE_CREATURE,
             vec![
-                Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
                         ControlRecipient::ResolvingController,
                     )]),
-                    duration: until_end,
-                },
-                Instruction::AffectPermanentTargets {
-                    minimum: 1,
-                    maximum: 1,
-                    action: PermanentTargetAction::Untap,
-                },
-                Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![
+                    until_end,
+                ),
+                crate::keyword_creatures::toolbox_emit::set_targets_tapped(false),
+                crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    ResolvedPartsSpec(vec![
                         ResolvedPartSpec::Abilities(AbilityChange {
                             granted_keywords: BTreeSet::from([
                                 KeywordAbility::Trample,
@@ -1245,39 +1412,65 @@ pub(super) fn body(
                             toughness: 10.into(),
                         }),
                     ]),
-                    duration: until_end,
-                },
+                    until_end,
+                ),
             ],
         ));
     }
-    if let Some(number)=text.trim().strip_prefix("look at the top ").and_then(|s|s.strip_suffix(" cards of your library. Put one of them into your hand and the rest into your graveyard.")) {
-        let count=u8::try_from(amount(number)?).ok().filter(|&n|n>0)?;
-        return Some(ExecutableBody::new(BodyTarget::None,vec![Instruction::LookTopOneRestGraveyard {count}]));
+    if let Some(number) = text.trim().strip_prefix("look at the top ").and_then(|s| {
+        s.strip_suffix(
+            " cards of your library. Put one of them into your hand and the rest into your graveyard.",
+        )
+    }) {
+        let count = u8::try_from(amount(number)?).ok().filter(|&n| n > 0)?;
+        return Some(ExecutableBody::new(
+            BodyTarget::None,
+            spellwake_engine::toolbox::ZoneOpSpec::look_top_choose_instructions(
+                ResolvingPlayer::Controller,
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::ValueExpr::literal(i64::from(count)),
+                None,
+                1,
+                false,
+                spellwake_engine::program::LookTopKeepDest::Hand,
+                spellwake_engine::program::LookTopRestDest::Graveyard,
+                false,
+                false,
+                false,
+                None,
+            ),
+        ));
     }
 
     if let Some(rest) =
         text.strip_prefix("you may put a land card from your hand onto the battlefield tapped.")
     {
         use spellwake_engine::program::{Comparison, ResolutionCondition};
-        let put = |types| Instruction::PutHandPermanentsOntoBattlefield {
-            player: ResolvingPlayer::Controller,
-            types,
-            maximum: 1,
-            tapped: true,
+        let put = |types| {
+            Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(
+                    ResolvingPlayer::Controller,
+                    types,
+                    1,
+                    true,
+                ),
+            ))
         };
         let instructions = if rest.is_empty() {
             vec![put([CardType::Land].into())]
         } else {
             let minimum=amount(rest.strip_prefix(" If you control ")?.strip_suffix(" or more enchantments, instead you may put a creature or land card from your hand onto the battlefield tapped.")?)?;
             vec![
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
-                        left: spellwake_engine::program::ValueExpr::controlled_type(
-                            CardType::Enchantment,
-                        ),
-                        comparison: Comparison::GreaterOrEqual,
-                        right: spellwake_engine::program::ValueExpr::Literal(minimum.into()),
-                    },
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                        Box::new(ResolutionCondition {
+                            left: spellwake_engine::program::ValueExpr::controlled_type(
+                                CardType::Enchantment,
+                            ),
+                            comparison: Comparison::GreaterOrEqual,
+                            right: spellwake_engine::program::ValueExpr::Literal(minimum.into()),
+                        }),
+                    )),
                     destination: 3,
                 },
                 put([CardType::Creature, CardType::Land].into()),
@@ -1287,40 +1480,10 @@ pub(super) fn body(
         };
         return Some(ExecutableBody::new(BodyTarget::None, instructions));
     }
-    if text
-        .strip_prefix("you may return it to the battlefield face down under its owner's control. ")
-        == Some("It's a Forest land.")
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::OptionalEffect {
-                    chooser: ResolvingPlayer::Controller,
-                },
-                Instruction::ReturnDyingCreatureAsForest,
-            ],
-        ));
-    }
-    if text
-        == "you may cast target instant card from your graveyard without paying its mana cost. If that spell would be put into your graveyard, exile it instead."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::instant()),
-            vec![Instruction::CastTargetGraveyardInstant],
-        ));
-    }
-    if text
-        == "choose up to one target card in a graveyard that was discarded or put there from a library this turn. Put that card into its owner's hand."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::RecentlyDiscardedOrFromLibrary,
-            vec![Instruction::ReturnUpToOneRecentGraveyardCard],
-        ));
-    }
     if text == "goad target creature that player controls." {
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::creature().of_related_player()),
-            vec![Instruction::GoadTarget],
+            BodyTarget::filtered_permanent(ObjectFilter::creature().of_related_player()),
+            vec![crate::keyword_creatures::toolbox_emit::goad_target()],
         ));
     }
     if text
@@ -1328,13 +1491,32 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ExileRelatedTopForCastThisTurn],
+            vec![
+                crate::keyword_creatures::toolbox_emit::exile_library_top(
+                    ResolvingPlayer::UniqueRelatedPlayer,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                    false,
+                ),
+                crate::keyword_creatures::toolbox_emit::grant_play_permission(
+                    spellwake_engine::toolbox::ObjectQuery::filtered(
+                        spellwake_engine::toolbox::ObjectQuery::LastMoved,
+                        ObjectFilter::nonland(),
+                    ),
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    false,
+                    true,
+                ),
+            ],
         ));
     }
     if text == "return target land card from your graveyard to the battlefield tapped." {
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::land()),
-            vec![Instruction::ReturnOwnGraveyardPermanentToBattlefield { tapped: true }],
+            BodyTarget::filtered_own_graveyard(ObjectFilter::land()),
+            vec![crate::keyword_creatures::toolbox_emit::return_target_to_battlefield(true)],
         ));
     }
     if let Some(description) = text.strip_prefix(
@@ -1396,11 +1578,13 @@ pub(super) fn body(
             }),
         ]);
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::planeswalker().controlled()),
-            vec![Instruction::ModifyAnyNumberOfPermanents {
-                parts,
-                duration: ResolvedDuration::UntilEndOfTurn,
-            }],
+            BodyTarget::filtered_permanent(ObjectFilter::planeswalker().controlled()),
+            vec![Instruction::ApplyContinuous(Box::new(
+                spellwake_engine::toolbox::ApplyContinuousSpec::modify_any_number(
+                    parts,
+                    ResolvedDuration::UntilEndOfTurn,
+                ),
+            ))],
         ));
     }
     if let Some((source, rest)) = text
@@ -1427,18 +1611,30 @@ pub(super) fn body(
             BodyTarget::None,
             vec![
                 Instruction::CreateTokens { creations },
-                Instruction::ScheduleCreatedTokenExile(spellwake_engine::turn::Step::End),
+                Instruction::ScheduleDelayedStepTrigger {
+                    step: spellwake_engine::turn::Step::End,
+                    own_step_only: false,
+                    step_owner: None,
+                    skip_current_turn: false,
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::CreatedTokens,
+                                spellwake_engine::toolbox::ZoneDest::exile(),
+                            ),
+                        ))],
+                    )),
+                },
             ],
         ));
     }
     if text == "tap target creature defending player controls." {
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::creature().of_related_player()),
-            vec![Instruction::AffectPermanentTargets {
-                minimum: 1,
-                maximum: 1,
-                action: spellwake_engine::program::PermanentTargetAction::Tap,
-            }],
+            BodyTarget::filtered_permanent(ObjectFilter::creature().of_related_player()),
+            vec![crate::keyword_creatures::toolbox_emit::set_targets_tapped(
+                true,
+            )],
         ));
     }
     if let Some(template) = text
@@ -1471,9 +1667,10 @@ pub(super) fn body(
         && let Some(instructions) = super::ordinary_text::amass(effect, vocabulary)
     {
         let amount = life.parse::<i64>().ok().filter(|value| *value > 0)?;
-        let mut body = vec![Instruction::AdjustControllerLife {
-            adjustment: spellwake_engine::life::LifeAdjustment::Lose(amount.into()),
-        }];
+        let mut body = vec![crate::keyword_creatures::toolbox_emit::lose_life(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            spellwake_engine::program::ValueExpr::literal(amount),
+        )];
         body.extend(instructions);
         return Some(ExecutableBody::new(BodyTarget::None, body));
     }
@@ -1496,29 +1693,37 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::PutCountersOnSource { amount: 1.into() },
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
-                        left: spellwake_engine::program::ValueExpr::object_matches(
-                            spellwake_engine::program::MatchObjectRef::DyingCreature,
-                            spellwake_engine::program::ObjectFilter::creature()
-                                .with_subtype(vocabulary.resolve_label(subtype)?),
-                        ),
-                        comparison: Comparison::Equal,
-                        right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                        Box::new(ResolutionCondition {
+                            left: spellwake_engine::program::ValueExpr::object_matches(
+                                spellwake_engine::program::MatchObjectRef::DyingCreature,
+                                spellwake_engine::program::ObjectFilter::creature()
+                                    .with_subtype(vocabulary.resolve_label(subtype)?),
+                            ),
+                            comparison: Comparison::Equal,
+                            right: spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        }),
+                    )),
                     destination: 5,
                 },
                 Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
                     instructions: 2,
                 },
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
-                Instruction::AdjustControllerLife {
-                    adjustment: spellwake_engine::life::LifeAdjustment::Lose(1.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ],
         ));
     }
@@ -1526,60 +1731,51 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::PutQuestCounterOnSource,
+                crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                    spellwake_engine::effects::CounterKind::Quest,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ],
         ));
     }
     if text == "draw cards equal to the difference." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::PlayerStat(
+            vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::PlayerStat(
                     spellwake_engine::program::PlayerStatExpr::CardsShortOfHandSize(7),
                 ),
-            }],
-        ));
-    }
-    if text.strip_prefix("reveal the top card of your library. You may cast it without paying its mana cost if its mana value is odd. ")==Some("If you don't cast it, draw a card.") {
-        return Some(ExecutableBody::new(BodyTarget::None,vec![Instruction::RevealOddCastOrDraw]));
-    }
-    if text.strip_prefix("look at the top four cards of target opponent's library, exile one of them face down, then put the rest on the bottom of that library in a random order. ")==Some("You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.") {
-        return Some(ExecutableBody::new(BodyTarget::SingleOpponent,vec![Instruction::LookOpponentExileForCast {count:4}]));
-    }
-    if text
-        == "reveal the top card of your library. You may put that card onto the battlefield if it's a permanent card with mana value 3 or less. Otherwise, put that card into your hand."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::RevealTopPermanentOrHand],
-        ));
-    }
-    if text
-        == "look at the top three cards of your library. You may reveal a land card from among them and put that card into your hand. Put the rest on the bottom of your library in a random order."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::LookTopReveal {
-                count: 3,
-                filter: spellwake_engine::program::LookTopFilter::Land,
-            }],
+            )],
         ));
     }
 
     if let Some((price, effect)) = text.strip_prefix("you may pay ").and_then(|clause| clause.split_once(". If you do, tap up to "))
         && let Some(subjects) = effect.strip_suffix(" target permanents. Those permanents don't untap during their controllers' next untap steps.")
     {
-        use spellwake_engine::program::PermanentTargetAction;
         let maximum = u16::try_from(amount(subjects)?).ok()?;
-        return Some(ExecutableBody::new(BodyTarget::SinglePermanent, vec![
-            Instruction::OfferManaPayment {
-                cost: fixed_cost(price)?, payer: ResolvingPlayer::Controller, paid_destination: 1, declined_destination: 2,
-            },
-            Instruction::AffectPermanentTargets { minimum: 0, maximum, action: PermanentTargetAction::TapAndSkipNextUntap },
-        ]));
+        return Some(
+            ExecutableBody::new(
+                BodyTarget::SINGLE_PERMANENT,
+                vec![
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::Controller,
+                            fixed_cost(price)?,
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            1,
+                            3,
+                        ),
+                    )),
+                    crate::keyword_creatures::toolbox_emit::set_targets_tapped(true),
+                    crate::keyword_creatures::toolbox_emit::skip_next_untap_targets(),
+                ],
+            )
+            .with_permanent_target_bounds(0, maximum),
+        );
     }
     if let Some((price, paid)) = text
         .strip_prefix("you may pay ")
@@ -1590,13 +1786,24 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OfferManaPayment {
-                    cost: fixed_cost(price)?,
-                    payer: ResolvingPlayer::Controller,
-                    paid_destination: 1,
-                    declined_destination: 2,
-                },
-                Instruction::AdditionalCombatAfterUntappingAttackers,
+                Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::Controller,
+                        fixed_cost(price)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        1,
+                        3,
+                    ),
+                )),
+                crate::keyword_creatures::toolbox_emit::set_group_tapped(
+                    ObjectFilter::creature().attacking(),
+                    false,
+                ),
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(
+                        spellwake_engine::program::CombatUntapGroup::None,
+                    ),
+                )),
             ],
         ));
     }
@@ -1608,7 +1815,9 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::Bolster(amount)],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::bolster(amount),
+            ))],
         ));
     }
     if text.strip_prefix("gain control of that artifact ")
@@ -1616,13 +1825,23 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ControlManaSourceThroughNextTurn],
+            vec![crate::keyword_creatures::toolbox_emit::gain_control(
+                spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(
+                    spellwake_engine::program::EffectSubject::TriggerSubject,
+                )),
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::characteristics::ResolvedDuration::ThroughControllerNextTurn,
+            )],
         ));
     }
     if text == "you get an experience counter." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AddExperienceCounter],
+            vec![crate::keyword_creatures::toolbox_emit::add_player_counter(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::effects::CounterKind::Experience,
+                spellwake_engine::program::ValueExpr::literal(1),
+            )],
         ));
     }
     if let Some(rest) = text
@@ -1635,32 +1854,39 @@ pub(super) fn body(
         }
         use spellwake_engine::program::{Comparison, ResolutionCondition};
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::creature()),
+            BodyTarget::filtered_own_graveyard(ObjectFilter::creature()),
             vec![
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
-                        left: spellwake_engine::program::ValueExpr::object_stat(
-                            spellwake_engine::program::ValueObjectRef::TargetObject,
-                            spellwake_engine::program::ObjectStatKind::ManaValue,
-                        ),
-                        comparison: Comparison::LessOrEqual,
-                        right: spellwake_engine::program::ValueExpr::counters(
-                            spellwake_engine::program::CounterSubjectRef::ControllerExperience,
-                            None,
-                        ),
-                    },
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                        Box::new(ResolutionCondition {
+                            left: spellwake_engine::program::ValueExpr::object_stat(
+                                spellwake_engine::program::ValueObjectRef::TargetObject,
+                                spellwake_engine::program::ObjectStatKind::ManaValue,
+                            ),
+                            comparison: Comparison::LessOrEqual,
+                            right: spellwake_engine::program::ValueExpr::counters(
+                                spellwake_engine::program::CounterSubjectRef::ControllerExperience,
+                                None,
+                            ),
+                        }),
+                    )),
                     destination: 3,
                 },
-                Instruction::ReturnOwnGraveyardCreatureToBattlefield,
+                crate::keyword_creatures::toolbox_emit::return_target_to_battlefield(false),
                 Instruction::Jump { destination: 4 },
-                Instruction::ReturnToOwnersHand,
+                crate::keyword_creatures::toolbox_emit::return_to_owners_hand(),
             ],
         ));
     }
     if text == "that player draws an additional card." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawRelatedPlayer],
+            vec![
+                crate::keyword_creatures::toolbox_emit::draw_resolving_player(
+                    ResolvingPlayer::UniqueRelatedPlayer,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ],
         ));
     }
     if let Some((source, amount)) = text
@@ -1670,10 +1896,15 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DamageGroup {
-                group: spellwake_engine::program::DamageGroup::RelatedPlayer,
-                amount: ordinary_text::amount(amount)?.into(),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                    spellwake_engine::program::DamageRecipientsRef::Group(
+                        spellwake_engine::program::DamageGroup::RelatedPlayer,
+                    ),
+                )),
+                spellwake_engine::program::ValueExpr::literal(ordinary_text::amount(amount)?),
+                false,
+            )],
         ));
     }
     if let Some((template, cost)) = text
@@ -1684,12 +1915,15 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OfferManaPayment {
-                    cost: fixed_cost(cost)?,
-                    payer: ResolvingPlayer::TriggeringAttackerController,
-                    paid_destination: 2,
-                    declined_destination: 1,
-                },
+                Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::TriggeringAttackerController,
+                        fixed_cost(cost)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        2,
+                        1,
+                    ),
+                )),
                 create_tokens(template, vocabulary)?,
             ],
         ));
@@ -1702,20 +1936,17 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OfferManaPayment {
-                    cost: fixed_cost(cost)?,
-                    payer: ResolvingPlayer::UniqueRelatedPlayer,
-                    paid_destination: 2,
-                    declined_destination: 1,
-                },
+                Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                        fixed_cost(cost)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        2,
+                        1,
+                    ),
+                )),
                 creation,
             ],
-        ));
-    }
-    if text == "each opponent loses life equal to the life that player lost this turn." {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::RepeatOpponentLifeLoss],
         ));
     }
     if let Some(symbol) = text.strip_prefix("add that much ").and_then(|s| {
@@ -1728,9 +1959,12 @@ pub(super) fn body(
         let (kind, _) = price.required.into_iter().next()?;
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AddMana(
-                spellwake_engine::program::EffectManaYield::CombatDamageUntilCleanup(kind),
-            )],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::EffectManaYield::CombatDamageUntilCleanup(kind),
+                ),
+            ))],
         ));
     }
     if let Some(description) = text.strip_prefix("create ").and_then(|s| {
@@ -1781,24 +2015,31 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::HighestEntrantController,
+                    instructions: 1,
                 },
-                Instruction::DrawHighestEntrantController,
+                crate::keyword_creatures::toolbox_emit::draw_resolving_player(
+                    ResolvingPlayer::HighestEntrantController,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ],
         ));
     }
     if text == "add {R} for each 1 life your opponents have lost this turn." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AddMana(
-                spellwake_engine::program::EffectManaYield::Counted {
-                    kind: spellwake_engine::mana::ManaType::Red,
-                    amount: spellwake_engine::program::ValueExpr::PlayerStat(
-                        spellwake_engine::program::PlayerStatExpr::OpponentsLifeLostThisTurn,
-                    ),
-                },
-            )],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::EffectManaYield::Counted {
+                        kind: spellwake_engine::mana::ManaType::Red,
+                        amount: spellwake_engine::program::ValueExpr::PlayerStat(
+                            spellwake_engine::program::PlayerStatExpr::OpponentsLifeLostThisTurn,
+                        ),
+                    },
+                ),
+            ))],
         ));
     }
     if let Some((source, damage)) = text
@@ -1810,13 +2051,19 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::DamageGroup {
-                    group: spellwake_engine::program::DamageGroup::Creatures,
-                    amount: amount(damage)?.into(),
-                },
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                        spellwake_engine::program::DamageRecipientsRef::Group(
+                            spellwake_engine::program::DamageGroup::Creatures,
+                        ),
+                    )),
+                    spellwake_engine::program::ValueExpr::literal(amount(damage)?),
+                    false,
+                ),
             ],
         ));
     }
@@ -1825,7 +2072,46 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawToChosenOpponentHandSize],
+            vec![
+                Instruction::PromptChoice(Box::new(spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    domain: spellwake_engine::toolbox::PromptDomain::Players {
+                        selector: spellwake_engine::toolbox::PlayerSelector::Group(
+                            spellwake_engine::program::AffectedPlayers::EachOpponent,
+                        ),
+                        min: 1,
+                        max: 1,
+                        random: false,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: spellwake_engine::toolbox::BindingId(0),
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })),
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Sub(
+                        Box::new(spellwake_engine::program::ValueExpr::QueryCount(Box::new(
+                            spellwake_engine::toolbox::ObjectQuery::zone(
+                                spellwake_engine::toolbox::QueryZone::Hand(Box::new(
+                                    spellwake_engine::toolbox::PlayerSelector::Bound(
+                                        spellwake_engine::toolbox::BindingId(0),
+                                    ),
+                                )),
+                                spellwake_engine::program::ObjectFilter::any(),
+                            ),
+                        ))),
+                        Box::new(spellwake_engine::program::ValueExpr::PlayerStat(
+                            spellwake_engine::program::PlayerStatExpr::PlayerHandSize(
+                                ResolvingPlayer::Controller,
+                            ),
+                        )),
+                    ),
+                ),
+            ],
         ));
     }
     if let Some(kinds) = text
@@ -1844,40 +2130,61 @@ pub(super) fn body(
             .collect::<Option<BTreeSet<_>>>()?;
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PutHandPermanentsOntoBattlefield {
-                player: ResolvingPlayer::UniqueRelatedPlayer,
-                types,
-                maximum: 1,
-                tapped: false,
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(
+                    ResolvingPlayer::UniqueRelatedPlayer,
+                    types,
+                    1,
+                    false,
+                ),
+            ))],
         ));
     }
     if let Some(count)=text.strip_prefix("exile the top ").and_then(|s|s.strip_suffix(" cards of your library. Until end of turn, you may cast noncreature spells from among those cards without paying their mana costs.")) {
-        let count = match count {"two"=>2,"three"=>3,"four"=>4,"five"=>5,_=>return None};
-        return Some(ExecutableBody::new(BodyTarget::None,vec![Instruction::ExileTopFreeNoncreatureSpells(count)]));
+        let count: i64 = match count {"two"=>2,"three"=>3,"four"=>4,"five"=>5,_=>return None};
+        return Some(ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                crate::keyword_creatures::toolbox_emit::exile_library_top(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::ValueExpr::literal(count),
+                    false,
+                ),
+                crate::keyword_creatures::toolbox_emit::grant_play_permission(
+                    spellwake_engine::toolbox::ObjectQuery::filtered(
+                        spellwake_engine::toolbox::ObjectQuery::LastMoved,
+                        ObjectFilter::from_clause(
+                            spellwake_engine::program::ObjectClause::any()
+                                .noncreature()
+                                .nonland(),
+                        ),
+                    ),
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    true,
+                    false,
+                ),
+            ],
+        ));
     }
     if text
         == "manifest a number of cards from the top of your library equal to the number of counters on it."
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ManifestTop {
-                player: ResolvingPlayer::Controller,
-                amount: spellwake_engine::program::ValueExpr::counters(
-                    spellwake_engine::program::CounterSubjectRef::DyingSource,
-                    None,
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::manifest_top(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::ValueExpr::counters(
+                        spellwake_engine::program::CounterSubjectRef::DyingSource,
+                        None,
+                    ),
                 ),
-            }],
+            ))],
         ));
-    }
-    if let Some((minimum,finish))=text.strip_prefix("exile cards from the top of your library until you exile a nonland card, then put that card into your hand. If the card's mana value is ").and_then(|s|s.split_once(" or greater, repeat this process. ")) {
-        let source=finish.strip_suffix(" deals 1 damage to you for each card put into your hand this way.")?;
-        if source!=name && Some(source)!=name.split_once(", ").map(|(short,_)|short) {return None;}
-        return Some(ExecutableBody::new(BodyTarget::None,vec![Instruction::ExileNonlandsToHandAndDamage {repeat_at:minimum.parse().ok()?}]));
-    }
-    if let Some(number)=text.strip_prefix("target opponent exiles the top ").and_then(|s|s.strip_suffix(" cards of their library, then you may put any number of land cards that player owns from exile onto the battlefield under your control.")) {
-        let amount=match number {"two"=>2,"three"=>3,"four"=>4,"five"=>5,_=>return None};
-        return Some(ExecutableBody::new(BodyTarget::SingleOpponent,vec![Instruction::ExileLibraryTop {player:ResolvingPlayer::TargetPlayer,amount},Instruction::PutTargetOwnedExiledLandsOntoBattlefield]));
     }
     if let Some(kind) = text
         .strip_prefix(
@@ -1890,19 +2197,17 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
+                Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                         left: spellwake_engine::program::ValueExpr::event(
                             spellwake_engine::program::EventValueKind::TriggerSourceOnBattlefield,
                         ),
                         comparison: Comparison::Equal,
                         right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
-                    destination: 4,
-                },
-                Instruction::ReturnSourceToHand,
-                Instruction::OptionalEffect {
+                    }))), destination: 4 },
+                crate::keyword_creatures::toolbox_emit::return_source_to_hand(),
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
                 Instruction::SearchLibrary {
                     filter: Box::new(LibrarySearch::land_subtypes_to_battlefield(
@@ -1944,8 +2249,9 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
                 Instruction::SearchLibrary {
                     filter: Box::new(
@@ -1961,33 +2267,25 @@ pub(super) fn body(
             ],
         ));
     }
-    if text
-        .strip_prefix("you may put the exiled card ")
-        .and_then(|s| s.strip_suffix('.'))
-        == Some("into its owner's hand")
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::OptionalEffect {
-                    chooser: ResolvingPlayer::Controller,
-                },
-                Instruction::ReturnLinkedSearchCards,
-            ],
-        ));
-    }
     if text == "it deals that much damage to each creature that player controls." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DamageDamagedPlayersCreatures],
-        ));
-    }
-    if text == "you may attach any number of Auras and Equipment you control to it." {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AttachControlledToSource {
-                optional_auras_and_equipment: true,
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Objects(
+                    spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::UniqueRelatedPlayer,
+                            ),
+                        )),
+                        ObjectFilter::creature(),
+                    ),
+                ),
+                spellwake_engine::program::ValueExpr::event(
+                    spellwake_engine::program::EventValueKind::CombatDamageToPlayer,
+                ),
+                false,
+            )],
         ));
     }
     if text == "draw three cards if three or more creatures died this turn." {
@@ -1995,19 +2293,21 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::BranchIfFalse {
-                    condition: ResolutionCondition {
-                        left: spellwake_engine::program::ValueExpr::event(
-                            spellwake_engine::program::EventValueKind::CreaturesDiedThisTurn,
-                        ),
-                        comparison: Comparison::GreaterOrEqual,
-                        right: spellwake_engine::program::ValueExpr::Literal(3.into()),
-                    },
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                        Box::new(ResolutionCondition {
+                            left: spellwake_engine::program::ValueExpr::event(
+                                spellwake_engine::program::EventValueKind::CreaturesDiedThisTurn,
+                            ),
+                            comparison: Comparison::GreaterOrEqual,
+                            right: spellwake_engine::program::ValueExpr::Literal(3.into()),
+                        }),
+                    )),
                     destination: 2,
                 },
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(3.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(3.into()),
+                ),
             ],
         ));
     }
@@ -2015,25 +2315,31 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::GainControllerLife {
-                    amount: spellwake_engine::program::ValueExpr::object_stat(
+                crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::object_stat(
                         spellwake_engine::program::ValueObjectRef::DyingSource,
                         spellwake_engine::program::ObjectStatKind::Power,
                     ),
-                },
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::object_stat(
+                ),
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::object_stat(
                         spellwake_engine::program::ValueObjectRef::DyingSource,
                         spellwake_engine::program::ObjectStatKind::Power,
                     ),
-                },
+                ),
             ],
         ));
     }
     if text == "untap all lands you control." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::UntapControlledLands],
+            vec![crate::keyword_creatures::toolbox_emit::set_group_tapped(
+                ObjectFilter::land().controlled(),
+                false,
+            )],
         ));
     }
     if text
@@ -2067,10 +2373,13 @@ pub(super) fn body(
         ]);
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ChangeAbilitySource {
-                parts,
-                duration: ResolvedDuration::UntilEndOfTurn,
-            }],
+            vec![
+                crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    parts,
+                    ResolvedDuration::UntilEndOfTurn,
+                ),
+            ],
         ));
     }
     if let Some(subtype) = text
@@ -2080,9 +2389,10 @@ pub(super) fn body(
         let kind = vocabulary.resolve_label(subtype)?;
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DestroyGroup(Box::new(
+            vec![crate::keyword_creatures::toolbox_emit::destroy_group(
                 ObjectFilter::creature().without_subtype(kind),
-            ))],
+                true,
+            )],
         ));
     }
     if text.ends_with('"')
@@ -2105,22 +2415,26 @@ pub(super) fn body(
         let first = if let Some(template) = action.strip_prefix("create ") {
             Some(create_tokens(template, vocabulary)?)
         } else {
-            action
-                .strip_prefix("mill ")
-                .and_then(cards)
-                .map(|amount| Instruction::Mill {
-                    player: ResolvingPlayer::Controller,
-                    amount,
-                })
+            action.strip_prefix("mill ").and_then(cards).map(|amount| {
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                        ResolvingPlayer::Controller,
+                        amount,
+                    ),
+                ))
+            })
         };
         if let Some(first) = first {
             return Some(ExecutableBody::new(
                 BodyTarget::None,
                 vec![
                     first,
-                    Instruction::AdjustControllerLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Gain(gain.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(gain),
+                    ),
                 ],
             ));
         }
@@ -2132,10 +2446,11 @@ pub(super) fn body(
         let amount = u16::try_from(amount(exile)?).ok()?;
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ExileLibraryTop {
-                player: ResolvingPlayer::UniqueRelatedPlayer,
-                amount,
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::exile_library_top(
+                ResolvingPlayer::UniqueRelatedPlayer,
+                spellwake_engine::program::ValueExpr::literal(i64::from(amount)),
+                false,
+            )],
         ));
     }
     if let Some(amount) = text
@@ -2145,27 +2460,29 @@ pub(super) fn body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ExileChosenPermanents {
-                players: AffectedPlayers::One(ResolvingPlayer::UniqueRelatedPlayer),
-                amount,
-                filter: PermanentTypeFilter {
-                    any_types: Default::default(),
-                    required_types: BTreeSet::new(),
-                    forbidden_types: BTreeSet::new(),
-                    object_filter: None,
-                },
-            }],
+            vec![
+                crate::keyword_creatures::toolbox_emit::exile_chosen_permanents(
+                    AffectedPlayers::One(ResolvingPlayer::UniqueRelatedPlayer),
+                    amount,
+                    PermanentTypeFilter {
+                        any_types: Default::default(),
+                        required_types: BTreeSet::new(),
+                        forbidden_types: BTreeSet::new(),
+                        object_filter: None,
+                    },
+                ),
+            ],
         ));
     }
     if text == "scry X, where X is the number of planeswalkers you control." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::Scry {
-                player: ResolvingPlayer::Controller,
-                amount: spellwake_engine::program::ValueExpr::controlled_type(
-                    CardType::Planeswalker,
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::ValueExpr::controlled_type(CardType::Planeswalker),
                 ),
-            }],
+            ))],
         ));
     }
     if let Some(limit) = text
@@ -2174,38 +2491,49 @@ pub(super) fn body(
         .and_then(|s| s.parse::<u32>().ok())
     {
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(
+            BodyTarget::filtered_own_graveyard(
                 ObjectFilter::creature().with_mana_value(ManaValueFilter::AtMost(limit)),
             ),
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::ReturnToOwnersHand,
+                crate::keyword_creatures::toolbox_emit::return_to_owners_hand(),
             ],
         ));
     }
     if text == "other creatures you control get +1/+0 and gain menace until end of turn." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ModifyGroupUntilEndOfTurn {
-                group: Box::new(EffectSubject::Matching(
+            vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                EffectSubject::Matching(
                     ObjectFilter::creature()
                         .controlled()
                         .other_than_ability_source(),
-                )),
-                power_toughness: Some(spellwake_engine::characteristics::PowerToughness {
-                    power: 1.into(),
-                    toughness: 0.into(),
-                }),
-                keywords: [KeywordAbility::Menace].into(),
-            }],
+                ),
+                spellwake_engine::program::ValueExpr::literal(1),
+                spellwake_engine::program::ValueExpr::literal(0),
+                [KeywordAbility::Menace].into(),
+                BTreeSet::new(),
+            )],
         ));
     }
     if text == "put a +1/+1 counter on each other creature you control." {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PutCountersOnOtherCreatures],
+            vec![
+                crate::keyword_creatures::toolbox_emit::put_counters_on_query(
+                    spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::Battlefield,
+                        ObjectFilter::creature()
+                            .controlled()
+                            .other_than_ability_source(),
+                    ),
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ],
         ));
     }
     if let Some((description, source)) = text
@@ -2243,17 +2571,19 @@ pub(super) fn body(
         .and_then(|s| s.strip_suffix('.'))
     {
         let target = match recipient {
-            "target player or planeswalker" => BodyTarget::SinglePlayerOrPlaneswalker,
-            "any target" => BodyTarget::SingleAnyTarget,
-            "target player" => BodyTarget::SinglePlayer,
+            "target player or planeswalker" => BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER,
+            "any target" => BodyTarget::SINGLE_ANY_TARGET,
+            "target player" => BodyTarget::SINGLE_PLAYER,
             _ => return None,
         };
         return Some(ExecutableBody::new(
             target,
-            vec![Instruction::DamageAmount(
+            vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Targets,
                 spellwake_engine::program::ValueExpr::event(
                     spellwake_engine::program::EventValueKind::DamageReceived,
                 ),
+                false,
             )],
         ));
     }
@@ -2261,12 +2591,13 @@ pub(super) fn body(
         == "you may exile target creature an opponent controls until this creature leaves the battlefield."
     {
         return Some(ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::creature().opposing()),
+            BodyTarget::filtered_permanent(ObjectFilter::creature().opposing()),
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::ExileTargetUntilSourceLeaves,
+                crate::keyword_creatures::toolbox_emit::exile_target_until_source_leaves(),
             ],
         ));
     }
@@ -2282,13 +2613,11 @@ pub(super) fn body(
                     chooser: ResolvingPlayer::Controller,
                     instructions: 2,
                 },
-                Instruction::DrawController {
-                    amount: cards(draw)?,
-                },
-                Instruction::Discard {
-                    players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                    amount: cards(discard)?,
-                },
+                crate::keyword_creatures::toolbox_emit::draw_controller(cards(draw)?),
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    cards(discard)?,
+                ))),
             ],
         ));
     }
@@ -2300,8 +2629,9 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
                 create,
             ],
@@ -2339,22 +2669,17 @@ pub(super) fn body(
         return Some(ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::Mill {
-                    player: ResolvingPlayer::Controller,
-                    amount,
-                },
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                        ResolvingPlayer::Controller,
+                        amount,
+                    ),
+                )),
             ],
-        ));
-    }
-    if text.trim()
-        == "you may cast your commander from the command zone without paying its mana cost."
-    {
-        return Some(ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::ChooseOwnCommanderToCast],
         ));
     }
     if let Some(remainder) = text.strip_prefix("you may ") {
@@ -2363,8 +2688,9 @@ pub(super) fn body(
         {
             search.instructions.insert(
                 0,
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
             );
             return Some(search);
@@ -2372,20 +2698,15 @@ pub(super) fn body(
         let mut effect = spells::ordinary_effects::body(remainder, name)?;
         if !matches!(
             effect.instructions.as_slice(),
-            [Instruction::GoadTarget
-                | Instruction::DrawController { .. }
-                | Instruction::ReturnToOwnersHand
-                | Instruction::ExileTarget
-                | Instruction::DestroyTarget
-                | Instruction::ReturnOwnGraveyardCreatureToBattlefield
-                | Instruction::ReturnOwnGraveyardPermanentToBattlefield { .. }]
+            [Instruction::DrawCards(_) | Instruction::MutateObject(_) | Instruction::ZoneOp(_)]
         ) {
             return None;
         }
         effect.instructions.insert(
             0,
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
         );
         return Some(effect);
@@ -2414,19 +2735,44 @@ pub(super) fn body(
         } else {
             (rest.strip_suffix(" life")?, None)
         };
-        let controller_adjustment = match gain {
-            Some(gain) => Some(spellwake_engine::life::LifeAdjustment::Gain(
-                amount(gain.strip_suffix(" life")?)?.into(),
-            )),
-            None => None,
+        let loss_amt = amount(loss)?;
+        let ops = match gain {
+            Some(gain) => {
+                let gain_amt = amount(gain.strip_suffix(" life")?)?;
+                if gain_amt == loss_amt {
+                    vec![crate::keyword_creatures::toolbox_emit::drain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Group(
+                            AffectedPlayers::EachOpponent,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(loss_amt),
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        false,
+                    )]
+                } else {
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::lose_life(
+                            spellwake_engine::toolbox::PlayerSelector::Group(
+                                AffectedPlayers::EachOpponent,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(loss_amt),
+                        ),
+                        crate::keyword_creatures::toolbox_emit::gain_life(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(gain_amt),
+                        ),
+                    ]
+                }
+            }
+            None => vec![crate::keyword_creatures::toolbox_emit::lose_life(
+                spellwake_engine::toolbox::PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                spellwake_engine::program::ValueExpr::literal(loss_amt),
+            )],
         };
-        (
-            BodyTarget::None,
-            vec![Instruction::AdjustEachOpponentLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Lose(amount(loss)?.into()),
-                controller_adjustment,
-            }],
-        )
+        (BodyTarget::None, ops)
     } else if let Some(rest) = raw
         .strip_prefix("this creature deals ")
         .or_else(|| raw.strip_prefix("it deals "))
@@ -2443,16 +2789,20 @@ pub(super) fn body(
         } else {
             (rest.strip_suffix(" damage to each opponent")?, None)
         };
-        let mut instructions = vec![Instruction::DamageGroup {
-            group: spellwake_engine::program::DamageGroup::Opponents,
-            amount: amount(damage)?.into(),
-        }];
-        if let Some(gain) = gain {
-            instructions.push(Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(
-                    amount(gain.strip_suffix(" life")?)?.into(),
+        let mut instructions = vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+                spellwake_engine::program::DamageRecipientsRef::Group(
+                    spellwake_engine::program::DamageGroup::Opponents,
                 ),
-            });
+            )),
+            spellwake_engine::program::ValueExpr::literal(amount(damage)?),
+            false,
+        )];
+        if let Some(gain) = gain {
+            instructions.push(crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::literal(amount(gain.strip_suffix(" life")?)?),
+            ));
         }
         (BodyTarget::None, instructions)
     } else if raw == "put a +1/+1 counter on this creature"
@@ -2464,7 +2814,12 @@ pub(super) fn body(
     {
         (
             BodyTarget::None,
-            vec![Instruction::PutCountersOnSource { amount: 1.into() }],
+            vec![
+                crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ],
         )
     } else if let Some((cost, discarded)) = raw
         .strip_prefix("draw ")
@@ -2473,13 +2828,11 @@ pub(super) fn body(
         (
             BodyTarget::None,
             vec![
-                Instruction::DrawController {
-                    amount: cards(cost)?,
-                },
-                Instruction::Discard {
-                    players: self_cards,
-                    amount: cards(discarded)?,
-                },
+                crate::keyword_creatures::toolbox_emit::draw_controller(cards(cost)?),
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
+                    self_cards,
+                    cards(discarded)?,
+                ))),
             ],
         )
     } else if matches!(
@@ -2488,62 +2841,63 @@ pub(super) fn body(
     ) {
         (
             BodyTarget::None,
-            vec![Instruction::Sacrifice {
-                players: if raw.starts_with("each opponent") {
-                    AffectedPlayers::EachOpponent
-                } else {
-                    AffectedPlayers::EachPlayer
-                },
-                amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                filter: PermanentTypeFilter {
-                    any_types: Default::default(),
-                    required_types: BTreeSet::from([CardType::Creature]),
-                    forbidden_types: BTreeSet::new(),
-                    object_filter: None,
-                },
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                    if raw.starts_with("each opponent") {
+                        AffectedPlayers::EachOpponent
+                    } else {
+                        AffectedPlayers::EachPlayer
+                    },
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    PermanentTypeFilter {
+                        any_types: Default::default(),
+                        required_types: BTreeSet::from([CardType::Creature]),
+                        forbidden_types: BTreeSet::new(),
+                        object_filter: None,
+                    },
+                ),
+            ))],
         )
     } else if let Some(n) = raw.strip_prefix("draw ") {
         (
             BodyTarget::None,
-            vec![Instruction::DrawController { amount: cards(n)? }],
+            vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                cards(n)?,
+            )],
         )
     } else if let Some(n) = raw.strip_prefix("mill ") {
         (
             BodyTarget::None,
-            vec![Instruction::Mill {
-                player,
-                amount: cards(n)?,
-            }],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::mill(player, cards(n)?),
+            ))],
         )
     } else if let Some(n) = raw.strip_prefix("surveil ") {
         (
             BodyTarget::None,
-            vec![Instruction::Surveil {
-                player,
-                amount: count(n)?,
-            }],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::surveil(player, count(n)?),
+            ))],
         )
     } else if let Some(n) = raw.strip_prefix("discard ") {
         (
             BodyTarget::None,
-            vec![Instruction::Discard {
-                players: self_cards,
-                amount: cards(n)?,
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::discard(self_cards, cards(n)?),
+            ))],
         )
     } else if let Some(n) = raw.strip_prefix("put ").and_then(|s| {
         s.strip_suffix(" +1/+1 counter on target creature")
             .or_else(|| s.strip_suffix(" +1/+1 counters on target creature"))
     }) {
         (
-            BodyTarget::SingleCreature,
-            vec![Instruction::PutPowerToughnessCounters {
-                counters: PowerToughnessCounters {
-                    plus_one: amount(n)?.into(),
-                    minus_one: 0.into(),
-                },
-            }],
+            BodyTarget::SINGLE_CREATURE,
+            vec![
+                crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::Literal(amount(n)?.into()),
+                ),
+            ],
         )
     } else {
         let line = raw.strip_prefix("create ")?;
@@ -2563,8 +2917,6 @@ fn modal_body(
     name: &str,
     vocabulary: &CreatureTypeVocabulary,
 ) -> Option<ExecutableBody> {
-    use spellwake_engine::life::LifeAdjustment;
-
     let one = || spellwake_engine::program::ValueExpr::Literal(1.into());
     let creature = || PermanentTypeFilter {
         required_types: [CardType::Creature].into(),
@@ -2576,56 +2928,76 @@ fn modal_body(
         "Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn." => {
             (
                 BodyTarget::None,
-                vec![Instruction::PutCountersOnControlledCreaturesAndGrant(
-                    [KeywordAbility::Vigilance].into(),
-                )],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_query(
+                        spellwake_engine::toolbox::ObjectQuery::zone(
+                            spellwake_engine::toolbox::QueryZone::Battlefield,
+                            ObjectFilter::creature().controlled(),
+                        ),
+                        spellwake_engine::effects::CounterKind::PlusOne,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                        EffectSubject::Matching(ObjectFilter::creature().controlled()),
+                        spellwake_engine::program::ValueExpr::literal(0),
+                        spellwake_engine::program::ValueExpr::literal(0),
+                        [KeywordAbility::Vigilance].into(),
+                        BTreeSet::new(),
+                    ),
+                ],
             )
         }
         "Each player discards a card." => (
             BodyTarget::None,
-            vec![Instruction::Discard {
-                players: AffectedPlayers::EachPlayer,
-                amount: one(),
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::discard(AffectedPlayers::EachPlayer, one()),
+            ))],
         ),
         "Each player sacrifices a creature of their choice." => (
             BodyTarget::None,
-            vec![Instruction::Sacrifice {
-                players: AffectedPlayers::EachPlayer,
-                amount: one(),
-                filter: creature(),
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                    AffectedPlayers::EachPlayer,
+                    one(),
+                    creature(),
+                ),
+            ))],
         ),
         "Each player loses 1 life and draws a card." => (
             BodyTarget::None,
             vec![
-                Instruction::AdjustEachOpponentLife {
-                    adjustment: LifeAdjustment::Lose(1.into()),
-                    controller_adjustment: Some(LifeAdjustment::Lose(1.into())),
-                },
-                Instruction::DrawEachPlayer { amount: one() },
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                    one(),
+                ),
+                crate::keyword_creatures::toolbox_emit::draw_each_player(one()),
             ],
         ),
         "Target opponent sacrifices a creature of their choice." => (
-            BodyTarget::SingleOpponent,
-            vec![Instruction::Sacrifice {
-                players: AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
-                amount: one(),
-                filter: creature(),
-            }],
+            BodyTarget::SINGLE_OPPONENT,
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
+                    one(),
+                    creature(),
+                ),
+            ))],
         ),
         "Target opponent discards two cards." => (
-            BodyTarget::SingleOpponent,
-            vec![Instruction::Discard {
-                players: AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
-                amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-            }],
+            BodyTarget::SINGLE_OPPONENT,
+            vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::discard(
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
+                    spellwake_engine::program::ValueExpr::Literal(2.into()),
+                ),
+            ))],
         ),
         "Target opponent loses 5 life." => (
-            BodyTarget::SingleOpponent,
-            vec![Instruction::AdjustTargetLife {
-                adjustment: LifeAdjustment::Lose(5.into()),
-            }],
+            BodyTarget::SINGLE_OPPONENT,
+            vec![crate::keyword_creatures::toolbox_emit::lose_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                spellwake_engine::program::ValueExpr::literal(5),
+            )],
         ),
         _ => {
             let mut lower = effect.to_owned();

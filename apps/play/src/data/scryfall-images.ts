@@ -13,8 +13,9 @@ export type ScryfallImage = "normal" | "art_crop";
 export function scryfallImage(
   externalPrintingRef: string,
   version: ScryfallImage,
+  face: "front" | "back" = "front",
 ): string | null {
   if (!CARD_ID.test(externalPrintingRef)) return null;
   const [first = "", second = ""] = externalPrintingRef;
-  return `https://cards.scryfall.io/${version}/front/${first}/${second}/${externalPrintingRef}.jpg`;
+  return `https://cards.scryfall.io/${version}/${face}/${first}/${second}/${externalPrintingRef}.jpg`;
 }

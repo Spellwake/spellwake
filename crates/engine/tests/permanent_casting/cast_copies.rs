@@ -11,11 +11,16 @@ fn fixture(kind: CastCopyKeyword) -> GameState {
     let mut source = spell(
         1,
         A,
-        Instruction::AdjustTargetLife {
-            adjustment: LifeAdjustment::Lose(2.into()),
-        },
+        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+            spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                ),
+                spellwake_engine::program::ValueExpr::Literal(2.into()),
+            ),
+        )),
         free.clone(),
-        BodyTarget::SinglePlayer,
+        BodyTarget::SINGLE_PLAYER,
     );
     source
         .program
@@ -41,9 +46,14 @@ fn fixture(kind: CastCopyKeyword) -> GameState {
         cards.push(spell(
             n,
             seat,
-            Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            },
+            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
+            )),
             free.clone(),
             BodyTarget::None,
         ));
@@ -51,16 +61,27 @@ fn fixture(kind: CastCopyKeyword) -> GameState {
     cards.push(spell(
         5,
         B,
-        Instruction::CounterSpell,
+        Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                spellwake_engine::toolbox::CounterDestination::Graveyard,
+            ),
+        )),
         free.clone(),
-        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
+        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
     ));
     cards.push(spell(
         6,
         B,
-        Instruction::DestroyTarget,
+        Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+            spellwake_engine::toolbox::ObjectQuery::Targets,
+            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                    allow_regenerate: true,
+                },
+            },
+        ))),
         free,
-        BodyTarget::SingleCreature,
+        BodyTarget::SINGLE_CREATURE,
     ));
     initialize(
         Some(Step::PostcombatMain),

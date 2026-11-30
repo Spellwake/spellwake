@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -6,6 +6,7 @@ import {
   CircleUserRound,
   Pause,
   Play,
+  ShieldCheck,
   SkipBack,
   SkipForward,
 } from "lucide-react";
@@ -23,6 +24,10 @@ import {
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import * as frame from "../../components/shell/frames.css";
 import type { ReplaySource } from "../../match/replay-sources";
+import {
+  verifyShuffleProof,
+  type ShuffleVerificationReport,
+} from "../../match/shuffle-verifier";
 import type { TableView } from "../../match/table-model";
 import { MatchTable } from "./MatchTable";
 import { PHASE_MAP, useLowerDock } from "./MatchPage";
@@ -37,8 +42,33 @@ type Ready = Extract<ReplaySource, { status: "ready" }>;
 
 function Controls({ source }: { source: Ready }): ReactElement {
   const [playing, setPlaying] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyReport, setVerifyReport] =
+    useState<ShuffleVerificationReport | null>(null);
+  const verifySeq = useRef(0);
   const { step, steps, go } = source;
   const last = Math.max(0, steps - 1);
+  useEffect(() => {
+    verifySeq.current += 1;
+    setVerifyOpen(false);
+    setVerifyReport(null);
+  }, [source.gameIndex, source.shuffleProof]);
+  async function runShuffleCheck(): Promise<void> {
+    if (!source.shuffleProof) return;
+    const token = ++verifySeq.current;
+    setVerifyOpen(true);
+    try {
+      const report = await verifyShuffleProof(source.shuffleProof);
+      if (verifySeq.current === token) setVerifyReport(report);
+    } catch {
+      if (verifySeq.current === token) {
+        setVerifyReport({
+          ok: false,
+          reason: "Local Web Crypto verification is unavailable in this browser context.",
+        });
+      }
+    }
+  }
   // Playing moves on a step at a time and stops at the end.
   useEffect(() => {
     if (!playing) return;
@@ -171,6 +201,41 @@ function Controls({ source }: { source: Ready }): ReactElement {
             onCheckedChange={source.setEveryHand}
           />
         </div>
+      )}
+      {source.shuffleProof && (
+        <>
+          <button
+            type="button"
+            className={s.verifyTrigger}
+            onClick={() => void runShuffleCheck()}
+          >
+            <ShieldCheck size={16} aria-hidden="true" />
+            Verify Fair Game
+          </button>
+          {verifyOpen && verifyReport && (
+            <div className={s.verifyCard} role="status">
+              {verifyReport.ok ? (
+                <>
+                  <p className={s.verifyOk}>
+                    Verified: SHA-256 commitment and contiguous tape [0..
+                    {verifyReport.finalEntropyPosition}] matched (
+                    {verifyReport.openingRollVerified
+                      ? "opening d20 roll verified, "
+                      : ""}
+                    {verifyReport.shufflesVerified} shuffles,{" "}
+                    {verifyReport.randomDrawsVerified} random draws, zero hand
+                    smoothing).
+                  </p>
+                  <p className={s.verifyHash}>
+                    Commit: {source.shuffleProof.seedCommitment.slice(0, 24)}...
+                  </p>
+                </>
+              ) : (
+                <p className={s.verifyFail}>{verifyReport.reason}</p>
+              )}
+            </div>
+          )}
+        </>
       )}
       {source.notice && (
         <p className={s.notice} role="status">

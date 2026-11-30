@@ -21,7 +21,26 @@ pub(super) fn adapt(
         id: ActivatedAbilityId(0),
         mana_cost: fixed_cost(cost)?,
         source_cost: SourceCost::None,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::Adapt(amount)]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::BranchCondition {
+                    condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Compare {
+                        left: Box::new(spellwake_engine::program::ValueExpr::counters(
+                            spellwake_engine::program::CounterSubjectRef::AbilitySource,
+                            Some(spellwake_engine::effects::CounterKind::PlusOne),
+                        )),
+                        op: spellwake_engine::program::Comparison::Equal,
+                        right: Box::new(spellwake_engine::program::ValueExpr::literal(0)),
+                    }),
+                    destination: 2,
+                },
+                crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(i64::from(amount)),
+                ),
+            ],
+        ),
     });
     match lines.next() {
         None => {}
@@ -39,10 +58,13 @@ pub(super) fn adapt(
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::BoostSource {
-                        power_toughness: None,
-                        keywords: BTreeSet::from([KeywordAbility::DoubleStrike]),
-                    }],
+                    vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                        spellwake_engine::program::EffectSubject::AbilitySource,
+                        spellwake_engine::program::ValueExpr::literal(0),
+                        spellwake_engine::program::ValueExpr::literal(0),
+                        BTreeSet::from([KeywordAbility::DoubleStrike]),
+                        BTreeSet::new(),
+                    )],
                 ),
             });
         }
@@ -94,7 +116,7 @@ mod tests {
         mana::{FloatingMana, ManaCost, ManaPayment, ManaSpend, ManaType},
         object_identity::{CardId, ObjectDestination, ObjectZone},
         priority::{PriorityPhase, SeatId},
-        program::{BodyTarget, ExecutableBody, Instruction, Program},
+        program::{BodyTarget, ExecutableBody, Program},
         setup::GameSeed,
         stack_window::WindowPhase,
         targets::TargetRef,
@@ -224,8 +246,18 @@ mod tests {
                 program: Program::instant(
                     ManaCost::free(),
                     ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::DestroyTarget],
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics:
+                                        spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                            allow_regenerate: true,
+                                        },
+                                },
+                            ),
+                        )],
                     ),
                 ),
             });

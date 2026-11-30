@@ -1,0 +1,1687 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/paradigm-702-192a-panoptic-mirror-linked-and-cast-vs-resolution-choices",
+  "title": "Paradigm (CR 702.192a) exile copies vs Twinning Staff, Panoptic Mirror linked self-copy (CR 607.5) with Split/Fuse/Aftermath/Cascade, cast-time vs resolution choices on spell copies, and Layer 3 name stickers under Yenna",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.7f",
+        "summary": "When changing targets or choosing new targets for a spell that divides or distributes counters or damage among targets, the original cast-time division cannot be changed."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "123.3",
+        "summary": "Putting a sticker on an object chooses an unused sticker from the player's available stickers and places it on that owned object."
+      },
+      {
+        "rule": "123.6",
+        "summary": "A name sticker adds its word to the text of an object's name as a Layer 3 text-changing effect (CR 613.1c), not a Layer 1 copiable value."
+      },
+      {
+        "rule": "123.6b",
+        "summary": "As a name sticker is placed, the object's controller chooses the word position in the name; name stickers add words without removing existing words."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "Modal choices, splice announcements, and alternative or additional costs are chosen while casting a spell."
+      },
+      {
+        "rule": "601.2d",
+        "summary": "Division or distribution of counters or damage among targets is announced while casting a spell."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "A delayed triggered ability is created during resolution of a spell or ability and triggers when its specified event occurs."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability that exiles cards and a printed ability referring to cards exiled with that object are linked abilities."
+      },
+      {
+        "rule": "607.5",
+        "summary": "If an object acquires a pair of linked abilities via an effect (such as becoming a copy of another Panoptic Mirror), those abilities are linked only to each other and never to any prior abilities the object had."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "Choices not made during casting or activating (such as Turnabout's permanent type and tap-or-untap choice) are made during resolution."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "When an effect requires information from a specific object no longer in the expected public zone (such as a spell copy that ceased to exist in exile), it uses last known information."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3 applies text-changing effects, including name stickers, which are excluded from Layer 1 copiable values."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell chooses its mode(s) as part of casting the spell."
+      },
+      {
+        "rule": "700.2g",
+        "summary": "A copy of a modal spell copies the mode(s) chosen for it; the copy's controller cannot choose a different mode."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade triggers whenever a spell with cascade is cast, exiling cards until a nonland card with lesser mana value is exiled and permitting it to be cast without paying its mana cost."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse applies only while a split card with fuse is cast from a player's hand, not when casting a copy of a split card from exile."
+      },
+      {
+        "rule": "702.127a",
+        "summary": "Aftermath allows casting that half of a split card only from a player's graveyard and forbids casting it from any other zone, including exile."
+      },
+      {
+        "rule": "702.192a",
+        "summary": "Paradigm represents two spell abilities: if it is the first time a spell you control with this spell's name has resolved this game, it creates a delayed trigger at each of your precombat main phases to create a copy of this object in exile and cast it for free; and it exiles this spell."
+      },
+      {
+        "rule": "704.5e",
+        "summary": "A copy of a spell in any zone other than the stack ceases to exist as a state-based action."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object acquires its Layer 1 copiable values and excludes higher-layer effects such as Layer 3 text changes from name stickers."
+      },
+      {
+        "rule": "707.7",
+        "summary": "If a pair of linked abilities are copied, those abilities are linked only to one another on the copy and never to any other abilities the copy currently has or had in the past."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell puts a copy onto the stack without casting it, preserves cast-time choices (modes, targets, division), and does not copy choices made on resolution."
+      },
+      {
+        "rule": "707.10a",
+        "summary": "A copy of a spell in a zone other than the stack ceases to exist as a state-based action under CR 704.5e."
+      },
+      {
+        "rule": "707.10c",
+        "summary": "When an effect allows choosing new targets for a spell copy, the copy's controller may leave targets unchanged or select legal new targets while preserving locked divisions."
+      },
+      {
+        "rule": "707.12",
+        "summary": "An effect instructing a player to cast a copy of an object creates the copy in that object's zone (such as exile) and casts it following CR 601.2a-h, triggering cast abilities and not counting as copying a spell on the stack."
+      },
+      {
+        "rule": "709.3",
+        "summary": "A player chooses which half of a split card they are casting before putting it onto the stack."
+      },
+      {
+        "rule": "709.3c",
+        "summary": "A copy of a split card created in exile retains both separated halves so the player chooses which legal half to cast."
+      },
+      {
+        "rule": "709.4b",
+        "summary": "In every zone except the stack, a split card's mana value is determined from the combined mana costs of both halves."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 115.7f, 117.3c, 123.3, 123.6, 123.6b, 601.2b, 601.2d, 603.7a, 607.2a, 607.5, 608.2d, 608.2h, 613.1c, 700.2a, 700.2g, 702.85a, 702.102a, 702.127a, 702.192a, 704.5e, 707.2, 707.7, 707.10, 707.10a, 707.10c, 707.12, 709.3, 709.3c, and 709.4b via Keeping It Casual (@keepingitcasualmtg) shorts hORWpZhOauk, sbnL1ukxwyk, e11RhlX6Adk, and HydsvR8O31U.",
+    "scope_notes": "Preemptive declarative benchmark covering four copy-effect boundaries: Paradigm (CR 702.192a) delayed trigger creation from a spell copy that ceases to exist in exile (CR 704.5e) using LKI (CR 608.2h) while Twinning Staff doubles Reverberate (CR 707.10) but not Paradigm's exile copy (CR 707.12); Panoptic Mirror combined split-card MV (CR 709.4b), exile-copy casting triggering Cascade (CR 702.85a, 707.12), blocking Fuse (CR 702.102a) and Aftermath (CR 702.127a), and losing linked-ability access after copying another Panoptic Mirror (CR 607.5); Twincast locking Abzan Charm's cast-time mode and counter division (CR 601.2b/d, 115.7f, 700.2g) while leaving Turnabout's resolution choices open (CR 608.2d); and Layer 3 name stickers (CR 123.6, 613.1c) not copying to Yenna tokens (CR 707.2)."
+  },
+  "required_capabilities": [
+    "copy.cast-time-vs-resolution-choices-707-10-608-2d",
+    "copy.name-stickers-layer3-not-copiable-123-6-707-2",
+    "copy.panoptic-mirror-linked-self-copy-607-5-split-fuse-aftermath",
+    "copy.paradigm-702-192a-exile-copy-lki-vs-twinning-staff"
+  ],
+  "cards": {
+    "decorum_dissertation": {
+      "name": "Decorum Dissertation",
+      "oracle_id": "f4c57454-d36f-4f38-b7ac-76477a516c3e",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Target player draws two cards and loses 2 life.\nParadigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.)"
+    },
+    "improvisation_capstone": {
+      "name": "Improvisation Capstone",
+      "oracle_id": "fd4f0315-567a-4cc5-bc7e-88a9d2cee910",
+      "mana_cost": "{5}{R}{R}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Exile cards from the top of your library until you exile cards with total mana value 4 or greater. You may cast any number of spells from among them without paying their mana costs.\nParadigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.)"
+    },
+    "reverberate": {
+      "name": "Reverberate",
+      "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "twinning_staff": {
+      "name": "Twinning Staff",
+      "oracle_id": "3ca8113b-f5b8-41a7-aae6-ebb32554dfe3",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "If you would copy a spell one or more times, instead copy it that many times plus an additional time. You may choose new targets for the additional copy.\n{7}, {T}: Copy target instant or sorcery spell you control. You may choose new targets for the copy."
+    },
+    "panoptic_mirror": {
+      "name": "Panoptic Mirror",
+      "oracle_id": "505cb78d-b292-4d16-b3f2-110164b4cc93",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — {X}, {T}: You may exile an instant or sorcery card with mana value X from your hand.\nAt the beginning of your upkeep, you may copy a card exiled with this artifact. If you do, you may cast the copy without paying its mana cost."
+    },
+    "fire_ice": {
+      "name": "Fire // Ice",
+      "oracle_id": "ae92942b-919c-4ea9-b693-85fcef765d5a",
+      "mana_cost": "{1}{R} // {1}{U}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Fire ({1}{R}, Instant): Fire deals 2 damage divided as you choose among one or two targets.\n//\nIce ({1}{U}, Instant): Tap target permanent.\nDraw a card."
+    },
+    "wear_tear": {
+      "name": "Wear // Tear",
+      "oracle_id": "9842734c-1eac-4509-a731-4c22017ae586",
+      "mana_cost": "{1}{R} // {W}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Wear ({1}{R}, Instant): Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nTear ({W}, Instant): Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "commit_memory": {
+      "name": "Commit // Memory",
+      "oracle_id": "56fd8895-3be2-4591-86fa-87567d9cdc14",
+      "mana_cost": "{3}{U} // {4}{U}{U}",
+      "type_line": "Instant // Sorcery",
+      "oracle_text": "Commit ({3}{U}, Instant): Put target spell or nonland permanent into its owner's library second from the top.\n//\nMemory ({4}{U}{U}, Sorcery): Aftermath (Cast this spell only from your graveyard. Then exile it.)\nEach player shuffles their hand and graveyard into their library, then draws seven cards."
+    },
+    "throes_of_chaos": {
+      "name": "Throes of Chaos",
+      "oracle_id": "e3444fcf-70ed-4d6e-aea9-030af15cad56",
+      "mana_cost": "{3}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "twincast": {
+      "name": "Twincast",
+      "oracle_id": "8f878efc-850f-43d2-a6fe-5ea8d1dd5afb",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "abzan_charm": {
+      "name": "Abzan Charm",
+      "oracle_id": "4137a22c-f793-4e27-a9b2-72740a6e2121",
+      "mana_cost": "{W}{B}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Exile target creature with power 3 or greater.\n• You draw two cards and you lose 2 life.\n• Distribute two +1/+1 counters among one or two target creatures."
+    },
+    "turnabout": {
+      "name": "Turnabout",
+      "oracle_id": "715d0777-4d36-463b-9102-6bb6bb00b7e9",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose artifact, creature, or land. Tap all untapped permanents of the chosen type target player controls, or untap all tapped permanents of that type that player controls."
+    },
+    "chicken_troupe": {
+      "name": "Chicken Troupe",
+      "oracle_id": "68982532-c0c8-477b-9dd4-180c6d22731e",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bird Performer",
+      "oracle_text": "Ward {2} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)\nWhen Chicken Troupe enters, you get {TK}, then you may put a sticker on a nonland permanent you own.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "airtight_alibi": {
+      "name": "Airtight Alibi",
+      "oracle_id": "cb666ea8-55e3-4e27-ae6d-806677dfc17a",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Flash\nEnchant creature\nWhen this Aura enters, untap enchanted creature. It gains hexproof until end of turn. If it's suspected, it's no longer suspected.\nEnchanted creature gets +2/+2 and can't become suspected."
+    },
+    "yenna": {
+      "name": "Yenna, Redtooth Regent",
+      "oracle_id": "0adede77-5181-4190-8066-4797cefe0189",
+      "mana_cost": "{2}{G}{W}",
+      "type_line": "Legendary Creature — Elf Noble",
+      "oracle_text": "{2}, {T}: Choose target enchantment you control that doesn't have the same name as another permanent you control. Create a token that's a copy of it, except it isn't legendary. If the token is an Aura, untap Yenna, then scry 2. Activate only as a sorcery.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "sanctum_weaver": {
+      "name": "Sanctum Weaver",
+      "oracle_id": "acfe7ec0-0606-4d5e-b1fa-25f0c7aeec47",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment Creature — Dryad",
+      "oracle_text": "{T}: Add X mana of any one color, where X is the number of enchantments you control.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "paradigm-702-192a-reverberate-exile-copy-and-twinning-staff",
+      "name": "Paradigm (CR 702.192a) delayed trigger fires via LKI after Reverberate spell copy ceases to exist in exile (CR 704.5e), while Twinning Staff doubles Reverberate but NOT Paradigm",
+      "summary": "Player A casts Decorum Dissertation (Paradigm) targeting Player A. Player B, who controls Twinning Staff, casts Reverberate copying Decorum Dissertation. Twinning Staff replaces Reverberate's stack copy (CR 707.10) to produce 2 spell copies for Player B (both targeting Player B). When Player B's first copy resolves, it is the first resolving spell named 'Decorum Dissertation' Player B controls this game, creating one Paradigm delayed trigger (CR 702.192a, 603.7a), then exiling the copy where it immediately ceases to exist as an SBA (CR 704.5e, 707.10a). Player B's second copy resolves without creating a second Paradigm delayed trigger (same name already resolved) and also ceases to exist in exile. Player A's original resolves and exiles the physical card. On Player B's next precombat main phase (after Turn 6's draw step), Player B's single Paradigm delayed trigger resolves using last known information (CR 608.2h) to create ONE copy of Decorum Dissertation in exile (CR 707.12). Twinning Staff does NOT double Paradigm because Paradigm copies an object in exile rather than a spell on the stack (CR 707.10 vs 707.12). Player B casts that single copy for free, ending at 14 life with 7 cards drawn including Turn 6's draw step (not 12 life / 9 cards).",
+      "rules": [
+        "117.3c",
+        "603.7a",
+        "608.2h",
+        "702.192a",
+        "704.5e",
+        "707.10",
+        "707.10a",
+        "707.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "decorum_a",
+            "card": "decorum_dissertation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "capstone_a",
+            "card": "improvisation_capstone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "twinning_staff_b",
+            "card": "twinning_staff",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reverberate_b",
+            "card": "reverberate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_b0",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_b3",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_b4",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_b5",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_b6",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_b7",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "lib_b8",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 8
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "decorum_a",
+            "target": "A",
+            "description": "Player A casts Decorum Dissertation ({3}{B}{B}) targeting Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority after casting Decorum Dissertation (CR 117.3c), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reverberate_b",
+            "target": "decorum_a",
+            "description": "In response, Player B casts Reverberate ({R}{R}) targeting Decorum Dissertation while controlling Twinning Staff."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Reverberate resolves; Twinning Staff replaces copying a spell on the stack (CR 707.10) to create 2 copies of Decorum Dissertation controlled by Player B, both redirected to target Player B."
+          },
+          "checkpoint": {
+            "id": "twinning-staff-doubles-reverberate-stack-copy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reverberate_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "decorum_a"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's first copy resolves (B draws 2, loses 2 to 18, creates 1 Paradigm delayed trigger per CR 702.192a, exiles copy which ceases to exist per CR 704.5e); Player B's second copy resolves (B draws 2, loses 2 to 16, does NOT create a second Paradigm trigger because a spell named Decorum Dissertation already resolved for B, exiles copy and ceases to exist); Player A's original resolves (A draws 2, loses 2 to 18, creates A's Paradigm trigger, exiles decorum_a)."
+          },
+          "checkpoint": {
+            "id": "copies-cease-to-exist-and-only-first-creates-paradigm",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 4
+              },
+              {
+                "kind": "object-zone",
+                "object": "decorum_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player B's turn), through untap, upkeep, and draw (Player B draws 1 card for turn, total 5 drawn)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter Player B's precombat main phase; Player B's single Paradigm delayed triggered ability fires (CR 702.192a, 603.7a) even though the exiled spell copy ceased to exist (CR 704.5e)."
+          },
+          "checkpoint": {
+            "id": "paradigm-delayed-trigger-fires-once-for-player-b",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "decorum_dissertation_paradigm_b",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's Paradigm delayed trigger resolves via LKI (CR 608.2h), creating ONE copy of Decorum Dissertation in exile (CR 707.12). Twinning Staff does NOT double it because creating a copy of an object in exile is not copying a spell on the stack (CR 707.10 vs 707.12). Player B casts the single copy for free targeting Player B and it resolves (B draws 2 to 7 total drawn including draw step, loses 2 life to 14)."
+          },
+          "checkpoint": {
+            "id": "paradigm-casts-single-lki-copy-undoubled-by-twinning-staff",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 7
+              },
+              {
+                "kind": "object-zone",
+                "object": "decorum_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "paradigm-lki-independent-of-exiled-copy-existence",
+          "rules": [
+            "603.7a",
+            "608.2h",
+            "702.192a",
+            "704.5e",
+            "707.10a"
+          ],
+          "description": "When a spell copy with Paradigm resolves for the first time a spell with that name resolves under a player's control, it creates the Paradigm delayed trigger and ceases to exist in exile under CR 704.5e, yet still produces a castable copy in exile via LKI on future precombat main phases."
+        },
+        {
+          "id": "twinning-staff-doubles-stack-copies-not-paradigm-exile-copies",
+          "rules": [
+            "702.192a",
+            "707.10",
+            "707.12"
+          ],
+          "description": "Twinning Staff doubles Reverberate (copying a spell on the stack under CR 707.10) but does not double Paradigm's delayed trigger, which copies an object in exile and casts the copy under CR 707.12."
+        }
+      ]
+    },
+    {
+      "id": "panoptic-mirror-linked-self-copy-607-5-split-fuse-aftermath-cascade",
+      "name": "Panoptic Mirror combined split-card MV (CR 709.4b), exile-copy Cascade trigger (CR 707.12, 702.85a), Fuse and Aftermath restrictions (CR 702.102a, 702.127a), and linked-ability reset on self-copy (CR 607.5)",
+      "summary": "Player A controls five Panoptic Mirrors. Activating mirror_x2 with X=2 is legal because Imprint has no target and no exile cost, but during resolution attempting to choose Wear // Tear (combined MV 3 in hand per CR 709.4b) is rejected so Wear // Tear stays in hand and mirror_1 remains untapped. Mirror 1 then imprints Wear // Tear at combined MV X=3; Mirror 2 imprints Commit // Memory at combined MV X=10; Mirror 3 imprints Throes of Chaos at X=4; Mirror 4 imprints Fire // Ice at combined MV X=4. Player A then casts True Polymorph turning Mirror 4 into a copy of Mirror 3, granting Mirror 4 a fresh pair of linked abilities that cannot see Fire // Ice (exiled by its old printed ability) nor Throes of Chaos (CR 607.2a, 607.5, 707.7). On Player A's next upkeep, the triggers resolve: Mirror 1 creates a copy of Wear // Tear in exile where attempting to Fuse is rejected (CR 702.102a hand-only) and casting Wear alone destroys Player B's Sol Ring (CR 707.12, 709.3c); Mirror 2 creates a copy of Commit // Memory where casting Memory is rejected (CR 702.127a graveyard-only) and casting Commit puts Player B's Grizzly Bears second from the top of Player B's library; Mirror 3 casts a copy of Throes of Chaos from exile triggering Cascade (CR 707.12, 702.85a) to exile and cast Shock dealing 2 damage to Player B; and Mirror 4 (as well as mirror_x2) resolves with zero accessible imprinted cards under CR 607.5 and CR 707.7.",
+      "rules": [
+        "607.2a",
+        "607.5",
+        "702.85a",
+        "702.102a",
+        "702.127a",
+        "707.7",
+        "707.12",
+        "709.3",
+        "709.3c",
+        "709.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 27
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mirror_x2",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror_1",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror_2",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror_3",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror_4",
+            "card": "panoptic_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wear_tear_a",
+            "card": "wear_tear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "commit_memory_a",
+            "card": "commit_memory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "throes_a",
+            "card": "throes_of_chaos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fire_ice_a",
+            "card": "fire_ice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "polymorph_a",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock_lib_a0",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "mountain_lib_a1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "sol_ring_b",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_b0",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror_x2",
+            "ability": "imprint-x2",
+            "description": "Player A legally activates mirror_x2's Imprint ability paying X=2 and {T} (Imprint has no target and no exile cost, so activating with X=2 is legal)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "mirror_x2",
+            "target": "wear_tear_a",
+            "description": "During resolution of mirror_x2's X=2 Imprint ability, Player A attempts to choose wear_tear_a from hand to exile; rejected because under CR 709.4b a split card in hand has combined mana value 3 (2 + 1), so wear_tear_a remains in hand, mirror_x2 resolves imprinting nothing, and mirror_1 remains untapped for X=3."
+          },
+          "checkpoint": {
+            "id": "split-card-imprint-requires-combined-mv",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "split-card-combined-mana-value-is-3"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wear_tear_a",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mirror_x2",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mirror_1",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror_1",
+            "ability": "imprint-x3-wear-tear",
+            "description": "Player A activates mirror_1 paying X=3 and {T} to imprint Wear // Tear (combined MV 3)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror_2",
+            "ability": "imprint-x10-commit-memory",
+            "description": "Player A activates mirror_2 paying X=10 and {T} to imprint Commit // Memory (combined MV 10)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror_3",
+            "ability": "imprint-x4-throes",
+            "description": "Player A activates mirror_3 paying X=4 and {T} to imprint Throes of Chaos (MV 4)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror_4",
+            "ability": "imprint-x4-fire-ice",
+            "description": "Player A activates mirror_4 paying X=4 and {T} to imprint Fire // Ice (combined MV 4)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All four Imprint abilities resolve, exiling wear_tear_a (linked to mirror_1), commit_memory_a (linked to mirror_2), throes_a (linked to mirror_3), and fire_ice_a (linked to mirror_4)."
+          },
+          "checkpoint": {
+            "id": "all-four-cards-imprinted-at-combined-mv",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wear_tear_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "commit_memory_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "throes_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fire_ice_a",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "polymorph_a",
+            "targets": [
+              "mirror_4",
+              "mirror_3"
+            ],
+            "description": "Player A casts True Polymorph ({4}{U}{U}) turning mirror_4 (which exiled Fire // Ice) into a copy of mirror_3 (another Panoptic Mirror)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "True Polymorph resolves; under CR 607.5 and CR 707.7, mirror_4 gains a new pair of linked abilities that cannot see Fire // Ice (exiled by its prior printed ability) nor Throes of Chaos (exiled by mirror_3)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player B's turn; Player B draws lib_b0 for turn and passes)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 7 (Player A's turn), untapping all permanents and entering UPKEEP (before Turn 7 draw step so shock_lib_a0 remains on top of A's library); all five Panoptic Mirror upkeep triggers (mirror_1 through mirror_4 plus mirror_x2) go on the stack."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wear_tear_a",
+            "from_zone": "EXILE",
+            "description": "As mirror_1's upkeep trigger resolves and creates a copy of Wear // Tear in exile (CR 707.12, 709.3c), Player A attempts to cast both halves fused; rejected because Fuse applies only from hand (CR 702.102a)."
+          },
+          "checkpoint": {
+            "id": "fuse-rejected-when-casting-exile-copy",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "fuse-only-allowed-from-hand-cr-702-102a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "sol_ring_b",
+            "description": "Player A legally casts only the Wear half of the Wear // Tear copy from exile without paying its mana cost (CR 709.3, 707.12) targeting sol_ring_b, and Wear resolves destroying sol_ring_b."
+          },
+          "checkpoint": {
+            "id": "wear-half-cast-from-exile-destroys-sol-ring",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "commit_memory_a",
+            "from_zone": "EXILE",
+            "description": "As mirror_2's upkeep trigger resolves and creates a copy of Commit // Memory in exile, Player A attempts to cast the Memory half; rejected because Aftermath forbids casting from any zone other than a graveyard (CR 702.127a)."
+          },
+          "checkpoint": {
+            "id": "aftermath-memory-rejected-from-exile",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "aftermath-graveyard-only-cr-702-127a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "bears_b",
+            "description": "Player A legally casts the Commit half of the Commit // Memory copy from exile without paying its mana cost targeting bears_b, putting bears_b second from the top of Player B's library."
+          },
+          "checkpoint": {
+            "id": "commit-half-puts-bears-second-from-top",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_b",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "B",
+                "top_to_bottom": [
+                  "lib_b1",
+                  "bears_b"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "mirror_3's upkeep trigger creates a copy of Throes of Chaos in exile and casts it without paying its mana cost (CR 707.12); because the copy is cast, Cascade (CR 702.85a) triggers, exiling shock_lib_a0 (MV 1 < MV 4) and casting Shock targeting Player B."
+          },
+          "checkpoint": {
+            "id": "throes-exile-copy-triggers-cascade-and-casts-shock",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "throes_of_chaos_copy",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock_lib_a0",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "mirror_4's and mirror_x2's upkeep triggers resolve; under CR 607.5 and CR 707.7, mirror_4's copied linked abilities cannot see Fire // Ice (previously exiled by mirror_4) or Throes of Chaos (exiled by mirror_3), and mirror_x2 imprinted nothing, so no copies are created and Player B takes no Fire damage."
+          },
+          "checkpoint": {
+            "id": "self-copied-panoptic-mirror-cannot-see-old-imprint",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "fire_ice_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "panoptic-mirror-exile-copy-casts-split-cards-without-fuse-or-aftermath",
+          "rules": [
+            "702.85a",
+            "702.102a",
+            "702.127a",
+            "707.12",
+            "709.3",
+            "709.3c",
+            "709.4b"
+          ],
+          "description": "Panoptic Mirror evaluates split cards in hand by combined MV (CR 709.4b) and casts copies created in exile (CR 707.12), which triggers Cascade (CR 702.85a) while prohibiting Fuse (hand-only, CR 702.102a) and Aftermath halves (graveyard-only, CR 702.127a)."
+        },
+        {
+          "id": "panoptic-mirror-self-copy-resets-linked-abilities",
+          "rules": [
+            "607.2a",
+            "607.5",
+            "707.7"
+          ],
+          "description": "Turning a Panoptic Mirror into a copy of another Panoptic Mirror grants a new pair of linked abilities under CR 607.5 and CR 707.7 that cannot access cards exiled by its previous printed Imprint ability."
+        }
+      ]
+    },
+    {
+      "id": "spell-copy-cast-time-choices-abzan-charm-vs-resolution-choices-turnabout",
+      "name": "Twincast locks Abzan Charm's cast-time mode and counter division (CR 601.2b/d, 115.7f, 700.2g) while leaving Turnabout's permanent type and tap/untap choices open on resolution (CR 608.2d)",
+      "summary": "Player A casts Abzan Charm choosing Mode 3 (distribute two +1/+1 counters among two target creatures, 1 on bears_a1 and 1 on bears_a2). Player B casts Twincast copying Abzan Charm: under CR 707.10, 700.2g, and 115.7f, the copy locks in Mode 3 and the 1+1 two-target division (Player B cannot switch modes or put both counters on one creature), though Player B chooses new targets bears_b1 and bears_b2 (CR 707.10c). Next, Player A casts Turnabout targeting Player B; permanent type and tap-vs-untap are NOT chosen at cast time (CR 608.2d). Player B casts a second Twincast copying Turnabout (keeping target Player B). Player B's copy resolves first and chooses 'land' and 'untap' (untapping forest_b1 and forest_b2), while Player A's original Turnabout resolves second and independently chooses 'creature' and 'tap' (tapping bears_b1 and bears_b2).",
+      "rules": [
+        "115.7f",
+        "117.3c",
+        "601.2b",
+        "601.2d",
+        "608.2d",
+        "700.2a",
+        "700.2g",
+        "707.10",
+        "707.10c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "G": 1,
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_a1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_a2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "forest_b2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "abzan_charm_a",
+            "card": "abzan_charm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turnabout_a",
+            "card": "turnabout",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twincast_b1",
+            "card": "twincast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twincast_b2",
+            "card": "twincast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "abzan_charm_a",
+            "targets": [
+              "bears_a1",
+              "bears_a2"
+            ],
+            "description": "Player A casts Abzan Charm choosing Mode 3 (CR 601.2b, 700.2a) and distributing 1 +1/+1 counter to bears_a1 and 1 +1/+1 counter to bears_a2 (CR 601.2d)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority after casting Abzan Charm (CR 117.3c), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "twincast_b1",
+            "target": "abzan_charm_a",
+            "description": "In response, Player B casts Twincast targeting abzan_charm_a."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "bears_b1",
+              "bears_b2"
+            ],
+            "description": "twincast_b1 resolves; under CR 707.10, 700.2g, and 115.7f, the Abzan Charm copy locks in Mode 3 and the 1+1 two-target division, while Player B chooses new targets bears_b1 and bears_b2 (CR 707.10c)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's Abzan Charm copy resolves (1 counter each on bears_b1 and bears_b2) and Player A's original Abzan Charm resolves (1 counter each on bears_a1 and bears_a2)."
+          },
+          "checkpoint": {
+            "id": "abzan-charm-copy-preserves-locked-mode-and-division",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears_a1",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_a2",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_b1",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_b2",
+                "counter_type": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_b1",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turnabout_a",
+            "target": "B",
+            "description": "Player A casts Turnabout ({2}{U}{U}) targeting Player B; permanent type and tap-vs-untap are NOT chosen at cast time (CR 608.2d)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority after casting Turnabout (CR 117.3c), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "twincast_b2",
+            "target": "turnabout_a",
+            "description": "In response, Player B casts the second Twincast targeting turnabout_a."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "twincast_b2 resolves, placing Player B's copy of Turnabout (still targeting Player B) onto the stack with permanent type and tap/untap unlocked."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Player B's copy of Turnabout resolves first; under CR 608.2d and 707.10, Player B chooses 'land' and 'untap', untapping forest_b1 and forest_b2."
+          },
+          "checkpoint": {
+            "id": "turnabout-copy-chooses-untap-lands-on-resolution",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "forest_b1",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_b2",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears_b1",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A's original Turnabout resolves and independently chooses 'creature' and 'tap' (CR 608.2d), tapping bears_b1 and bears_b2 while forest_b1 and forest_b2 stay untapped."
+          },
+          "checkpoint": {
+            "id": "original-turnabout-independently-chooses-tap-creatures",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "forest_b1",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_b2",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears_b1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears_b2",
+                "tapped": true
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cast-time-modes-and-divisions-are-locked-on-spell-copies",
+          "rules": [
+            "115.7f",
+            "601.2b",
+            "601.2d",
+            "700.2a",
+            "700.2g",
+            "707.10",
+            "707.10c"
+          ],
+          "description": "Copying a modal spell with a cast-time counter distribution (Abzan Charm) locks in both the chosen mode and the division among targets while permitting legal target redirection."
+        },
+        {
+          "id": "resolution-time-choices-are-never-copied",
+          "rules": [
+            "608.2d",
+            "707.10"
+          ],
+          "description": "Choices made during resolution rather than casting (Turnabout's permanent type and tap-vs-untap choice) are not copied and are decided independently as each spell resolves."
+        }
+      ]
+    },
+    {
+      "id": "name-stickers-layer3-not-copiable-707-2-yenna-airtight-alibi",
+      "name": "Name sticker on Airtight Alibi applies in Layer 3 (CR 123.6, 613.1c) and is not copied by Yenna tokens (CR 707.2), keeping the stickered original uniquely named",
+      "summary": "Player A controls Yenna, Redtooth Regent and Sanctum Weaver enchanted by Airtight Alibi. Player A casts Chicken Troupe, whose ETB trigger places the 'Guacamole' name sticker onto Airtight Alibi so its effective name becomes 'Airtight Guacamole Alibi' in Layer 3 (CR 123.3, 123.6, 123.6b, 613.1c). Player A activates Yenna targeting the stickered Airtight Alibi; the resulting Aura token copy does NOT copy the Layer 3 text-changing name sticker (CR 707.2), entering named 'Airtight Alibi', untapping Yenna (scrying 2), and untapping Sanctum Weaver. Because the stickered original ('Airtight Guacamole Alibi') still shares its name with no other permanent Player A controls, Player A legally activates Yenna targeting the stickered original a second time to create a second 'Airtight Alibi' token. Attempting to target either unstickered token with Yenna is now rejected because two permanents share the name 'Airtight Alibi', while targeting the stickered original remains legal.",
+      "rules": [
+        "123.3",
+        "123.6",
+        "123.6b",
+        "613.1c",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yenna_a",
+            "card": "yenna",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "weaver_a",
+            "card": "sanctum_weaver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "alibi_orig",
+            "card": "airtight_alibi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "weaver_a"
+          },
+          {
+            "alias": "chicken_troupe_a",
+            "card": "chicken_troupe",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a0",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chicken_troupe_a",
+            "description": "Player A casts Chicken Troupe ({1}{G}) from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "alibi_orig",
+            "description": "Chicken Troupe enters and its ETB trigger resolves: Player A gets {TK} and puts the 'Guacamole' name sticker on alibi_orig between 'Airtight' and 'Alibi' (CR 123.3, 123.6, 123.6b, 613.1c)."
+          },
+          "checkpoint": {
+            "id": "name-sticker-changes-original-name-in-layer-3",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "alibi_orig",
+                "name": "Airtight Guacamole Alibi"
+              },
+              {
+                "kind": "object-stats",
+                "object": "weaver_a",
+                "power": 2,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yenna_a",
+            "target": "alibi_orig",
+            "ability": "copy-unique-enchantment",
+            "description": "Player A activates Yenna ({2}, {T}) targeting alibi_orig ('Airtight Guacamole Alibi')."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Yenna creates token copy alibi_tok_1 attached to weaver_a. Because name stickers are Layer 3 text-changing effects (CR 123.6, 613.1c) and not copiable values (CR 707.2), alibi_tok_1 is named 'Airtight Alibi'. Yenna untaps (scry 2) and alibi_tok_1 untaps weaver_a."
+          },
+          "checkpoint": {
+            "id": "yenna-token-copy-ignores-layer3-name-sticker",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "alibi_orig",
+                "name": "Airtight Guacamole Alibi"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Airtight Alibi",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Airtight Guacamole Alibi",
+                "count": 0
+              },
+              {
+                "kind": "object-tapped",
+                "object": "yenna_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "weaver_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "weaver_a",
+                "power": 4,
+                "toughness": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yenna_a",
+            "target": "alibi_orig",
+            "ability": "copy-unique-enchantment",
+            "description": "Player A activates Yenna ({2}, {T}) a second time targeting alibi_orig ('Airtight Guacamole Alibi'); legal because no other permanent Player A controls has that name."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Yenna creates a second unstickered token copy alibi_tok_2 named 'Airtight Alibi' attached to weaver_a, untapping Yenna again."
+          },
+          "checkpoint": {
+            "id": "second-yenna-activation-succeeds-on-stickered-original",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Airtight Alibi",
+                "count": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "yenna_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "weaver_a",
+                "power": 6,
+                "toughness": 8
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "yenna_a",
+            "target": "alibi_tok_1",
+            "ability": "copy-unique-enchantment",
+            "description": "Player A attempts to activate Yenna ({2}, {T}) targeting alibi_tok_1 ('Airtight Alibi'); rejected because alibi_tok_2 shares the same name 'Airtight Alibi', whereas targeting alibi_orig ('Airtight Guacamole Alibi') remains legal."
+          },
+          "checkpoint": {
+            "id": "duplicate-unstickered-token-rejected-by-yenna",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "target-shares-name-with-another-permanent-you-control"
+              },
+              {
+                "kind": "object-name",
+                "object": "alibi_orig",
+                "name": "Airtight Guacamole Alibi"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "name-stickers-apply-in-layer3-and-never-copy",
+          "rules": [
+            "123.3",
+            "123.6",
+            "123.6b",
+            "613.1c",
+            "707.2"
+          ],
+          "description": "Name stickers modify an object's name as a Layer 3 text-changing effect and are excluded from Layer 1 copiable values, so token copies revert to the printed name while the stickered original remains uniquely named."
+        }
+      ]
+    }
+  ]
+}

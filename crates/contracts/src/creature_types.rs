@@ -225,6 +225,22 @@ impl CreatureTypeVocabulary {
         self.resolve_member(self.id, checked_member_ordinal(index).ok()?)
     }
 
+    /// Resolve a creature type label, normalizing ASCII `'` and typographic `’` (U+2019)
+    /// apostrophes for external inputs such as Scryfall type lines (`C'tan`, `Shi'ar`).
+    pub fn resolve_label_normalized_apostrophe(&self, label: &str) -> Option<CreatureTypeId> {
+        self.resolve_label(label).or_else(|| {
+            if label.contains('\'') {
+                let normalized = label.replace('\'', "\u{2019}");
+                self.resolve_label(&normalized)
+            } else if label.contains('\u{2019}') {
+                let normalized = label.replace('\u{2019}', "'");
+                self.resolve_label(&normalized)
+            } else {
+                None
+            }
+        })
+    }
+
     /// Resolve a boundary pair against this actual vocabulary.
     pub fn resolve_member(
         &self,
@@ -503,6 +519,25 @@ mod tests {
             checked_encoding_length(4_294_967_296),
             Err(CreatureVocabularyError::EncodingLengthOverflow)
         );
+    }
+
+    #[test]
+    fn resolve_label_normalizes_ascii_and_curly_apostrophes() {
+        let vocab = CreatureTypeVocabulary::new(
+            "apostrophe-test".into(),
+            [0; 32],
+            vec!["C\u{2019}tan".into(), "Elf".into(), "Shi\u{2019}ar".into()],
+        )
+        .unwrap();
+        let ctan_curly = vocab.resolve_label("C\u{2019}tan").unwrap();
+        let ctan_ascii = vocab.resolve_label_normalized_apostrophe("C'tan").unwrap();
+        assert_eq!(ctan_curly, ctan_ascii);
+        assert_eq!(vocab.label(ctan_ascii), Some("C\u{2019}tan"));
+
+        let shiar_curly = vocab.resolve_label("Shi\u{2019}ar").unwrap();
+        let shiar_ascii = vocab.resolve_label_normalized_apostrophe("Shi'ar").unwrap();
+        assert_eq!(shiar_curly, shiar_ascii);
+        assert_eq!(vocab.label(shiar_ascii), Some("Shi\u{2019}ar"));
     }
 
     #[test]

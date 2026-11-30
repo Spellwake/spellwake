@@ -170,92 +170,81 @@ impl TryFrom<String> for ListingState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ListingParticipant {
-    #[serde(deserialize_with = "crate::provider_json::optional_object")]
-    pub buyer: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub paid_coins: Option<Amount>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub fee_coins: Option<Amount>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub completed_at: Option<DateTime<Utc>>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub settlement: Option<SettlementSummary>,
 }
-/// Listing terms with an explicit optional participant-only fact group.
+/// Anonymized listing terms with an explicit optional participant-only settlement group.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ListingRecord {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub id: Uuid,
-    #[serde(deserialize_with = "crate::provider_json::object")]
-    pub seller: PublicAccountIdentity,
+    #[serde(deserialize_with = "crate::provider_json::optional_object")]
+    pub seller: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub asset_id: Uuid,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub asset: AssetIdentity,
     pub quantity: Amount,
+    pub remaining_quantity: Amount,
     pub total_price: Amount,
+    pub fee_coins: Amount,
     pub state: ListingState,
     pub revision: Amount,
+    pub is_own_listing: bool,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub participant: Option<ListingParticipant>,
 }
 impl ListingRecord {
     fn validate(&self, actor: Uuid) -> Result<(), &'static str> {
-        self.seller.validate()?;
         self.asset.validate()?;
         if actor.is_nil()
             || self.id.is_nil()
             || self.asset_id.is_nil()
+            || self.seller.is_some()
             || self.quantity.is_zero()
             || self.total_price.is_zero()
             || self.revision.is_zero()
+            || self.remaining_quantity > self.quantity
+            || self.fee_coins > self.total_price
+            || (self.state == ListingState::Listed) == self.remaining_quantity.is_zero()
             || matches!(self.asset, AssetIdentity::Coin { .. })
-            || (self.seller.id == actor && self.seller.is_deleted)
         {
             return Err("invalid market listing");
         }
         match &self.participant {
-            None if self.state != ListingState::Listed || self.seller.id == actor => {
+            None if self.state == ListingState::Sold => {
+                return Err("incomplete listing settlement");
+            }
+            None if self.state == ListingState::Canceled && !self.is_own_listing => {
                 return Err("invalid public listing visibility");
             }
             None => {}
             Some(participant) => {
-                if let Some(buyer) = &participant.buyer {
-                    buyer.validate()?;
-                    if buyer.id == self.seller.id || (buyer.id == actor && buyer.is_deleted) {
-                        return Err("invalid listing buyer");
-                    }
-                }
-                if self.seller.id != actor
-                    && participant
-                        .buyer
-                        .as_ref()
-                        .is_none_or(|buyer| buyer.id != actor)
-                {
-                    return Err("foreign listing participant");
-                }
-                if self.state == ListingState::Sold {
-                    if participant.buyer.is_none()
-                        || participant.paid_coins.as_ref() != Some(&self.total_price)
-                        || participant.completed_at.is_none()
-                    {
-                        return Err("incomplete listing settlement");
-                    }
-                    let settlement = participant
-                        .settlement
-                        .as_ref()
-                        .ok_or("missing listing valuation")?;
-                    settlement.validate()?;
-                    if settlement.incoming.total != Rational::whole(self.total_price.clone())
-                        || settlement.outgoing.total == Rational::whole(Amount::from(0))
-                    {
-                        return Err("invalid listing valuation");
-                    }
-                } else if participant.buyer.is_some()
-                    || participant.paid_coins.is_some()
-                    || participant.completed_at.is_some()
-                    || participant.settlement.is_some()
-                {
+                if self.state != ListingState::Sold {
                     return Err("unsettled listing has terminal facts");
+                }
+                if participant.paid_coins.as_ref() != Some(&self.total_price)
+                    || participant.fee_coins.as_ref() != Some(&self.fee_coins)
+                    || participant.completed_at.is_none()
+                {
+                    return Err("incomplete listing settlement");
+                }
+                let settlement = participant
+                    .settlement
+                    .as_ref()
+                    .ok_or("missing listing valuation")?;
+                settlement.validate()?;
+                if settlement.incoming.total != Rational::whole(self.total_price.clone())
+                    || settlement.outgoing.total == Rational::whole(Amount::from(0))
+                {
+                    return Err("invalid listing valuation");
                 }
             }
         }
@@ -372,7 +361,7 @@ impl ListingPage {
         self.validate_cursor(after, limit, |item| item.id)?;
         for item in &self.items {
             item.validate(self.account_id)?;
-            if (owned && item.participant.is_none())
+            if (owned && !item.is_own_listing && item.participant.is_none())
                 || (!owned && item.state != ListingState::Listed)
             {
                 return Err("market page scope mismatch");
@@ -423,9 +412,17 @@ mod tests {
             let parsed = serde_json::from_value::<OwnedTrade>(value).unwrap();
             assert!(parsed.validate(parsed.trade.id).is_err());
         }
-        let mut foreign = f["soldListing"].clone();
-        foreign["accountId"] = json!(Uuid::new_v4());
-        let parsed = serde_json::from_value::<OwnedListing>(foreign).unwrap();
+        let mut exposed_seller = f["soldListing"].clone();
+        exposed_seller["listing"]["seller"] = json!({
+            "id": Uuid::new_v4(),
+            "username": "leaked_seller",
+            "isDeleted": false
+        });
+        let parsed = serde_json::from_value::<OwnedListing>(exposed_seller).unwrap();
+        assert!(parsed.validate(parsed.listing.id).is_err());
+        let mut unsettled = f["soldListing"].clone();
+        unsettled["listing"]["participant"] = Value::Null;
+        let parsed = serde_json::from_value::<OwnedListing>(unsettled).unwrap();
         assert!(parsed.validate(parsed.listing.id).is_err());
         let mut bad = f["acceptedTrade"].clone();
         bad["trade"]["settlement"]["outgoingAllowed"] = json!(false);

@@ -4,7 +4,6 @@ use super::*;
 use spellwake_engine::{
     combat::CombatRules,
     effects::{LibraryActionKind, LibraryTopReply, SeedCard},
-    life::LifeAdjustment,
     object_identity::ObjectDestination,
     priority::SeatId,
     program::{
@@ -16,17 +15,24 @@ use spellwake_engine::{
 };
 const DENIED: &str = "ordinary predecessor projection excludes unrepresented native capabilities";
 fn gain() -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(1.into()),
-    }
+    Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(
+        spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        spellwake_engine::program::ValueExpr::literal(1),
+    )))
 }
 fn library(kind: LibraryActionKind, amount: i64) -> Instruction {
     let player = ResolvingPlayer::Controller;
     let amount = spellwake_engine::program::ValueExpr::Literal(amount.into());
     match kind {
-        LibraryActionKind::Scry => Instruction::Scry { player, amount },
-        LibraryActionKind::Surveil => Instruction::Surveil { player, amount },
-        LibraryActionKind::Mill => Instruction::Mill { player, amount },
+        LibraryActionKind::Scry => Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::scry(player, amount),
+        )),
+        LibraryActionKind::Surveil => Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::surveil(player, amount),
+        )),
+        LibraryActionKind::Mill => Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::mill(player, amount),
+        )),
     }
 }
 fn spell(body: Vec<Instruction>) -> Program {
@@ -88,10 +94,12 @@ fn initialize_control(
             program: Program::instant(
                 ManaCost::free(),
                 ExecutableBody::new(
-                    BodyTarget::SingleSpell(
+                    BodyTarget::single_spell(
                         spellwake_engine::program::SpellFilter::copyable_instruction(),
                     ),
-                    vec![Instruction::CopySpell],
+                    vec![Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                    ))],
                 ),
             ),
         });

@@ -1,0 +1,1405 @@
+//! Universal composable `AdjustLife`, `DealDamage`, and `MutatePlayer` primitives.
+
+use crate::{
+    day_night::DayNight,
+    effects::CounterKind,
+    program::{
+        AffectedPlayers, ChosenHandAction, CoinFlipMode, CombatUntapGroup, DamageAmountSpec,
+        DamageRecipientsRef, DefinitionError, DieRollBand, DieRollMode, EffectManaYield,
+        ExecutableBody, ExtremeLifeTieMode, InterveningCondition, LookTopKeepDest, LookTopRestDest,
+        ObjectFilter, PowerDamageSource, ResolvingPlayer, ValueExpr,
+    },
+    toolbox::{
+        env::BindingId,
+        query::{ObjectQuery, PlayerSelector},
+    },
+};
+use spellwake_contracts::creature_types::CreatureTypeVocabulary;
+
+/// Life total mutation executed by [`AdjustLifeSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifeOp {
+    Gain(ValueExpr),
+    Lose(ValueExpr),
+    Set(ValueExpr),
+    Pay(ValueExpr),
+    Drain {
+        amount: ValueExpr,
+        gain_to: PlayerSelector,
+        per_loss: bool,
+    },
+    LoseHalf {
+        round_up: bool,
+    },
+    /// Exchange life totals between the first player in `spec.players` and the first in `other` (CR 701.10a, 119.5).
+    ExchangeTotals {
+        other: Box<PlayerSelector>,
+    },
+    /// Exchange the first player in `spec.players`'s life total with `object`'s `stat` (CR 701.10a).
+    ExchangeWithStat {
+        object: Box<ObjectQuery>,
+        stat: crate::program::ObjectStatKind,
+    },
+}
+
+impl LifeOp {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        match self {
+            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v.uses_target(),
+            Self::Drain {
+                amount, gain_to, ..
+            } => amount.uses_target() || gain_to.uses_target(),
+            Self::LoseHalf { .. } => false,
+            Self::ExchangeTotals { other } => other.uses_target(),
+            Self::ExchangeWithStat { object, .. } => object.uses_target(),
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        match self {
+            Self::Gain(v) | Self::Lose(v) | Self::Set(v) | Self::Pay(v) => v
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::Drain {
+                amount, gain_to, ..
+            } => {
+                amount
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                gain_to.validate_vocabulary(vocabulary)
+            }
+            Self::LoseHalf { .. } => Ok(()),
+            Self::ExchangeTotals { other } => other.validate_vocabulary(vocabulary),
+            Self::ExchangeWithStat { object, .. } => object.validate_vocabulary(vocabulary),
+        }
+    }
+}
+
+/// Specification for `Instruction::AdjustLife`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdjustLifeSpec {
+    pub players: PlayerSelector,
+    pub op: LifeOp,
+    pub bind_amount: Option<BindingId>,
+}
+
+impl AdjustLifeSpec {
+    #[must_use]
+    pub const fn new(players: PlayerSelector, op: LifeOp) -> Self {
+        Self {
+            players,
+            op,
+            bind_amount: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn gain(players: PlayerSelector, amount: ValueExpr) -> Self {
+        Self::new(players, LifeOp::Gain(amount))
+    }
+
+    #[must_use]
+    pub const fn lose(players: PlayerSelector, amount: ValueExpr) -> Self {
+        Self::new(players, LifeOp::Lose(amount))
+    }
+
+    #[must_use]
+    pub const fn set(players: PlayerSelector, amount: ValueExpr) -> Self {
+        Self::new(players, LifeOp::Set(amount))
+    }
+
+    #[must_use]
+    pub const fn pay(players: PlayerSelector, amount: ValueExpr) -> Self {
+        Self::new(players, LifeOp::Pay(amount))
+    }
+
+    #[must_use]
+    pub const fn drain(
+        players: PlayerSelector,
+        amount: ValueExpr,
+        gain_to: PlayerSelector,
+        per_loss: bool,
+    ) -> Self {
+        Self::new(
+            players,
+            LifeOp::Drain {
+                amount,
+                gain_to,
+                per_loss,
+            },
+        )
+    }
+
+    #[must_use]
+    pub const fn lose_half(players: PlayerSelector, round_up: bool) -> Self {
+        Self::new(players, LifeOp::LoseHalf { round_up })
+    }
+
+    #[must_use]
+    pub fn exchange_totals(first: PlayerSelector, second: PlayerSelector) -> Self {
+        Self::new(
+            first,
+            LifeOp::ExchangeTotals {
+                other: Box::new(second),
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn exchange_with_stat(
+        player: PlayerSelector,
+        object: ObjectQuery,
+        stat: crate::program::ObjectStatKind,
+    ) -> Self {
+        Self::new(
+            player,
+            LifeOp::ExchangeWithStat {
+                object: Box::new(object),
+                stat,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        self.players.uses_target() || self.op.uses_target()
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.players.validate_vocabulary(vocabulary)?;
+        self.op.validate_vocabulary(vocabulary)
+    }
+}
+
+/// Source selector for [`DealDamageSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DamageSourceQuery {
+    EntrySource,
+    Objects(ObjectQuery),
+}
+
+impl DamageSourceQuery {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        match self {
+            Self::EntrySource => false,
+            Self::Objects(q) => q.uses_target(),
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        match self {
+            Self::EntrySource => Ok(()),
+            Self::Objects(q) => q.validate_vocabulary(vocabulary),
+        }
+    }
+}
+
+/// Recipient selector for [`DealDamageSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DamageTargetQuery {
+    Targets,
+    Objects(ObjectQuery),
+    Players(PlayerSelector),
+    Both {
+        objects: ObjectQuery,
+        players: PlayerSelector,
+    },
+    Relative(Box<DamageRecipientsRef>),
+    /// Announced multi-targets (`min_targets..=max_targets`) dealt `spec.amount`.
+    AnnouncedTargets {
+        min_targets: u16,
+        max_targets: u16,
+    },
+    /// Power-based damage source/recipient pair (`DamageFromPower`).
+    FromPower(PowerDamageSource),
+    /// First remembered creature deals its power as damage to second (with optional trample overflow).
+    CreaturePowerToOther {
+        trample_overflow: bool,
+    },
+    /// Damage target permanent's controller's creatures (optionally including target & exiling if dies).
+    TargetControllersCreatures {
+        include_target: bool,
+        require_damaged_creatures_to_attack: bool,
+    },
+    /// Ordered targets: `first` damage to target 0, `others` damage to remaining targets.
+    OrderedTargets {
+        first: spellwake_contracts::RulesInteger,
+        others: spellwake_contracts::RulesInteger,
+    },
+    /// Divide 3 damage automatically across 1..=3 ordered targets (3 / 2+1 / 1+1+1).
+    DivideThree,
+    /// Divide `total` damage among announced targets (`max_targets` optional cap).
+    Divided {
+        total: Box<ValueExpr>,
+        max_targets: Option<u16>,
+    },
+    /// Triggered/activated ability granted by another permanent dealing damage from that permanent.
+    FromGrantingPermanent,
+    /// CR 701.12: Two resolved creatures deal damage equal to their powers to each other simultaneously.
+    Fight {
+        first: Box<ObjectQuery>,
+        second: Box<ObjectQuery>,
+    },
+}
+
+impl DamageTargetQuery {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        match self {
+            Self::Targets
+            | Self::AnnouncedTargets { .. }
+            | Self::CreaturePowerToOther { .. }
+            | Self::TargetControllersCreatures { .. }
+            | Self::OrderedTargets { .. }
+            | Self::DivideThree
+            | Self::Divided { .. } => true,
+            Self::FromPower(_) => true,
+            Self::FromGrantingPermanent => false,
+            Self::Fight { first, second } => first.uses_target() || second.uses_target(),
+            Self::Objects(q) => q.uses_target(),
+            Self::Players(p) => p.uses_target(),
+            Self::Both { objects, players } => objects.uses_target() || players.uses_target(),
+            Self::Relative(r) => match r.as_ref() {
+                DamageRecipientsRef::Target | DamageRecipientsRef::TargetController => true,
+                DamageRecipientsRef::Group(g) => match g {
+                    crate::program::DamageGroup::ControllerAndTargetCreature => true,
+                    crate::program::DamageGroup::Filtered(f) => {
+                        crate::toolbox::query::filter_uses_target(f)
+                    }
+                    crate::program::DamageGroup::FilteredAndPlayers { filter, players } => {
+                        crate::toolbox::query::filter_uses_target(filter)
+                            || PlayerSelector::Group(*players).uses_target()
+                    }
+                    crate::program::DamageGroup::AffectedPlayers(players) => {
+                        PlayerSelector::Group(*players).uses_target()
+                    }
+                    _ => false,
+                },
+                _ => false,
+            },
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        match self {
+            Self::Targets
+            | Self::AnnouncedTargets { .. }
+            | Self::FromPower(_)
+            | Self::CreaturePowerToOther { .. }
+            | Self::TargetControllersCreatures { .. }
+            | Self::OrderedTargets { .. }
+            | Self::DivideThree
+            | Self::FromGrantingPermanent => Ok(()),
+            Self::Fight { first, second } => {
+                first.validate_vocabulary(vocabulary)?;
+                second.validate_vocabulary(vocabulary)
+            }
+            Self::Divided { total, .. } => total
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::Objects(q) => q.validate_vocabulary(vocabulary),
+            Self::Players(p) => p.validate_vocabulary(vocabulary),
+            Self::Both { objects, players } => {
+                objects.validate_vocabulary(vocabulary)?;
+                players.validate_vocabulary(vocabulary)
+            }
+            Self::Relative(r) => match r.as_ref() {
+                DamageRecipientsRef::Group(g) => {
+                    if matches!(
+                        g,
+                        crate::program::DamageGroup::CreaturesExcept(kind)
+                            | crate::program::DamageGroup::CreaturesOfSubtype(kind)
+                            if vocabulary.label(*kind).is_none()
+                    ) {
+                        return Err(DefinitionError::ForeignCreatureType);
+                    }
+                    if let crate::program::DamageGroup::Filtered(filter)
+                    | crate::program::DamageGroup::FilteredAndPlayers { filter, .. } = g
+                    {
+                        filter.validate_vocabulary(vocabulary)?;
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+}
+
+/// Specification for `Instruction::DealDamage`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DealDamageSpec {
+    pub source: DamageSourceQuery,
+    pub recipients: DamageTargetQuery,
+    pub amount: DamageAmountSpec,
+    pub exile_if_dies: bool,
+}
+
+impl DealDamageSpec {
+    #[must_use]
+    pub const fn new(
+        source: DamageSourceQuery,
+        recipients: DamageTargetQuery,
+        amount: DamageAmountSpec,
+    ) -> Self {
+        Self {
+            source,
+            recipients,
+            amount,
+            exile_if_dies: false,
+        }
+    }
+
+    #[must_use]
+    pub fn announced_targets(amount: ValueExpr, min_targets: u16, max_targets: u16) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::AnnouncedTargets {
+                min_targets,
+                max_targets,
+            },
+            DamageAmountSpec::Expr(amount),
+        )
+    }
+
+    #[must_use]
+    pub fn from_power(source: PowerDamageSource) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::FromPower(source),
+            DamageAmountSpec::Expr(ValueExpr::Literal(0.into())),
+        )
+    }
+
+    #[must_use]
+    pub fn creature_power_to_other(trample_overflow: bool) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::CreaturePowerToOther { trample_overflow },
+            DamageAmountSpec::Expr(ValueExpr::Literal(0.into())),
+        )
+    }
+
+    #[must_use]
+    pub fn target_controllers_creatures(
+        amount: ValueExpr,
+        include_target: bool,
+        require_damaged_creatures_to_attack: bool,
+    ) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::TargetControllersCreatures {
+                include_target,
+                require_damaged_creatures_to_attack,
+            },
+            DamageAmountSpec::Expr(amount),
+        )
+    }
+
+    #[must_use]
+    pub fn ordered_targets(
+        first: spellwake_contracts::RulesInteger,
+        others: spellwake_contracts::RulesInteger,
+    ) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::OrderedTargets { first, others },
+            DamageAmountSpec::Expr(ValueExpr::Literal(0.into())),
+        )
+    }
+
+    #[must_use]
+    pub fn divide_three() -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::DivideThree,
+            DamageAmountSpec::Expr(ValueExpr::Literal(3.into())),
+        )
+    }
+
+    #[must_use]
+    pub fn from_granting_permanent(amount: spellwake_contracts::RulesInteger) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::FromGrantingPermanent,
+            DamageAmountSpec::Expr(ValueExpr::Literal(amount)),
+        )
+    }
+
+    #[must_use]
+    pub fn divided(total: ValueExpr, max_targets: Option<u16>) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Divided {
+                total: Box::new(total),
+                max_targets,
+            },
+            DamageAmountSpec::Expr(ValueExpr::Literal(0.into())),
+        )
+    }
+
+    /// CR 701.12: Two resolved creatures deal damage equal to their powers to each other simultaneously.
+    #[must_use]
+    pub fn fight(first: ObjectQuery, second: ObjectQuery) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Fight {
+                first: Box::new(first),
+                second: Box::new(second),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        self.source.uses_target()
+            || self.recipients.uses_target()
+            || matches!(&self.amount, DamageAmountSpec::Expr(e) if e.uses_target())
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.source.validate_vocabulary(vocabulary)?;
+        self.recipients.validate_vocabulary(vocabulary)?;
+        if let DamageAmountSpec::Expr(e) = &self.amount {
+            e.validate_vocabulary(vocabulary)
+                .map_err(|_| DefinitionError::InvalidInstruction)?;
+        }
+        Ok(())
+    }
+}
+
+/// Game-ending outcomes executed by [`PlayerMutation::GameOutcome`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerGameOutcome {
+    Win,
+    Lose,
+    Draw,
+}
+
+/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnFlowOp {
+    TakeExtraTurn,
+    EndTurn,
+    /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
+    /// `followed_by_main` distinguishes combat+main from combat-only).
+    AdditionalCombat {
+        untap: CombatUntapGroup,
+        followed_by_main: bool,
+    },
+    /// Grant an additional loyalty ability activation this turn.
+    AdditionalLoyaltyActivation,
+}
+
+/// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerDesignationOp {
+    BecomeMonarch,
+    Ascend,
+    IncreaseSpeed,
+    SetDayNight(DayNight),
+    /// Take the initiative and venture into Undercity (CR 725).
+    TakeInitiative,
+    /// The Ring tempts you (CR 701.52).
+    RingTemptsYou,
+}
+
+/// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryTopAction {
+    /// Scry N (CR 701.18).
+    Scry(ValueExpr),
+    /// Surveil N (CR 701.42).
+    Surveil(ValueExpr),
+    /// Mill N (CR 701.13).
+    Mill(ValueExpr),
+    /// Optionally reveal the top card of controller's library.
+    MayRevealTop,
+    /// Manifest the top N cards of library (CR 701.34).
+    ManifestTop(ValueExpr),
+    /// Manifest dread (CR 701.62).
+    ManifestDread,
+}
+
+/// Dice-rolling and coin-flipping actions executed by [`PlayerMutation::RandomEvent`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RandomEventOp {
+    /// Roll `count` dice with `sides` faces, combine via `mode`, and splice matching `bands` (CR 706).
+    RollDie {
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        mode: DieRollMode,
+        bands: Vec<DieRollBand>,
+    },
+    /// Flip coins using `mode` with optional win/lose bodies or lose jump destination (CR 705).
+    FlipCoins {
+        mode: CoinFlipMode,
+        win_body: Option<Box<ExecutableBody>>,
+        lose_body: Option<Box<ExecutableBody>>,
+        lose_destination: Option<usize>,
+    },
+}
+
+/// Keyword actions executed by [`PlayerMutation::KeywordAction`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerKeywordAction {
+    /// Proliferate (CR 701.27).
+    Proliferate,
+    /// Clash with an opponent (CR 701.23).
+    Clash,
+    /// Bolster N (CR 701.32).
+    Bolster(u16),
+    /// Populate (CR 701.30).
+    Populate,
+    /// Amass subtype N (CR 701.44).
+    Amass {
+        army: spellwake_contracts::creature_types::CreatureTypeId,
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        amount: ValueExpr,
+    },
+    /// Blight N (choose a controlled creature to get N -1/-1 counters).
+    Blight { amount: ValueExpr },
+    /// Collect evidence N (CR 701.59).
+    CollectEvidence { minimum: ValueExpr },
+    /// Incubate `count` (CR 701.51).
+    Incubate { count: ValueExpr },
+    /// Demonstrate (CR 702.144).
+    Demonstrate,
+    /// Ripple N (CR 702.60).
+    Ripple(u8),
+    /// Extort (CR 702.101): optionally pay {W/B}, each opponent loses 1 life and you gain that much.
+    ExtortDrain,
+}
+
+/// Player-level state transition executed by [`MutatePlayerSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerMutation {
+    /// Add (`pay: false`) or pay/remove (`pay: true`) player counters of `kind`.
+    Counter {
+        kind: CounterKind,
+        amount: ValueExpr,
+        pay: bool,
+    },
+    /// Win, lose, or draw the game.
+    GameOutcome(PlayerGameOutcome),
+    /// Turn-structure mutation (extra turn, end turn, additional combat, extra loyalty activation).
+    TurnFlow(TurnFlowOp),
+    /// Designation or global-clock mutation (monarch, ascend, speed, day/night, initiative, Ring).
+    Designation(PlayerDesignationOp),
+    /// Venture into a dungeon (CR 701.46; `undercity` forces Undercity).
+    VentureIntoDungeon { undercity: bool },
+    /// Top-of-library manipulation (scry, surveil, mill, reveal top, manifest, manifest dread).
+    LibraryTop(LibraryTopAction),
+    /// Random event resolution (roll dice or flip coins).
+    RandomEvent(RandomEventOp),
+    /// Add mana to the selected player's mana pool.
+    AddMana(EffectManaYield),
+    /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
+    KeywordAction(PlayerKeywordAction),
+    /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
+    WatchNextSpellOrLoyalty { loyalty_only: bool },
+    /// Select the player with highest/lowest life total into `chosen_player`.
+    SelectExtremeLife {
+        highest: bool,
+        tie_mode: ExtremeLifeTieMode,
+    },
+    /// Choose one of `last_moved_objects` into `last_moved_objects`.
+    ChooseOneLastMoved,
+    /// Behold a permanent/hand card matching `filter` (`optional` allows declining).
+    Behold {
+        filter: Box<ObjectFilter>,
+        optional: bool,
+    },
+    /// Vote on `options` (`secret` hides votes until reveal).
+    Vote { options: Vec<String>, secret: bool },
+    /// Offer controller to place `amount` counters on source, branching to `placed_destination` or `declined_destination`.
+    OfferSourceCounters {
+        amount: spellwake_contracts::RulesInteger,
+        placed_destination: usize,
+        declined_destination: usize,
+    },
+    /// Choose `count` cards matching filter from a revealed hand and apply `action`.
+    ChooseRevealedHandCard {
+        minimum_mana_value: u16,
+        nonland_only: bool,
+        filter: Option<Box<ObjectFilter>>,
+        count: std::num::NonZeroU8,
+        action: ChosenHandAction,
+    },
+    /// Reveal top `count` cards, divide into two piles, and move chosen/other piles to destinations.
+    RevealTopTwoPiles {
+        count: ValueExpr,
+        controller_divides: bool,
+        target_opponent: bool,
+        chosen_dest: LookTopKeepDest,
+        other_dest: LookTopRestDest,
+    },
+    /// Offer each player in `spec.players` (APNAP) to perform `cost_body`; first to accept runs `paid_body`, else `declined_body`.
+    OfferAnyPlayer {
+        cost_body: Box<ExecutableBody>,
+        paid_body: Box<ExecutableBody>,
+        declined_body: Option<Box<ExecutableBody>>,
+    },
+    /// Sacrifice permanents at random until a land is sacrificed.
+    SacrificeRandomUntilLand,
+    /// Exile one permanent per player until the resolving source leaves the battlefield.
+    ExileOnePerPlayerUntilSourceLeaves,
+    /// Bind X on the currently resolving stack entry to `ValueExpr`.
+    BindResolutionX(ValueExpr),
+    /// Check an intervening-if condition during resolution; abort if false.
+    RequireCondition(InterveningCondition),
+}
+
+impl PlayerMutation {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        match self {
+            Self::Counter { amount, .. }
+            | Self::LibraryTop(
+                LibraryTopAction::Scry(amount)
+                | LibraryTopAction::Surveil(amount)
+                | LibraryTopAction::Mill(amount)
+                | LibraryTopAction::ManifestTop(amount),
+            )
+            | Self::KeywordAction(
+                PlayerKeywordAction::Incubate { count: amount }
+                | PlayerKeywordAction::Blight { amount }
+                | PlayerKeywordAction::CollectEvidence { minimum: amount },
+            ) => amount.uses_target(),
+            Self::Behold { filter, .. } => crate::toolbox::query::filter_uses_target(filter),
+            Self::AddMana(yield_kind) => yield_kind.uses_target(),
+            Self::GameOutcome(_)
+            | Self::TurnFlow(_)
+            | Self::Designation(_)
+            | Self::VentureIntoDungeon { .. }
+            | Self::LibraryTop(LibraryTopAction::MayRevealTop | LibraryTopAction::ManifestDread)
+            | Self::KeywordAction(
+                PlayerKeywordAction::Proliferate
+                | PlayerKeywordAction::Clash
+                | PlayerKeywordAction::Bolster(_)
+                | PlayerKeywordAction::Populate
+                | PlayerKeywordAction::Demonstrate
+                | PlayerKeywordAction::Ripple(_)
+                | PlayerKeywordAction::ExtortDrain,
+            ) => false,
+            Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
+            Self::WatchNextSpellOrLoyalty { .. }
+            | Self::SelectExtremeLife { .. }
+            | Self::ChooseOneLastMoved
+            | Self::Vote { .. }
+            | Self::OfferSourceCounters { .. }
+            | Self::RequireCondition(_) => false,
+            Self::SacrificeRandomUntilLand
+            | Self::ExileOnePerPlayerUntilSourceLeaves
+            | Self::ChooseRevealedHandCard { .. } => true,
+            Self::RandomEvent(RandomEventOp::RollDie { count, bands, .. }) => {
+                count.uses_target()
+                    || bands.iter().any(|b| {
+                        b.body
+                            .instructions
+                            .iter()
+                            .any(crate::program::Instruction::uses_mode_target)
+                    })
+            }
+            Self::RandomEvent(RandomEventOp::FlipCoins {
+                mode,
+                win_body,
+                lose_body,
+                ..
+            }) => {
+                matches!(mode, CoinFlipMode::Count(v) if v.uses_target())
+                    || win_body.as_deref().is_some_and(|b| {
+                        b.instructions
+                            .iter()
+                            .any(crate::program::Instruction::uses_mode_target)
+                    })
+                    || lose_body.as_deref().is_some_and(|b| {
+                        b.instructions
+                            .iter()
+                            .any(crate::program::Instruction::uses_mode_target)
+                    })
+            }
+            Self::RevealTopTwoPiles {
+                count,
+                target_opponent,
+                ..
+            } => *target_opponent || count.uses_target(),
+            Self::OfferAnyPlayer {
+                cost_body,
+                paid_body,
+                declined_body,
+            } => {
+                cost_body
+                    .instructions
+                    .iter()
+                    .any(crate::program::Instruction::uses_mode_target)
+                    || paid_body
+                        .instructions
+                        .iter()
+                        .any(crate::program::Instruction::uses_mode_target)
+                    || declined_body.as_deref().is_some_and(|b| {
+                        b.instructions
+                            .iter()
+                            .any(crate::program::Instruction::uses_mode_target)
+                    })
+            }
+            Self::BindResolutionX(expr) => expr.uses_target(),
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        match self {
+            Self::Counter { amount, .. }
+            | Self::LibraryTop(
+                LibraryTopAction::Scry(amount)
+                | LibraryTopAction::Surveil(amount)
+                | LibraryTopAction::Mill(amount)
+                | LibraryTopAction::ManifestTop(amount),
+            )
+            | Self::KeywordAction(
+                PlayerKeywordAction::Incubate { count: amount }
+                | PlayerKeywordAction::Blight { amount }
+                | PlayerKeywordAction::CollectEvidence { minimum: amount },
+            ) => amount
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::Behold { filter, .. } => filter.validate_vocabulary(vocabulary),
+            Self::KeywordAction(PlayerKeywordAction::Amass {
+                army,
+                subtype,
+                amount,
+            }) => {
+                if vocabulary.label(*army).is_none() || vocabulary.label(*subtype).is_none() {
+                    return Err(DefinitionError::ForeignCreatureType);
+                }
+                amount
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
+            }
+            Self::AddMana(yield_kind) => yield_kind.validate_vocabulary(vocabulary),
+            Self::RandomEvent(RandomEventOp::RollDie { count, .. })
+            | Self::RevealTopTwoPiles { count, .. }
+            | Self::BindResolutionX(count) => count
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::ChooseRevealedHandCard { filter, .. } => {
+                if let Some(f) = filter {
+                    f.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Specification for `Instruction::MutatePlayer`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MutatePlayerSpec {
+    pub players: PlayerSelector,
+    pub op: PlayerMutation,
+}
+
+impl MutatePlayerSpec {
+    #[must_use]
+    pub const fn new(players: PlayerSelector, op: PlayerMutation) -> Self {
+        Self { players, op }
+    }
+
+    #[must_use]
+    pub const fn add_counter(
+        players: PlayerSelector,
+        kind: CounterKind,
+        amount: ValueExpr,
+    ) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Counter {
+                kind,
+                amount,
+                pay: false,
+            },
+        )
+    }
+
+    #[must_use]
+    pub const fn pay_counter(
+        players: PlayerSelector,
+        kind: CounterKind,
+        amount: ValueExpr,
+    ) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Counter {
+                kind,
+                amount,
+                pay: true,
+            },
+        )
+    }
+
+    #[must_use]
+    pub const fn win_game(players: PlayerSelector) -> Self {
+        Self::new(players, PlayerMutation::GameOutcome(PlayerGameOutcome::Win))
+    }
+
+    #[must_use]
+    pub const fn lose_game(players: PlayerSelector) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::GameOutcome(PlayerGameOutcome::Lose),
+        )
+    }
+
+    #[must_use]
+    pub const fn draw_game() -> Self {
+        Self::new(
+            PlayerSelector::Group(crate::program::AffectedPlayers::EachPlayer),
+            PlayerMutation::GameOutcome(PlayerGameOutcome::Draw),
+        )
+    }
+
+    #[must_use]
+    pub const fn take_extra_turn(players: PlayerSelector) -> Self {
+        Self::new(players, PlayerMutation::TurnFlow(TurnFlowOp::TakeExtraTurn))
+    }
+
+    #[must_use]
+    pub const fn end_turn() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::TurnFlow(TurnFlowOp::EndTurn),
+        )
+    }
+
+    #[must_use]
+    pub const fn become_monarch(players: PlayerSelector) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Designation(PlayerDesignationOp::BecomeMonarch),
+        )
+    }
+
+    #[must_use]
+    pub const fn ascend() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Designation(PlayerDesignationOp::Ascend),
+        )
+    }
+
+    #[must_use]
+    pub const fn increase_speed() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed),
+        )
+    }
+
+    #[must_use]
+    pub const fn set_day_night(clock: DayNight) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)),
+        )
+    }
+
+    #[must_use]
+    pub fn resolving_player(&self) -> Option<crate::program::ResolvingPlayer> {
+        match &self.players {
+            PlayerSelector::Resolving(p)
+            | PlayerSelector::Group(crate::program::AffectedPlayers::One(p)) => Some(*p),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn is_progress_or_choice_op(&self) -> bool {
+        self.is_pass_c_or_selection_op()
+            || matches!(
+                self.op,
+                PlayerMutation::KeywordAction(PlayerKeywordAction::ExtortDrain)
+                    | PlayerMutation::RandomEvent(_)
+                    | PlayerMutation::LibraryTop(LibraryTopAction::MayRevealTop)
+                    | PlayerMutation::OfferSourceCounters { .. }
+                    | PlayerMutation::ChooseRevealedHandCard { .. }
+                    | PlayerMutation::RevealTopTwoPiles { .. }
+                    | PlayerMutation::OfferAnyPlayer { .. }
+                    | PlayerMutation::SacrificeRandomUntilLand
+                    | PlayerMutation::ExileOnePerPlayerUntilSourceLeaves
+                    | PlayerMutation::BindResolutionX(_)
+                    | PlayerMutation::RequireCondition(_)
+            )
+    }
+
+    #[must_use]
+    pub fn is_pass_c_or_selection_op(&self) -> bool {
+        matches!(
+            self.op,
+            PlayerMutation::Designation(
+                PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou
+            ) | PlayerMutation::VentureIntoDungeon { .. }
+                | PlayerMutation::ChooseOneLastMoved
+                | PlayerMutation::Behold { .. }
+                | PlayerMutation::LibraryTop(LibraryTopAction::ManifestDread)
+                | PlayerMutation::Vote { .. }
+                | PlayerMutation::KeywordAction(
+                    PlayerKeywordAction::Incubate { .. }
+                        | PlayerKeywordAction::Demonstrate
+                        | PlayerKeywordAction::Ripple(_)
+                        | PlayerKeywordAction::Clash
+                        | PlayerKeywordAction::Bolster(_)
+                        | PlayerKeywordAction::Populate
+                        | PlayerKeywordAction::Amass { .. }
+                        | PlayerKeywordAction::Blight { .. }
+                        | PlayerKeywordAction::CollectEvidence { .. }
+                )
+        )
+    }
+
+    #[must_use]
+    pub const fn additional_loyalty_activation() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivation),
+        )
+    }
+
+    #[must_use]
+    pub const fn additional_combat(untap: CombatUntapGroup) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main: true,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub const fn additional_combat_only(untap: CombatUntapGroup) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main: false,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub const fn watch_next_spell_or_loyalty(loyalty_only: bool) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::WatchNextSpellOrLoyalty { loyalty_only },
+        )
+    }
+
+    #[must_use]
+    pub const fn take_initiative(player: crate::program::ResolvingPlayer) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::Designation(PlayerDesignationOp::TakeInitiative),
+        )
+    }
+
+    #[must_use]
+    pub const fn venture_into_dungeon(
+        player: crate::program::ResolvingPlayer,
+        undercity: bool,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::VentureIntoDungeon { undercity },
+        )
+    }
+
+    #[must_use]
+    pub const fn ring_tempts_you() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Designation(PlayerDesignationOp::RingTemptsYou),
+        )
+    }
+
+    #[must_use]
+    pub const fn select_extreme_life(highest: bool, tie_mode: ExtremeLifeTieMode) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::SelectExtremeLife { highest, tie_mode },
+        )
+    }
+
+    #[must_use]
+    pub const fn choose_one_last_moved(chooser: crate::program::ResolvingPlayer) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(chooser),
+            PlayerMutation::ChooseOneLastMoved,
+        )
+    }
+
+    #[must_use]
+    pub fn behold(filter: ObjectFilter, optional: bool) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Behold {
+                filter: Box::new(filter),
+                optional,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn manifest_top(player: crate::program::ResolvingPlayer, amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::LibraryTop(LibraryTopAction::ManifestTop(amount)),
+        )
+    }
+
+    #[must_use]
+    pub const fn manifest_dread() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::LibraryTop(LibraryTopAction::ManifestDread),
+        )
+    }
+
+    #[must_use]
+    pub fn incubate(count: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Incubate { count }),
+        )
+    }
+
+    #[must_use]
+    pub const fn demonstrate() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Demonstrate),
+        )
+    }
+
+    #[must_use]
+    pub const fn ripple(n: u8) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Ripple(n)),
+        )
+    }
+
+    #[must_use]
+    pub fn vote(options: Vec<String>, secret: bool) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::Vote { options, secret },
+        )
+    }
+
+    #[must_use]
+    pub const fn proliferate() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Proliferate),
+        )
+    }
+
+    #[must_use]
+    pub const fn clash(chooser: crate::program::ResolvingPlayer) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(chooser),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Clash),
+        )
+    }
+
+    #[must_use]
+    pub const fn bolster(amount: u16) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Bolster(amount)),
+        )
+    }
+
+    #[must_use]
+    pub const fn populate() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Populate),
+        )
+    }
+
+    #[must_use]
+    pub fn amass(
+        army: spellwake_contracts::creature_types::CreatureTypeId,
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        amount: u16,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Amass {
+                army,
+                subtype,
+                amount: ValueExpr::Literal(i64::from(amount).into()),
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn amass_dynamic(
+        player: PlayerSelector,
+        army: spellwake_contracts::creature_types::CreatureTypeId,
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        amount: ValueExpr,
+    ) -> Self {
+        Self::new(
+            player,
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Amass {
+                army,
+                subtype,
+                amount,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn blight(player: crate::program::ResolvingPlayer, amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Blight { amount }),
+        )
+    }
+
+    #[must_use]
+    pub fn collect_evidence(player: crate::program::ResolvingPlayer, minimum: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::CollectEvidence { minimum }),
+        )
+    }
+
+    #[must_use]
+    pub fn add_mana(player: crate::program::ResolvingPlayer, yield_kind: EffectManaYield) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::AddMana(yield_kind),
+        )
+    }
+
+    #[must_use]
+    pub fn scry(player: crate::program::ResolvingPlayer, amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::LibraryTop(LibraryTopAction::Scry(amount)),
+        )
+    }
+
+    #[must_use]
+    pub fn surveil(player: crate::program::ResolvingPlayer, amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::LibraryTop(LibraryTopAction::Surveil(amount)),
+        )
+    }
+
+    #[must_use]
+    pub fn mill(player: crate::program::ResolvingPlayer, amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::LibraryTop(LibraryTopAction::Mill(amount)),
+        )
+    }
+
+    #[must_use]
+    pub fn extort_drain() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::ExtortDrain),
+        )
+    }
+
+    #[must_use]
+    pub fn roll_die(
+        player: ResolvingPlayer,
+        sides: std::num::NonZeroU16,
+        count: ValueExpr,
+        mode: DieRollMode,
+        bands: Vec<DieRollBand>,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::RandomEvent(RandomEventOp::RollDie {
+                sides,
+                count,
+                mode,
+                bands,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn flip_coins(
+        player: ResolvingPlayer,
+        mode: CoinFlipMode,
+        win_body: Option<Box<ExecutableBody>>,
+        lose_body: Option<Box<ExecutableBody>>,
+        lose_destination: Option<usize>,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(player),
+            PlayerMutation::RandomEvent(RandomEventOp::FlipCoins {
+                mode,
+                win_body,
+                lose_body,
+                lose_destination,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn may_reveal_library_top() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::LibraryTop(LibraryTopAction::MayRevealTop),
+        )
+    }
+
+    #[must_use]
+    pub fn offer_source_counters(
+        amount: spellwake_contracts::RulesInteger,
+        placed_destination: usize,
+        declined_destination: usize,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::OfferSourceCounters {
+                amount,
+                placed_destination,
+                declined_destination,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn choose_revealed_hand_card(
+        minimum_mana_value: u16,
+        nonland_only: bool,
+        filter: Option<Box<ObjectFilter>>,
+        count: std::num::NonZeroU8,
+        action: ChosenHandAction,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::ChooseRevealedHandCard {
+                minimum_mana_value,
+                nonland_only,
+                filter,
+                count,
+                action,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn reveal_top_two_piles(
+        count: ValueExpr,
+        controller_divides: bool,
+        target_opponent: bool,
+        chosen_dest: LookTopKeepDest,
+        other_dest: LookTopRestDest,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::RevealTopTwoPiles {
+                count,
+                controller_divides,
+                target_opponent,
+                chosen_dest,
+                other_dest,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn offer_any_player(
+        players: AffectedPlayers,
+        cost_body: ExecutableBody,
+        paid_body: ExecutableBody,
+        declined_body: Option<ExecutableBody>,
+    ) -> Self {
+        Self::new(
+            PlayerSelector::Group(players),
+            PlayerMutation::OfferAnyPlayer {
+                cost_body: Box::new(cost_body),
+                paid_body: Box::new(paid_body),
+                declined_body: declined_body.map(Box::new),
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn sacrifice_random_until_land() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::SacrificeRandomUntilLand,
+        )
+    }
+
+    #[must_use]
+    pub fn exile_one_per_player_until_source_leaves() -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::ExileOnePerPlayerUntilSourceLeaves,
+        )
+    }
+
+    #[must_use]
+    pub fn bind_resolution_x(amount: ValueExpr) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::BindResolutionX(amount),
+        )
+    }
+
+    #[must_use]
+    pub fn require_condition(condition: InterveningCondition) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerMutation::RequireCondition(condition),
+        )
+    }
+
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        self.players.uses_target() || self.op.uses_target()
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.players.validate_vocabulary(vocabulary)?;
+        self.op.validate_vocabulary(vocabulary)
+    }
+}

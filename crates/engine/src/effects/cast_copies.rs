@@ -25,7 +25,9 @@ pub(crate) struct CastCopySource {
     sacrificed_creature_power: Option<RulesInteger>,
     sacrificed_creature_toughness: Option<RulesInteger>,
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
+    exiled_cost_mana_value: Option<RulesInteger>,
     sacrificed_creature_subtypes: BTreeSet<CreatureTypeId>,
+    sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     paid_creature_taps: usize,
     target_division: BTreeMap<TargetId, u16>,
     sacrificed_permanent_mana_value: Option<RulesInteger>,
@@ -211,7 +213,7 @@ impl EffectWindow {
         {
             return self.legal_target_kind_in(domain, target, entry.controller(), current);
         }
-        if matches!(payload.body.target, BodyTarget::FilteredPermanent(filter) if filter.excludes_ability_source())
+        if matches!(payload.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
             && matches!((target,entry.kind()),(TargetRef::Object(id),StackKind::ActivatedAbility {source}|StackKind::TriggeredAbility {source}) if source.id()==id)
         {
             return false;
@@ -278,6 +280,9 @@ impl EffectWindow {
         let traits = self
             .stack_copiable_traits(original)
             .ok_or(EffectError::InconsistentProgram)?;
+        let copy_mv = self
+            .entry_spell_mana_value(original)
+            .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
             colors: if let Some(program) = permanent.as_ref() {
@@ -290,6 +295,7 @@ impl EffectWindow {
             keywords: traits.keywords.clone(),
             names: traits.names.clone(),
             supertypes: traits.supertypes.clone(),
+            mana_value: copy_mv.clone(),
             card_types: traits.card_types.clone(),
             creature_subtypes: traits.creature_subtypes.clone(),
             spell_subtypes: traits.spell_subtypes.clone(),
@@ -302,18 +308,18 @@ impl EffectWindow {
             _ => None,
         };
         Ok(CastCopySource {
-            mana_value: self
-                .entry_spell_mana_value(original)
-                .ok_or(EffectError::InconsistentProgram)?,
+            mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
                 .and_then(|p| p.sacrificed_permanent_mana_value.clone()),
             sacrificed_creature_power: payload.and_then(|p| p.sacrificed_creature_power.clone()),
             sacrificed_creature_toughness: payload
                 .and_then(|p| p.sacrificed_creature_toughness.clone()),
             exiled_cost_creature: payload.and_then(|p| p.exiled_cost_creature.clone()),
+            exiled_cost_mana_value: payload.and_then(|p| p.exiled_cost_mana_value.clone()),
             sacrificed_creature_subtypes: payload
                 .map(|p| p.sacrificed_creature_subtypes.clone())
                 .unwrap_or_default(),
+            sacrificed_lki: payload.and_then(|p| p.sacrificed_lki.clone()),
             paid_creature_taps: payload.map_or(0, |payload| payload.paid_creature_taps),
             target_division: payload
                 .map(|payload| payload.target_division.clone())
@@ -700,8 +706,11 @@ impl EffectWindow {
                 .clone_from(&source.sacrificed_creature_toughness);
             p.exiled_cost_creature
                 .clone_from(&source.exiled_cost_creature);
+            p.exiled_cost_mana_value
+                .clone_from(&source.exiled_cost_mana_value);
             p.sacrificed_creature_subtypes
                 .clone_from(&source.sacrificed_creature_subtypes);
+            p.sacrificed_lki.clone_from(&source.sacrificed_lki);
             p.paid_creature_taps = source.paid_creature_taps;
             p.target_division.clone_from(&source.target_division);
             p.revealed_cost_card.clone_from(&source.revealed_cost_card);
@@ -728,108 +737,6 @@ impl EffectWindow {
         run.creature_targets.as_ref().map(|_| run.choices.len())
     }
 
-    pub(super) fn start_creature_copies(&mut self, entry: &StackEntry) -> Result<(), EffectError> {
-        if self.copy_run(entry.id()).is_some() {
-            return Ok(());
-        }
-        let trigger = self
-            .execution_bindings(entry.id())
-            .and_then(|b| b.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let [member] = trigger.causes.members() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let TriggerRelated::SpellCast(cast) = &member.related else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let source = if self.window.entries().iter().any(|e| e.id() == cast.entry()) {
-            self.capture_copy_source(cast.entry(), 0.into())?
-        } else {
-            cast.copy_source
-                .as_deref()
-                .cloned()
-                .ok_or(EffectError::InconsistentProgram)?
-        };
-        let original = trigger.source.object.id();
-        let evaluated = self.evaluated_characteristics()?;
-        let mut creatures = BTreeMap::new();
-        for object in evaluated.objects.values().filter(|o| {
-            o.object != original
-                && o.is_creature()
-                && o.zone == ObjectZone::Battlefield
-                && o.controller == Some(entry.controller())
-        }) {
-            let target = TargetRef::Object(object.object);
-            let mut choices = Vec::new();
-            for occurrence in source.entry.targets().targets() {
-                let proposed = TargetChoice {
-                    target,
-                    ..occurrence.choice()
-                };
-                let legal = if let Some(body) = source.splice_target_bodies.get(&proposed.id) {
-                    self.legal_body_target_in(body, target, entry.controller(), &evaluated)
-                } else if let Some((_, kind)) = source
-                    .modes
-                    .iter()
-                    .flat_map(|m| m.targets())
-                    .find(|(id, _)| *id == proposed.id)
-                {
-                    self.legal_target_kind_in(kind, target, entry.controller(), &evaluated)
-                } else {
-                    source.body.as_ref().is_some_and(|body| {
-                        self.legal_body_target_in(body, target, entry.controller(), &evaluated)
-                    })
-                };
-                if !legal
-                    || Self::protected_target(
-                        target,
-                        &super::protection::ProtectionSource::from(&source.traits)
-                            .with_controller(entry.controller()),
-                        &evaluated,
-                    )
-                    || source
-                        .target_controllers
-                        .get(&proposed.id)
-                        .is_some_and(|seat| Some(*seat) != object.controller)
-                {
-                    break;
-                }
-                choices.push(proposed);
-            }
-            if !choices.is_empty() && choices.len() == source.entry.targets().targets().len() {
-                creatures.insert(object.object, choices);
-            }
-        }
-        let total = creatures.len();
-        let choices = if total == 1 {
-            creatures.values().cloned().collect()
-        } else {
-            vec![]
-        };
-        *self.run_slot(entry.id())? = Some(CopyRun {
-            source,
-            total,
-            choices,
-            creature_targets: Some(creatures),
-            other_players: None,
-        });
-        Ok(())
-    }
-
-    pub(super) fn start_self_copy(&mut self, entry: StackEntryId) -> Result<(), EffectError> {
-        if self.copy_run(entry).is_none() {
-            let source = self.capture_copy_source(entry, 0.into())?;
-            *self.run_slot(entry)? = Some(CopyRun {
-                source,
-                total: 1,
-                choices: vec![],
-                creature_targets: None,
-                other_players: None,
-            });
-        }
-        Ok(())
-    }
-
     pub(super) fn copy_run(&self, entry: StackEntryId) -> Option<&CopyRun> {
         let StackPayload::Instructions(payload) = self.payloads.get(&entry)? else {
             return None;
@@ -844,6 +751,21 @@ impl EffectWindow {
             return Err(EffectError::InconsistentProgram);
         };
         Ok(&mut payload.copy_run)
+    }
+    pub(in crate::effects) fn start_copy_run(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        total: usize,
+    ) -> Result<(), EffectError> {
+        *self.run_slot(entry)? = Some(CopyRun {
+            source,
+            total,
+            choices: Vec::new(),
+            creature_targets: None,
+            other_players: None,
+        });
+        Ok(())
     }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
         self.copy_run(entry)?

@@ -6,7 +6,7 @@ use spellwake_engine::{
     activated::ActivatedAbilityId,
     characteristics::{EvaluatedCharacteristics, ObjectCharacteristics, StaticAbilityId},
     checks::{CheckDecision, LegendConflictId},
-    damage::{DamageApplication, DamageAttemptId},
+    damage::{DamageApplication, DamageAttemptId, DamageSourceId},
     effects::{CopyTargetChoice, DamageDecision, OptionalEffectChoice},
     game::{DecisionId, RuleFrame},
     mana::{ManaAbilityRef, ManaType},
@@ -51,10 +51,10 @@ pub enum NativeReference {
     TokenMember(TokenBatchMember),
     DamageApplication(DamageApplication),
     DamageAttempt(DamageAttemptId),
+    DamageSource(DamageSourceId),
     DrawLandKind(Option<bool>),
     MiracleReveal(bool),
     PlaneswalkerType(spellwake_engine::program::PlaneswalkerSubtype),
-    AttackDirection(spellwake_engine::effects::AttackDirection),
     OptionalEffect(OptionalEffectChoice),
     EntryPayLife(bool),
     OptionIndex(u8),
@@ -249,6 +249,9 @@ impl NativeScope<'_> {
             NativeReference::DamageApplication(application) => {
                 matches!(self.frame()?, RuleFrame::Damage(DamageDecision::Order(frame)) if frame.applications().contains(&application))
             }
+            NativeReference::DamageSource(source) => {
+                matches!(self.frame()?, RuleFrame::DamageSourceChoice(frame) if frame.sources().contains(&source))
+            }
             NativeReference::DamageAttempt(attempt) => {
                 matches!(self.frame()?, RuleFrame::Damage(DamageDecision::Allocation(frame)) if frame.eligible().iter().any(|domain| domain.attempt() == attempt))
             }
@@ -263,10 +266,14 @@ impl NativeScope<'_> {
                 matches!(self.frame()?,RuleFrame::DrawReplacement(frame) if matches!(frame.domain,spellwake_engine::effects::DrawReplacementDomain::LandKind))
             }
             NativeReference::PlaneswalkerType(_) => {
-                matches!(self.frame()?, RuleFrame::PlaneswalkerType(_))
-            }
-            NativeReference::AttackDirection(_) => {
-                matches!(self.frame()?, RuleFrame::AttackDirection(_))
+                matches!(
+                    self.frame()?,
+                    RuleFrame::PromptChoice(frame)
+                        if matches!(
+                            &frame.domain,
+                            spellwake_engine::toolbox::ResolvedPromptDomain::PlaneswalkerType { .. }
+                        )
+                )
             }
             NativeReference::OptionalEffect(choice) => {
                 matches!(self.frame()?, RuleFrame::OptionalEffect(frame) if frame.options().contains(&choice))
@@ -282,6 +289,12 @@ impl NativeScope<'_> {
             }
             NativeReference::OptionIndex(index) => {
                 matches!(self.frame()?, RuleFrame::OptionIndex(frame) if index < frame.count())
+                    || matches!(self.frame()?, RuleFrame::PromptChoice(frame) if match &frame.domain {
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => usize::from(index) < labels.len(),
+                        spellwake_engine::toolbox::ResolvedPromptDomain::CardType { allowed } => usize::from(index) < allowed.len(),
+                        spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } => usize::from(index) < allowed.len(),
+                        _ => false,
+                    })
                     || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
                     || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
             }
@@ -297,16 +310,23 @@ impl NativeScope<'_> {
             }
             NativeReference::ManaColor(color) => {
                 matches!(self.frame()?, RuleFrame::ManaColor(frame) if frame.colors().contains(&color))
+                    || matches!(self.frame()?, RuleFrame::PromptChoice(frame) if matches!(&frame.domain, spellwake_engine::toolbox::ResolvedPromptDomain::Color { allowed } if allowed.contains(&color)))
                     || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if match frame.rule() {
                         spellwake_engine::land::EntryTap::AlwaysChooseColorExcept(excluded)
                         | spellwake_engine::land::EntryTap::ChooseColorExcept(excluded) => color != excluded && color != ManaType::Colourless,
-                        spellwake_engine::land::EntryTap::ChooseColor => color != ManaType::Colourless,
+                        spellwake_engine::land::EntryTap::ChooseColor
+                        | spellwake_engine::land::EntryTap::AlwaysChooseColor => {
+                            color != ManaType::Colourless
+                        }
                         _ => false,
                     })
                     || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if match frame.rule() {
                         spellwake_engine::land::EntryTap::AlwaysChooseColorExcept(excluded)
                         | spellwake_engine::land::EntryTap::ChooseColorExcept(excluded) => color != excluded && color != ManaType::Colourless,
-                        spellwake_engine::land::EntryTap::ChooseColor => color != ManaType::Colourless,
+                        spellwake_engine::land::EntryTap::ChooseColor
+                        | spellwake_engine::land::EntryTap::AlwaysChooseColor => {
+                            color != ManaType::Colourless
+                        }
                         _ => false,
                     })
             }
@@ -316,6 +336,7 @@ impl NativeScope<'_> {
             }
             NativeReference::CreatureType(member) => {
                 matches!(self.frame()?, RuleFrame::CreatureType(frame) if frame.vocabulary() == member.vocabulary() && !frame.excluding().contains(&member) && self.source.execution().creature_vocabulary().label(member).is_some())
+                    || matches!(self.frame()?, RuleFrame::PromptChoice(frame) if matches!(&frame.domain, spellwake_engine::toolbox::ResolvedPromptDomain::CreatureType { allowed } if allowed.contains(&member)))
                     || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseCreatureType) && self.source.execution().creature_vocabulary().label(member).is_some())
                     || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseCreatureType) && self.source.execution().creature_vocabulary().label(member).is_some())
             }

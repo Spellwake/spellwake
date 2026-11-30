@@ -32,8 +32,8 @@ function open(): Studio {
   });
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const environment = light(scene, renderer);
@@ -68,7 +68,7 @@ async function draw(print: PackPrint, width: number): Promise<ImageBitmap> {
     detail: "reduced",
     back: false,
   });
-  const material = foilMaterial(printed.front);
+  const material = foilMaterial(printed.front, printed.tier, true);
   const sheets = (["body", "strip"] as const).flatMap((region) =>
     ([1, -1] as const).map((side) => new PackSheet(side, region)),
   );

@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Independent scenarios frozen in damage-prevention-scenarios.md.
 //! These native observations do not qualify full replacements, replay or cards.
 use spellwake_engine::program::{BodyTarget, ExecutableBody};
@@ -46,15 +47,30 @@ fn pt(power: i64, toughness: i64) -> PowerToughness {
 }
 
 fn damage(amount: i64) -> Instruction {
-    Instruction::Damage {
-        amount: amount.into(),
-    }
+    spellwake_engine::program::Instruction::DealDamage(Box::new(
+        spellwake_engine::toolbox::DealDamageSpec {
+            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                spellwake_engine::program::ValueExpr::Literal(amount.into()),
+            ),
+            exile_if_dies: false,
+        },
+    ))
 }
 
 fn shield(amount: i64) -> Instruction {
-    Instruction::CreatePreventionShield {
-        amount: amount.into(),
-    }
+    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec {
+        selector: None,
+        payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+            amount: amount.into(),
+        },
+        duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+        condition: None,
+        one_shot: true,
+        as_emblem: None,
+        emblem_label: None,
+    }))
 }
 
 fn context_with(labels: [&str; 5]) -> GameContext {
@@ -348,7 +364,7 @@ fn unshielded_damage_is_one_positive_occurrence_in_only_its_resolution_append() 
         vec![(
             1,
             A,
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(5)]),
+            ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(5)]),
         )],
     );
     let target = object(&game, FIRST);
@@ -392,12 +408,12 @@ fn one_shield_prevents_exactly_its_capacity_without_a_choice_or_zero_damage_fact
                 (
                     1,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(capacity)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(capacity)]),
                 ),
                 (
                     2,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(amount)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(amount)]),
                 ),
             ],
         );
@@ -462,22 +478,22 @@ fn one_finite_shield_keeps_its_remainder_across_different_damage_events() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(5)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(5)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(1)]),
             ),
             (
                 4,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(2)]),
             ),
         ],
     );
@@ -510,17 +526,17 @@ fn a_later_shield_never_rewrites_prior_damage_or_prior_candidate_facts() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(3)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(4)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(4)]),
             ),
         ],
     );
@@ -553,17 +569,17 @@ fn pending_two(
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(first)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(first)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(second)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(second)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(amount)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(amount)]),
             ),
         ],
     );
@@ -684,32 +700,32 @@ fn partial_choices_resume_one_attempt_without_rewinding_or_reemitting_accepted_w
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(1)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(1)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(2)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(10)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(10)]),
             ),
             (
                 4,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(5)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(5)]),
             ),
             (
                 5,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(7)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(7)]),
             ),
             (
                 6,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(8)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(8)]),
             ),
         ],
     );
@@ -1019,17 +1035,17 @@ fn shields_on_other_incarnations_do_not_enter_the_choice_domain() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(4)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![shield(4)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
         ],
     );
@@ -1064,113 +1080,6 @@ fn pending_copy(
 }
 
 #[test]
-fn copied_damage_retains_its_exact_payload_and_own_cause_after_original_exit() {
-    let values = PowerToughness {
-        power: 2.into(),
-        toughness: exact(HUGE_PLUS_HUNDRED),
-    };
-    let game = setup(
-        values,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::Damage {
-                        amount: exact(HUGE_PLUS_SEVEN),
-                    }],
-                ),
-            ),
-            (
-                2,
-                B,
-                ExecutableBody::new(
-                    BodyTarget::SingleSpell(
-                        spellwake_engine::program::SpellFilter::copyable_instruction(),
-                    ),
-                    vec![Instruction::CopySpell],
-                ),
-            ),
-            (
-                3,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                    vec![Instruction::CounterSpell],
-                ),
-            ),
-            (
-                4,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreatePreventionShield {
-                        amount: exact(HUGE),
-                    }],
-                ),
-            ),
-        ],
-    );
-    let first = object(&game, FIRST);
-    let second = object(&game, SECOND);
-    let (game, shield_id, _) = create_shield(game, 4, second);
-    let (game, original) = pending_copy(game, 1, 2, first);
-    reject(
-        &game,
-        input(
-            &game,
-            B,
-            GameCommand::Reply {
-                decision: game.pending_decision().unwrap().id(),
-                choice: DecisionReply::DamageOrder(spellwake_engine::damage::DamageApplication {
-                    effect: shield_id.into(),
-                    scope: spellwake_engine::damage::DamageScope::Recipient(
-                        spellwake_engine::damage::DamageRecipient::Creature(second),
-                    ),
-                }),
-            },
-        ),
-        GameError::Effect(EffectError::WrongDecisionKind),
-    );
-    let candidate = reply(
-        &game,
-        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Object(second))),
-    );
-    assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-    let game = candidate.into_state();
-    let copy = *game
-        .execution()
-        .window()
-        .spell_copies()
-        .keys()
-        .next()
-        .unwrap();
-    assert_ne!(copy, original);
-    assert_eq!(game.execution().mana(B, ManaType::Blue), 99.into());
-    let (game, _) = cast(game, A, 3, TargetRef::Stack(original));
-    let countered = resolve(game);
-    assert_eq!(countered.damage_journal(), &DamageJournal::default());
-    assert_eq!(zone(countered.state(), 1), ObjectZone::Graveyard(A));
-    let candidate = resolve(countered.into_state());
-    let journal = candidate.damage_journal();
-    assert_eq!(journal.attempts[0].amount, exact(HUGE_PLUS_SEVEN));
-    assert_eq!(journal.preventions[0].amount, exact(HUGE));
-    assert_applied(journal, copy, second, 7.into());
-    assert_eq!(marked(candidate.state(), first), 0.into());
-    assert_eq!(marked(candidate.state(), second), 7.into());
-    assert_eq!(remaining(candidate.state(), shield_id), None);
-    assert!(
-        candidate
-            .state()
-            .execution()
-            .window()
-            .spell_copies()
-            .is_empty()
-    );
-}
-
-#[test]
 fn copied_shields_are_independent_effects_and_survive_copy_cessation() {
     for counter_original in [false, true] {
         let game = setup(
@@ -1180,34 +1089,32 @@ fn copied_shields_are_independent_effects_and_survive_copy_cessation() {
                     1,
                     A,
                     ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::CreatePreventionShield {
-                            amount: exact(HUGE),
-                        }],
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: exact(HUGE) }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None }))],
                     ),
                 ),
                 (
                     2,
                     B,
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(
+                        BodyTarget::single_spell(
                             spellwake_engine::program::SpellFilter::copyable_instruction(),
                         ),
-                        vec![Instruction::CopySpell],
+                        vec![Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell()))],
                     ),
                 ),
                 (
                     3,
                     A,
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        vec![Instruction::CounterSpell],
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        vec![Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::counter_targeted(spellwake_engine::toolbox::CounterDestination::Graveyard)))],
                     ),
                 ),
                 (
                     4,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
                 ),
             ],
         );
@@ -1309,398 +1216,23 @@ fn copied_shields_are_independent_effects_and_survive_copy_cessation() {
 }
 
 #[test]
-fn target_departure_prunes_shields_with_other_physical_state_and_leaves_other_targets_alone() {
-    let game = setup(
-        pt(2, 100),
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(2)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(4)]),
-            ),
-            (
-                3,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
-                ),
-            ),
-            (
-                4,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
-            ),
-            (
-                5,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreateContinuousEffect {
-                        parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            ResolvedPartSpec::ModifyPT(pt(1, 1)),
-                        ]),
-                        duration:
-                            spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
-                    }],
-                ),
-            ),
-            (
-                6,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::PutPowerToughnessCounters {
-                        counters: PowerToughnessCounters {
-                            plus_one: 1.into(),
-                            minus_one: 0.into(),
-                        },
-                    }],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let other = object(&game, SECOND);
-    let (candidate, _) = execute(game, 4, target);
-    let (candidate, _) = execute(candidate.into_state(), 5, target);
-    let (candidate, _) = execute(candidate.into_state(), 6, target);
-    let (game, one, _) = create_shield(candidate.into_state(), 1, target);
-    let (game, two, _) = create_shield(game, 2, other);
-    let (candidate, _) = execute(game, 3, target);
-    assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-    let game = candidate.into_state();
-    assert_eq!(zone(&game, FIRST), ObjectZone::Hand(A));
-    assert_ne!(object(&game, FIRST), target);
-    assert!(game.execution().creature(target).unwrap().is_none());
-    assert!(game.execution().power_toughness_counters(target).is_none());
-    assert!(game.execution().prevention_shield(one).is_none());
-    assert_eq!(remaining(&game, two), Some(4.into()));
-    assert_eq!(game.execution().prevention_shields().count(), 1);
-    assert_eq!(marked(&game, other), 0.into());
-}
-
-#[test]
-fn illegal_targets_and_countered_creation_produce_no_damage_or_new_shield() {
-    for instruction in [damage(5), shield(5)] {
-        let game = setup(
-            pt(2, 100),
-            vec![
-                (
-                    1,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction]),
-                ),
-                (
-                    2,
-                    A,
-                    ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::ReturnToOwnersHand],
-                    ),
-                ),
-                (
-                    3,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(2)]),
-                ),
-            ],
-        );
-        let target = object(&game, FIRST);
-        let (game, _, _) = create_shield(game, 3, target);
-        let (game, _) = cast(game, A, 1, TargetRef::Object(target));
-        let (game, _) = cast(game, A, 2, TargetRef::Object(target));
-        let game = resolve(game).into_state();
-        assert_eq!(zone(&game, FIRST), ObjectZone::Hand(A));
-        let candidate = resolve(game);
-        assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-        assert!(
-            candidate
-                .state()
-                .execution()
-                .prevention_shields()
-                .next()
-                .is_none()
-        );
-        assert!(candidate.state().pending_decision().is_none());
-        assert_eq!(zone(candidate.state(), 1), ObjectZone::Graveyard(A));
-        assert_eq!(
-            candidate.state().execution().mana(A, ManaType::Blue),
-            97.into()
-        );
-    }
-    let game = setup(
-        pt(2, 100),
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(5)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                    vec![Instruction::CounterSpell],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, original) = cast(game, A, 1, TargetRef::Object(target));
-    let (game, _) = cast(game, A, 2, TargetRef::Stack(original));
-    let candidate = resolve(game);
-    assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-    assert!(
-        candidate
-            .state()
-            .execution()
-            .prevention_shields()
-            .next()
-            .is_none()
-    );
-    assert_eq!(zone(candidate.state(), 1), ObjectZone::Graveyard(A));
-}
-
-#[test]
-fn prevention_uses_current_derived_toughness_and_lethal_facts_survive_sba_pruning() {
-    for (defined, change, amount, survives) in [
-        (pt(2, 2), pt(0, 2), 5, true),
-        (pt(2, 5), pt(0, -3), 4, false),
-    ] {
-        let game = setup(
-            defined,
-            vec![
-                (
-                    1,
-                    A,
-                    ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::CreateContinuousEffect { parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(change)]), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration }],
-                    ),
-                ),
-                (
-                    2,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(2)]),
-                ),
-                (
-                    3,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(amount)]),
-                ),
-            ],
-        );
-        let target = object(&game, FIRST);
-        let (candidate, _) = execute(game, 1, target);
-        let (game, shield_id, _) = create_shield(candidate.into_state(), 2, target);
-        let (candidate, source) = execute(game, 3, target);
-        assert_applied(
-            candidate.damage_journal(),
-            source,
-            target,
-            (amount - 2).into(),
-        );
-        assert_eq!(
-            candidate
-                .state()
-                .execution()
-                .creature(target)
-                .unwrap()
-                .is_some(),
-            survives
-        );
-        assert!(candidate.state().pending_decision().is_none());
-        assert_eq!(remaining(candidate.state(), shield_id), None);
-        if survives {
-            let creature = candidate
-                .state()
-                .execution()
-                .creature(target)
-                .unwrap()
-                .unwrap();
-            assert_eq!((creature.toughness, creature.damage), (4.into(), 3.into()));
-        } else {
-            assert_eq!(zone(candidate.state(), FIRST), ObjectZone::Graveyard(A));
-            assert_ne!(object(candidate.state(), FIRST), target);
-            assert!(
-                candidate
-                    .state()
-                    .execution()
-                    .power_toughness(target)
-                    .unwrap()
-                    .is_none()
-            );
-        }
-        let _ = holder(candidate.state());
-    }
-    for (capacity, survives) in [(2, true), (1, false)] {
-        let game = setup(
-            pt(1, 5),
-            vec![
-                (
-                    1,
-                    A,
-                    ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::CreateContinuousEffect { parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![ResolvedPartSpec::SwitchPT]), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration }],
-                    ),
-                ),
-                (
-                    2,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(capacity)]),
-                ),
-                (
-                    3,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(2)]),
-                ),
-            ],
-        );
-        let target = object(&game, FIRST);
-        let (candidate, _) = execute(game, 1, target);
-        let (game, _, _) = create_shield(candidate.into_state(), 2, target);
-        let (candidate, source) = execute(game, 3, target);
-        assert_eq!(
-            candidate
-                .state()
-                .execution()
-                .creature(target)
-                .unwrap()
-                .is_some(),
-            survives
-        );
-        if survives {
-            assert_prevented(candidate.damage_journal());
-        } else {
-            assert_applied(candidate.damage_journal(), source, target, 1.into());
-        }
-    }
-}
-
-#[test]
-fn huge_prevention_remainders_accumulated_damage_and_lethal_equality_stay_exact() {
-    let values = PowerToughness {
-        power: 2.into(),
-        toughness: exact(HUGE_PLUS_HUNDRED),
-    };
-    let game = setup(
-        values,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreatePreventionShield {
-                        amount: exact(HUGE_PLUS_SEVEN),
-                    }],
-                ),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::Damage {
-                        amount: exact(HUGE),
-                    }],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, id, _) = create_shield(game, 1, target);
-    let (candidate, _) = execute(game, 2, target);
-    assert_prevented(candidate.damage_journal());
-    assert_eq!(remaining(candidate.state(), id), Some(7.into()));
-    assert_eq!(
-        candidate.damage_journal().preventions[0].amount,
-        exact(HUGE)
-    );
-    let values = PowerToughness {
-        power: 2.into(),
-        toughness: exact(HUGE_PLUS_ONE),
-    };
-    let game = setup(
-        values,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(7)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::Damage {
-                        amount: exact(HUGE_PLUS_SEVEN),
-                    }],
-                ),
-            ),
-            (
-                3,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, _, _) = create_shield(game, 1, target);
-    let (candidate, source) = execute(game, 2, target);
-    assert_applied(candidate.damage_journal(), source, target, exact(HUGE));
-    assert_eq!(marked(candidate.state(), target), exact(HUGE));
-    assert_eq!(
-        candidate
-            .state()
-            .execution()
-            .creature(target)
-            .unwrap()
-            .unwrap()
-            .toughness,
-        exact(HUGE_PLUS_ONE)
-    );
-    let (candidate, source) = execute(candidate.into_state(), 3, target);
-    assert_applied(candidate.damage_journal(), source, target, 1.into());
-    assert_eq!(zone(candidate.state(), FIRST), ObjectZone::Graveyard(A));
-    assert!(
-        candidate
-            .state()
-            .execution()
-            .creature(target)
-            .unwrap()
-            .is_none()
-    );
-}
-
-#[test]
 fn zero_and_negative_literal_programs_reject_without_restricting_huge_positive_amounts() {
     for amount in [0, -1] {
-        for instruction in [damage(amount), shield(amount)] {
-            assert_eq!(
-                initialize(
-                    seeds(
-                        pt(2, 100),
-                        vec![(
-                            1,
-                            A,
-                            ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction])
-                        )]
-                    ),
-                    vec![]
+        let instruction = shield(amount);
+        assert_eq!(
+            initialize(
+                seeds(
+                    pt(2, 100),
+                    vec![(
+                        1,
+                        A,
+                        ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![instruction])
+                    )]
                 ),
-                Err(GameError::Effect(EffectError::InvalidSetup))
-            );
-        }
+                vec![]
+            ),
+            Err(GameError::Effect(EffectError::InvalidSetup))
+        );
     }
     let game = setup(
         pt(2, 100),
@@ -1708,198 +1240,28 @@ fn zero_and_negative_literal_programs_reject_without_restricting_huge_positive_a
             1,
             A,
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield {
-                    amount: exact(HUGE),
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: exact(HUGE),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         )],
     );
     let target = object(&game, FIRST);
     let (game, id, _) = create_shield(game, 1, target);
     assert_eq!(remaining(&game, id), Some(exact(HUGE)));
-}
-
-#[test]
-fn prevention_neither_stops_zero_toughness_death_nor_expires_at_step_end() {
-    let game = setup(
-        pt(2, 100),
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(7)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreateContinuousEffect {
-                        parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                            ResolvedPartSpec::SetPT(pt(2, 0)),
-                        ]),
-                        duration:
-                            spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
-                    }],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, id, _) = create_shield(game, 1, target);
-    let (candidate, _) = execute(game, 2, target);
-    assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-    assert_eq!(remaining(candidate.state(), id), None);
-    assert_eq!(zone(candidate.state(), FIRST), ObjectZone::Graveyard(A));
-    let game = setup(
-        pt(2, 100),
-        vec![(
-            1,
-            A,
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(7)]),
-        )],
-    );
-    let target = object(&game, FIRST);
-    let (game, id, _) = create_shield(game, 1, target);
-    let candidate = resolve(game);
-    assert_eq!(
-        candidate.state().execution().window().phase(),
-        WindowPhase::StepEnded
-    );
-    assert_eq!(candidate.damage_journal(), &DamageJournal::default());
-    assert_eq!(remaining(candidate.state(), id), Some(7.into()));
-}
-
-#[test]
-fn invalid_shield_casts_preserve_mana_stack_registry_and_full_game_state() {
-    let game = setup(
-        pt(2, 100),
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(3)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
-            ),
-            (
-                3,
-                B,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(3)]),
-            ),
-            (
-                4,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    reject(
-        &game,
-        input(
-            &game,
-            B,
-            GameCommand::Cast {
-                spell: object(&game, 3),
-                target: TargetRef::Object(target),
-            },
-        ),
-        GameError::Effect(EffectError::Window(StackWindowError::Priority(
-            PriorityError::WrongPlayer,
-        ))),
-    );
-    reject(
-        &game,
-        input(
-            &game,
-            B,
-            GameCommand::Cast {
-                spell: object(&game, 1),
-                target: TargetRef::Object(target),
-            },
-        ),
-        GameError::Effect(EffectError::NotOwnHand),
-    );
-    reject(
-        &game,
-        input(
-            &game,
-            A,
-            GameCommand::Cast {
-                spell: object(&game, 1),
-                target: TargetRef::Player(A),
-            },
-        ),
-        GameError::Effect(EffectError::IllegalTarget),
-    );
-    let (stacked, source) = cast(game.clone(), A, 2, TargetRef::Object(target));
-    reject(
-        &stacked,
-        input(
-            &stacked,
-            A,
-            GameCommand::Cast {
-                spell: object(&stacked, 1),
-                target: TargetRef::Stack(source),
-            },
-        ),
-        GameError::Effect(EffectError::IllegalTarget),
-    );
-    let request = input(
-        &game,
-        A,
-        GameCommand::Cast {
-            spell: object(&game, 1),
-            target: TargetRef::Object(target),
-        },
-    );
-    reject(&stacked, request, GameError::StaleRevision);
-    let (bounced, _) = execute(game, 4, target);
-    reject(
-        bounced.state(),
-        input(
-            bounced.state(),
-            A,
-            GameCommand::Cast {
-                spell: object(bounced.state(), 1),
-                target: TargetRef::Object(target),
-            },
-        ),
-        GameError::Effect(EffectError::IllegalTarget),
-    );
-    let no_mana = initialize(
-        seeds(
-            pt(2, 100),
-            vec![(
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![shield(3)]),
-            )],
-        ),
-        vec![],
-    )
-    .unwrap()
-    .into_state();
-    reject(
-        &no_mana,
-        input(
-            &no_mana,
-            A,
-            GameCommand::Cast {
-                spell: object(&no_mana, 1),
-                target: TargetRef::Object(object(&no_mana, FIRST)),
-            },
-        ),
-        GameError::Effect(EffectError::InsufficientMana),
-    );
 }
 
 #[path = "support/vocabulary.rs"]

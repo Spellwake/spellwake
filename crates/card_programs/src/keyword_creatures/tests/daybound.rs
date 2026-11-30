@@ -375,9 +375,9 @@ fn original_werewolf_upkeeps_count_the_spells_of_each_player() {
             spellwake_engine::mana::ManaCost::free(),
             spellwake_engine::program::ExecutableBody::new(
                 spellwake_engine::program::BodyTarget::None,
-                vec![spellwake_engine::program::Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(0.into()),
+                )],
             ),
         ),
     };
@@ -477,8 +477,7 @@ fn original_transform_choices_reveal_without_moving_and_use_starting_life() {
     use spellwake_engine::{
         activated::ActivatedAbilityId,
         effects::LibraryTopReply,
-        life::LifeAdjustment,
-        program::{BodyTarget, ExecutableBody, Instruction},
+        program::{BodyTarget, ExecutableBody},
     };
     let (inventory, vocabulary) = dated_sources();
     let names = Arc::new(spellwake_contracts::names::NameRules::literal_names());
@@ -505,9 +504,12 @@ fn original_transform_choices_reveal_without_moving_and_use_starting_life() {
             mana(),
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(amount),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(amount),
+                )],
             ),
         )
     };

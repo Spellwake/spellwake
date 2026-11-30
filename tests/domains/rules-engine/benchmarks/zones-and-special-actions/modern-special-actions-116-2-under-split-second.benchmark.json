@@ -1,0 +1,580 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/modern-special-actions-116-2-under-split-second",
+  "title": "Modern CR 116.2 special actions under Split Second: Morph (116.2b) and Foretell (116.2h) allowed vs Plot (116.2k) and Room unlock (116.2m) blocked by non-empty stack",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "116.1",
+        "summary": "Special actions are actions a player may take when they have priority that do not use the stack."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action that a player can take any time they have priority."
+      },
+      {
+        "rule": "116.2h",
+        "summary": "Exiling a card with foretell from hand face down by paying {2} is a special action that a player may take any time they have priority during their turn, even with a non-empty stack."
+      },
+      {
+        "rule": "116.2k",
+        "summary": "Exiling a card with plot from hand is a special action that can only be taken when the player has priority during their own turn while the stack is empty."
+      },
+      {
+        "rule": "116.2m",
+        "summary": "Paying the unlock cost of a locked half of a Room permanent is a special action that requires priority, an empty stack, and a main phase of the player's turn."
+      },
+      {
+        "rule": "116.3",
+        "summary": "If a player takes a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability (other than a mana ability) resolves."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Turning a face-down creature with morph face up by revealing and paying its morph cost is a special action that does not use the stack."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "While a spell with split second is on the stack, players cannot cast other spells or activate non-mana abilities."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Players may still activate mana abilities and take special actions while a spell with split second is on the stack, and triggered abilities still trigger and go on the stack normally."
+      },
+      {
+        "rule": "702.143a",
+        "summary": "Foretell allows a player with priority during their turn to pay {2} and exile the card from hand face down as a special action."
+      },
+      {
+        "rule": "702.170a",
+        "summary": "Plot allows a player with priority during their main phase while the stack is empty to pay the plot cost and exile the card from hand as a plotted card."
+      },
+      {
+        "rule": "702.170b",
+        "summary": "Exiling a card using its plot ability is a special action that does not use the stack."
+      },
+      {
+        "rule": "709.5c",
+        "summary": "Left half unlocked and right half unlocked are designations on a Room permanent; a half without its designation is locked."
+      },
+      {
+        "rule": "709.5e",
+        "summary": "Paying a locked Room door's mana cost to unlock it is a special action restricted to priority during a main phase of the controller's turn while the stack is empty."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 116.1, 116.2b, 116.2h, 116.2k, 116.2m, 117.3b-c, 702.37e, 702.61a-b, 702.143a, 702.170a-b, and 709.5c-e contrasting special actions permitted on a non-empty Split Second stack (Morph, Foretell) against special actions forbidden on a non-empty stack (Plot, Room unlock).",
+    "scope_notes": "Preemptive declarative benchmark verifying exact timing preconditions across modern CR 116.2 special actions while a Split Second spell (Krosan Grip) occupies the stack. In Case 2, furnace_sauna begins on the battlefield with its left door (Roaring Furnace) unlocked and its right door (Steaming Sauna) locked under CR 709.5c."
+  },
+  "required_capabilities": [
+    "special-actions.foretell-allowed-under-split-second-116-2h",
+    "special-actions.morph-and-trigger-under-split-second-116-2b",
+    "special-actions.plot-requires-empty-stack-116-2k",
+    "special-actions.unlock-room-requires-empty-stack-116-2m"
+  ],
+  "cards": {
+    "krosan_grip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "willbender": {
+      "name": "Willbender",
+      "oracle_id": "0aae277e-e58e-4115-b5fd-0459451e17ec",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {1}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, change the target of target spell or ability with a single target.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "saw_it_coming": {
+      "name": "Saw It Coming",
+      "oracle_id": "90edaf33-d0ab-47e0-8f6a-6fba38286e6e",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell.\nForetell {1}{U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)"
+    },
+    "slickshot": {
+      "name": "Slickshot Show-Off",
+      "oracle_id": "74c7a029-59aa-4511-8e4c-f8f167cda4e2",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Bird Wizard",
+      "oracle_text": "Flying, haste\nWhenever you cast a noncreature spell, this creature gets +2/+0 until end of turn.\nPlot {1}{R} (You may pay {1}{R} and exile this card from your hand. Cast it as a sorcery on a later turn without paying its mana cost. Plot only as a sorcery.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "furnace_sauna": {
+      "name": "Roaring Furnace // Steaming Sauna",
+      "oracle_id": "d5f31713-d380-42ba-8052-4b8d9beb3958",
+      "mana_cost": "{1}{R} // {3}{U}{U}",
+      "type_line": "Enchantment — Room // Enchantment — Room",
+      "oracle_text": "Roaring Furnace ({1}{R}, Enchantment — Room): When you unlock this door, this Room deals damage equal to the number of cards in your hand to target creature an opponent controls.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)\n//\nSteaming Sauna ({3}{U}{U}, Enchantment — Room): You have no maximum hand size.\nAt the beginning of your end step, draw a card.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "special-actions-legal-under-split-second-morph-116-2b-foretell-116-2h",
+      "name": "Morph (116.2b) and Foretell (116.2h) are both legal while Krosan Grip (Split Second) is on the stack",
+      "summary": "Player A casts Krosan Grip targeting Player B's Memnite and retains priority. While Krosan Grip (Split Second) is on the stack, Player A legally turns face-down Willbender face up via CR 116.2b (putting Willbender's triggered ability on the stack above Krosan Grip per CR 702.61b) and legally Foretells Saw It Coming from hand via CR 116.2h, because neither special action requires an empty stack.",
+      "rules": [
+        "116.1",
+        "116.2b",
+        "116.2h",
+        "116.3",
+        "117.3c",
+        "702.37e",
+        "702.61a",
+        "702.61b",
+        "702.143a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "krosan_grip",
+            "card": "krosan_grip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "willbender",
+            "card": "willbender",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "saw_it_coming",
+            "card": "saw_it_coming",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "memnite",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ornithopter",
+            "card": "ornithopter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "krosan_grip",
+            "target": "memnite",
+            "description": "Player A casts Krosan Grip (Split Second) targeting Player B's Memnite and retains priority (CR 117.3c)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "willbender",
+            "target": "krosan_grip",
+            "ability": "turn-face-up-morph",
+            "description": "With Krosan Grip on the stack, Player A pays {1}{U} to turn face-down Willbender face up (CR 116.2b, 702.37e, 702.61b). Willbender's triggered ability goes on the stack above Krosan Grip targeting Krosan Grip."
+          },
+          "checkpoint": {
+            "id": "willbender-flipped-and-trigger-stacked-above-split-second",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "willbender",
+                "face_down": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "willbender",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "willbender:turned-face-up",
+                  "krosan_grip"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "U": 0,
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "saw_it_coming",
+            "ability": "foretell-exile-face-down",
+            "description": "Still holding priority (CR 116.3) with Krosan Grip and Willbender's trigger on the stack, Player A pays {2} to Foretell Saw It Coming face down into exile (CR 116.2h, 702.143a, 702.61b)."
+          },
+          "checkpoint": {
+            "id": "saw-it-coming-foretold-under-split-second",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "saw_it_coming",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "saw_it_coming",
+                "face_down": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "U": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Willbender's trigger resolves first and redirects Krosan Grip from Memnite to Ornithopter; Krosan Grip then resolves and destroys Ornithopter while Memnite survives."
+          },
+          "checkpoint": {
+            "id": "willbender-redirected-krosan-grip-to-ornithopter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ornithopter",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "memnite",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "split-second-allows-morph-foretell-and-triggered-abilities",
+          "rules": [
+            "116.2b",
+            "116.2h",
+            "702.61b"
+          ],
+          "description": "Split Second never blocks CR 116.2b (Morph face-up) or CR 116.2h (Foretell) special actions, and abilities triggered by turning a permanent face up still stack above the Split Second spell."
+        }
+      ]
+    },
+    {
+      "id": "special-actions-blocked-by-nonempty-stack-plot-116-2k-unlock-room-116-2m",
+      "name": "Plot (116.2k) and Room unlock (116.2m) are rejected while Krosan Grip is on the stack, then succeed once the stack empties",
+      "summary": "Roaring Furnace // Steaming Sauna starts on the battlefield with Roaring Furnace unlocked and Steaming Sauna locked (CR 709.5c). While Krosan Grip occupies the stack during Player A's precombat main phase, attempting to Plot Slickshot Show-Off from hand (CR 116.2k, 702.170a) and attempting to unlock the locked Steaming Sauna door (CR 116.2m, 709.5e) are both rejected because each special action explicitly requires an empty stack. Once Krosan Grip resolves and Active Player A receives priority on an empty stack (CR 117.3b), both special actions succeed.",
+      "rules": [
+        "116.1",
+        "116.2k",
+        "116.2m",
+        "116.3",
+        "117.3b",
+        "117.3c",
+        "702.61b",
+        "702.170a",
+        "702.170b",
+        "709.5c",
+        "709.5e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 1,
+              "U": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "krosan_grip",
+            "card": "krosan_grip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "slickshot",
+            "card": "slickshot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "furnace_sauna",
+            "card": "furnace_sauna",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "memnite",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "krosan_grip",
+            "target": "memnite",
+            "description": "Player A casts Krosan Grip targeting Player B's Memnite and retains priority with a non-empty stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "slickshot",
+            "ability": "plot-from-hand",
+            "description": "While Krosan Grip is on the stack, Player A attempts the CR 116.2k / 702.170a Plot special action on Slickshot Show-Off."
+          },
+          "checkpoint": {
+            "id": "plot-rejected-on-nonempty-stack",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "plot-special-action-requires-empty-stack"
+              },
+              {
+                "kind": "object-zone",
+                "object": "slickshot",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "R": 1,
+                  "U": 2,
+                  "C": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "furnace_sauna",
+            "ability": "unlock-room-steaming-sauna",
+            "description": "While Krosan Grip is still on the stack, Player A attempts the CR 116.2m / 709.5e unlock-door special action for Steaming Sauna ({3}{U}{U})."
+          },
+          "checkpoint": {
+            "id": "room-unlock-rejected-on-nonempty-stack",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "unlock-room-special-action-requires-empty-stack"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "R": 1,
+                  "U": 2,
+                  "C": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Krosan Grip resolves, destroying Memnite and emptying the stack; Active Player A receives priority during precombat main phase (CR 117.3b)."
+          },
+          "checkpoint": {
+            "id": "stack-empty-after-krosan-grip",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "memnite",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "slickshot",
+            "ability": "plot-from-hand",
+            "description": "With an empty stack in precombat main phase, Player A legally pays {1}{R} to Plot Slickshot Show-Off face up into exile (CR 116.2k, 702.170a-b)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "furnace_sauna",
+            "ability": "unlock-room-steaming-sauna",
+            "description": "With an empty stack in precombat main phase, Player A legally pays {3}{U}{U} to unlock Steaming Sauna (CR 116.2m, 709.5e)."
+          },
+          "checkpoint": {
+            "id": "plot-and-room-unlock-succeed-on-empty-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "slickshot",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "slickshot",
+                "face_down": false
+              },
+              {
+                "kind": "choice-accepted",
+                "source": "furnace_sauna",
+                "choice": "right-half-unlocked"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "R": 0,
+                  "U": 0,
+                  "C": 0
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "plot-and-room-unlock-enforce-empty-stack-precondition",
+          "rules": [
+            "116.2k",
+            "116.2m",
+            "702.170a",
+            "709.5e"
+          ],
+          "description": "Both Plot (CR 116.2k, 702.170a) and unlocking a locked Room door (CR 116.2m, 709.5e) are special actions that must be rejected whenever the stack is non-empty."
+        }
+      ]
+    }
+  ]
+}

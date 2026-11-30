@@ -110,38 +110,43 @@ function tradeBelongsTo(value: TradeRecord, owner: string): boolean {
   );
 }
 const participantSchema = z.strictObject({
-  buyer: publicAccountIdentitySchema.nullable(),
   paidCoins: positiveAmountSchema.nullable(),
+  feeCoins: amountSchema.nullable(),
   completedAt: instantSchema.nullable(),
   settlement: settlementSummarySchema.nullable(),
 });
 export const listingRecordSchema = z
   .strictObject({
     id: identifierSchema,
-    seller: publicAccountIdentitySchema,
+    seller: publicAccountIdentitySchema.nullable(),
     assetId: identifierSchema,
     asset: assetIdentitySchema,
     quantity: positiveAmountSchema,
+    remainingQuantity: amountSchema,
     totalPrice: positiveAmountSchema,
+    feeCoins: amountSchema,
     state: z.enum(["listed", "sold", "canceled"]),
     revision: positiveAmountSchema,
+    isOwnListing: z.boolean(),
     participant: participantSchema.nullable(),
   })
   .refine((value) => {
     if (value.asset.kind === "coin") return false;
+    if (value.seller !== null) return false;
+    if (BigInt(value.remainingQuantity) > BigInt(value.quantity)) return false;
+    if (BigInt(value.feeCoins) > BigInt(value.totalPrice)) return false;
+    if ((value.state === "listed") === (value.remainingQuantity === "0"))
+      return false;
     const p = value.participant;
-    if (p === null) return value.state === "listed";
-    if (p.buyer?.id === value.seller.id) return false;
-    if (value.state !== "sold")
-      return (
-        p.buyer === null &&
-        p.paidCoins === null &&
-        p.completedAt === null &&
-        p.settlement === null
-      );
+    if (p === null) {
+      if (value.state === "sold") return false;
+      if (value.state === "canceled" && !value.isOwnListing) return false;
+      return true;
+    }
+    if (value.state !== "sold") return false;
     if (
-      p.buyer === null ||
       p.paidCoins !== value.totalPrice ||
+      p.feeCoins !== value.feeCoins ||
       p.completedAt === null ||
       p.settlement === null
     )
@@ -155,13 +160,8 @@ export const listingRecordSchema = z
     );
   });
 type ListingRecord = z.infer<typeof listingRecordSchema>;
-function listingBelongsTo(value: ListingRecord, owner: string): boolean {
-  if (value.seller.id === owner && value.seller.isDeleted) return false;
-  const p = value.participant;
-  if (p === null) return value.seller.id !== owner && value.state === "listed";
-  return (
-    value.seller.id === owner || (p.buyer?.id === owner && !p.buyer.isDeleted)
-  );
+function listingBelongsTo(value: ListingRecord, _owner: string): boolean {
+  return value.seller === null;
 }
 export const ownedTradeSchema = z
   .strictObject({ accountId: identifierSchema, trade: tradeRecordSchema })

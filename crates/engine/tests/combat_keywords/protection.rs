@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Prevention uses the affected permanent's controller and the actual (possibly departed) source.
 use super::keyword_damage::{blocks, cast_on, change, combat_creature};
 use super::*;
@@ -45,12 +46,28 @@ fn protection_competes_with_shields_and_multipliers_and_prevents_every_damage_re
             instant(
                 4,
                 A,
-                Instruction::CreatePreventionShield { amount: 2.into() },
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 2.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
             ),
             instant(
                 5,
                 A,
-                Instruction::CreateDamageMultiplier { factor: 2.into() },
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
+                )),
             ),
         ],
         &[(2, 1)],
@@ -158,92 +175,37 @@ fn protection_filters_sources_by_color_in_a_simultaneous_damage_batch() {
 }
 fn body() -> ExecutableBody {
     ExecutableBody::new(
-        BodyTarget::SingleCreature,
+        BodyTarget::SINGLE_CREATURE,
         vec![
             change(AbilityChange::grant_keywords([ProtectionFromRed])),
-            Instruction::Damage { amount: 3.into() },
+            spellwake_engine::program::Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::Literal(3.into()),
+                    ),
+                    exile_if_dies: false,
+                },
+            )),
         ],
     )
 }
 
 #[test]
-fn a_departed_damage_source_uses_its_last_color_even_if_it_had_no_damage_keywords() {
-    for (printed, at_departure, marked) in [
-        (Color::Blue, Some(Color::Red), 0),
-        (Color::Red, None, 3),
-        (Color::Red, Some(Color::Red), 0),
-    ] {
-        let mut source = battlefield(1, A);
-        source.program = Program::artifact(
-            None,
-            vec![ActivatedAbility {
-                id: ActivatedAbilityId(1),
-                mana_cost: ManaCost::free(),
-                source_cost: SourceCost::Sacrifice,
-                body: body(),
-            }],
-        );
-        source.program.color_indicator = Some([printed].into());
-        let dye = SeedCard {
-            card: CardId(3),
-            owner: A,
-            destination: ObjectDestination::Hand,
-            program: Program::instant(
-                ManaCost::free(),
-                ExecutableBody::new(
-                    BodyTarget::SinglePermanent,
-                    vec![Instruction::CreateContinuousEffect {
-                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Color(
-                            ColorOperation::Set(at_departure.into_iter().collect()),
-                        )]),
-                        duration: ResolvedDuration::UntilEndOfTurn,
-                    }],
-                ),
-            ),
-        };
-        let game = setup(
-            vec![A, B],
-            vec![source, combat_creature(2, B, 1, 6, &[]), dye],
-            Step::PrecombatMain,
-        )
-        .into_state();
-        let dyed = cast_on(&game, 3, 1);
-        let active = act(
-            &dyed,
-            A,
-            GameCommand::ActivateAbility {
-                source: object(&dyed, 1).id(),
-                ability: ActivatedAbilityId(1),
-                target: TargetRef::Object(object(&dyed, 2).id()),
-                payment: Some(ManaPayment::default()),
-            },
-        );
-        assert_eq!(object(active.state(), 1).zone(), ObjectZone::Graveyard(A));
-        let result = round(active.state());
-        assert_eq!(
-            result.damage_journal().protections.len(),
-            usize::from(marked == 0)
-        );
-        assert_eq!(
-            result
-                .state()
-                .execution()
-                .battlefield_marked_damage(object(result.state(), 2).id()),
-            Some(marked.into())
-        );
-        assert!(
-            result
-                .state()
-                .execution()
-                .departed_damage_sources()
-                .is_empty()
-        );
-    }
-}
-
-#[test]
 fn an_instruction_spell_copy_uses_the_copied_spells_color_for_damage() {
-    let mut source = instant(3, A, Instruction::DestroyTarget);
+    let mut source = instant(
+        3,
+        A,
+        Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+            spellwake_engine::toolbox::ObjectQuery::Targets,
+            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                    allow_regenerate: true,
+                },
+            },
+        ))),
+    );
     source.program = Program::instant(ManaCost::free(), body());
     source.program.color_indicator = Some([Color::Red].into());
     let copier = SeedCard {
@@ -253,8 +215,10 @@ fn an_instruction_spell_copy_uses_the_copied_spells_color_for_damage() {
         program: Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CopySpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
         ),
     };

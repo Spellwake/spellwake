@@ -165,8 +165,9 @@ fn occurrences(result: &NativeCandidate) -> Vec<&RulesOccurrence> {
 #[test]
 fn optional_rejects_wrong_actor_kind_basis_frame_and_repeated_reply_atomically() {
     let state = pending(vec![
-        Instruction::OptionalEffect {
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
         gain(1),
         gain(2),
@@ -553,8 +554,9 @@ fn positive_counted_production_restores_quote_then_fixed_production_pays_exactly
 
 fn wrapped(operation: Instruction) -> Vec<Instruction> {
     vec![
-        Instruction::OptionalEffect {
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
         operation,
         gain(2),
@@ -585,7 +587,7 @@ fn creature_optional(operation: Instruction) -> GameState {
         vec![A, B],
         A,
         vec![
-            hand(1, A, BodyTarget::SingleCreature, wrapped(operation)),
+            hand(1, A, BodyTarget::SINGLE_CREATURE, wrapped(operation)),
             seed(
                 2,
                 B,
@@ -614,10 +616,11 @@ fn assert_tail(result: &NativeCandidate) {
 fn optional_target_life_runs_once_or_skips_before_the_shared_tail() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
         let state = targeted(
-            Instruction::AdjustTargetLife {
-                adjustment: LifeAdjustment::Lose(3.into()),
-            },
-            BodyTarget::SinglePlayer,
+            Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::lose(
+                crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                crate::program::ValueExpr::Literal(3.into()),
+            ))),
+            BodyTarget::SINGLE_PLAYER,
             TargetRef::Player(B),
         );
         let result = take_or_decline(&state, choice);
@@ -639,7 +642,16 @@ fn optional_target_life_runs_once_or_skips_before_the_shared_tail() {
 #[test]
 fn optional_damage_uses_real_damage_owner_and_decline_leaves_no_damage() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::Damage { amount: 3.into() });
+        let state = creature_optional(Instruction::DealDamage(Box::new(
+            crate::toolbox::DealDamageSpec {
+                source: crate::toolbox::DamageSourceQuery::EntrySource,
+                recipients: crate::toolbox::DamageTargetQuery::Targets,
+                amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
+                    3.into(),
+                )),
+                exile_if_dies: false,
+            },
+        )));
         let target = object(&state, 2);
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
@@ -664,7 +676,19 @@ fn optional_damage_uses_real_damage_owner_and_decline_leaves_no_damage() {
 #[test]
 fn optional_prevention_shield_creates_one_owned_effect_or_skips() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::CreatePreventionShield { amount: 3.into() });
+        let state = creature_optional(Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec {
+                selector: None,
+                payload: crate::toolbox::ContinuousPayload::TargetPreventionShield {
+                    amount: 3.into(),
+                },
+                duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                condition: None,
+                one_shot: true,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        )));
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
         assert_eq!(
@@ -684,7 +708,9 @@ fn optional_prevention_shield_creates_one_owned_effect_or_skips() {
 #[test]
 fn optional_multiplier_creates_one_owned_effect_or_skips() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::CreateDamageMultiplier { factor: 2.into() });
+        let state = creature_optional(Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
+        )));
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
         assert_eq!(
@@ -704,7 +730,12 @@ fn optional_multiplier_creates_one_owned_effect_or_skips() {
 #[test]
 fn optional_bounce_moves_exact_target_once_or_retains_its_incarnation() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::ReturnToOwnersHand);
+        let state = creature_optional(crate::program::Instruction::ZoneOp(Box::new(
+            crate::toolbox::ZoneOpSpec::move_all(
+                crate::toolbox::ObjectQuery::Targets,
+                crate::toolbox::ZoneDest::Hand,
+            ),
+        )));
         let original = object(&state, 2);
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
@@ -731,12 +762,29 @@ fn optional_bounce_moves_exact_target_once_or_retains_its_incarnation() {
 #[test]
 fn optional_continuous_effect_uses_real_characteristic_owner_or_skips() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::CreateContinuousEffect {
-            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
-                power: 1.into(),
-                toughness: 2.into(),
-            })]),
-            duration: ResolvedDuration::NoStatedDuration,
+        let state = creature_optional({
+            struct _Tmp {
+                parts: crate::characteristics::ResolvedPartsSpec,
+                duration: crate::characteristics::ResolvedDuration,
+            }
+            let _t = _Tmp {
+                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
+                    power: 1.into(),
+                    toughness: 2.into(),
+                })]),
+                duration: ResolvedDuration::NoStatedDuration,
+            };
+            crate::program::Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec {
+                    selector: Some(crate::toolbox::ObjectQuery::Targets),
+                    payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                    duration: _t.duration,
+                    condition: None,
+                    one_shot: false,
+                    as_emblem: None,
+                    emblem_label: None,
+                },
+            ))
         });
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
@@ -771,11 +819,30 @@ fn optional_continuous_effect_uses_real_characteristic_owner_or_skips() {
 #[test]
 fn optional_counters_place_once_or_leave_physical_counters_unchanged() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = creature_optional(Instruction::PutPowerToughnessCounters {
-            counters: PowerToughnessCounters {
-                plus_one: 2.into(),
-                minus_one: 0.into(),
-            },
+        let state = creature_optional({
+            struct _Tmp {
+                counters: crate::characteristics::PowerToughnessCounters,
+            }
+            let _t = _Tmp {
+                counters: PowerToughnessCounters {
+                    plus_one: 2.into(),
+                    minus_one: 0.into(),
+                },
+            };
+            let (_k, _a) = if _t.counters.minus_one.is_positive() {
+                (crate::effects::CounterKind::MinusOne, _t.counters.minus_one)
+            } else {
+                (crate::effects::CounterKind::PlusOne, _t.counters.plus_one)
+            };
+            crate::program::Instruction::MutateObject(Box::new(
+                crate::toolbox::MutateObjectSpec::all(
+                    crate::toolbox::ObjectQuery::Targets,
+                    crate::toolbox::ObjectMutation::Counters(crate::toolbox::CounterOp::Add {
+                        kind: _k,
+                        amount: crate::program::ValueExpr::Literal(_a),
+                    }),
+                ),
+            ))
         });
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
@@ -814,17 +881,44 @@ fn earlier_bounce_removes_take_from_the_real_optional_counter_domain() {
             hand(
                 1,
                 A,
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    Instruction::ReturnToOwnersHand,
-                    Instruction::OptionalEffect {
+                    crate::program::Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Targets,
+                            crate::toolbox::ZoneDest::Hand,
+                        ),
+                    )),
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
-                    Instruction::PutPowerToughnessCounters {
-                        counters: PowerToughnessCounters {
-                            plus_one: 1.into(),
-                            minus_one: 0.into(),
-                        },
+                    {
+                        struct _Tmp {
+                            counters: crate::characteristics::PowerToughnessCounters,
+                        }
+                        let _t = _Tmp {
+                            counters: PowerToughnessCounters {
+                                plus_one: 1.into(),
+                                minus_one: 0.into(),
+                            },
+                        };
+                        let (_k, _a) = if _t.counters.minus_one.is_positive() {
+                            (crate::effects::CounterKind::MinusOne, _t.counters.minus_one)
+                        } else {
+                            (crate::effects::CounterKind::PlusOne, _t.counters.plus_one)
+                        };
+                        crate::program::Instruction::MutateObject(Box::new(
+                            crate::toolbox::MutateObjectSpec::all(
+                                crate::toolbox::ObjectQuery::Targets,
+                                crate::toolbox::ObjectMutation::Counters(
+                                    crate::toolbox::CounterOp::Add {
+                                        kind: _k,
+                                        amount: crate::program::ValueExpr::Literal(_a),
+                                    },
+                                ),
+                            ),
+                        ))
                     },
                     gain(2),
                 ],
@@ -878,9 +972,14 @@ fn optional_nonempty_draw_moves_library_top_once_or_skips_all_draw_work() {
                     1,
                     A,
                     BodyTarget::None,
-                    wrapped(Instruction::DrawController {
-                        amount: crate::program::ValueExpr::Literal(1.into()),
-                    }),
+                    wrapped(crate::program::Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(
+                                crate::program::ResolvingPlayer::Controller,
+                            ),
+                            crate::program::ValueExpr::Literal(1.into()),
+                        ),
+                    ))),
                 ),
                 seed(2, A, ObjectDestination::LibraryBottom, creature()),
             ],
@@ -915,10 +1014,24 @@ fn optional_type_child_retains_cursor_rejects_reused_offer_and_excluded_type_the
     let vocabulary = creature_types::selected_vocabulary().unwrap();
     let human = vocabulary.resolve_label("Human").unwrap();
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let state = pending(wrapped(Instruction::ChooseCreatureType {
-            into: CreatureTypeSlot::new(0),
-            excluding: BTreeSet::from([human]),
-        }));
+        let state = pending(wrapped(Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec {
+                chooser: crate::toolbox::PlayerSelector::Resolving(
+                    crate::program::ResolvingPlayer::Controller,
+                ),
+                domain: crate::toolbox::PromptDomain::Subtype {
+                    kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                    excluding: BTreeSet::from([human]),
+                    legacy_slot: Some(CreatureTypeSlot::new(0)),
+                },
+                category: crate::toolbox::ChoiceCategory::Generic,
+                bind_to: crate::toolbox::BindingId(0),
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            },
+        ))));
         let old = command_reply(&state, DecisionReply::OptionalEffect(choice));
         let result = take_or_decline(&state, choice);
         if choice == OptionalEffectChoice::Decline {
@@ -933,7 +1046,7 @@ fn optional_type_child_retains_cursor_rejects_reused_offer_and_excluded_type_the
         let child = result.state();
         assert!(matches!(
             child.pending_decision().unwrap().frame(),
-            RuleFrame::CreatureType(_)
+            RuleFrame::PromptChoice(_)
         ));
         assert_eq!(child.execution().instruction_index(), Some(1));
         assert!(
@@ -948,11 +1061,17 @@ fn optional_type_child_retains_cursor_rejects_reused_offer_and_excluded_type_the
         reject(
             child,
             A,
-            command_reply(child, DecisionReply::CreatureType(human)),
-            GameError::Effect(EffectError::IllegalCreatureType),
+            command_reply(
+                child,
+                DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::CreatureType(human)),
+            ),
+            GameError::Effect(EffectError::SelectionOutsideDomain),
         );
         let elf = vocabulary.resolve_label("Elf").unwrap();
-        let completed = reply(child, DecisionReply::CreatureType(elf));
+        let completed = reply(
+            child,
+            DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::CreatureType(elf)),
+        );
         assert_tail(&completed);
         assert_eq!(outcomes(&completed), 0);
         assert_eq!(occurrences(&completed).iter().filter(|row|matches!(row,RulesOccurrence::CreatureTypeChosen{slot,value,..} if *slot==CreatureTypeSlot::new(0) && *value==elf)).count(),1);
@@ -1035,14 +1154,34 @@ fn captured_after_source_change(control: bool, body: Vec<Instruction>) -> GameSt
     let mut original = hand(1, B, BodyTarget::None, vec![gain(0)]);
     original.program.card_types.insert(CardType::Kindred);
     let response = if control {
-        Instruction::CreateContinuousEffect {
-            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                ControlRecipient::ResolvingController,
-            )]),
-            duration: ResolvedDuration::NoStatedDuration,
+        {
+            struct _Tmp {
+                parts: crate::characteristics::ResolvedPartsSpec,
+                duration: crate::characteristics::ResolvedDuration,
+            }
+            let _t = _Tmp {
+                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                    ControlRecipient::ResolvingController,
+                )]),
+                duration: ResolvedDuration::NoStatedDuration,
+            };
+            crate::program::Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec {
+                    selector: Some(crate::toolbox::ObjectQuery::Targets),
+                    payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                    duration: _t.duration,
+                    condition: None,
+                    one_shot: false,
+                    as_emblem: None,
+                    emblem_label: None,
+                },
+            ))
         }
     } else {
-        Instruction::ReturnToOwnersHand
+        crate::program::Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::move_all(
+            crate::toolbox::ObjectQuery::Targets,
+            crate::toolbox::ZoneDest::Hand,
+        )))
     };
     let mut mana = Program::artifact(None, vec![]);
     mana.mana.push(ManaAbility {
@@ -1054,7 +1193,7 @@ fn captured_after_source_change(control: bool, body: Vec<Instruction>) -> GameSt
         C,
         vec![
             original,
-            hand(2, B, BodyTarget::SinglePermanent, vec![response]),
+            hand(2, B, BodyTarget::SINGLE_PERMANENT, vec![response]),
             seed(
                 10,
                 A,
@@ -1141,8 +1280,9 @@ fn captured_optional_controller_survives_real_source_departure_and_control_chang
         let state = captured_after_source_change(
             control,
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
                 gain(1),
             ],
@@ -1171,18 +1311,23 @@ fn captured_optional_controller_survives_real_source_departure_and_control_chang
 
 fn captured_offer_body() -> Vec<Instruction> {
     vec![
-        Instruction::OfferManaPayment {
-            payer: ResolvingPlayer::UniqueRelatedPlayer,
-            cost: ManaCost::generic(1.into()),
-            paid_destination: 4,
-            declined_destination: 1,
-        },
-        Instruction::OptionalEffect {
+        Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::UniqueRelatedPlayer,
+                ManaCost::generic(1.into()),
+                crate::program::ValueExpr::Literal(0.into()),
+                4,
+                1,
+            ),
+        )),
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
-        Instruction::DrawController {
-            amount: crate::program::ValueExpr::Literal(1.into()),
-        },
+        crate::program::Instruction::DrawCards(Box::new(crate::toolbox::DrawCardsSpec::simple(
+            crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            crate::program::ValueExpr::Literal(1.into()),
+        ))),
         gain(0),
     ]
 }
@@ -1266,12 +1411,18 @@ fn died_source_owner_graveyard_and_captured_controller_draw_are_independent() {
         Program::creature(None, 1.into(), 0.into(), BTreeSet::new()),
         crate::program::TriggerSpec::dies(crate::program::ObjectFilter::self_object()),
         vec![
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
-            Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            },
+            crate::program::Instruction::DrawCards(Box::new(
+                crate::toolbox::DrawCardsSpec::simple(
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    crate::program::ValueExpr::Literal(1.into()),
+                ),
+            )),
         ],
     );
     let state = world(
@@ -1613,7 +1764,7 @@ fn spell_optional(operation: Instruction) -> (GameState, StackEntryId) {
             hand(
                 2,
                 A,
-                BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
+                BodyTarget::single_spell(crate::program::SpellFilter::any()),
                 wrapped(operation),
             ),
         ],
@@ -1627,7 +1778,11 @@ fn spell_optional(operation: Instruction) -> (GameState, StackEntryId) {
 #[test]
 fn optional_counter_removes_the_real_target_spell_once_or_skips() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let (state, donor) = spell_optional(Instruction::CounterSpell);
+        let (state, donor) = spell_optional(Instruction::StackOp(Box::new(
+            crate::toolbox::StackOpSpec::counter_targeted(
+                crate::toolbox::CounterDestination::Graveyard,
+            ),
+        )));
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
         assert_eq!(
@@ -1661,7 +1816,9 @@ fn optional_counter_removes_the_real_target_spell_once_or_skips() {
 #[test]
 fn optional_targetless_copy_uses_the_real_copy_owner_without_a_target_child() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
-        let (state, donor) = spell_optional(Instruction::CopySpell);
+        let (state, donor) = spell_optional(Instruction::StackOp(Box::new(
+            crate::toolbox::StackOpSpec::copy_targeted_spell(),
+        )));
         let result = take_or_decline(&state, choice);
         assert_tail(&result);
         assert_eq!(
@@ -1697,14 +1854,20 @@ fn optional_copy_preserves_actual_copy_targets_child_and_rejects_reused_or_forei
             hand(
                 2,
                 A,
-                BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(crate::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    crate::toolbox::StackOpSpec::counter_targeted(
+                        crate::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
             hand(
                 3,
                 A,
-                BodyTarget::SingleSpell(crate::program::SpellFilter::copyable_instruction()),
-                wrapped(Instruction::CopySpell),
+                BodyTarget::single_spell(crate::program::SpellFilter::copyable_instruction()),
+                wrapped(Instruction::StackOp(Box::new(
+                    crate::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))),
             ),
         ],
     );
@@ -1799,11 +1962,18 @@ fn copy_receiver(source_cost: SourceCost) -> Program {
             mana_cost: ManaCost::free(),
             source_cost,
             body: ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                wrapped(Instruction::CopyTargetToSource {
-                    duration: ResolvedDuration::NoStatedDuration,
-                    power_toughness: None,
-                }),
+                BodyTarget::SINGLE_PERMANENT,
+                wrapped(Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec::become_copy(
+                        crate::toolbox::ObjectQuery::Source,
+                        crate::toolbox::ObjectQuery::Targets,
+                        ResolvedDuration::NoStatedDuration,
+                        crate::program::CopyExceptions {
+                            override_pt: None,
+                            ..Default::default()
+                        },
+                    ),
+                ))),
             ),
         }],
     )
@@ -1956,8 +2126,9 @@ fn fresh_receiver_incarnation_cannot_replace_the_exact_captured_copy_source() {
     execution.pending_work = Some(PendingWork::Resolution(work.cursor));
     execution
         .begin_resolution_choice(
-            &Instruction::OptionalEffect {
+            &Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
             &mut RulesJournal::default(),
         )
@@ -2018,20 +2189,25 @@ fn target_spell_controller_role_comes_from_the_actual_card_spell_or_spell_copy()
             hand(
                 2,
                 B,
-                BodyTarget::SingleSpell(crate::program::SpellFilter::copyable_instruction()),
-                vec![Instruction::CopySpell],
+                BodyTarget::single_spell(crate::program::SpellFilter::copyable_instruction()),
+                vec![Instruction::StackOp(Box::new(
+                    crate::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
             hand(
                 3,
                 A,
-                BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
+                BodyTarget::single_spell(crate::program::SpellFilter::any()),
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::TargetSpellController,
-                        cost: ManaCost::free(),
-                        paid_destination: 2,
-                        declined_destination: 1,
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::TargetSpellController,
+                            ManaCost::free(),
+                            crate::program::ValueExpr::Literal(0.into()),
+                            2,
+                            1,
+                        ),
+                    )),
                     gain(2),
                 ],
             ),
@@ -2211,12 +2387,15 @@ fn payment_mana_source_denials_reach_physical_control_tap_capability_and_age_gua
 #[test]
 fn colored_resolution_cost_rejects_missing_required_color_before_valid_exact_spend() {
     let state = pending(vec![
-        Instruction::OfferManaPayment {
-            payer: ResolvingPlayer::Controller,
-            cost: ManaCost::specific(ManaType::Blue, 1.into()),
-            paid_destination: 2,
-            declined_destination: 1,
-        },
+        Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                ManaCost::specific(ManaType::Blue, 1.into()),
+                crate::program::ValueExpr::Literal(0.into()),
+                2,
+                1,
+            ),
+        )),
         gain(2),
     ]);
     let state = tap(&state, 10).into_state();
@@ -2254,19 +2433,37 @@ fn colored_resolution_cost_rejects_missing_required_color_before_valid_exact_spe
 #[test]
 fn optional_damage_preserves_the_real_order_child_and_consumes_the_offer_once() {
     let body = vec![
-        Instruction::CreatePreventionShield { amount: 1.into() },
-        Instruction::CreateDamageMultiplier { factor: 2.into() },
-        Instruction::OptionalEffect {
+        Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
+            selector: None,
+            payload: crate::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() },
+            duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+            condition: None,
+            one_shot: true,
+            as_emblem: None,
+            emblem_label: None,
+        })),
+        Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
+        )),
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
-        Instruction::Damage { amount: 3.into() },
+        Instruction::DealDamage(Box::new(crate::toolbox::DealDamageSpec {
+            source: crate::toolbox::DamageSourceQuery::EntrySource,
+            recipients: crate::toolbox::DamageTargetQuery::Targets,
+            amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
+                3.into(),
+            )),
+            exile_if_dies: false,
+        })),
         gain(2),
     ];
     let initial = world(
         vec![A, B],
         A,
         vec![
-            hand(1, A, BodyTarget::SingleCreature, body),
+            hand(1, A, BodyTarget::SINGLE_CREATURE, body),
             seed(
                 2,
                 B,
@@ -2336,7 +2533,11 @@ fn forged_payment_and_color_frames_cannot_replace_current_owned_work() {
     wrong_revision.revision += 1;
     let mut wrong_payer = actual.clone();
     wrong_payer.payer = B;
-    let (foreign, _) = spell_optional(Instruction::CounterSpell);
+    let (foreign, _) = spell_optional(Instruction::StackOp(Box::new(
+        crate::toolbox::StackOpSpec::counter_targeted(
+            crate::toolbox::CounterDestination::Graveyard,
+        ),
+    )));
     let mut wrong_entry = actual.clone();
     wrong_entry.entry = optional_frame(&foreign).entry();
     assert_ne!(wrong_entry.entry, actual.entry);
@@ -2489,16 +2690,34 @@ fn root_and_decision_exhaustion_during_color_preserve_the_already_paid_tap_prefi
 fn optional_type_literal_zero_draw_continuation_assigns_only_on_take() {
     for choice in [OptionalEffectChoice::Take, OptionalEffectChoice::Decline] {
         let state = pending(vec![
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
-            Instruction::ChooseCreatureType {
-                into: CreatureTypeSlot::new(0),
-                excluding: BTreeSet::new(),
-            },
-            Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(0.into()),
-            },
+            Instruction::PromptChoice(Box::new(crate::toolbox::PromptChoiceSpec {
+                chooser: crate::toolbox::PlayerSelector::Resolving(
+                    crate::program::ResolvingPlayer::Controller,
+                ),
+                domain: crate::toolbox::PromptDomain::Subtype {
+                    kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                    excluding: BTreeSet::new(),
+                    legacy_slot: Some(CreatureTypeSlot::new(0)),
+                },
+                category: crate::toolbox::ChoiceCategory::Generic,
+                bind_to: crate::toolbox::BindingId(0),
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })),
+            crate::program::Instruction::DrawCards(Box::new(
+                crate::toolbox::DrawCardsSpec::simple(
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    crate::program::ValueExpr::Literal(0.into()),
+                ),
+            )),
         ]);
         let result = take_or_decline(&state, choice);
         if choice == OptionalEffectChoice::Decline {
@@ -2512,7 +2731,7 @@ fn optional_type_literal_zero_draw_continuation_assigns_only_on_take() {
         } else {
             assert!(matches!(
                 result.state().pending_decision().unwrap().frame(),
-                RuleFrame::CreatureType(_)
+                RuleFrame::PromptChoice(_)
             ));
             let human = result
                 .state()
@@ -2520,7 +2739,10 @@ fn optional_type_literal_zero_draw_continuation_assigns_only_on_take() {
                 .creature_vocabulary()
                 .resolve_label("Human")
                 .unwrap();
-            let completed = reply(result.state(), DecisionReply::CreatureType(human));
+            let completed = reply(
+                result.state(),
+                DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::CreatureType(human)),
+            );
             assert!(completed.state().pending_decision().is_none());
             assert_eq!(occurrences(&completed).iter().filter(|row|matches!(row,RulesOccurrence::CreatureTypeChosen{slot,value,..} if *slot==CreatureTypeSlot::new(0) && *value==human)).count(),1);
             assert!(completed.draw_journal().events.is_empty());
@@ -2629,14 +2851,18 @@ fn returned_mana_source_incarnation_rejects_old_identity_before_current_source_s
 #[test]
 fn same_original_typed_inputs_reexecute_every_payment_parent_child_journal_and_whole_state() {
     let body = vec![
-        Instruction::OfferManaPayment {
-            payer: ResolvingPlayer::Controller,
-            cost: ManaCost::generic(3.into()),
-            paid_destination: 1,
-            declined_destination: 4,
-        },
-        Instruction::OptionalEffect {
+        Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                ManaCost::generic(3.into()),
+                crate::program::ValueExpr::Literal(0.into()),
+                1,
+                4,
+            ),
+        )),
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
         gain(1),
         gain(2),
@@ -2777,25 +3003,41 @@ fn same_original_typed_inputs_reexecute_every_payment_parent_child_journal_and_w
 #[test]
 fn nonempty_resolution_locals_survive_each_mana_prefix_and_both_optional_outcomes() {
     let state = pending(vec![
-        Instruction::ChooseCreatureType {
-            into: CreatureTypeSlot::new(0),
-            excluding: BTreeSet::new(),
-        },
-        Instruction::OfferManaPayment {
-            payer: ResolvingPlayer::Controller,
-            cost: ManaCost::generic(3.into()),
-            paid_destination: 2,
-            declined_destination: 5,
-        },
-        Instruction::OptionalEffect {
+        Instruction::PromptChoice(Box::new(crate::toolbox::PromptChoiceSpec {
+            chooser: crate::toolbox::PlayerSelector::Resolving(
+                crate::program::ResolvingPlayer::Controller,
+            ),
+            domain: crate::toolbox::PromptDomain::Subtype {
+                kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                excluding: BTreeSet::new(),
+                legacy_slot: Some(CreatureTypeSlot::new(0)),
+            },
+            category: crate::toolbox::ChoiceCategory::Generic,
+            bind_to: crate::toolbox::BindingId(0),
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })),
+        Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                ManaCost::generic(3.into()),
+                crate::program::ValueExpr::Literal(0.into()),
+                2,
+                5,
+            ),
+        )),
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
         gain(1),
         gain(2),
     ]);
     assert!(matches!(
         state.pending_decision().unwrap().frame(),
-        RuleFrame::CreatureType(_)
+        RuleFrame::PromptChoice(_)
     ));
     let human = state
         .execution()
@@ -2803,7 +3045,11 @@ fn nonempty_resolution_locals_survive_each_mana_prefix_and_both_optional_outcome
         .resolve_label("Human")
         .unwrap();
     let expected = BTreeMap::from([(CreatureTypeSlot::new(0), human)]);
-    let state = reply(&state, DecisionReply::CreatureType(human)).into_state();
+    let state = reply(
+        &state,
+        DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::CreatureType(human)),
+    )
+    .into_state();
     let entry = payment_frame(&state).entry();
     let assert_parent = |state: &GameState, suspended| {
         let Some(ResolutionChoiceState::Payment {
@@ -2980,14 +3226,18 @@ fn actual_by_player_group_retains_two_entry_causes_for_distinct_payer_and_option
         body: ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::OfferManaPayment {
-                    payer: ResolvingPlayer::UniqueRelatedPlayer,
-                    cost: ManaCost::generic(1.into()),
-                    paid_destination: 1,
-                    declined_destination: 3,
-                },
-                Instruction::OptionalEffect {
+                Instruction::PromptChoice(Box::new(
+                    crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                        ManaCost::generic(1.into()),
+                        crate::program::ValueExpr::Literal(0.into()),
+                        1,
+                        3,
+                    ),
+                )),
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
                 gain(1),
             ],

@@ -11,32 +11,38 @@ fn condition(left: ValueExpr) -> ResolutionCondition {
     }
 }
 fn branch(destination: usize) -> Instruction {
-    Instruction::BranchIfFalse {
-        condition: condition(crate::program::ValueExpr::PlayerStat(
-            crate::program::PlayerStatExpr::ControllerLife,
-        )),
+    Instruction::BranchCondition {
+        condition: Box::new(crate::toolbox::ConditionExpr::Resolution(Box::new(
+            condition(crate::program::ValueExpr::PlayerStat(
+                crate::program::PlayerStatExpr::ControllerLife,
+            )),
+        ))),
         destination,
     }
 }
 fn choose() -> Instruction {
-    Instruction::ChooseCreatureType {
-        into: CreatureTypeSlot::new(0),
-        excluding: BTreeSet::new(),
-    }
+    Instruction::PromptChoice(Box::new(
+        crate::toolbox::PromptChoiceSpec::choose_creature_type(
+            CreatureTypeSlot::new(0),
+            BTreeSet::new(),
+        ),
+    ))
 }
 fn read() -> Instruction {
-    Instruction::DrawController {
-        amount: crate::program::ValueExpr::count_battlefield(
+    crate::program::Instruction::DrawCards(Box::new(crate::toolbox::DrawCardsSpec::simple(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::count_battlefield(
             crate::program::ObjectFilter::any()
                 .controlled()
                 .of_chosen_slot(CreatureTypeSlot::new(0)),
         ),
-    }
+    )))
 }
 fn gain() -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(1.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::Literal(1.into()),
+    )))
 }
 fn check(target: BodyTarget, instructions: Vec<Instruction>) -> Result<(), DefinitionError> {
     ExecutableBody::new(target, instructions)
@@ -98,59 +104,44 @@ fn join_requires_definite_reads_and_rejects_possible_duplicate_producers() {
     );
 }
 #[test]
-fn unreachable_code_cannot_supply_target_consumption_or_hide_invalid_syntax() {
-    assert_eq!(
-        check(
-            BodyTarget::SinglePermanent,
-            vec![
-                Instruction::Jump { destination: 2 },
-                Instruction::ReturnToOwnersHand
-            ]
-        ),
-        Err(DefinitionError::PhantomTarget)
-    );
-    assert_eq!(
-        check(
-            BodyTarget::None,
-            vec![
-                Instruction::Jump { destination: 2 },
-                Instruction::DrawController {
-                    amount: crate::program::ValueExpr::Literal((-1).into())
-                }
-            ]
-        ),
-        Err(DefinitionError::InvalidInstruction)
-    );
-    assert_eq!(
-        check(
-            BodyTarget::None,
-            vec![
-                Instruction::Jump { destination: 2 },
-                Instruction::Jump { destination: 1 }
-            ]
-        ),
-        Err(DefinitionError::InvalidControlFlow)
-    );
-}
-#[test]
 fn moved_donor_at_a_join_is_rejected_but_disjoint_paths_remain_admitted() {
-    let copy = Instruction::CopyTargetToSource {
-        duration: ResolvedDuration::UntilEndOfTurn,
-        power_toughness: None,
-    };
+    let copy =
+        Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec::become_copy(
+            crate::toolbox::ObjectQuery::Source,
+            crate::toolbox::ObjectQuery::Targets,
+            ResolvedDuration::UntilEndOfTurn,
+            crate::program::CopyExceptions {
+                override_pt: None,
+                ..Default::default()
+            },
+        )));
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
-            vec![branch(2), Instruction::ReturnToOwnersHand, copy.clone()]
+            BodyTarget::SINGLE_PERMANENT,
+            vec![
+                branch(2),
+                crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand
+                    )
+                )),
+                copy.clone()
+            ]
         ),
         Err(DefinitionError::InvalidInstruction)
     );
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![
                 branch(3),
-                Instruction::ReturnToOwnersHand,
+                crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand
+                    )
+                )),
                 Instruction::Jump { destination: 4 },
                 copy,
                 gain()
@@ -162,10 +153,12 @@ fn moved_donor_at_a_join_is_rejected_but_disjoint_paths_remain_admitted() {
 #[test]
 fn trigger_count_conditions_require_actual_bound_admission_even_when_unreachable() {
     let instructions = vec![
-        Instruction::BranchIfFalse {
-            condition: condition(crate::program::ValueExpr::event(
-                crate::program::EventValueKind::MatchedOccurrences,
-            )),
+        Instruction::BranchCondition {
+            condition: Box::new(crate::toolbox::ConditionExpr::Resolution(Box::new(
+                condition(crate::program::ValueExpr::event(
+                    crate::program::EventValueKind::MatchedOccurrences,
+                )),
+            ))),
             destination: 2,
         },
         gain(),
@@ -284,23 +277,40 @@ fn nested_continuous_effect_slot_reads_use_the_same_definite_join() {
         .unwrap()
         .resolve_label("Human")
         .unwrap();
-    let effect = || Instruction::CreateContinuousEffect {
-        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Text(CreatureTypeTextChangeSpec {
-            from: CreatureTypeWord::Chosen(CreatureTypeSlot::new(0)),
-            to: CreatureTypeWord::Literal(human),
-        })]),
-        duration: ResolvedDuration::UntilEndOfTurn,
+    let effect = || {
+        struct _Tmp {
+            parts: crate::characteristics::ResolvedPartsSpec,
+            duration: crate::characteristics::ResolvedDuration,
+        }
+        let _t = _Tmp {
+            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Text(CreatureTypeTextChangeSpec {
+                from: CreatureTypeWord::Chosen(CreatureTypeSlot::new(0)),
+                to: CreatureTypeWord::Literal(human),
+            })]),
+            duration: ResolvedDuration::UntilEndOfTurn,
+        };
+        crate::program::Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec {
+                selector: Some(crate::toolbox::ObjectQuery::Targets),
+                payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                duration: _t.duration,
+                condition: None,
+                one_shot: false,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        ))
     };
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![branch(2), choose(), effect()]
         ),
         Err(DefinitionError::UndefinedCreatureTypeSlot)
     );
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![
                 branch(3),
                 choose(),

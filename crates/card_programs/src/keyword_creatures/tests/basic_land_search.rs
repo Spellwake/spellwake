@@ -572,8 +572,17 @@ fn cmm_omen_scry_and_solemn_death_draw() {
             program: Program::instant(
                 ManaCost::free(),
                 ExecutableBody::new(
-                    BodyTarget::SinglePermanent,
-                    vec![Instruction::DestroyTarget],
+                    BodyTarget::SINGLE_PERMANENT,
+                    vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    )],
                 ),
             ),
         };

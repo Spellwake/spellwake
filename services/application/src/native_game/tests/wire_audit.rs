@@ -134,10 +134,12 @@ fn can_seed_directly_on_battlefield(prog: &Program) -> bool {
         && !matches!(
             def.entry_tap,
             Some(
-                EntryTap::AlwaysChooseColorExcept(_)
+                EntryTap::AlwaysChooseColor
+                    | EntryTap::AlwaysChooseColorExcept(_)
                     | EntryTap::ChooseColor
                     | EntryTap::ChooseColorExcept(_)
                     | EntryTap::ChooseCreatureType
+                    | EntryTap::ChooseCardName
                     | EntryTap::ChooseNonlandCardName
                     | EntryTap::ChooseOpponent
                     | EntryTap::ChoosePlayer
@@ -172,10 +174,12 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::UnlessPlayerLifeThirteenOrLess => true,
         // Interactive entry choices wired in decisions.rs + translate.rs
         EntryTap::ReadAhead { .. }
+        | EntryTap::AlwaysChooseColor
         | EntryTap::AlwaysChooseColorExcept(_)
         | EntryTap::ChooseColor
         | EntryTap::ChooseColorExcept(_)
         | EntryTap::ChooseCreatureType
+        | EntryTap::ChooseCardName
         | EntryTap::ChooseNonlandCardName
         | EntryTap::ChooseOpponent
         | EntryTap::ChoosePlayer
@@ -192,6 +196,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::SiegeProtector
         | EntryTap::ChosenOpponentControls
         | EntryTap::UnlessRevealHandLandType(_, _)
+        | EntryTap::UnlessRevealHandSubtype { .. }
         | EntryTap::UnlessPayLife(_) => true,
     }
 }
@@ -199,27 +204,45 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
 fn collect_body_counter_kinds(body: &ExecutableBody, out: &mut Vec<CounterKind>) {
     for op in &body.instructions {
         match op {
-            Instruction::PutNamedCounterOnTarget { kind, .. }
-            | Instruction::PutCountersOnSubject { kind, .. } => out.push(*kind),
-            Instruction::AffectPermanentTargets {
-                action: spellwake_engine::program::PermanentTargetAction::PutCounters { kind, .. },
-                ..
-            } => out.push(*kind),
-            Instruction::RemoveCountersFromPermanent {
-                kind: Some(kind), ..
+            Instruction::MutateObject(spec) => match &spec.op {
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Add { kind, .. },
+                ) => {
+                    out.push(*kind);
+                }
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Remove {
+                        kind: Some(kind), ..
+                    }
+                    | spellwake_engine::toolbox::CounterOp::Clear { kind: Some(kind) }
+                    | spellwake_engine::toolbox::CounterOp::Double { kind: Some(kind) }
+                    | spellwake_engine::toolbox::CounterOp::Move {
+                        kind: Some(kind), ..
+                    },
+                ) => out.push(*kind),
+                _ => {}
+            },
+            Instruction::ZoneOp(spec) => {
+                if let spellwake_engine::toolbox::ZoneDest::Battlefield {
+                    entering_counters, ..
+                } = &spec.destination
+                {
+                    for (kind, _) in entering_counters {
+                        out.push(*kind);
+                    }
+                }
             }
-            | Instruction::MoveCounters {
-                kind: Some(kind), ..
-            } => out.push(*kind),
             Instruction::FixedTargetClause(inner)
             | Instruction::EmitReflexiveTrigger { body: inner }
             | Instruction::ScheduleDelayedStepTrigger { body: inner, .. }
-            | Instruction::ScheduleDelayedEventTrigger { body: inner, .. } => {
+            | Instruction::ScheduleDelayedEventTrigger { body: inner, .. }
+            | Instruction::ForEach { body: inner, .. }
+            | Instruction::ForEachPlayerQuery { body: inner, .. } => {
                 collect_body_counter_kinds(inner, out);
             }
-            Instruction::ChooseOption { options, .. } => {
-                for branch in options {
-                    collect_body_counter_kinds(&branch.body, out);
+            Instruction::PromptChoice(spec) => {
+                for branch in &spec.option_branches {
+                    collect_body_counter_kinds(branch, out);
                 }
             }
             _ => {}
@@ -241,10 +264,22 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
     }
     let mut counter_kinds = Vec::new();
     for ec in &program.entry_counter_abilities {
-        let kind = match *ec {
+        match ec {
             EntryCounterAbility::FixedNamed { kind, .. }
             | EntryCounterAbility::DynamicCounter { kind, .. }
-            | EntryCounterAbility::ConditionalCounter { kind, .. } => kind,
+            | EntryCounterAbility::ConditionalCounter { kind, .. }
+            | EntryCounterAbility::RevealOrControlCounter { kind, .. } => {
+                counter_kinds.push(*kind);
+            }
+            EntryCounterAbility::OptionChoiceEffect(options) => {
+                for opt in options {
+                    if let spellwake_engine::program::EntryOptionEffect::PutCounters(pairs) = opt {
+                        for (kind, _) in pairs {
+                            counter_kinds.push(*kind);
+                        }
+                    }
+                }
+            }
             EntryCounterAbility::Devour(_)
             | EntryCounterAbility::ChosenXPlusOne
             | EntryCounterAbility::FixedPlusOne(_)
@@ -255,15 +290,16 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
             | EntryCounterAbility::ControlledAndGraveyardSubtypePlusOne(_)
             | EntryCounterAbility::GraveyardControlledSubtypePlusOne(_)
             | EntryCounterAbility::KickedOpposingNonbasicLands(_)
-            | EntryCounterAbility::Amplify(_) => CounterKind::PlusOne,
-            EntryCounterAbility::FixedMinusOne(_) => CounterKind::MinusOne,
+            | EntryCounterAbility::Amplify(_) => counter_kinds.push(CounterKind::PlusOne),
+            EntryCounterAbility::FixedMinusOne(_) => counter_kinds.push(CounterKind::MinusOne),
             EntryCounterAbility::FixedCharge(_) | EntryCounterAbility::ChargePerKicker(_) => {
-                CounterKind::Charge
+                counter_kinds.push(CounterKind::Charge);
             }
-            EntryCounterAbility::FixedLoyalty(_) => CounterKind::Loyalty,
-            EntryCounterAbility::SuspectForGreatestCreatureCount => CounterKind::Suspect,
-        };
-        counter_kinds.push(kind);
+            EntryCounterAbility::FixedLoyalty(_) => counter_kinds.push(CounterKind::Loyalty),
+            EntryCounterAbility::SuspectForGreatestCreatureCount => {
+                counter_kinds.push(CounterKind::Suspect);
+            }
+        }
     }
     if let ProgramKind::Spell(sp) = &program.kind {
         collect_body_counter_kinds(&sp.body, &mut counter_kinds);
@@ -660,11 +696,19 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
             ProgramKind::Permanent(def) => {
                 matches!(def.entry_tap, Some(EntryTap::UnlessPayLife(_)))
             }
-            ProgramKind::Spell(sp) => sp
-                .body
-                .instructions
-                .iter()
-                .any(|op| matches!(op, Instruction::Scry { .. } | Instruction::Surveil { .. })),
+            ProgramKind::Spell(sp) => sp.body.instructions.iter().any(|op| {
+                matches!(
+                    op,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::LibraryTop(
+                                spellwake_engine::toolbox::LibraryTopAction::Scry(_)
+                                    | spellwake_engine::toolbox::LibraryTopAction::Surveil(_)
+                            )
+                        )
+                )
+            }),
         };
         if has_scry_or_shock && scry_surveil_shock.len() < 80 {
             scry_surveil_shock.push((entry.name.clone(), p));
@@ -731,11 +775,22 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
         let simple_target = match &candidate.kind {
             ProgramKind::Spell(sp) if sp.modes.is_none() => match sp.body.target {
                 BodyTarget::None => Some(None),
-                BodyTarget::SingleCreature
-                | BodyTarget::SinglePermanent
-                | BodyTarget::SingleCreatureOrPlayer
-                | BodyTarget::SingleAnyTarget => Some(Some(CardId(20))),
-                BodyTarget::SinglePlayer | BodyTarget::SingleOpponent => Some(Some(CardId(0))),
+                BodyTarget::Object {
+                    zone: spellwake_engine::program::TargetZone::Battlefield,
+                    filter,
+                }
+                | BodyTarget::SpellOrPermanent {
+                    permanent: filter, ..
+                } if filter == spellwake_engine::program::ObjectFilter::creature()
+                    || filter == spellwake_engine::program::ObjectFilter::any() =>
+                {
+                    Some(Some(CardId(20)))
+                }
+                BodyTarget::AnyTarget(
+                    spellwake_engine::program::AnyTargetKind::CreatureOrPlayer
+                    | spellwake_engine::program::AnyTargetKind::Any,
+                ) => Some(Some(CardId(20))),
+                BodyTarget::Player { .. } => Some(Some(CardId(0))),
                 _ => None,
             },
             ProgramKind::Permanent(def) if !is_land && def.attachment.is_none() => Some(None),

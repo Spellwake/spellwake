@@ -2,6 +2,43 @@
 use super::*;
 
 impl EffectWindow {
+    pub(super) fn exiled_with_source_colors(
+        &self,
+        source: ObjectId,
+        world: &EvaluatedCharacteristics,
+    ) -> BTreeSet<ManaType> {
+        let mut colors = BTreeSet::new();
+        for id in self
+            .characteristics
+            .linked_exiles
+            .get(&source)
+            .into_iter()
+            .flatten()
+            .chain(
+                self.characteristics
+                    .imprinted_cards
+                    .get(&source)
+                    .into_iter()
+                    .flatten(),
+            )
+        {
+            if let Some(obj) = world.objects.get(id)
+                && obj.zone == ObjectZone::Exile
+            {
+                for color in &obj.current_colors {
+                    colors.insert(match color {
+                        crate::characteristics::Color::White => ManaType::White,
+                        crate::characteristics::Color::Blue => ManaType::Blue,
+                        crate::characteristics::Color::Black => ManaType::Black,
+                        crate::characteristics::Color::Red => ManaType::Red,
+                        crate::characteristics::Color::Green => ManaType::Green,
+                    });
+                }
+            }
+        }
+        colors
+    }
+
     pub(super) fn opponents_land_colors(
         &self,
         actor: SeatId,
@@ -164,6 +201,20 @@ impl EffectWindow {
             ManaOutput::SpecialColor(kind) => match kind {
                 SpecialColorYield::ChosenPlayerColor => colored_mana(),
                 SpecialColorYield::HybridFilter { colors } => colors.iter().copied().collect(),
+                SpecialColorYield::ColorCombination { colors, .. } => colors.clone(),
+                SpecialColorYield::ColorsAmong(selector) => {
+                    crate::characteristics::colors_among_permanents(
+                        self.window.cards(),
+                        world,
+                        source,
+                        controller,
+                        selector,
+                        &self.name_rules,
+                    )
+                }
+                SpecialColorYield::ExiledWithSource => {
+                    self.exiled_with_source_colors(source, world)
+                }
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }

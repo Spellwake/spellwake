@@ -28,17 +28,17 @@ use spellwake_engine::{
     life::{LifeAdjustment, LifeChangeKind},
     mana::{ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaType},
     program::{
-        AffectedPlayers, ArtifactSubtype, AttachedCountKind, AttackTriggerMode, BlockTriggerKind,
-        BodyTarget, CardType, CardTypeMask, CastEntryKind, CombatTriggerKeyword, Comparison,
-        ControllerFilter, CounterSubjectRef, CounterTriggerKind, DamageTriggerRecipient,
-        DiesTriggerMode, EventValueKind, ExecutableBody, Instruction, MatchObjectRef,
-        ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectStatKind, PermanentDefinition,
-        PermanentTypeFilter, PlayerRelation, PlayerStatExpr, PlayerTriggerAction, PowerFilter,
-        Program, ProgramKind, ResolutionCondition, ResolvingPlayer, SourceRelation,
-        SpellDefinition, SpellFilter, StatAggregate, StateThresholdKind, StatusTriggerKind,
-        SubtypeFilter, Supertype, TriggerCondition, TriggerEvent, TriggerFromZone,
-        TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbility,
-        TriggeredAbilityId, ValueExpr, ValueObjectRef, ValueZone,
+        AffectedPlayers, AnyTargetKind, ArtifactSubtype, AttachedCountKind, AttackTriggerMode,
+        BlockTriggerKind, BodyTarget, CardType, CardTypeMask, CastEntryKind, CombatTriggerKeyword,
+        Comparison, ControllerFilter, CounterSubjectRef, CounterTriggerKind,
+        DamageTriggerRecipient, DiesTriggerMode, EventValueKind, ExecutableBody, Instruction,
+        MatchObjectRef, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectStatKind,
+        PermanentDefinition, PermanentTypeFilter, PlayerRelation, PlayerStatExpr,
+        PlayerTriggerAction, PowerFilter, Program, ProgramKind, ResolutionCondition,
+        ResolvingPlayer, SourceRelation, SpellDefinition, SpellFilter, StackTargetKind,
+        StatAggregate, StateThresholdKind, StatusTriggerKind, SubtypeFilter, Supertype, TargetZone,
+        TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
+        TriggerZone, TriggeredAbility, TriggeredAbilityId, ValueExpr, ValueObjectRef, ValueZone,
     },
     program::{
         PublicZoneDestination, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
@@ -558,6 +558,7 @@ impl TokenCreationWire {
                 TokenRecipientsWire::EachPlayer => TokenRecipients::EachPlayer,
                 TokenRecipientsWire::EachOpponent => TokenRecipients::EachOpponent,
             },
+            attacking_defender: None,
         })
     }
 }
@@ -616,14 +617,6 @@ impl From<LinkWire> for spellwake_engine::program::LinkedExileGroup {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", deny_unknown_fields)]
-enum GraveyardReturnFilterWire {
-    Permanent,
-    CardType { card_type: String },
-    CreatureSubtype { subtype: Value },
-}
-
-#[derive(Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 enum Op {
     Scry {
@@ -671,12 +664,6 @@ enum Op {
     CreateTokenAndAttach {
         definition: TokenDefinitionWire,
     },
-    CreateTokensToFight {
-        definition: TokenDefinitionWire,
-    },
-    TemptWithTokens {
-        creation: TokenCreationWire,
-    },
     CreateTokens {
         #[serde(deserialize_with = "objects")]
         creations: Vec<TokenCreationWire>,
@@ -693,17 +680,15 @@ enum Op {
     AdjustTargetLife {
         adjustment: LifeAdjustmentWire,
     },
-    RepeatOpponentLifeLoss {},
     OpponentsLoseAndControllerGains {
         amount: Amount,
     },
     AdjustEachOpponentLife {
         adjustment: LifeAdjustmentWire,
+        #[allow(dead_code)]
         controller_adjustment: Option<LifeAdjustmentWire>,
     },
     RememberPermanentTarget {},
-    ControllerLosesRememberedManaValue {},
-    ExiledTargetControllerGainsPower {},
     DamageEachOpponent {
         amount: RulesInteger,
     },
@@ -711,13 +696,6 @@ enum Op {
         group: String,
         amount: RulesInteger,
     },
-    AddCounterAndDischargeOnResolution {
-        ordinal: u8,
-    },
-    CastLinkedSpellMatchingX {},
-    PutChosenXChargeCounters {},
-    DestroyDamagedPlayersNonlandsAtX {},
-    DestroyNonlandsAtSourceChargeCount {},
     TakeExtraTurn {},
     DisallowDamagePreventionThisTurn {},
     GrantNoMaxHandSizeRestOfGame {},
@@ -726,17 +704,9 @@ enum Op {
     ExtraCombatSubtype {
         subtype: Value,
     },
-    AdditionalCombatAfterUntappingAttackers {},
-    PreventDamageThisTurn {
-        filter: String,
-    },
-    PreventCombatDamageFromOtherSubtypes {
-        subtype: Value,
-    },
     GainControlOfSpell {},
     ChooseNewTargets {},
     ChangeOnlyTarget {},
-    LoseLifeEqualToTargetSpellManaValue {},
     DestroyGroup {
         group: GroupWire,
     },
@@ -750,55 +720,18 @@ enum Op {
     DrawTargetPlayer {
         amount: Amount,
     },
-    DrawControllerAndTarget {
-        amount: Amount,
-    },
-    DrawAndLoseLifeForTargetGraveyardCreatures {},
     DrawEachPlayer {
         amount: Amount,
     },
-    DrawPlayersControllingName {
-        name: String,
-    },
-    ImpulseCastOrDamage {
-        amount: RulesInteger,
-    },
     ExileTopFaceDown {},
-    ExileTopFreeNoncreatureSpells {
-        count: u8,
-    },
-    ExileTopForEachSpellType {
-        count: u8,
-    },
-    PutLandFromExiledCohort {},
-    RewritePermanentForEachPlayer {},
-    VoteForGraveyardCards {
-        types: Vec<String>,
-    },
-    ExileMilledCreatures {
-        maximum: u16,
-    },
-    ReturnOddGraveyardPermanentIfPaid {
-        kind: String,
-        minimum: u8,
-    },
-    PutGraveyardCreatureAtMostX {},
-    SacrificeCombatContributor {},
-    RevealCreatureOfSacrificedType {},
-    ExileNonlandForFormerControllers {},
     ReturnExiledTargetCohort {
         next_end_step: bool,
         #[serde(default)]
         owner_controls: bool,
     },
-    RevealCreatureForEachTargetController {},
     ExileTopForPlay {
         until_next_from_source: bool,
     },
-    ExileRelatedTopForPlay {},
-    ExileRelatedTopForCastThisTurn {},
-    RegisterTokenLinkedExile {},
-    ReturnTokenLinkedExile {},
     AddFixedMana {
         produced: BTreeMap<String, RulesInteger>,
     },
@@ -816,96 +749,25 @@ enum Op {
         amount: RulesInteger,
         noncreature_only: bool,
     },
-    DrawHighestEntrantController {},
-    DrawCombatDamageSourceController {},
-    DrawRelatedPlayer {},
-    DamageCapturedBlocker {
-        amount: u16,
-    },
-    ControlledSubtypeDamagesAttacker {
-        subtype: Value,
-    },
-    DamageDamagedPlayersCreatures {},
     UntapControlledLands {},
-    ChangeControlledPlaneswalkers {
-        parts: Vec<PartWire<InstructionOperand, RulesInteger>>,
-        duration: Duration,
-    },
     GiveControlOfAbilitySource {},
     ChangeAbilitySource {
         parts: Vec<PartWire<InstructionOperand, RulesInteger>>,
         duration: Duration,
     },
-    UntapAndControlCreatures {},
     DoubleCountersOnTargets {},
-    RemoveCreatureCounters {
-        maximum: u8,
-    },
     Proliferate {},
-    ReturnSacrificedCardToBattlefield {},
-    ReturnDyingCreatureAsForest {},
-    ReturnDyingSourceTapped {},
-    DamagePlayersHalfLife {},
-    DrawAndDamageOpponents {
-        amount: Amount,
-    },
-    LookTopReveal {
-        count: u8,
-        filter: String,
-    },
-    LookTopRevealChosenType {
-        count: u8,
-        slot: u16,
-    },
-    LookTopLandBattlefieldTapped {},
-    DrawToChosenOpponentHandSize {},
-    RevealOpponentChoosesCreature {},
-    RevealUntilLandKind {},
-    RevealOddCastOrDraw {},
-    RevealSharedTypeCreatureCastOrBottom {},
-    MayTurnControlledCreatureFaceUp {},
-    ExploreSource {},
-    ExileNonlandsToHandAndDamage {
-        repeat_at: u16,
-    },
     ManifestTop {
         player: ResolvingPlayerWire,
         #[serde(deserialize_with = "object")]
         amount: Amount,
     },
-    RevealTopHandLoseManaValue {
-        gain_life: bool,
-    },
-    LookOpponentExileForCast {
-        count: u8,
-    },
-    OfferVariablePayment {
-        each_player: bool,
-    },
-    CreateReflexiveGraveyardReturn {},
-    DrawEachPlayerForPayments {},
-    ReturnRandomLinkedExile {},
-    ReturnLinkedSearchCards {},
-    RevealDividePiles {},
-    RevealHandAndBottomPiles {},
-    SearchEachLibraryForFreeCast {},
-    ChooseOwnCommanderToCast {},
-    WatchTargetCombatDamageDraw {},
-    WatchSmallCreatureCombatDraw {
-        maximum_power: u8,
-    },
-    PutTargetOwnedExiledLandsOntoBattlefield {},
     PutHandPermanentsOntoBattlefield {
         player: ResolvingPlayerWire,
         types: Vec<String>,
         maximum: u16,
         #[serde(default)]
         tapped: bool,
-    },
-    LookTopPlaneswalkers {},
-    RevealTopPermanentOrHand {},
-    LookTopTakeOne {
-        count: u8,
     },
     DamageCreaturesExcept {
         subtype: Value,
@@ -955,52 +817,15 @@ enum Op {
         amount: u16,
     },
     ExileOnePerPlayerUntilSourceLeaves {},
-    ExileCreaturesSharingTargetName {},
-    ExileTargetPlayerNonlandsUntilNextEndStep {},
-    AttachOnEntry {
-        entering_equipment: bool,
-    },
-    AttachBattlefieldAurasToSource {},
-    EnterHandOrGraveyardAurasAttachedToSource {},
-    AttachControlledToSource {
-        optional_auras_and_equipment: bool,
-    },
-    CopyCreatureAsToken {},
-    ExileForBlackToken {
-        subtype: Value,
-        size: u8,
-        add_types: bool,
-    },
-    LoseLifeAndScryForSubtype {
-        subtype: Value,
-    },
-    GiveEquippedCreatureToUpkeepPlayer {},
-    CopyEntrantAsArtifact {},
-    CopyCreatureExiledForAbility {},
-    ReplaceSourceCreatedTokens {},
-    CopyEntrantOnceEachTurn {},
-    CopyDifferentlyNamedTokens {},
     Populate {},
-    CopyOtherControlledNontokensAsEntryHost {},
     Bolster {
         amount: u16,
-    },
-    CreateArmyIfAbsent {
-        army: Value,
-        subtype: Value,
     },
     Amass {
         army: Value,
         subtype: Value,
         amount: u16,
     },
-    UntapUpTo {
-        kind: String,
-        maximum: u16,
-    },
-    ChooseVowedCreatures {},
-    SacrificeOtherCreatures {},
-    SacrificeColoredPermanents {},
     ExileChosenPermanents {
         #[serde(deserialize_with = "object")]
         players: AffectedPlayersWire,
@@ -1008,11 +833,6 @@ enum Op {
         amount: Amount,
         #[serde(deserialize_with = "object")]
         filter: PermanentTypeFilterWire,
-    },
-    ChooseOtherControlledCreature {
-        sacrifice: bool,
-        #[serde(default)]
-        or_exile_source: bool,
     },
     ReturnControlledPermanents {
         #[serde(deserialize_with = "object")]
@@ -1037,10 +857,6 @@ enum Op {
         player: Option<ResolvingPlayerWire>,
     },
     SacrificeRandomUntilLand {},
-    SacrificeToContinue {
-        #[serde(deserialize_with = "object")]
-        filter: PermanentTypeFilterWire,
-    },
     SacrificeMatching {
         subtype: Option<Value>,
     },
@@ -1050,8 +866,6 @@ enum Op {
         #[serde(deserialize_with = "object")]
         amount: Amount,
     },
-    ChooseTypeThenDestroyUnchosen {},
-    OrderArtifactCreatureLandSacrifices {},
     ChooseCreatureType {
         into: Value,
         excluding: Vec<Value>,
@@ -1059,7 +873,6 @@ enum Op {
     Damage {
         amount: RulesInteger,
     },
-    CreateReflectingShield {},
     CreatePreventionShield {
         amount: RulesInteger,
     },
@@ -1116,77 +929,44 @@ enum Op {
     PutCountersOnControlledSubtype {
         subtype: Value,
     },
-    PutCountersOnControlledCreaturesAndGrant {
-        keywords: Vec<String>,
-    },
-    PutCounterOnRelatedPermanent {},
     PayControllerLife {
         amount: u16,
     },
-    EquipNewToken {},
-    PutEquipmentFromHandOrGraveyard {},
     Encore {},
     ScheduleCreatedTokenSacrifice {},
     ScheduleCreatedTokenExile {
         at: String,
     },
-    GrantNewTokensHaste {},
     PutCountersOnOtherCreatures {},
-    PutCreatureAndOtherPlaneswalkerCounters {},
     PutChargeCounterOnSource {},
     PutBlessingCounterOnSource {},
     PutNamedCounterOnSource {
         kind: String,
         amount: Option<u16>,
     },
-    ExileFromHandOrBattlefield {
-        amount: Amount,
-    },
-    PayLifeOrSacrificeCreatures {},
-    ScheduleGraveyardReturnAtEndStep {
-        rule: String,
-    },
     PutQuestCounterOnSource {},
     PutStorageCounterOnSource {},
     UntapAbilitySource {},
     TapAbilitySource {},
     TransformSource {},
-    TapTargetWhileControllingSource {},
     GrantFlashback {
         targeted: bool,
     },
-    ReflectAttachedCreatureDamage {},
-    TargetDamagesItsControllersOtherCreatures {},
-    OtherCreaturesReturnPowerDamage {},
     ExileTargetWithLink {
         group: LinkWire,
     },
     ReturnCardsExiledWithLink {
         group: LinkWire,
     },
-    ChooseAndReturnOwnGraveyardCardsByType {},
     ReturnOwnGraveyardCardsOfTypeToHand {
-        kind: String,
-    },
-    DestroyCapturedCombatCreature {
-        no_regeneration: bool,
-    },
-    DestroyAttachedEnchantmentSubtype {
         kind: String,
     },
     TransformSubtype {
         subtype: Value,
     },
-    PreventCombatDamageWithoutEitherSubtype {
-        first: Value,
-        second: Value,
-    },
     RegenerateSource {},
     ExileDefeatedSiege {},
     CastDefeatedSiege {},
-    ExileSourceAndGainLife {
-        amount: u8,
-    },
     ReturnSourceToHand {},
     GoadTarget {},
     RequireTargetAttack {},
@@ -1205,17 +985,12 @@ enum Op {
     DamageAmountThenExileIfDies {
         amount: Amount,
     },
-    DamageCreatureAtSpellMastery {
-        amount: Amount,
-        minimum: u8,
-    },
     DamageFromPower {
         source: String,
     },
     CreatureDealsPowerDamageToOther {
         trample_overflow: bool,
     },
-    BecomeMonarch {},
     TapEnchantedCreature {},
     RequireMonarch {
         opponent: bool,
@@ -1223,9 +998,7 @@ enum Op {
     RequireOwnCommander {},
     RequireOpponentMoreLands {},
     RequireNoLoyaltyActivation {},
-    RequireAttackSourceNextTurn {},
     ReselectAttackDefender {},
-    ChooseAttackDirection {},
     AdditionalLoyaltyActivation {},
     SetBlockDeclarations {
         rule: String,
@@ -1243,7 +1016,6 @@ enum Op {
         amount: u8,
     },
     RequireSourceLoyalty {},
-    MoveLoyaltyCounterToEnteringPermanent {},
     RequireGreatestArtifact {},
     RequireControlledCreatureCount {
         count: u16,
@@ -1264,23 +1036,16 @@ enum Op {
         amount: u16,
     },
     BindOrderedPermanents {
+        #[allow(dead_code)]
         minimum: u16,
+        #[allow(dead_code)]
         maximum: u16,
     },
-    ExileOrderedPermanent {
-        position: u16,
-    },
-    ExileFromTargetLibrary {},
     FixedTargetClause {
         body: Box<Body>,
     },
     ExileResolvingSpell {},
-    ReturnFixedTargets {},
     FightFixedTargets {},
-    DestroyFixedTargets {},
-    DestroyTargetAndAttachedEquipment {},
-    ExileUntilOtherTargetLeaves {},
-    CopyOtherTargetAsArtifact {},
     AddCombatDamageManaUntilCleanup {
         kind: String,
     },
@@ -1296,66 +1061,24 @@ enum Op {
     AddRestrictedManaChoice {
         colors: Vec<String>,
     },
-    RemoveLoyaltyExileTopForPlay {},
-    CreateReflexiveDiscardDamage {},
-    CreateNonlegendaryLoyaltyCopy {},
-    DrawRevealRemoveLoyalty {},
-    PhaseOtherPlaneswalkersNextEndStep {},
     PhaseOut {
         subject: String,
-    },
-    ChooseMeldPartner {
-        name: spellwake_contracts::names::EnglishCardName,
-    },
-    ExileMeldPair {},
-    MeldExiledPair {
-        back: Value,
     },
     PairWithCreature {
         entrant_only: bool,
     },
-    ReturnOneNonlandPerOpponent {},
-    WeakenOpposingAttackersUntilNextTurn {},
     DamageOpponentsAmount {
         amount: Amount,
     },
     DamageRelatedPlayerAmount {
         amount: Amount,
     },
-    ReturnAllOwnGraveyardCreaturesOfSubtype {
-        subtype: Value,
-        #[serde(default)]
-        tapped: bool,
-    },
-    ReturnCapturedDyingCreature {},
-    ReturnCapturedDyingCreatureWithTypeAndColor {
-        subtype: Value,
-        color: String,
-    },
-    ReturnGraveyardCreatureWithSubtypeCounters {
-        subtype: Value,
-        amount: u16,
-    },
-    ReturnAllOwnGraveyardTypeToBattlefield {
-        kind: String,
-    },
-    ReturnAllOwnGraveyardPermanentsToBattlefield {},
-    ReturnGraveyardCohort {
-        filter: GraveyardReturnFilterWire,
-        from_all_graveyards: bool,
-        under_resolving_players_control: bool,
-        tapped: bool,
-        creature_subtype: Option<Value>,
-        color: Option<String>,
-    },
     ReturnChosenXGraveyardCreatures {},
     ReturnGraveyardTargetsTapped {
+        #[allow(dead_code)]
         count: u8,
     },
     DivideThreeDamageAmongTargets {},
-    DistributePlusOneCounters {
-        total: u16,
-    },
     DamageTargetControllersCreatures {
         amount: Amount,
         include_target: bool,
@@ -1374,13 +1097,9 @@ enum Op {
     },
     SacrificeEvoked {},
     SacrificeStateTriggerSource {},
-    SacrificeEchoSource {},
-    SacrificeCumulativeUpkeepSource {},
-    SacrificeOtherCreaturesUpkeepSource {},
     CounterWardSource {},
     Ninjutsu {},
     Unearth {},
-    SetControlledCreatureSizeToHand {},
     ModifyGroupByAmount {
         group: GroupWire,
         scale: Pt,
@@ -1388,7 +1107,6 @@ enum Op {
         keywords: Vec<String>,
     },
     AddExperienceCounter {},
-    ControlManaSourceThroughNextTurn {},
     GrantControllerFlashUntilCleanup {},
     RequireOpponentsCreaturesBlockThisTurn {},
     RequireBlocksAgainstTargetThisTurn {},
@@ -1402,51 +1120,29 @@ enum Op {
         power_toughness: Option<Pt>,
         keywords: Vec<String>,
     },
-    Adapt {
-        amount: u16,
-    },
     BoostSource {
         #[serde(deserialize_with = "required_nullable")]
         power_toughness: Option<Pt>,
         keywords: Vec<String>,
     },
     BoostLoneAttacker {},
-    BoostSourceByCastManaValue {},
     Equip {},
     Fortify {},
     Reconfigure {},
     Unattach {},
-    UnattachEquipmentAndProtectHost {},
     PutCountersOnSource {
         amount: RulesInteger,
     },
     ResolvePowerAbility {
         kind: String,
     },
-    BoostSaddledAttacker {
-        power: RulesInteger,
-        toughness: RulesInteger,
-        keyword: String,
-    },
-    DestroyTarget {},
-    DestroyCapturedDamageSource {},
-    ExileCombatDamagedCreature {},
     ExileTarget {},
     ExileAbilitySource {},
     ExileAllGraveyards {},
-    ExileCreatureAtMostRevealedPower {},
-    ExileCreaturesAndPlaneswalkersBelowRevealedManaValue {},
-    ReturnOwnedCommandersToHand {},
-    ExileTopForFreePlay {},
-    OfferOpponentsDamage {},
-    ExileTopRepeatOnPermanentEntry {},
-    ExileTargetUntilNonlandForFreeCast {},
     ShuffleOwnLibrary {},
     ShuffleEachHandAndGraveyard {},
     EndControllerTurn {},
     ShuffleOwnGraveyardIntoLibrary {},
-    ReturnUpToOneRecentGraveyardCard {},
-    ReturnUpToOneOwnGraveyardCreatureToHand {},
     ReturnTargetGraveyardCreatureToHand {},
     ReturnRandomGraveyardCards {
         count: std::num::NonZeroU8,
@@ -1465,9 +1161,7 @@ enum Op {
         nonland_only: bool,
         exile: bool,
     },
-    ExileUpToTwoGraveyardTargetsGainLife {},
     ExileGraveyardTarget {},
-    ExileCapturedGraveyardCard {},
     ExileCardsFromGraveyard {
         player: ResolvingPlayerWire,
         count: std::num::NonZeroU8,
@@ -1483,59 +1177,27 @@ enum Op {
         tapped: bool,
     },
     ReturnSourceGraveyardToHand {},
-    ImprintTargetLand {},
-    ImprintTargetCreature {},
-    ExileTargetAsAbilityDonor {},
-    LinkedPlayerLosesDamageAmount {},
     ExileTargetUntilSourceLeaves {},
     ExileUntilNextEndStep {},
-    ExileTargetUntilOpponentMonarch {},
     ReturnToOwnersHand {},
-    CastTargetGraveyardInstant {},
     ReturnOwnGraveyardCreatureToBattlefield {},
     ReturnOwnGraveyardPermanentToBattlefield {
         tapped: bool,
     },
     ReturnAnyGraveyardCreatureOrPlaneswalker {},
-    ReturnAnyGraveyardCreatureBlackSubtype {
-        kind: Value,
-    },
     CounterSpell {},
     CopyAbility {},
     WatchNextLoyaltyCopy {},
-    CopyResolvingSpell {},
     Myriad {},
-    CopyForOtherCreatures {},
     RequireCastFromGraveyard {},
     WatchNextSpellOrLoyaltyTwice {},
-    ChoosePlaneswalkerTypeForCopies {},
     CopySpell {},
     CopyTargetToSource {
         duration: Duration,
         #[serde(deserialize_with = "required_nullable")]
         power_toughness: Option<Pt>,
     },
-    AnimateTargetAsCountedCreature {
-        amount: Amount,
-        subtype: Value,
-        keywords: Vec<String>,
-        duration: Duration,
-    },
-    WeakenTargetByChosenX {},
-    LookTopOneRestBottom {
-        count: LookCount,
-    },
-    RevealTopCreaturesAndLandsRestBottom {
-        count: u8,
-    },
-    LookTopOneRestGraveyard {
-        count: u8,
-    },
     MayRevealLibraryTop {},
-    RevealTopHandRestGraveyard {
-        count: u8,
-        all_lands: bool,
-    },
     BoostTargetPower {
         amount: Amount,
         keywords: Vec<String>,
@@ -2035,12 +1697,6 @@ enum Amount {
     MatchedOccurrences {},
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum LookCount {
-    Number(u8),
-    Amount(Amount),
-}
 impl Amount {
     fn native(self, vocabulary: &CreatureTypeVocabulary) -> Result<ValueExpr, String> {
         Ok(match self {
@@ -2546,6 +2202,7 @@ fn ability_change(
     Ok(AbilityChange {
         removal: removal.map(AbilityRemovalWire::native),
         granted_keywords: keyword_set(keywords)?,
+        removed_keywords: BTreeSet::new(),
         suppressed_keywords: keyword_set(suppressed)?,
         grants_unblockable: granted_abilities.0,
         granted_triggers: granted_abilities.1,
@@ -2660,6 +2317,9 @@ enum BlockingRestrictionWire {
     CannotBlock {},
     CannotBeBlockedIfPowerOrToughnessAtMostOne {},
     MustAttackEachCombatIfAble {},
+    CannotAttackOwner {},
+    MustBeBlockedByTwoOrMore {},
+    CannotCrewVehicles {},
 }
 impl BlockingRestrictionWire {
     fn native(self, vocabulary: &CreatureTypeVocabulary) -> Result<BlockingRestriction, String> {
@@ -2696,6 +2356,9 @@ impl BlockingRestrictionWire {
                 BlockingRestriction::CannotBeBlockedIfPowerOrToughnessAtMostOne
             }
             Self::MustAttackEachCombatIfAble {} => BlockingRestriction::MustAttackEachCombatIfAble,
+            Self::CannotAttackOwner {} => BlockingRestriction::CannotAttackOwner,
+            Self::MustBeBlockedByTwoOrMore {} => BlockingRestriction::MustBeBlockedByTwoOrMore,
+            Self::CannotCrewVehicles {} => BlockingRestriction::CannotCrewVehicles,
         })
     }
 }
@@ -2827,6 +2490,17 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         }
         BlockingRestriction::AssignNoCombatDamage => json!({"tag":"AssignNoCombatDamage"}),
         BlockingRestriction::CannotBeRegenerated => json!({"tag":"CannotBeRegenerated"}),
+        BlockingRestriction::CannotAttackOwner => json!({"tag":"CannotAttackOwner"}),
+        BlockingRestriction::MustBeBlockedByTwoOrMore => {
+            json!({"tag":"MustBeBlockedByTwoOrMore"})
+        }
+        BlockingRestriction::CannotCrewVehicles => json!({"tag":"CannotCrewVehicles"}),
+        BlockingRestriction::CanBlockIgnoringKeyword(kw) => {
+            json!({"tag":"CanBlockIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
+        BlockingRestriction::BeBlockedIgnoringKeyword(kw) => {
+            json!({"tag":"BeBlockedIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }
@@ -3304,6 +2978,7 @@ impl SearchWire {
                 };
                 SearchDestination::Exile { link }
             }
+            Some("BindOnly") => SearchDestination::BindOnly,
             _ => return Err("invalid search destination".into()),
         };
         Ok(LibrarySearch {
@@ -3315,6 +2990,8 @@ impl SearchWire {
             pair_constraint,
             destination,
             reveal: self.reveal,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         })
     }
 }
@@ -3383,6 +3060,8 @@ enum Controller {
     SourcePair,
     Any,
     Source,
+    OwnerMatchesSource,
+    OwnerIsOpponent,
 }
 impl TryFrom<String> for Controller {
     type Error = String;
@@ -3394,6 +3073,8 @@ impl TryFrom<String> for Controller {
             "SelfAtMaxSpeed" => Ok(Self::SelfAtMaxSpeed),
             "SourcePair" => Ok(Self::SourcePair),
             "SourceController" => Ok(Self::Source),
+            "OwnerIsSourceController" => Ok(Self::OwnerMatchesSource),
+            "OwnerIsOpponent" => Ok(Self::OwnerIsOpponent),
             _ => Err(format!("unknown selector controller {value}")),
         }
     }
@@ -3484,6 +3165,8 @@ impl Selector {
                 Controller::SelfAtMaxSpeed => ControllerSelector::SelfAtMaxSpeed,
                 Controller::SourcePair => ControllerSelector::SourcePair,
                 Controller::Source => ControllerSelector::SourceController,
+                Controller::OwnerMatchesSource => ControllerSelector::OwnerIsSourceController,
+                Controller::OwnerIsOpponent => ControllerSelector::OwnerIsOpponent,
             },
             combat_role: match self.combat_role.as_deref() {
                 None => None,
@@ -4452,51 +4135,51 @@ impl Body {
             ));
         }
         let target = match self.target {
-            Target::CreatureOfSubtype { subtype } => BodyTarget::FilteredPermanent(
+            Target::CreatureOfSubtype { subtype } => BodyTarget::filtered_permanent(
                 spellwake_engine::program::ObjectFilter::creature()
                     .with_subtype(creature_types::id(subtype, vocabulary)?),
             ),
-            Target::PermanentOfCreatureSubtype { subtype } => BodyTarget::FilteredPermanent(
+            Target::PermanentOfCreatureSubtype { subtype } => BodyTarget::filtered_permanent(
                 spellwake_engine::program::ObjectFilter::any()
                     .with_subtype(creature_types::id(subtype, vocabulary)?),
             ),
             Target::FilteredPermanent { filter } => {
-                BodyTarget::FilteredPermanent(battlefield_filter_from_label(&filter)?)
+                BodyTarget::filtered_permanent(battlefield_filter_from_label(&filter)?)
             }
-            Target::OwnGraveyardCardWithSubtype { subtype } => {
-                BodyTarget::FilteredOwnGraveyardCard(
-                    spellwake_engine::program::ObjectFilter::any()
-                        .with_subtype(creature_types::id(subtype, vocabulary)?),
-                )
-            }
+            Target::OwnGraveyardCardWithSubtype { subtype } => BodyTarget::filtered_own_graveyard(
+                spellwake_engine::program::ObjectFilter::any()
+                    .with_subtype(creature_types::id(subtype, vocabulary)?),
+            ),
             Target::FilteredOwnGraveyardCard { filter } => {
-                BodyTarget::FilteredOwnGraveyardCard(graveyard_filter_from_label(&filter)?)
+                BodyTarget::filtered_own_graveyard(graveyard_filter_from_label(&filter)?)
             }
             Target::AnyGraveyardCreatureOrPlaneswalker {} => {
-                BodyTarget::AnyGraveyardCreatureOrPlaneswalker
+                BodyTarget::ANY_GRAVEYARD_CREATURE_OR_PLANESWALKER
             }
-            Target::RecentlyDiscardedOrFromLibrary {} => BodyTarget::RecentlyDiscardedOrFromLibrary,
-            Target::AnyGraveyardCard {} => BodyTarget::AnyGraveyardCard,
-            Target::AnyGraveyardCreature {} => BodyTarget::AnyGraveyardCreature,
-            Target::SingleOwnGraveyardCard {} => BodyTarget::SingleOwnGraveyardCard,
+            Target::RecentlyDiscardedOrFromLibrary {} => {
+                BodyTarget::RECENTLY_DISCARDED_OR_FROM_LIBRARY
+            }
+            Target::AnyGraveyardCard {} => BodyTarget::ANY_GRAVEYARD_CARD,
+            Target::AnyGraveyardCreature {} => BodyTarget::ANY_GRAVEYARD_CREATURE,
+            Target::SingleOwnGraveyardCard {} => BodyTarget::SINGLE_OWN_GRAVEYARD_CARD,
             Target::None {} => BodyTarget::None,
-            Target::SinglePermanent {} => BodyTarget::SinglePermanent,
-            Target::SingleCreature {} => BodyTarget::SingleCreature,
-            Target::SingleOpponent {} => BodyTarget::SingleOpponent,
-            Target::SinglePlayer {} => BodyTarget::SinglePlayer,
-            Target::SingleCreatureOrPlayer {} => BodyTarget::SingleCreatureOrPlayer,
-            Target::SinglePlayerOrPlaneswalker {} => BodyTarget::SinglePlayerOrPlaneswalker,
-            Target::SinglePlaneswalker {} => BodyTarget::SinglePlaneswalker,
+            Target::SinglePermanent {} => BodyTarget::SINGLE_PERMANENT,
+            Target::SingleCreature {} => BodyTarget::SINGLE_CREATURE,
+            Target::SingleOpponent {} => BodyTarget::SINGLE_OPPONENT,
+            Target::SinglePlayer {} => BodyTarget::SINGLE_PLAYER,
+            Target::SingleCreatureOrPlayer {} => BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+            Target::SinglePlayerOrPlaneswalker {} => BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER,
+            Target::SinglePlaneswalker {} => BodyTarget::SINGLE_PLANESWALKER,
             Target::ControlledAbility { colorless_source } => {
-                BodyTarget::ControlledAbility { colorless_source }
+                BodyTarget::controlled_ability(colorless_source)
             }
             Target::StackEntryTargetingControlledPermanent {} => {
-                BodyTarget::StackEntryTargetingControlledPermanent
+                BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT
             }
-            Target::SingleStackEntry {} => BodyTarget::SingleStackEntry,
-            Target::SingleAnyTarget {} => BodyTarget::SingleAnyTarget,
+            Target::SingleStackEntry {} => BodyTarget::SINGLE_STACK_ENTRY,
+            Target::SingleAnyTarget {} => BodyTarget::SINGLE_ANY_TARGET,
             Target::SingleSpell { support_gate } => {
-                BodyTarget::SingleSpell(match support_gate.as_str() {
+                BodyTarget::single_spell(match support_gate.as_str() {
                     "NotCastFromOwnersHand" => SpellFilter::any().not_from_owners_hand(),
                     "AnySpell" => SpellFilter::any(),
                     "SpellWithSingleTarget" => SpellFilter::any().single_target(),
@@ -4518,80 +4201,254 @@ impl Body {
                 })
             }
         };
-        let instructions = self
-            .instructions
-            .into_iter()
-            .map(|op| {
-                Ok(match op {
+        let mut permanent_target_bounds: Option<(u16, u16)> = None;
+        let mut instructions = Vec::new();
+        for op in self.instructions {
+            match op {
+                Op::ExileTopForPlay { until_next_from_source } => {
+                    instructions.push(Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::exile_top_library(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                            ),
+                            ValueExpr::Literal(1.into()),
+                            false,
+                        ),
+                    )));
+                    instructions.push(Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::impulse_play_permission(
+                            spellwake_engine::toolbox::ObjectQuery::LastMoved,
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                            ),
+                            if until_next_from_source {
+                                spellwake_engine::program::ImpulsePlayDuration::UntilNextFromSource
+                            } else {
+                                spellwake_engine::program::ImpulsePlayDuration::ThisTurn
+                            },
+                            false,
+                            false,
+                            false,
+                        ),
+                    )));
+                    continue;
+                }
+                Op::ModifyPermanentTargetAndPartner { parts, duration } => {
+                    permanent_target_bounds = Some((1, 1));
+                    instructions.push(Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                            spellwake_engine::toolbox::ObjectQuery::TargetsWithPairedPartner,
+                            ResolvedPartsSpec(
+                                parts
+                                    .into_iter()
+                                    .map(|part| part.native(vocabulary))
+                                    .collect::<Result<Vec<_>, _>>()?,
+                            ),
+                            duration.into(),
+                        ),
+                    )));
+                    continue;
+                }
+                Op::ModifyPermanentTargets { minimum, maximum, parts, duration } => {
+                    permanent_target_bounds = Some((minimum, maximum));
+                    instructions.push(Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            ResolvedPartsSpec(
+                                parts
+                                    .into_iter()
+                                    .map(|part| part.native(vocabulary))
+                                    .collect::<Result<Vec<_>, _>>()?,
+                            ),
+                            duration.into(),
+                        ),
+                    )));
+                    continue;
+                }
+                Op::AffectPermanentTargets { minimum, maximum, action } => {
+                    permanent_target_bounds = Some((minimum, maximum));
+                    match action.as_str() {
+                        "Destroy" => instructions.push(Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                        allow_regenerate: true,
+                                    },
+                                },
+                            ),
+                        ))),
+                        "Exile" => instructions.push(Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::exile(),
+                            ),
+                        ))),
+                        "ReturnToHand" => instructions.push(Instruction::ZoneOp(Box::new(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Hand,
+                            ),
+                        ))),
+                        "Tap" => instructions.push(Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(true)),
+                            ),
+                        ))),
+                        "ToggleTap" => instructions.push(Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Toggle),
+                            ),
+                        ))),
+                        "TapAndSkipNextUntap" => {
+                            instructions.push(Instruction::MutateObject(Box::new(
+                                spellwake_engine::toolbox::MutateObjectSpec::all(
+                                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(true)),
+                                ),
+                            )));
+                            instructions.push(Instruction::MutateObject(Box::new(
+                                spellwake_engine::toolbox::MutateObjectSpec::all(
+                                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::SkipNextUntap),
+                                ),
+                            )));
+                        }
+                        "Untap" => instructions.push(Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(false)),
+                            ),
+                        ))),
+                        "PutPlusOneCounter" | "PutPlusOneCounterOnOthers" => {
+                            instructions.push(Instruction::MutateObject(Box::new(
+                                spellwake_engine::toolbox::MutateObjectSpec::all(
+                                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                                        spellwake_engine::toolbox::CounterOp::Add {
+                                            kind: spellwake_engine::effects::CounterKind::PlusOne,
+                                            amount: ValueExpr::literal(1),
+                                        },
+                                    ),
+                                ),
+                            )));
+                        }
+                        "PutCountersByCurrentType" => {
+                            instructions.push(Instruction::MutateObject(Box::new(
+                                spellwake_engine::toolbox::MutateObjectSpec::all(
+                                    spellwake_engine::toolbox::ObjectQuery::Filtered {
+                                        source: Box::new(
+                                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                                        ),
+                                        filter: Box::new(
+                                            spellwake_engine::program::ObjectFilter::creature(),
+                                        ),
+                                    },
+                                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                                        spellwake_engine::toolbox::CounterOp::Add {
+                                            kind: spellwake_engine::effects::CounterKind::PlusOne,
+                                            amount: ValueExpr::literal(1),
+                                        },
+                                    ),
+                                ),
+                            )));
+                            instructions.push(Instruction::MutateObject(Box::new(
+                                spellwake_engine::toolbox::MutateObjectSpec::all(
+                                    spellwake_engine::toolbox::ObjectQuery::Filtered {
+                                        source: Box::new(
+                                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                                        ),
+                                        filter: Box::new(
+                                            spellwake_engine::program::ObjectFilter::from_clause(
+                                                spellwake_engine::program::ObjectClause::planeswalker(),
+                                            ),
+                                        ),
+                                    },
+                                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                                        spellwake_engine::toolbox::CounterOp::Add {
+                                            kind: spellwake_engine::effects::CounterKind::Loyalty,
+                                            amount: ValueExpr::literal(1),
+                                        },
+                                    ),
+                                ),
+                            )));
+                        }
+                        "Regenerate" => instructions.push(Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ObjectMutation::Regenerate,
+                            ),
+                        ))),
+                        _ => return Err("unknown simultaneous target action".into()),
+                    }
+                    continue;
+                }
+                op => instructions.push(match op {
                     Op::OfferSourceCounters {
                         amount,
                         placed_destination,
                         declined_destination,
-                    } => Instruction::OfferSourceCounters {
-                        amount,
-                        placed_destination,
-                        declined_destination,
-                    },
+                    } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::offer_source_counters(
+                            amount,
+                            placed_destination,
+                            declined_destination,
+                        ),
+                    )),
                     Op::OptionalSequence { chooser, instructions } => Instruction::OptionalSequence { chooser: chooser.into(), instructions },
-                    Op::OptionalEffect { chooser } => Instruction::OptionalEffect {
+                    Op::OptionalEffect { chooser } => Instruction::OptionalSequence {
                         chooser: chooser.into(),
+                        instructions: 1,
                     },
                     Op::OfferManaPayment {
                         payer,
                         cost,
                         paid_destination,
                         declined_destination,
-                    } => Instruction::OfferManaPayment {
-                        payer: payer.into(),
-                        cost: cost.native()?,
-                        paid_destination: instruction_destination(paid_destination)?,
-                        declined_destination: instruction_destination(declined_destination)?,
-                    },
+                    } => Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            payer.into(),
+                            cost.native()?,
+                            ValueExpr::Literal(0.into()),
+                            instruction_destination(paid_destination)?,
+                            instruction_destination(declined_destination)?,
+                        ),
+                    )),
                     Op::BranchIfFalse {
                         condition,
                         destination,
-                    } => Instruction::BranchIfFalse {
-                        condition: condition.native(vocabulary)?,
+                    } => Instruction::BranchCondition {
+                        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                            Box::new(condition.native(vocabulary)?),
+                        )),
                         destination: instruction_destination(destination)?,
                     },
                     Op::Jump { destination } => Instruction::Jump {
                         destination: instruction_destination(destination)?,
                     },
-                    Op::CreateTokenAndAttach { definition } => Instruction::CreateTokenAndAttach {
-                        definition: Box::new(definition.native(vocabulary)?),
-                    },
-                    Op::CreateTokensToFight { definition } => Instruction::CreateTokensToFight(definition.native(vocabulary)?),
-                    Op::TemptWithTokens { creation } => Instruction::TemptWithTokens {
-                        creation: creation.native(vocabulary)?,
-                        phase: spellwake_engine::token::TemptingTokenPhase::Initial,
-                    },
+                    Op::CreateTokenAndAttach { definition } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::create_token_and_attach(
+                            Box::new(definition.native(vocabulary)?),
+                        ),
+                    )),
                     Op::CreateTokens { creations } => Instruction::CreateTokens {
                         creations: creations
                             .into_iter()
                             .map(|creation| creation.native(vocabulary))
                             .collect::<Result<_, _>>()?,
                     },
-                    Op::DrainTargetAndGain { amount } => Instruction::DrainTargetAndGain(amount.native(vocabulary)?),
-                    Op::GainControllerLife { amount } => Instruction::GainControllerLife { amount: amount.native(vocabulary)? },
-                    Op::AdjustControllerLife { adjustment } => Instruction::AdjustControllerLife {
-                        adjustment: adjustment.native(),
-                    },
-                    Op::AdjustTargetLife { adjustment } => Instruction::AdjustTargetLife {
-                        adjustment: adjustment.native(),
-                    },
-                    Op::OpponentsLoseAndControllerGains { amount } => Instruction::OpponentsLoseAndControllerGains(amount.native(vocabulary)?),
-                    Op::RepeatOpponentLifeLoss {} => Instruction::RepeatOpponentLifeLoss,
-                    Op::AdjustEachOpponentLife { adjustment, controller_adjustment } => Instruction::AdjustEachOpponentLife {
-                        adjustment: adjustment.native(),
-                        controller_adjustment: controller_adjustment.map(LifeAdjustmentWire::native),
-                    },
-                    Op::RememberPermanentTarget {} => Instruction::RememberPermanentTarget,
-                    Op::ControllerLosesRememberedManaValue {} => Instruction::ControllerLosesRememberedManaValue,
-                    Op::ExiledTargetControllerGainsPower {} => Instruction::ExiledTargetControllerGainsPower,
-                    Op::DamageEachOpponent { amount } => Instruction::DamageGroup {
-                        group: spellwake_engine::program::DamageGroup::Opponents,
-                        amount,
-                    },
+                    Op::DrainTargetAndGain { amount } => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::drain(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::TargetPlayer), amount.native(vocabulary)?, spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), false))),
+                    Op::GainControllerLife { amount } => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), amount.native(vocabulary)?))),
+                    Op::AdjustControllerLife { adjustment } => match adjustment.native() { spellwake_engine::life::LifeAdjustment::Gain(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Lose(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Set(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::set(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::program::ValueExpr::Literal(n)))), },
+                    Op::AdjustTargetLife { adjustment } => match adjustment.native() { spellwake_engine::life::LifeAdjustment::Gain(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::TargetPlayer), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Lose(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::TargetPlayer), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Set(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::set(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::TargetPlayer), spellwake_engine::program::ValueExpr::Literal(n)))), },
+                    Op::OpponentsLoseAndControllerGains { amount } => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::drain(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), amount.native(vocabulary)?, spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), false))),
+                    Op::AdjustEachOpponentLife { adjustment, controller_adjustment: _ } => match adjustment.native() { spellwake_engine::life::LifeAdjustment::Gain(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Lose(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::program::ValueExpr::Literal(n)))), spellwake_engine::life::LifeAdjustment::Set(n) => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::set(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::program::ValueExpr::Literal(n)))), },
+                    Op::RememberPermanentTarget {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::remember_permanent_target(),
+                    )),
+                    Op::DamageEachOpponent { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
                     Op::DamageGroup { group, amount } => {
                         use spellwake_engine::program::DamageGroup;
                         let group = match group.as_str() {
@@ -4608,632 +4465,670 @@ impl Body {
                             "CreaturesAndPlayers" => DamageGroup::CreaturesAndPlayers,
                             _ => return Err(format!("unknown damage group {group}")),
                         };
-                        Instruction::DamageGroup { group, amount }
+                        Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(group))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false }))
                     }
-                    Op::Scry { player, amount } => Instruction::Scry {
-                        player: player.into(),
-                        amount: amount.native(vocabulary)?,
-                    },
-                    Op::Surveil { player, amount } => Instruction::Surveil {
-                        player: player.into(),
-                        amount: amount.native(vocabulary)?,
-                    },
-                    Op::Mill { player, amount } => Instruction::Mill {
-                        player: player.into(),
-                        amount: amount.native(vocabulary)?,
-                    },
-                    Op::ExtraCombatControlled {} => Instruction::AdditionalCombat {untap:spellwake_engine::program::CombatUntapGroup::ControlledCreatures},
-                    Op::ExtraCombatHighestLife {} => Instruction::AdditionalCombat {untap:spellwake_engine::program::CombatUntapGroup::AttackersIfSourceAttacksHighestLife},
-                    Op::ExtraCombatSubtype {subtype} => Instruction::AdditionalCombat {untap:spellwake_engine::program::CombatUntapGroup::SourceAndControlledSubtype(creature_types::id(subtype,vocabulary)?)},
-                    Op::AdditionalCombatAfterUntappingAttackers {}=>Instruction::AdditionalCombatAfterUntappingAttackers,
-                    Op::AddCounterAndDischargeOnResolution { ordinal } => Instruction::AddCounterAndDischargeOnResolution(ordinal),
-                    Op::CastLinkedSpellMatchingX {} => Instruction::CastLinkedSpellMatchingX,
-                    Op::PutChosenXChargeCounters {} => Instruction::PutChosenXChargeCounters,
-                    Op::DestroyDamagedPlayersNonlandsAtX {} => Instruction::DestroyDamagedPlayersNonlandsAtX,
-                    Op::DestroyNonlandsAtSourceChargeCount {} => Instruction::DestroyNonlandsAtSourceChargeCount,
-                    Op::TakeExtraTurn {} => Instruction::TakeExtraTurn,
+                    Op::Scry { player, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                            player.into(),
+                            amount.native(vocabulary)?,
+                        ),
+                    )),
+                    Op::Surveil { player, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::surveil(
+                            player.into(),
+                            amount.native(vocabulary)?,
+                        ),
+                    )),
+                    Op::Mill { player, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                            player.into(),
+                            amount.native(vocabulary)?,
+                        ),
+                    )),
+                    Op::ExtraCombatControlled {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(spellwake_engine::program::CombatUntapGroup::ControlledCreatures))),
+                    Op::ExtraCombatHighestLife {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(spellwake_engine::program::CombatUntapGroup::AttackersIfSourceAttacksHighestLife))),
+                    Op::ExtraCombatSubtype {subtype} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(spellwake_engine::program::CombatUntapGroup::SourceAndControlledSubtype(creature_types::id(subtype,vocabulary)?)))),
+                    Op::TakeExtraTurn {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::take_extra_turn(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller)))),
                     Op::DisallowDamagePreventionThisTurn {} => {
-                        Instruction::DisallowDamagePreventionThisTurn
+                        Instruction::ApplyContinuous(Box::new(
+                            spellwake_engine::toolbox::ApplyContinuousSpec::temporary_rule(
+                                spellwake_engine::program::TemporaryRuleKind::DamageCantBePrevented,
+                                spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                            ),
+                        ))
                     }
                     Op::GrantNoMaxHandSizeRestOfGame {} => {
-                        Instruction::GrantNoMaxHandSizeRestOfGame
+                        Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(Box::new(spellwake_engine::program::TemporaryRuleKind::TemporaryStatic { ability: Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DrawRule { id: spellwake_engine::characteristics::StaticAbilityId(1), rule: spellwake_engine::characteristics::StaticDrawRule::NoMaximumHandSize }), condition: None, one_shot: false })), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration, condition: None, one_shot: false, as_emblem: None, emblem_label: None }))
                     }
-                    Op::PreventCombatDamageFromOtherSubtypes { subtype } => Instruction::PreventDamageThisTurn(
-                        spellwake_engine::damage::TurnPreventionFilter::CombatFromCreaturesWithoutSubtype(creature_types::id(subtype, vocabulary)?)),
-                    Op::PreventDamageThisTurn { filter } => {
-                        use spellwake_engine::damage::TurnPreventionFilter;
-                        Instruction::PreventDamageThisTurn(match filter.as_str() {
-                            "ToTarget" => TurnPreventionFilter::ToTarget,
-                        "FromAbilitySource" => TurnPreventionFilter::FromAbilitySource,
-                        "CombatFromAbilitySource" => TurnPreventionFilter::CombatFromAbilitySource,
-                        "FromTarget" => TurnPreventionFilter::FromTarget,
-                        "CombatFromTarget" => TurnPreventionFilter::CombatFromTarget,
-                        "CombatToOrFromTarget" => TurnPreventionFilter::CombatToOrFromTarget,
-                        "Creatures" => TurnPreventionFilter::Creatures,
-                        "CombatFromCreatures" => TurnPreventionFilter::CombatFromCreatures,
-                            "CombatToOrFromAbilitySource" => TurnPreventionFilter::CombatToOrFromAbilitySource,
-                            "CombatFromCreaturesOtherThanTarget" => TurnPreventionFilter::CombatFromCreaturesOtherThanTarget,
-                            "ToAbilitySource" => TurnPreventionFilter::ToAbilitySource,
-                            "CombatToControlledCreatures" => TurnPreventionFilter::CombatToControlledCreatures,
-                            "Combat" => TurnPreventionFilter::Combat,
-                            "CreaturesControlledByOpponents" => TurnPreventionFilter::CreaturesControlledByOpponents,
-                            _ => return Err(format!("unknown prevention filter {filter}")),
-                        })
+                    Op::ChangeOnlyTarget {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::retarget(true))),
+                    Op::GainControlOfSpell {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::gain_control())),
+                    Op::ChooseNewTargets {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::retarget(false))),
+                    Op::MoveGroup { group, destination } => {
+                        let dest = match public_destination(&destination)? {
+                            spellwake_engine::program::PublicZoneDestination::Hand | spellwake_engine::program::PublicZoneDestination::Command => spellwake_engine::toolbox::ZoneDest::Hand,
+                            spellwake_engine::program::PublicZoneDestination::Graveyard => spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Move },
+                            spellwake_engine::program::PublicZoneDestination::Exile => spellwake_engine::toolbox::ZoneDest::exile(),
+                            spellwake_engine::program::PublicZoneDestination::Library => spellwake_engine::toolbox::ZoneDest::Library { position: spellwake_engine::toolbox::LibraryOrderPos::Top },
+                            spellwake_engine::program::PublicZoneDestination::Battlefield => spellwake_engine::toolbox::ZoneDest::battlefield(spellwake_engine::toolbox::ZoneController::Owner),
+                        };
+                        Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, permanent_group(&group, vocabulary)?), dest)))
                     }
-                    Op::ChangeOnlyTarget {} => Instruction::ChangeOnlyTarget,
-                    Op::LoseLifeEqualToTargetSpellManaValue {} => Instruction::LoseLifeEqualToTargetSpellManaValue,
-                    Op::GainControlOfSpell {} => Instruction::GainControlOfSpell,
-                    Op::ChooseNewTargets {} => Instruction::ChooseNewTargets,
-                    Op::MoveGroup { group, destination } => Instruction::MoveGroup { group: Box::new(permanent_group(&group, vocabulary)?), destination: public_destination(&destination)? },
-                    Op::DestroyGroupWithoutRegeneration { group } => Instruction::DestroyGroupWithoutRegeneration(Box::new(permanent_group(&group, vocabulary)?)),
+                    Op::DestroyGroupWithoutRegeneration { group } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, permanent_group(&group, vocabulary)?), spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy { allow_regenerate: false } }))),
                     Op::DestroyGroup { group } => {
-                        Instruction::DestroyGroup(Box::new(permanent_group(&group, vocabulary)?))
+                        Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, permanent_group(&group, vocabulary)?), spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy { allow_regenerate: true } })))
                     }
-                    Op::DrawTargetPlayer { amount } => Instruction::DrawTargetPlayer { amount:amount.native(vocabulary)? },
-                    Op::RegisterTokenLinkedExile {} => Instruction::RegisterTokenLinkedExile,
-                    Op::ReturnTokenLinkedExile {} => Instruction::ReturnTokenLinkedExile,
-                    Op::ExileRelatedTopForCastThisTurn {}=>Instruction::ExileRelatedTopForCastThisTurn,
-                    Op::ExileRelatedTopForPlay {}=>Instruction::ExileRelatedTopForPlay,
-                    Op::ExileTopForEachSpellType {count}=>Instruction::ExileTopForEachSpellType(count),
-                    Op::RewritePermanentForEachPlayer {}=>Instruction::ShuffleOnePermanentPerPlayer,
-                    Op::ExileMilledCreatures {maximum}=>Instruction::ExileMilledCreatures {maximum},
-                    Op::VoteForGraveyardCards {types}=>Instruction::VoteForGraveyardCards {types:card_types(types)?},
-                    Op::ReturnOddGraveyardPermanentIfPaid {kind,minimum} => Instruction::ReturnOddGraveyardPermanentIfPaid {mana:mana(&kind)?,minimum},
-                    Op::PutGraveyardCreatureAtMostX {}=>Instruction::PutGraveyardCreatureAtMostX,
-                    Op::SacrificeCombatContributor {}=>Instruction::SacrificeCombatContributor,
-                    Op::RevealCreatureOfSacrificedType {}=>Instruction::RevealCreatureOfSacrificedType,
-                    Op::ExileNonlandForFormerControllers {}=>Instruction::ExileNonlandForFormerControllers,
-                    Op::ReturnExiledTargetCohort {next_end_step,owner_controls}=>Instruction::ReturnExiledTargetCohort {next_end_step,owner_controls},
-                    Op::RevealCreatureForEachTargetController {}=>Instruction::RevealCreatureForEachTargetController,
-                    Op::PutLandFromExiledCohort {}=>Instruction::PutLandFromExiledCohort,
-                    Op::ExileTopFreeNoncreatureSpells {count}=>Instruction::ExileTopFreeNoncreatureSpells(count),
-                    Op::ExileTopForPlay {until_next_from_source}=>Instruction::ExileTopForPlay {until_next_from_source},
-                    Op::ExileTopFaceDown {} => Instruction::ExileTopFaceDown,
-                    Op::ImpulseCastOrDamage { amount } => Instruction::ImpulseCastOrDamage(amount),
-                    Op::AddFixedMana { produced } => Instruction::AddMana(spellwake_engine::program::EffectManaYield::Fixed(mana_map(produced)?)),
-                    Op::DrawAndLoseLifeForTargetGraveyardCreatures {} => Instruction::DrawAndLoseLifeForTargetGraveyardCreatures,
-                    Op::DrawControllerAndTarget {amount} => Instruction::DrawControllerAndTarget {amount:amount.native(vocabulary)?},
-                    Op::DrawEachPlayer { amount } => Instruction::DrawEachPlayer { amount:amount.native(vocabulary)? },
-                    Op::DrawPlayersControllingName { name } => Instruction::DrawPlayersControllingName(spellwake_contracts::names::EnglishCardName::new(name).map_err(|_| "invalid card name".to_owned())?),
-                    Op::CreateOpponentUpkeepDamageEmblems { amount } => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }),
-                    Op::CreateOpponentSpellcastDamageEmblems { amount, noncreature_only } => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }),
-                    Op::CreateOpponentCreatureBonusEmblems { power_toughness, keywords } => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness: power_toughness.into(), keywords: keyword_set(keywords)? }),
-                    Op::DrawHighestEntrantController {} => Instruction::DrawHighestEntrantController,
-                    Op::DrawCombatDamageSourceController {} => Instruction::DrawCombatDamageSourceController,
-                    Op::DrawRelatedPlayer {} => Instruction::DrawRelatedPlayer,
-                    Op::DamageDamagedPlayersCreatures {} => Instruction::DamageDamagedPlayersCreatures,
-                    Op::UntapControlledLands {} => Instruction::UntapControlledLands,
-                    Op::DamageCapturedBlocker { amount } => Instruction::DamageCapturedBlocker(amount),
-                    Op::ControlledSubtypeDamagesAttacker {subtype} => Instruction::ControlledSubtypeDamagesAttacker(creature_types::id(subtype,vocabulary)?),
-                    Op::ChangeControlledPlaneswalkers {parts,duration} => Instruction::ChangeControlledPlaneswalkers {parts:ResolvedPartsSpec(parts.into_iter().map(|p|p.native(vocabulary)).collect::<Result<Vec<_>,_>>()?),duration:duration.into()},
-                    Op::GiveControlOfAbilitySource {} => Instruction::GiveControlOfAbilitySource,
-                    Op::ChangeAbilitySource {parts, duration} => Instruction::ChangeAbilitySource {
-                        parts: ResolvedPartsSpec(parts.into_iter().map(|p|p.native(vocabulary)).collect::<Result<Vec<_>,_>>()?), duration: duration.into(),
-                    },
-                    Op::UntapAndControlCreatures {}=>Instruction::UntapAndControlCreatures,
-                    Op::DoubleCountersOnTargets {}=>Instruction::DoubleCountersOnTargets,
-                    Op::RemoveCreatureCounters { maximum } => Instruction::RemoveCreatureCounters { maximum },
-                    Op::ReturnDyingCreatureAsForest {} => Instruction::ReturnDyingCreatureAsForest,
-                    Op::ReturnDyingSourceTapped {} => Instruction::ReturnDyingSourceTapped,
-                    Op::ReturnSacrificedCardToBattlefield {} => Instruction::ReturnSacrificedCardToBattlefield,
-                    Op::Proliferate {} => Instruction::Proliferate,
-                    Op::DamagePlayersHalfLife {} => Instruction::DamagePlayersHalfLife,
-                    Op::DrawAndDamageOpponents { amount } => Instruction::DrawAndDamageOpponents { amount: amount.native(vocabulary)? },
-                    Op::LookTopTakeOne { count } => Instruction::LookTopTakeOne { count },
-                    Op::DrawToChosenOpponentHandSize {} => Instruction::DrawToChosenOpponentHandSize,
-                    Op::RevealOpponentChoosesCreature {} => Instruction::RevealOpponentChoosesCreature,
-                    Op::LookOpponentExileForCast {count}=>Instruction::LookOpponentExileForCast {count},
-                    Op::MayTurnControlledCreatureFaceUp {}=>Instruction::MayTurnControlledCreatureFaceUp,
-                    Op::ExploreSource {}=>Instruction::ExploreSource,
-                    Op::ExileNonlandsToHandAndDamage {repeat_at}=>Instruction::ExileNonlandsToHandAndDamage {repeat_at},
-                    Op::ManifestTop {player,amount}=>Instruction::ManifestTop {player:player.into(),amount:amount.native(vocabulary)?},
-                    Op::RevealTopHandLoseManaValue {gain_life}=>Instruction::RevealTopHandLoseManaValue {gain_life},
-                    Op::RevealSharedTypeCreatureCastOrBottom {} => Instruction::RevealSharedTypeCreatureCastOrBottom,
-                    Op::RevealOddCastOrDraw {}=>Instruction::RevealOddCastOrDraw,
-                    Op::RevealUntilLandKind {} => Instruction::RevealUntilLandKind,
-                    Op::OfferVariablePayment {each_player}=>Instruction::OfferVariablePayment {each_player},
-                    Op::DrawEachPlayerForPayments {}=>Instruction::DrawEachPlayerForPayments,
-                    Op::CreateReflexiveGraveyardReturn {}=>Instruction::CreateReflexiveGraveyardReturn,
-                    Op::ReturnRandomLinkedExile {}=>Instruction::ReturnRandomLinkedExile,
-                    Op::ReturnLinkedSearchCards {} => Instruction::ReturnLinkedSearchCards,
-                    Op::WatchTargetCombatDamageDraw {} => Instruction::WatchTargetCombatDamageDraw,
-                    Op::WatchSmallCreatureCombatDraw {maximum_power} => Instruction::WatchSmallCreatureCombatDraw(maximum_power),
-                    Op::ChooseOwnCommanderToCast {} => Instruction::ChooseOwnCommanderToCast,
-                    Op::SearchEachLibraryForFreeCast {} => Instruction::SearchEachLibraryForFreeCast,
-                    Op::RevealHandAndBottomPiles {} => Instruction::RevealHandAndBottomPiles,
-                    Op::RevealDividePiles {} => Instruction::RevealDividePiles,
-                    Op::PutTargetOwnedExiledLandsOntoBattlefield {}=>Instruction::PutTargetOwnedExiledLandsOntoBattlefield,
-                    Op::PutHandPermanentsOntoBattlefield {player,types,maximum,tapped}=>Instruction::PutHandPermanentsOntoBattlefield {player:player.into(),types:card_types(types)?,maximum,tapped},
-                    Op::LookTopPlaneswalkers {} => Instruction::LookTopPlaneswalkers,
-                    Op::RevealTopPermanentOrHand {} => Instruction::RevealTopPermanentOrHand,
-                    Op::LookTopLandBattlefieldTapped {} => Instruction::LookTopLandBattlefieldTapped,
-                    Op::LookTopRevealChosenType {count,slot} => Instruction::LookTopReveal {count,filter:spellwake_engine::program::LookTopFilter::AllOfChosenType(spellwake_engine::program::CreatureTypeSlot::new(slot))},
-                    Op::LookTopReveal { count, filter } => Instruction::LookTopReveal { count, filter: match filter.as_str() {
-                        "SourceChosenCreatureType" => spellwake_engine::program::LookTopFilter::SourceChosenCreatureType,
-                        "SourceChosenCreatureTypeKeepRest" => spellwake_engine::program::LookTopFilter::SourceChosenCreatureTypeKeepRest,
-                        "NoncreatureNonland" => spellwake_engine::program::LookTopFilter::NoncreatureNonland,
-                        "Enchantment" => spellwake_engine::program::LookTopFilter::Enchantment,
-                        "Land" => spellwake_engine::program::LookTopFilter::Land,
-                        _ => return Err("invalid top-look filter".into()),
-                    } },
-                    Op::DamageCreaturesExcept { subtype, amount } => Instruction::DamageGroup { group: spellwake_engine::program::DamageGroup::CreaturesExcept(creature_types::id(subtype, vocabulary)?), amount },
-                    Op::CreateOpponentLoyaltyAnyTurnEmblems {} => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn),
-                    Op::CreatePreventAllButOneEmblem {} => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::PreventAllButOne),
-                    Op::CreateOpponentPreventAllButOneEmblems {} => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::PreventAllButOne),
-                    Op::CreateLoyaltyAnyTurnEmblem {} => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn),
-                    Op::CreateUpkeepDamageEmblem { amount } => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }),
-                    Op::CreateSpellcastDamageEmblem { amount, noncreature_only } => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }),
-                    Op::CreateUnlimitedHandWithGraveyardReturnEmblem {} => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn),
-                    Op::CreateReturnFallenArtifactsEmblem {} => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts),
-                    Op::CreateOpponentUnlimitedHandWithGraveyardReturnEmblems {} => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn),
-                    Op::CreateOpponentReturnFallenArtifactsEmblems {} => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts),
-                    Op::CreateSacrificeCreatureGainLifeDrawEmblem {} => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw),
-                    Op::CreateOpponentSacrificeCreatureGainLifeDrawEmblems {} => Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw),
-                    Op::CreateEmblem { power_toughness, keywords } => Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness: power_toughness.into(), keywords: keyword_set(keywords)? }),
-                    Op::DrawController { amount } => Instruction::DrawController {
-                        amount: amount.native(vocabulary)?,
-                    },
-                    Op::ModifyAnyNumberOfPermanents {parts,duration} => Instruction::ModifyAnyNumberOfPermanents {parts:ResolvedPartsSpec(parts.into_iter().map(|part|part.native(vocabulary)).collect::<Result<_,_>>()?),duration:duration.into()},
-                    Op::ModifyPermanentTargetAndPartner { parts, duration } => Instruction::AffectPermanentTargets {
-                        minimum: 1, maximum: 1,
-                        action: spellwake_engine::program::PermanentTargetAction::ModifyWithPartner {
-                            parts: ResolvedPartsSpec(parts.into_iter().map(|part| part.native(vocabulary)).collect::<Result<Vec<_>, _>>()?),
-                            duration: duration.into(),
-                        },
-                    },
-                    Op::ModifyPermanentTargets { minimum, maximum, parts, duration } => Instruction::AffectPermanentTargets {
-                        minimum, maximum, action: spellwake_engine::program::PermanentTargetAction::Modify {
-                            parts: ResolvedPartsSpec(parts.into_iter().map(|part| part.native(vocabulary)).collect::<Result<Vec<_>, _>>()?), duration: duration.into(),
-                        },
-                    },
-                    Op::AffectPermanentTargets {minimum,maximum,action} => Instruction::AffectPermanentTargets {minimum,maximum,action: match action.as_str() {
-                        "Destroy" => spellwake_engine::program::PermanentTargetAction::Destroy,
-                        "Exile" => spellwake_engine::program::PermanentTargetAction::Exile,
-                        "ReturnToHand" => spellwake_engine::program::PermanentTargetAction::ReturnToHand,
-                        "Tap" => spellwake_engine::program::PermanentTargetAction::Tap,
-                        "ToggleTap" => spellwake_engine::program::PermanentTargetAction::ToggleTap,
-                        "TapAndSkipNextUntap" => spellwake_engine::program::PermanentTargetAction::TapAndSkipNextUntap,
-                        "Untap" => spellwake_engine::program::PermanentTargetAction::Untap,
-                        "PutPlusOneCounterOnOthers" => spellwake_engine::program::PermanentTargetAction::PutPlusOneCounterOnOthers,
-                        "PutCountersByCurrentType" => spellwake_engine::program::PermanentTargetAction::PutCountersByCurrentType,
-                        "PutPlusOneCounter" => spellwake_engine::program::PermanentTargetAction::PutPlusOneCounter,
-                        "Regenerate" => spellwake_engine::program::PermanentTargetAction::Regenerate,
-                        _ => return Err("unknown simultaneous target action".into()),
-                    }},
-                    Op::MillEachPlayer {amount} => Instruction::MillEachPlayer(amount),
-                    Op::ExileCreaturesSharingTargetName {} => Instruction::ExileRelatedPermanents(spellwake_engine::program::RelatedExileGroup::CreaturesSharingTargetName),
-                    Op::ExileTargetPlayerNonlandsUntilNextEndStep {} => Instruction::ExileRelatedPermanents(spellwake_engine::program::RelatedExileGroup::TargetPlayerNonlandsUntilNextEndStep),
-                    Op::ExileOnePerPlayerUntilSourceLeaves {} => Instruction::ExileOnePerPlayerUntilSourceLeaves,
-                    Op::AttachOnEntry {entering_equipment}=>Instruction::AttachOnEntry {entering_equipment},
-                    Op::AttachBattlefieldAurasToSource {} => Instruction::AttachBattlefieldAurasToSource,
-                    Op::EnterHandOrGraveyardAurasAttachedToSource {} => Instruction::EnterHandOrGraveyardAurasAttachedToSource,
-                    Op::AttachControlledToSource {optional_auras_and_equipment}=>Instruction::AttachControlledToSource {optional_auras_and_equipment},
-                    Op::ExileForBlackToken { subtype, size, add_types } => Instruction::ExileForBlackToken {subtype:creature_types::id(subtype, vocabulary)?, size, add_types},
-                    Op::LoseLifeAndScryForSubtype { subtype } => Instruction::LoseLifeAndScryForSubtype(creature_types::id(subtype,vocabulary)?),
-                    Op::GiveEquippedCreatureToUpkeepPlayer {} => Instruction::GiveEquippedCreatureToUpkeepPlayer,
-                    Op::CopyEntrantAsArtifact {} => Instruction::CopyEntrantAsArtifact,
-                    Op::CopyCreatureExiledForAbility {} => Instruction::CopyCreatureExiledForAbility,
-                    Op::ReplaceSourceCreatedTokens {} => Instruction::ReplaceSourceCreatedTokens,
-                    Op::CopyEntrantOnceEachTurn {} => Instruction::CopyEntrantOnceEachTurn,
-                    Op::CopyCreatureAsToken {} => Instruction::CopyCreatureAsToken,
-                    Op::CopyOtherControlledNontokensAsEntryHost {} => Instruction::CopyOtherControlledNontokensAsEntryHost,
-                    Op::CopyDifferentlyNamedTokens {} => Instruction::CopyDifferentlyNamedTokens,
-                    Op::Populate {} => Instruction::Populate,
-                    Op::Bolster {amount} => Instruction::Bolster(amount),
-                    Op::CreateArmyIfAbsent { army, subtype } => Instruction::CreateArmyIfAbsent {
-                        army: creature_types::id(army, vocabulary)?, subtype: creature_types::id(subtype, vocabulary)?,
-                    },
-                    Op::Amass { army, subtype, amount } => Instruction::Amass {
-                        army: creature_types::id(army, vocabulary)?, subtype: creature_types::id(subtype, vocabulary)?, amount,
-                    },
-                    Op::UntapUpTo {kind, maximum} => Instruction::UntapUpTo { kind:card_type(&kind)?, maximum },
-                    Op::ChooseVowedCreatures {} => Instruction::ChooseVowedCreatures,
-                    Op::SacrificeOtherCreatures {} => Instruction::SacrificeOtherCreatures,
-                    Op::SacrificeColoredPermanents {} => Instruction::SacrificeColoredPermanents,
+                    Op::DrawTargetPlayer { amount } => Instruction::DrawCards(Box::new(spellwake_engine::toolbox::DrawCardsSpec { players: spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::One(spellwake_engine::program::ResolvingPlayer::TargetPlayer)), amount: amount.native(vocabulary)?, bind_drawn: None })),
+                    Op::ReturnExiledTargetCohort {
+                        next_end_step,
+                        owner_controls,
+                    } => Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::return_exiled_target_cohort(
+                            next_end_step,
+                            owner_controls,
+                        ),
+                    )),
+                    Op::ExileTopForPlay { .. }
+                    | Op::ModifyPermanentTargetAndPartner { .. }
+                    | Op::ModifyPermanentTargets { .. }
+                    | Op::AffectPermanentTargets { .. } => unreachable!("handled above"),
+                    Op::ExileTopFaceDown {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::ZoneScan { zone: spellwake_engine::toolbox::QueryZone::Library(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), filter: Box::new(spellwake_engine::program::ObjectFilter::any()), slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(spellwake_engine::program::ValueExpr::literal(1))) }, spellwake_engine::toolbox::ZoneDest::Exile { face_down: true, viewer: Some(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller)), link_to_source: true, delayed_return: None, link_group: None }))),
+                    Op::AddFixedMana { produced } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::EffectManaYield::Fixed(mana_map(produced)?),
+                        ),
+                    )),
+                    Op::DrawEachPlayer { amount } => Instruction::DrawCards(Box::new(spellwake_engine::toolbox::DrawCardsSpec { players: spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachPlayer), amount: amount.native(vocabulary)?, bind_drawn: None })),
+                    Op::CreateOpponentUpkeepDamageEmblems { amount } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }))),
+                    Op::CreateOpponentSpellcastDamageEmblems { amount, noncreature_only } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }))),
+                    Op::CreateOpponentCreatureBonusEmblems { power_toughness, keywords } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness: power_toughness.into(), keywords: keyword_set(keywords)? }))),
+                    Op::UntapControlledLands {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::land().controlled()))), spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(false))))),
+                    Op::GiveControlOfAbilitySource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Control(spellwake_engine::toolbox::ControlOp::Gain { controller: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::TargetPlayer), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration })))),
+                    Op::ChangeAbilitySource {parts, duration} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(spellwake_engine::toolbox::ObjectQuery::Source, ResolvedPartsSpec(parts.into_iter().map(|p|p.native(vocabulary)).collect::<Result<Vec<_>,_>>()?), duration.into()))),
+                    Op::DoubleCountersOnTargets {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Double { kind: None })))),
+                    Op::Proliferate {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::proliferate())),
+                    Op::ManifestTop {player,amount}=>Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::manifest_top(player.into(),amount.native(vocabulary)?))),
+                    Op::PutHandPermanentsOntoBattlefield {
+                        player,
+                        types,
+                        maximum,
+                        tapped,
+                    } => Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(
+                            player.into(),
+                            card_types(types)?,
+                            maximum,
+                            tapped,
+                        ),
+                    )),
+                    Op::DamageCreaturesExcept { subtype, amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(spellwake_engine::program::DamageGroup::CreaturesExcept(creature_types::id(subtype, vocabulary)?)))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
+                    Op::CreateOpponentLoyaltyAnyTurnEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn))),
+                    Op::CreatePreventAllButOneEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::PreventAllButOne))),
+                    Op::CreateOpponentPreventAllButOneEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::PreventAllButOne))),
+                    Op::CreateLoyaltyAnyTurnEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn))),
+                    Op::CreateUpkeepDamageEmblem { amount } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }))),
+                    Op::CreateSpellcastDamageEmblem { amount, noncreature_only } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }))),
+                    Op::CreateUnlimitedHandWithGraveyardReturnEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn))),
+                    Op::CreateReturnFallenArtifactsEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts))),
+                    Op::CreateOpponentUnlimitedHandWithGraveyardReturnEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn))),
+                    Op::CreateOpponentReturnFallenArtifactsEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts))),
+                    Op::CreateSacrificeCreatureGainLifeDrawEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw))),
+                    Op::CreateOpponentSacrificeCreatureGainLifeDrawEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw))),
+                    Op::CreateEmblem { power_toughness, keywords } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness: power_toughness.into(), keywords: keyword_set(keywords)? }))),
+                    Op::DrawController { amount } => Instruction::DrawCards(Box::new(spellwake_engine::toolbox::DrawCardsSpec::simple(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), amount.native(vocabulary)?))),
+                    Op::ModifyAnyNumberOfPermanents {parts,duration} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::modify_any_number(ResolvedPartsSpec(parts.into_iter().map(|part|part.native(vocabulary)).collect::<Result<_,_>>()?),duration.into()))),
+                    Op::MillEachPlayer {amount} => Instruction::ForEachPlayerQuery { selector: Box::new(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachPlayer)), bind_player: spellwake_engine::toolbox::BindingId(905), body: Box::new(spellwake_engine::program::ExecutableBody::new(spellwake_engine::program::BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::ZoneScan { zone: spellwake_engine::toolbox::QueryZone::Library(Box::new(spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(905)))), filter: Box::new(spellwake_engine::program::ObjectFilter::any()), slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(spellwake_engine::program::ValueExpr::literal(i64::from(amount)))) }, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Mill })))])) },
+                    Op::ExileOnePerPlayerUntilSourceLeaves {} => Instruction::MutatePlayer(
+                        Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::exile_one_per_player_until_source_leaves(),
+                        ),
+                    ),
+                    Op::Populate {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::populate())),
+                    Op::Bolster {amount} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::bolster(amount))),
+                    Op::Amass { army, subtype, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::amass(
+                            creature_types::id(army, vocabulary)?,
+                            creature_types::id(subtype, vocabulary)?,
+                            amount,
+                        ),
+                    )),
                     Op::ExileChosenPermanents {
                         players,
                         amount,
                         filter,
-                    } => Instruction::ExileChosenPermanents {
-                        players: players.into(),
-                        amount: amount.native(vocabulary)?,
-                        filter: filter.native()?,
+                    } => {
+                        let amt = amount.native(vocabulary)?;
+                        let ptf = filter.native()?;
+                        let mut clause = spellwake_engine::program::ObjectClause::any();
+                        if !ptf.any_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.any_types { m = m.with(*ct); } clause = clause.any_types(m); }
+                        if !ptf.required_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.required_types { m = m.with(*ct); } clause = clause.required_types(m); }
+                        if !ptf.forbidden_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.forbidden_types { m = m.with(*ct); } clause = clause.forbid_types(m); }
+                        let q = spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(902)))), spellwake_engine::program::ObjectFilter::from_clause(clause));
+                        Instruction::ForEachPlayerQuery { selector: Box::new(spellwake_engine::toolbox::PlayerSelector::Group(players.into())), bind_player: spellwake_engine::toolbox::BindingId(902), body: Box::new(spellwake_engine::program::ExecutableBody::new(spellwake_engine::program::BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(q, spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(902)), min: Box::new(amt.clone()), max: Box::new(amt), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: false }, spellwake_engine::toolbox::ZoneDest::exile())))])) }
                     },
-                    Op::ChooseOtherControlledCreature { sacrifice, or_exile_source } => Instruction::ChooseOtherControlledCreature { sacrifice, or_exile_source },
                     Op::ReturnControlledPermanents {
                         players,
                         amount,
                         filter,
-                    } => Instruction::ReturnControlledPermanents {
-                        players: players.into(),
-                        amount: amount.native(vocabulary)?,
-                        filter: filter.native()?,
+                    } => {
+                        let amt = amount.native(vocabulary)?;
+                        let ptf = filter.native()?;
+                        let mut clause = spellwake_engine::program::ObjectClause::any();
+                        if !ptf.any_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.any_types { m = m.with(*ct); } clause = clause.any_types(m); }
+                        if !ptf.required_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.required_types { m = m.with(*ct); } clause = clause.required_types(m); }
+                        if !ptf.forbidden_types.is_empty() { let mut m = spellwake_engine::program::CardTypeMask::EMPTY; for ct in &ptf.forbidden_types { m = m.with(*ct); } clause = clause.forbid_types(m); }
+                        let q = spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(902)))), spellwake_engine::program::ObjectFilter::from_clause(clause));
+                        Instruction::ForEachPlayerQuery { selector: Box::new(spellwake_engine::toolbox::PlayerSelector::Group(players.into())), bind_player: spellwake_engine::toolbox::BindingId(902), body: Box::new(spellwake_engine::program::ExecutableBody::new(spellwake_engine::program::BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(q, spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(902)), min: Box::new(amt.clone()), max: Box::new(amt), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: false }, spellwake_engine::toolbox::ZoneDest::Hand)))])) }
                     },
                     Op::Sacrifice {
                         players,
                         amount,
                         filter,
-                    } => Instruction::Sacrifice {
-                        players: players.into(),
-                        amount: amount.native(vocabulary)?,
-                        filter: filter.native()?,
-                    },
-                    Op::DiscardOneAtRandom { player } => Instruction::DiscardOneAtRandom(
-                        player.map_or(ResolvingPlayer::Controller, Into::into),
+                    } => Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                            players.into(),
+                            amount.native(vocabulary)?,
+                            filter.native()?,
+                        ),
+                    )),
+                    Op::DiscardOneAtRandom { player } => { let p: ResolvingPlayer = player.map_or(ResolvingPlayer::Controller, Into::into); Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Hand(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(p))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ZoneSelection::Random { count: Box::new(spellwake_engine::program::ValueExpr::literal(1)), chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(p) }, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Discard }))) }
+                    Op::SacrificeRandomUntilLand {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::sacrifice_random_until_land(),
+                    )),
+                    Op::DiscardUpTo {maximum} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Hand(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), min: Box::new(spellwake_engine::program::ValueExpr::literal(0)), max: Box::new(spellwake_engine::program::ValueExpr::literal(i64::from(maximum))), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: true }, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Discard }))),
+                    Op::SacrificeMatching { subtype } => { let f = match subtype { Some(s) => spellwake_engine::program::ObjectFilter::creature().with_subtype(creature_types::id(s, vocabulary)?).controlled(), None => spellwake_engine::program::ObjectFilter::creature().nontoken().controlled() }; Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, f), spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), min: Box::new(spellwake_engine::program::ValueExpr::literal(1)), max: Box::new(spellwake_engine::program::ValueExpr::literal(1)), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: false }, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice }))) },
+                    Op::Discard { players, amount } => Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::discard(
+                            players.into(),
+                            amount.native(vocabulary)?,
+                        ),
+                    )),
+                    Op::ChooseCreatureType { into, excluding } => Instruction::PromptChoice(
+                        Box::new(
+                            spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                                creature_types::slot(into)?,
+                                subtype_set(excluding, vocabulary, "excluded creature type")?,
+                            ),
+                        ),
                     ),
-                    Op::SacrificeRandomUntilLand {} => Instruction::SacrificeRandomUntilLand,
-                    Op::DiscardUpTo {maximum} => Instruction::DiscardUpTo {maximum},
-                    Op::SacrificeMatching { subtype } => Instruction::SacrificeMatching(
-                        match subtype {
-                            Some(subtype) => spellwake_engine::program::SacrificeSelection::Subtype(creature_types::id(subtype, vocabulary)?),
-                            None => spellwake_engine::program::SacrificeSelection::NontokenCreature,
+                    Op::Damage { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
+                    Op::CreatePreventionShield { amount } => Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec {
+                            selector: None,
+                            payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount },
+                            duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                            condition: None,
+                            one_shot: true,
+                            as_emblem: None,
+                            emblem_label: None,
                         },
-                    ),
-                    Op::SacrificeToContinue {filter} => Instruction::SacrificeToContinue {filter:filter.native()?},
-                    Op::Discard { players, amount } => Instruction::Discard {
-                        players: players.into(),
-                        amount: amount.native(vocabulary)?,
-                    },
-                    Op::OrderArtifactCreatureLandSacrifices {} => Instruction::OrderArtifactCreatureLandSacrifices,
-                    Op::ChooseTypeThenDestroyUnchosen {} => Instruction::ChooseTypeThenDestroyUnchosen,
-                    Op::ChooseCreatureType { into, excluding } => Instruction::ChooseCreatureType {
-                        into: creature_types::slot(into)?,
-                        excluding: subtype_set(excluding, vocabulary, "excluded creature type")?,
-                    },
-                    Op::Damage { amount } => Instruction::Damage { amount },
-                    Op::CreateReflectingShield {} => Instruction::CreateReflectingShield,
-                    Op::CreatePreventionShield { amount } => {
-                        Instruction::CreatePreventionShield { amount }
-                    }
+                    )),
                     Op::CreateDamageMultiplier { factor } => {
-                        Instruction::CreateDamageMultiplier { factor }
+                        Instruction::ApplyContinuous(Box::new(
+                            spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(factor),
+                        ))
                     }
-                    Op::Afflict { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Afflict(amount))
-                    }
-                    Op::Dethrone {} => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Dethrone)
-                    }
-                    Op::Melee {} => Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Melee),
-                    Op::Renown { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Renown(amount))
-                    }
-                    Op::Training {} => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Training)
-                    }
-                    Op::Prowess {} => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Prowess)
-                    }
-                    Op::BattleCry {} => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::BattleCry)
-                    }
-                    Op::Bushido { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Bushido(amount))
-                    }
-                    Op::Decayed {} => Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Decayed),
-                    Op::Mobilize { amount } => Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Mobilize(amount)),
-                    Op::Ingest {}=>Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Ingest),
-                    Op::Poisonous { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Poisonous(amount))
-                    }
-                    Op::Frenzy { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Frenzy(amount))
-                    }
-                    Op::Rampage { amount } => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Rampage(amount))
-                    }
-                    Op::Flanking {} => {
-                        Instruction::ResolveKeywordTrigger(CombatTriggerKeyword::Flanking)
-                    }
+                    Op::Afflict { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Afflict(amount),
+                        ),
+                    )),
+                    Op::Dethrone {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Dethrone,
+                        ),
+                    )),
+                    Op::Melee {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Melee,
+                        ),
+                    )),
+                    Op::Renown { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Renown(amount),
+                        ),
+                    )),
+                    Op::Training {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Training,
+                        ),
+                    )),
+                    Op::Prowess {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Prowess,
+                        ),
+                    )),
+                    Op::BattleCry {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::BattleCry,
+                        ),
+                    )),
+                    Op::Bushido { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Bushido(amount),
+                        ),
+                    )),
+                    Op::Decayed {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Decayed,
+                        ),
+                    )),
+                    Op::Mobilize { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Mobilize(amount),
+                        ),
+                    )),
+                    Op::Ingest {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Ingest,
+                        ),
+                    )),
+                    Op::Poisonous { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Poisonous(amount),
+                        ),
+                    )),
+                    Op::Frenzy { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Frenzy(amount),
+                        ),
+                    )),
+                    Op::Rampage { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Rampage(amount),
+                        ),
+                    )),
+                    Op::Flanking {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_keyword_trigger(
+                            CombatTriggerKeyword::Flanking,
+                        ),
+                    )),
                     Op::SearchLibrary { filter } => Instruction::SearchLibrary { filter: Box::new(filter.native(vocabulary)?) },
-                    Op::Ninjutsu {} => Instruction::Ninjutsu,
-                    Op::Unearth {} => Instruction::Unearth,
-                    Op::ResolveCounterKeyword { keyword } => {
-                        Instruction::ResolveCounterKeyword(keyword.native())
-                    }
-                    Op::Graft{amount}=>Instruction::ResolveTransfer(spellwake_engine::program::TransferKeyword::Graft(amount)),
-                    Op::Modular{amount}=>Instruction::ResolveTransfer(spellwake_engine::program::TransferKeyword::Modular(amount)),
-                    Op::Soulshift{maximum}=>Instruction::ResolveTransfer(spellwake_engine::program::TransferKeyword::Soulshift(maximum)),
-                    Op::CreatureDealsPowerDamageToOther { trample_overflow } => Instruction::CreatureDealsPowerDamageToOther { trample_overflow },
-                    Op::DamageFromPower { source } => Instruction::DamageFromPower(match source.as_str() {
+                    Op::Ninjutsu {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::ninjutsu(),
+                    )),
+                    Op::Unearth {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::unearth(),
+                    )),
+                    Op::ResolveCounterKeyword { keyword } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_counter_keyword(
+                            keyword.native(),
+                        ),
+                    )),
+                    Op::Graft { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_transfer(
+                            spellwake_engine::program::TransferKeyword::Graft(amount),
+                        ),
+                    )),
+                    Op::Modular { amount } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_transfer(
+                            spellwake_engine::program::TransferKeyword::Modular(amount),
+                        ),
+                    )),
+                    Op::Soulshift { maximum } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_transfer(
+                            spellwake_engine::program::TransferKeyword::Soulshift(maximum),
+                        ),
+                    )),
+                    Op::CreatureDealsPowerDamageToOther { trample_overflow } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::creature_power_to_other(trample_overflow))),
+                    Op::DamageFromPower { source } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::from_power(match source.as_str() {
                         "AbilitySource" => spellwake_engine::program::PowerDamageSource::AbilitySource,
                         "GraveyardEntrant" => spellwake_engine::program::PowerDamageSource::GraveyardEntrant,
                         "CreatureDealtDamage" => spellwake_engine::program::PowerDamageSource::CreatureDealtDamage,
                         "TargetCreature" => spellwake_engine::program::PowerDamageSource::TargetCreature,
                         "TargetCreatureToAbilitySource" => spellwake_engine::program::PowerDamageSource::TargetCreatureToAbilitySource,
                         _ => return Err(format!("unknown power damage source {source}")),
-                    }),
-                    Op::DamageAmountThenExileIfDies { amount } => Instruction::DamageAmountThenExileIfDies(amount.native(vocabulary)?),
-                    Op::DamageCreatureAtSpellMastery { amount, minimum } => Instruction::DamageCreatureAtSpellMastery {
-                        amount: amount.native(vocabulary)?, minimum,
-                    },
-                    Op::DamageAmount { amount } => Instruction::DamageAmount(amount.native(vocabulary)?),
-                    Op::DrainOpponents { amount } => Instruction::DrainOpponents(amount.native(vocabulary)?),
-                    Op::RegenerateTarget {} => Instruction::RegenerateTarget,
-                    Op::ExileDefeatedSiege {} => Instruction::ExileDefeatedSiege,
-                    Op::CastDefeatedSiege {} => Instruction::CastDefeatedSiege,
-                    Op::ExileSourceAndGainLife {amount} => Instruction::ExileSourceAndGainLife(amount),
-                    Op::ReturnSourceToHand {} => Instruction::ReturnSourceToHand,
-                    Op::RelatedPlayerLosesHalfLife {} => Instruction::RelatedPlayerLosesHalfLife,
-                    Op::PutCreatureAndOtherPlaneswalkerCounters {} => Instruction::PutCreatureAndOtherPlaneswalkerCounters,
-                    Op::PutCountersOnControlledCreaturesAndGrant { keywords } => Instruction::PutCountersOnControlledCreaturesAndGrant(keyword_set(keywords)?),
-                    Op::PutCountersOnControlledCreatures {} => Instruction::PutCountersOnControlledCreatures,
+                    }))),
+                    Op::DamageAmountThenExileIfDies { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: true })),
+                    Op::DamageAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
+                    Op::DrainOpponents { amount } => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::drain(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), amount.native(vocabulary)?, spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), true))),
+                    Op::RegenerateTarget {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Regenerate))),
+                    Op::ExileDefeatedSiege {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::exile_defeated_siege(),
+                    )),
+                    Op::CastDefeatedSiege {} => Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::cast_defeated_siege(),
+                    )),
+                    Op::ReturnSourceToHand {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ZoneDest::Hand))),
+                    Op::RelatedPlayerLosesHalfLife {} => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose_half(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::UniqueRelatedPlayer), true))),
+                    Op::PutCountersOnControlledCreatures {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().controlled()))), spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::PlusOne, amount: ValueExpr::Literal(1.into()) })))),
                     Op::PutCountersOnControlledSubtype { subtype } => {
-                        Instruction::PutCountersOnControlledSubtype(creature_types::id(subtype, vocabulary)?)
+                        Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().controlled().with_subtype(creature_types::id(subtype, vocabulary)?)))), spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::PlusOne, amount: ValueExpr::Literal(1.into()) }))))
                     }
-                    Op::PutCounterOnRelatedPermanent {} => Instruction::PutCounterOnRelatedPermanent,
-                    Op::PayControllerLife {amount} => Instruction::PayControllerLife(amount),
-                    Op::EquipNewToken {} => Instruction::EquipNewToken,
-                    Op::PutEquipmentFromHandOrGraveyard {} => Instruction::PutEquipmentFromHandOrGraveyard,
-                    Op::Encore {} => Instruction::Encore,
-                    Op::ScheduleCreatedTokenSacrifice {} => Instruction::ScheduleCreatedTokenSacrifice,
-                    Op::ScheduleCreatedTokenExile {at} => Instruction::ScheduleCreatedTokenExile(step(&at)?),
-                    Op::GrantNewTokensHaste {} => Instruction::GrantNewTokensHaste,
-                    Op::PutCountersOnOtherCreatures {} => Instruction::PutCountersOnOtherCreatures,
-                    Op::ScheduleGraveyardReturnAtEndStep { rule } => {
-                        use spellwake_engine::program::DelayedGraveyardReturn;
-                        Instruction::ScheduleGraveyardReturnAtEndStep(match rule.as_str() {
-                            "DyingSourceToHand" => DelayedGraveyardReturn::DyingSourceToHand,
-                            "DyingCreatureWhileSourceRemains" => DelayedGraveyardReturn::DyingCreatureWhileSourceRemains,
-                            "AuraAfterEnchantedCreatureDies" => DelayedGraveyardReturn::AuraAfterEnchantedCreatureDies,
-                            _ => return Err("unsupported delayed graveyard return rule".into()),
-                        })
-                    }
-                    Op::PutNamedCounterOnSource { kind, amount } => Instruction::PutNamedCounterOnSource {
-                        kind: spellwake_engine::effects::CounterKind::PERMANENT.into_iter()
-                            .find(|value| format!("{value:?}") == kind).ok_or("unknown permanent counter")?,
-                        amount: amount.unwrap_or(1),
+                    Op::PayControllerLife {amount} => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::pay(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::program::ValueExpr::literal(i64::from(amount))))),
+                    Op::Encore {} => Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::encore(),
+                    )),
+                    Op::ScheduleCreatedTokenSacrifice {} => Instruction::ScheduleDelayedStepTrigger {
+                        step: spellwake_engine::turn::Step::End,
+                        own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
+                        body: Box::new(ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::CreatedTokens,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+                                },
+                            )))],
+                        )),
                     },
-                    Op::PayLifeOrSacrificeCreatures {} => Instruction::PayLifeOrSacrificeCreatures,
-                    Op::ExileFromHandOrBattlefield { amount } => Instruction::ExileFromHandOrBattlefield(amount.native(vocabulary)?),
-                    Op::PutBlessingCounterOnSource {} => Instruction::PutBlessingCounterOnSource,
-                    Op::PutChargeCounterOnSource {} => Instruction::PutChargeCounterOnSource,
-                    Op::PutQuestCounterOnSource {} => Instruction::PutQuestCounterOnSource,
-                    Op::PutStorageCounterOnSource {} => Instruction::PutStorageCounterOnSource,
-                    Op::UntapAbilitySource {} => Instruction::UntapAbilitySource,
-                    Op::TapAbilitySource {} => Instruction::TapAbilitySource,
-                    Op::TransformSubtype { subtype } => Instruction::TransformSubtype(creature_types::id(subtype, vocabulary)?),
-                    Op::PreventCombatDamageWithoutEitherSubtype { first, second } => Instruction::PreventDamageThisTurn(
-                        spellwake_engine::damage::TurnPreventionFilter::CombatFromCreaturesWithoutEitherSubtype(
-                            creature_types::id(first, vocabulary)?, creature_types::id(second, vocabulary)?)),
-                    Op::DestroyAttachedEnchantmentSubtype { kind } =>
-                        Instruction::DestroyAttachedEnchantmentSubtype(spellwake_engine::program::EnchantmentSubtype::from_wire_label(&kind).ok_or("unknown enchantment subtype")?),
-                    Op::DestroyCapturedCombatCreature { no_regeneration } =>
-                        Instruction::DestroyCapturedCombatCreature { no_regeneration },
-                    Op::TargetDamagesItsControllersOtherCreatures {} => Instruction::TargetDamagesItsControllersOtherCreatures,
-                    Op::ChooseAndReturnOwnGraveyardCardsByType {} => Instruction::ChooseAndReturnOwnGraveyardCardsByType,
-                    Op::ReturnOwnGraveyardCardsOfTypeToHand { kind } => Instruction::ReturnOwnGraveyardCardsOfTypeToHand(card_type(&kind)?),
-                    Op::ExileTargetWithLink { group } => Instruction::ExileTargetWithLink(group.into()),
-                    Op::ReturnCardsExiledWithLink { group } => Instruction::ReturnCardsExiledWithLink(group.into()),
-                    Op::OtherCreaturesReturnPowerDamage {} => Instruction::OtherCreaturesReturnPowerDamage,
-                    Op::ReflectAttachedCreatureDamage {} => Instruction::ReflectAttachedCreatureDamage,
-                    Op::GrantFlashback { targeted } => Instruction::GrantFlashback(if targeted {
-                        spellwake_engine::program::FlashbackSubject::Target
-                    } else {
-                        spellwake_engine::program::FlashbackSubject::ControllerGraveyard
-                    }),
-                    Op::TapTargetWhileControllingSource {} => Instruction::TapTargetWhileControllingSource,
-                    Op::TransformSource {} => Instruction::TransformSource,
-                    Op::RegenerateSource {} => Instruction::RegenerateSource,
-                    Op::RemoveTargetFromCombat {} => Instruction::RemoveTargetFromCombat,
-                    Op::RegenerateControlledSubtype { subtype } => Instruction::RegenerateControlledSubtype(
-                        creature_types::id(subtype, vocabulary)?),
-                    Op::RequireTargetAttack {} => Instruction::RequireTargetAttack,
-                    Op::GoadTarget {} => Instruction::GoadTarget,
-                    Op::GoadOtherPlayersCreatures {} => Instruction::GoadOtherPlayersCreatures,
-                    Op::ExtortDrain {}=>Instruction::ExtortDrain,
-                    Op::BecomeMonarch {}=>Instruction::BecomeMonarch(None),
-                    Op::TapEnchantedCreature {}=>Instruction::TapEnchantedCreature,
-                    Op::RequireMonarch { opponent }=>Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::Monarch { opponent }),
-                    Op::RequireOwnCommander {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::OwnCommander),
-                    Op::RequireOpponentMoreLands {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::OpponentMoreLands),
-                    Op::RequireNoLoyaltyActivation {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::NoLoyaltyActivation),
-                    Op::RequireAttackSourceNextTurn {} => Instruction::RequireAttackSourceNextTurn,
-                    Op::ReselectAttackDefender {} => Instruction::ReselectAttackDefender,
-                    Op::ChooseAttackDirection {} => Instruction::ChooseAttackDirection,
-                    Op::SetBlockDeclarations {rule} => Instruction::SetBlockDeclarations(match rule.as_str() {
+                    Op::ScheduleCreatedTokenExile { at } => Instruction::ScheduleDelayedStepTrigger {
+                        step: step(&at)?,
+                        own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
+                        body: Box::new(ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::CreatedTokens,
+                                spellwake_engine::toolbox::ZoneDest::exile(),
+                            )))],
+                        )),
+                    },
+                    Op::PutCountersOnOtherCreatures {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().controlled().other_than_ability_source()))), spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::PlusOne, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::PutNamedCounterOnSource { kind, amount } => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                        spellwake_engine::toolbox::ObjectMutation::Counters(
+                            spellwake_engine::toolbox::CounterOp::Add {
+                                kind: spellwake_engine::effects::CounterKind::PERMANENT.into_iter()
+                                    .find(|value| format!("{value:?}") == kind).ok_or("unknown permanent counter")?,
+                                amount: ValueExpr::Literal(i64::from(amount.unwrap_or(1)).into()),
+                            },
+                        ),
+                    ))),
+                    Op::PutBlessingCounterOnSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Blessing, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::PutChargeCounterOnSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Charge, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::PutQuestCounterOnSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Quest, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::PutStorageCounterOnSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Storage, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::UntapAbilitySource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(false))))),
+                    Op::TapAbilitySource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(true))))),
+                    Op::TransformSubtype { subtype } => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, spellwake_engine::program::ObjectFilter::creature().with_subtype(creature_types::id(subtype, vocabulary)?)), spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::Transform)))),
+                    Op::ReturnOwnGraveyardCardsOfTypeToHand { kind } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), spellwake_engine::program::ObjectFilter::from_clause(spellwake_engine::program::ObjectClause::any().any_types(spellwake_engine::program::CardTypeMask::from_card_type(card_type(&kind)?)))), spellwake_engine::toolbox::ZoneDest::Hand))),
+                    Op::ExileTargetWithLink { group } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Exile { face_down: false, viewer: None, link_to_source: false, delayed_return: None, link_group: Some(group.into()) }))),
+                    Op::ReturnCardsExiledWithLink { group } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::LinkedExile { group: Some(group.into()) }, spellwake_engine::toolbox::ZoneDest::battlefield(spellwake_engine::toolbox::ZoneController::Owner)))),
+                    Op::GrantFlashback { targeted } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::all(
+                            if targeted {
+                                spellwake_engine::toolbox::ObjectQuery::Targets
+                            } else {
+                                spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+                                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                            spellwake_engine::program::ResolvingPlayer::Controller,
+                                        ),
+                                    )),
+                                    spellwake_engine::program::ObjectFilter::instant_or_sorcery(),
+                                )
+                            },
+                            spellwake_engine::toolbox::ObjectMutation::StateMarker(spellwake_engine::toolbox::ObjectStateMarkerOp::GrantFlashback),
+                        ),
+                    )),
+                    Op::TransformSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::Transform)))),
+                    Op::RegenerateSource {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Regenerate))),
+                    Op::RemoveTargetFromCombat {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Combat(spellwake_engine::toolbox::ObjectCombatOp::RemoveFromCombat)))),
+                    Op::RegenerateControlledSubtype { subtype } => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(
+                        spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().controlled().with_subtype(creature_types::id(subtype, vocabulary)?)))),
+                        spellwake_engine::toolbox::ObjectMutation::Regenerate,
+                    ))),
+                    Op::RequireTargetAttack {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets), payload: spellwake_engine::toolbox::ContinuousPayload::CombatAction(spellwake_engine::program::CombatActionKind::MustAttack), duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
+                    Op::GoadTarget {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), permanent: false }))),
+                    Op::GoadOtherPlayersCreatures {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().not_controlled()))), spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), permanent: false }))),
+                    Op::ExtortDrain {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::extort_drain(),
+                    )),
+                    Op::TapEnchantedCreature {}=>Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::AttachedHost, spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(true))))),
+                    Op::RequireMonarch { opponent } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::Monarch { opponent },
+                        ),
+                    )),
+                    Op::RequireOwnCommander {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::OwnCommander,
+                        ),
+                    )),
+                    Op::RequireOpponentMoreLands {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::OpponentMoreLands,
+                        ),
+                    )),
+                    Op::RequireNoLoyaltyActivation {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::NoLoyaltyActivation,
+                        ),
+                    )),
+                    Op::ReselectAttackDefender {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::reselect_attack_defender())),
+                    Op::SetBlockDeclarations {rule} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::block_declarations(match rule.as_str() {
                         "EachOpponentOneBlocker" => spellwake_engine::program::BlockDeclarationRule::EachOpponentOneBlocker,
                         "ControllerChooses" => spellwake_engine::program::BlockDeclarationRule::ControllerChooses,
                         _ => return Err("unknown blocker-declaration rule".into()),
-                    }),
-                    Op::AdditionalLoyaltyActivation {} => Instruction::AdditionalLoyaltyActivation,
-                    Op::AbilitySourceControllerLosesLife {amount} => Instruction::AbilitySourceControllerLosesLife(amount),
-                    Op::RelatedPlayerLosesLife {amount} => Instruction::RelatedPlayerLosesLife(amount),
-                    Op::RequireOpponentLifeLoss {amount} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::OpponentLifeLoss(amount)),
-                    Op::RequireSourceLoyalty {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::SourceLoyalty),
-                    Op::MoveLoyaltyCounterToEnteringPermanent {} => Instruction::MoveLoyaltyCounterToEnteringPermanent,
-                    Op::RequireSourceQuestCounters {amount} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::SourceQuestCounters(amount)),
-                    Op::RequireGreatestArtifact {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::GreatestArtifact),
-                    Op::RequireNoOtherControlledCreatures {} => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::NoOtherControlledCreatures),
-                    Op::RequireControlledCreatureCount { count } => Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::ControlledCreatureCount(count)),
-                    Op::Cascade{}=>Instruction::Cascade,
-                    Op::FlipCoin {lose_destination}=>Instruction::FlipCoin {lose_destination},
-                    Op::CascadeBottom{}=>Instruction::CascadeBottom,
-                    Op::BindOrderedPermanents {minimum,maximum}=>Instruction::BindOrderedPermanents {minimum,maximum},
-                    Op::ExileOrderedPermanent {position}=>Instruction::ExileOrderedPermanent(position),
-                    Op::ExileLibraryTop {player,amount} => Instruction::ExileLibraryTop {player:player.into(),amount},
-                    Op::ExileFromTargetLibrary {} => Instruction::ExileFromTargetLibrary,
+                    }))),
+                    Op::AdditionalLoyaltyActivation {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::additional_loyalty_activation())),
+                    Op::AbilitySourceControllerLosesLife {amount} => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(spellwake_engine::toolbox::PlayerSelector::ControllersOf(Box::new(spellwake_engine::toolbox::ObjectQuery::Source)), spellwake_engine::program::ValueExpr::literal(i64::from(amount))))),
+                    Op::RelatedPlayerLosesLife {amount} => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::lose(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::UniqueRelatedPlayer), spellwake_engine::program::ValueExpr::literal(i64::from(amount))))),
+                    Op::RequireOpponentLifeLoss { amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::OpponentLifeLoss(
+                                amount,
+                            ),
+                        ),
+                    )),
+                    Op::RequireSourceLoyalty {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::SourceLoyalty,
+                        ),
+                    )),
+                    Op::RequireSourceQuestCounters { amount } => Instruction::MutatePlayer(
+                        Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                                spellwake_engine::program::InterveningCondition::SourceQuestCounters(
+                                    amount,
+                                ),
+                            ),
+                        ),
+                    ),
+                    Op::RequireGreatestArtifact {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::GreatestArtifact,
+                        ),
+                    )),
+                    Op::RequireNoOtherControlledCreatures {} => Instruction::MutatePlayer(
+                        Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                                spellwake_engine::program::InterveningCondition::NoOtherControlledCreatures,
+                            ),
+                        ),
+                    ),
+                    Op::RequireControlledCreatureCount { count } => Instruction::MutatePlayer(
+                        Box::new(
+                            spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                                spellwake_engine::program::InterveningCondition::ControlledCreatureCount(
+                                    count,
+                                ),
+                            ),
+                        ),
+                    ),
+                    Op::Cascade {} => Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::cascade(),
+                    )),
+                    Op::FlipCoin { lose_destination } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::flip_coins(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::CoinFlipMode::Single,
+                            None,
+                            None,
+                            Some(lose_destination),
+                        ),
+                    )),
+                    Op::CascadeBottom {} => Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::cascade_bottom(),
+                    )),
+                    Op::BindOrderedPermanents { .. } => return Err("BindOrderedPermanents retired".to_owned()),
+                    Op::ExileLibraryTop {player,amount} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::ZoneScan { zone: spellwake_engine::toolbox::QueryZone::Library(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(player.into()))), filter: Box::new(spellwake_engine::program::ObjectFilter::default()), slice: spellwake_engine::toolbox::QuerySlice::Top(Box::new(ValueExpr::Literal(i64::from(amount).into()))) }, spellwake_engine::toolbox::ZoneDest::exile()))),
                     Op::FixedTargetClause { body } => Instruction::FixedTargetClause(Box::new(body.native(vocabulary)?)),
-                    Op::ExileResolvingSpell {} => Instruction::ExileResolvingSpell,
-                    Op::ReturnFixedTargets {} => Instruction::ReturnFixedTargets,
-                    Op::FightFixedTargets {} => Instruction::FightFixedTargets,
-                    Op::DestroyFixedTargets {} => Instruction::DestroyFixedTargets,
-                    Op::DestroyTargetAndAttachedEquipment {} => Instruction::DestroyTargetAndAttachedEquipment,
-                    Op::CopyOtherTargetAsArtifact {} => Instruction::CopyOtherTargetAsArtifact,
-                    Op::ExileUntilOtherTargetLeaves {} => Instruction::ExileUntilOtherTargetLeaves,
-                    Op::CreateNonlegendaryLoyaltyCopy {} => Instruction::CreateNonlegendaryLoyaltyCopy,
-                    Op::PhaseOtherPlaneswalkersNextEndStep {} => Instruction::PhaseOtherPlaneswalkersNextEndStep,
-                    Op::ChooseMeldPartner { name } => Instruction::ChooseMeldPartner(name),
-                    Op::ExileMeldPair {} => Instruction::ExileMeldPair,
-                    Op::MeldExiledPair { back } => Instruction::MeldExiledPair(Box::new(decode_for_owner(back,vocabulary)?)),
-                    Op::PairWithCreature { entrant_only } => Instruction::PairWithCreature { entrant_only },
-                    Op::PhaseOut { subject } => Instruction::PhaseOut(match subject.as_str() {
-                        "Target" => spellwake_engine::program::PhasingSubject::Target,
-                        "Source" => spellwake_engine::program::PhasingSubject::Source,
-                        "ControlledLands" => spellwake_engine::program::PhasingSubject::ControlledLands,
+                    Op::ExileResolvingSpell {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ZoneDest::exile()))),
+                    Op::FightFixedTargets {} => Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::fight(
+                            spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                                spellwake_engine::program::MoveSubjectRef::RememberedFirst,
+                            ),
+                            spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                                spellwake_engine::program::MoveSubjectRef::RememberedSecond,
+                            ),
+                        ),
+                    )),
+                    Op::PairWithCreature { entrant_only } => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::soulbond_pair(entrant_only))),
+                    Op::PhaseOut { subject } => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(match subject.as_str() {
+                        "Target" => spellwake_engine::toolbox::ObjectQuery::Targets,
+                        "Source" => spellwake_engine::toolbox::ObjectQuery::Source,
+                        "ControlledLands" => spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::land().controlled()))),
                         _ => return Err(format!("unknown phasing subject {subject}")),
-                    }),
-                    Op::ReturnOneNonlandPerOpponent {} => Instruction::ReturnOneNonlandPerOpponent,
-                    Op::WeakenOpposingAttackersUntilNextTurn {} => Instruction::WeakenOpposingAttackersUntilNextTurn,
-                    Op::DrawRevealRemoveLoyalty {} => Instruction::DrawRevealRemoveLoyalty,
-                    Op::CreateReflexiveDiscardDamage {} => Instruction::CreateReflexiveDiscardDamage,
-                    Op::RemoveLoyaltyExileTopForPlay {} => Instruction::RemoveLoyaltyExileTopForPlay,
-                    Op::AddRestrictedManaChoice { colors } => Instruction::AddMana(spellwake_engine::program::EffectManaYield::RestrictedChoice { colors: colors.iter().map(|value| mana(value)).collect::<Result<_, _>>()?, amount: spellwake_engine::program::ValueExpr::literal(1), restriction: spellwake_engine::mana::ManaRestriction::NoncreatureSpell }),
-                    Op::AddCombatDamageManaUntilCleanup { kind } => Instruction::AddMana(spellwake_engine::program::EffectManaYield::CombatDamageUntilCleanup(mana(&kind)?)),
-                    Op::AddCountedMana { kind, amount } => Instruction::AddMana(spellwake_engine::program::EffectManaYield::Counted { kind: mana(&kind)?, amount: amount.native(vocabulary)? }),
-                    Op::AddSplitMana { first, second, amount } => Instruction::AddMana(spellwake_engine::program::EffectManaYield::Split {
-                        first: mana(&first)?, second: mana(&second)?, amount: amount.native(vocabulary)?,
-                    }),
-                    Op::DamageRelatedPlayerAmount { amount } => Instruction::DamageRelatedPlayerAmount(amount.native(vocabulary)?),
-                    Op::DamageOpponentsAmount { amount } => Instruction::DamageOpponentsAmount(amount.native(vocabulary)?),
-                    Op::ReturnGraveyardTargetsTapped { count } => Instruction::ReturnGraveyardTargetsTapped(count),
-                    Op::ReturnChosenXGraveyardCreatures {} => Instruction::ReturnChosenXGraveyardCreatures,
-                    Op::ReturnAllOwnGraveyardPermanentsToBattlefield {} => Instruction::ReturnGraveyardCohort(
-                        spellwake_engine::program::GraveyardCohortReturn::own(spellwake_engine::program::GraveyardReturnFilter::Permanent)),
-                    Op::ReturnAllOwnGraveyardCreaturesOfSubtype { subtype, tapped } =>
-                        Instruction::ReturnGraveyardCohort(spellwake_engine::program::GraveyardCohortReturn {
-                            tapped, ..spellwake_engine::program::GraveyardCohortReturn::own(
-                                spellwake_engine::program::GraveyardReturnFilter::CreatureSubtype(creature_types::id(subtype, vocabulary)?))
-                        }),
-                    Op::ReturnGraveyardCohort { filter, from_all_graveyards, under_resolving_players_control, tapped, creature_subtype, color: shade } => {
-                        use spellwake_engine::program::{EntryAdditions, GraveyardCohortReturn, GraveyardReturnFilter as Filter};
-                        Instruction::ReturnGraveyardCohort(GraveyardCohortReturn {
-                            filter: match filter {
-                                GraveyardReturnFilterWire::Permanent => Filter::Permanent,
-                                GraveyardReturnFilterWire::CardType { card_type: name } => Filter::CardType(card_type(&name)?),
-                                GraveyardReturnFilterWire::CreatureSubtype { subtype } => Filter::CreatureSubtype(creature_types::id(subtype, vocabulary)?),
+                    }, spellwake_engine::toolbox::ObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::PhaseOut)))),
+                    Op::AddRestrictedManaChoice { colors } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::EffectManaYield::RestrictedChoice { colors: colors.iter().map(|value| mana(value)).collect::<Result<_, _>>()?, amount: spellwake_engine::program::ValueExpr::literal(1), restriction: spellwake_engine::mana::ManaRestriction::NoncreatureSpell },
+                        ),
+                    )),
+                    Op::AddCombatDamageManaUntilCleanup { kind } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::EffectManaYield::CombatDamageUntilCleanup(mana(&kind)?),
+                        ),
+                    )),
+                    Op::AddCountedMana { kind, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::EffectManaYield::Counted { kind: mana(&kind)?, amount: amount.native(vocabulary)? },
+                        ),
+                    )),
+                    Op::AddSplitMana { first, second, amount } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                            spellwake_engine::program::EffectManaYield::Split {
+                                first: mana(&first)?, second: mana(&second)?, amount: amount.native(vocabulary)?,
                             },
-                            from_all_graveyards, under_resolving_players_control, tapped,
-                            additions: EntryAdditions {
-                                creature_subtype: creature_subtype.map(|kind| creature_types::id(kind, vocabulary)).transpose()?,
-                                color: shade.map(|name| color(&name)).transpose()?,
-                            },
-                        })
-                    },
-                    Op::ReturnCapturedDyingCreatureWithTypeAndColor { subtype, color: name } => Instruction::ReturnCapturedDyingCreatureWithTypeAndColor {
-                        subtype: creature_types::id(subtype, vocabulary)?, color: color(&name)?,
-                    },
-                    Op::ReturnCapturedDyingCreature {} => Instruction::ReturnCapturedDyingCreature,
-                    Op::ReturnGraveyardCreatureWithSubtypeCounters { subtype, amount } =>
-                        Instruction::ReturnGraveyardCreatureWithSubtypeCounters { subtype: creature_types::id(subtype, vocabulary)?, amount },
-                    Op::ReturnAllOwnGraveyardTypeToBattlefield { kind } => Instruction::ReturnGraveyardCohort(
-                        spellwake_engine::program::GraveyardCohortReturn::own(spellwake_engine::program::GraveyardReturnFilter::CardType(card_type(&kind)?))),
+                        ),
+                    )),
+                    Op::DamageRelatedPlayerAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::UniqueRelatedPlayer)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
+                    Op::DamageOpponentsAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
+                    Op::ReturnGraveyardTargetsTapped { count: _ } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Battlefield { controller: spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), tapped: true, attacking: false, transformed: false, face_down: None, entering_counters: Vec::new(), attach_to: None }))),
+                    Op::ReturnChosenXGraveyardCreatures {} => Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::return_chosen_x_graveyard_creatures(),
+                    )),
                     Op::DamageTargetControllersCreatures { amount, include_target, require_damaged_creatures_to_attack } =>
-                        Instruction::DamageTargetControllersCreatures { amount: amount.native(vocabulary)?, include_target, require_damaged_creatures_to_attack },
-                    Op::DistributePlusOneCounters { total } => Instruction::DistributePlusOneCounters { total },
-                    Op::DivideThreeDamageAmongTargets {} => Instruction::DivideThreeDamageAmongTargets,
-                    Op::DamageOrderedTargets { first, others } => Instruction::DamageOrderedTargets { first, others },
-                    Op::CopyOnCast { keyword, replicate } => {
-                        Instruction::CopyOnCast(match (keyword.as_str(), replicate) {
-                            ("CopyThisPermanentSpell",None)=>spellwake_engine::program::CastCopyKeyword::CopyThisPermanentSpell,
-                            ("CopyObservedSpell",None)=>spellwake_engine::program::CastCopyKeyword::CopyObservedSpell,
-                            ("OfferCopyToOtherPlayers",None)=>spellwake_engine::program::CastCopyKeyword::OfferCopyToOtherPlayers,
-                            ("Storm", None) => spellwake_engine::program::CastCopyKeyword::Storm,
-                            ("Gravestorm", None) => {
-                                spellwake_engine::program::CastCopyKeyword::Gravestorm
-                            }
-                            ("Replicate", Some(index)) => {
-                                spellwake_engine::program::CastCopyKeyword::Replicate(index)
-                            }
-                            _ => return Err("invalid cast-copy keyword".into()),
-                        })
-                    }
-                    Op::Mentor {} => {
-                        Instruction::ResolveGrowth(spellwake_engine::program::GrowthKeyword::Mentor)
-                    }
-                    Op::Increment {} => Instruction::ResolveGrowth(spellwake_engine::program::GrowthKeyword::Increment),
-                    Op::Evolve {} => {
-                        Instruction::ResolveGrowth(spellwake_engine::program::GrowthKeyword::Evolve)
-                    }
+                        Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::target_controllers_creatures(amount.native(vocabulary)?, include_target, require_damaged_creatures_to_attack))),
+                    Op::DivideThreeDamageAmongTargets {} => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::divide_three())),
+                    Op::DamageOrderedTargets { first, others } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec::ordered_targets(first, others))),
+                    Op::CopyOnCast { keyword, replicate } => Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::copy_on_cast(
+                            match (keyword.as_str(), replicate) {
+                                ("CopyThisPermanentSpell", None) => {
+                                    spellwake_engine::program::CastCopyKeyword::CopyThisPermanentSpell
+                                }
+                                ("CopyObservedSpell", None) => {
+                                    spellwake_engine::program::CastCopyKeyword::CopyObservedSpell
+                                }
+                                ("OfferCopyToOtherPlayers", None) => {
+                                    spellwake_engine::program::CastCopyKeyword::OfferCopyToOtherPlayers
+                                }
+                                ("Storm", None) => {
+                                    spellwake_engine::program::CastCopyKeyword::Storm
+                                }
+                                ("Gravestorm", None) => {
+                                    spellwake_engine::program::CastCopyKeyword::Gravestorm
+                                }
+                                ("Replicate", Some(index)) => {
+                                    spellwake_engine::program::CastCopyKeyword::Replicate(index)
+                                }
+                                _ => return Err("invalid cast-copy keyword".into()),
+                            },
+                        ),
+                    )),
+                    Op::Mentor {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_growth(
+                            spellwake_engine::program::GrowthKeyword::Mentor,
+                        ),
+                    )),
+                    Op::Increment {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_growth(
+                            spellwake_engine::program::GrowthKeyword::Increment,
+                        ),
+                    )),
+                    Op::Evolve {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_growth(
+                            spellwake_engine::program::GrowthKeyword::Evolve,
+                        ),
+                    )),
                     Op::Backup {
                         amount,
                         printed_below,
-                    } => Instruction::ResolveGrowth(
-                        spellwake_engine::program::GrowthKeyword::Backup {
-                            amount,
-                            printed_below: keyword_set(printed_below)?,
-                        },
-                    ),
-                    Op::SacrificeEvoked {} => Instruction::SacrificeEvoked,
-                    Op::SacrificeStateTriggerSource {} => Instruction::SacrificeStateTriggerSource,
-                    Op::SacrificeEchoSource {} => Instruction::SacrificeUpkeepSource(
-                        spellwake_engine::program::UpkeepKeyword::Echo,
-                    ),
-                    Op::SacrificeOtherCreaturesUpkeepSource {} => Instruction::SacrificeUpkeepSource(
-                        spellwake_engine::program::UpkeepKeyword::OtherCreaturesUpkeep,
-                    ),
-                    Op::SacrificeCumulativeUpkeepSource {} => Instruction::SacrificeUpkeepSource(
-                        spellwake_engine::program::UpkeepKeyword::CumulativeUpkeep,
-                    ),
-                    Op::CounterWardSource {} => Instruction::CounterWardSource,
-                    Op::SetControlledCreatureSizeToHand {} => Instruction::SetControlledCreatureSizeToHand,
-                    Op::ModifyGroupByAmount { group, scale, amount, keywords } => Instruction::ModifyGroupByAmount { group: Box::new(effect_group(&group, vocabulary)?), scale: scale.into(), amount: amount.native(vocabulary)?, keywords: keyword_set(keywords)? },
-                    Op::AddExperienceCounter {} => Instruction::AddExperienceCounter,
-                    Op::GrantControllerFlashUntilCleanup {} => Instruction::GrantControllerFlashUntilCleanup,
-                    Op::ControlManaSourceThroughNextTurn {} => Instruction::ControlManaSourceThroughNextTurn,
-                    Op::RequireBlocksAgainstTargetThisTurn {} => Instruction::RequireBlocksAgainstTargetThisTurn,
-                    Op::RequireOpponentsCreaturesBlockThisTurn {} => Instruction::RequireOpponentsCreaturesBlockThisTurn,
-                    Op::SuppressGroupKeywords { group, keywords } => Instruction::SuppressGroupKeywords { group: Box::new(effect_group(&group, vocabulary)?), keywords: keyword_set(keywords)? },
+                    } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_growth(
+                            spellwake_engine::program::GrowthKeyword::Backup {
+                                amount,
+                                printed_below: keyword_set(printed_below)?,
+                            },
+                        ),
+                    )),
+                    Op::SacrificeEvoked {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::sacrifice_evoked(),
+                    )),
+                    Op::SacrificeStateTriggerSource {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::sacrifice_state_trigger_source(),
+                    )),
+                    Op::CounterWardSource {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::counter_ward_source())),
+                    Op::ModifyGroupByAmount { group, scale, amount, keywords } => { let s: spellwake_engine::characteristics::PowerToughness = scale.into(); let amt = amount.native(vocabulary)?; Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(effect_group(&group, vocabulary)?))), payload: spellwake_engine::toolbox::ContinuousPayload::DynamicBoost { power: amt.clone().scaled(s.power), toughness: amt.scaled(s.toughness), keywords: keyword_set(keywords)?, suppress_keywords: BTreeSet::new() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })) },
+                    Op::AddExperienceCounter {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::add_counter(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::effects::CounterKind::Experience, spellwake_engine::program::ValueExpr::literal(1)))),
+                    Op::GrantControllerFlashUntilCleanup {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(Box::new(spellwake_engine::program::TemporaryRuleKind::FilteredFlash { player: spellwake_engine::program::ResolvingPlayer::Controller, filter: spellwake_engine::program::ObjectFilter::default(), next_only: false })), duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
+                    Op::RequireBlocksAgainstTargetThisTurn {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets), payload: spellwake_engine::toolbox::ContinuousPayload::CombatAction(spellwake_engine::program::CombatActionKind::MustBeBlocked), duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
+                    Op::RequireOpponentsCreaturesBlockThisTurn {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().not_controlled())))), payload: spellwake_engine::toolbox::ContinuousPayload::CombatAction(spellwake_engine::program::CombatActionKind::MustBlock), duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
+                    Op::SuppressGroupKeywords { group, keywords } => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(effect_group(&group, vocabulary)?))), payload: spellwake_engine::toolbox::ContinuousPayload::DynamicBoost { power: ValueExpr::Literal(0.into()), toughness: ValueExpr::Literal(0.into()), keywords: BTreeSet::new(), suppress_keywords: keyword_set(keywords)? }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
                     Op::ModifyGroupUntilEndOfTurn { group, power_toughness, keywords } => {
                         let group = Box::new(effect_group(&group, vocabulary)?);
-                        Instruction::ModifyGroupUntilEndOfTurn { group, power_toughness: power_toughness.map(Into::into), keywords: keyword_set(keywords)? }
+                        { let pt: Option<spellwake_engine::characteristics::PowerToughness> = power_toughness.map(Into::into); let (pw, tw) = pt.map_or((0.into(), 0.into()), |v| (v.power, v.toughness)); Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::EffectSubject(group)), payload: spellwake_engine::toolbox::ContinuousPayload::DynamicBoost { power: ValueExpr::Literal(pw), toughness: ValueExpr::Literal(tw), keywords: keyword_set(keywords)?, suppress_keywords: BTreeSet::new() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })) }
                     }
-                    Op::Adapt { amount } => Instruction::Adapt(amount),
-                    Op::BoostSource{power_toughness,keywords}=>Instruction::BoostSource{power_toughness:power_toughness.map(Into::into),keywords:keyword_set(keywords)?},
-                    Op::BoostLoneAttacker {} => Instruction::BoostLoneAttacker,
-                    Op::BoostSourceByCastManaValue {} => Instruction::BoostSourceByCastManaValue,
-                    Op::Equip {} => {
-                        Instruction::Attach(spellwake_engine::attachment::AttachAbility::Equip)
-                    }
-                    Op::Reconfigure {} => Instruction::Attach(
-                        spellwake_engine::attachment::AttachAbility::Reconfigure,
-                    ),
-                    Op::ResolvePowerAbility { kind } => {
-                        Instruction::ResolvePowerAbility(match kind.as_str() {
-                            "Station"=>spellwake_engine::activated::PowerAbility::Station,
-                            "Crew" => spellwake_engine::activated::PowerAbility::Crew,
-                            "Saddle" => spellwake_engine::activated::PowerAbility::Saddle,
-                            _ => return Err("unknown power ability".into()),
-                        })
-                    }
-                    Op::BoostSaddledAttacker {
-                        power,
-                        toughness,
-                        keyword,
-                    } => Instruction::BoostSaddledAttacker {
-                        adjustment: PowerToughness { power, toughness },
-                        keyword: keyword_set(vec![keyword])?
-                            .into_iter()
-                            .next()
-                            .ok_or("missing keyword")?,
-                    },
+                    Op::BoostSource{power_toughness,keywords}=>{ let pt: Option<spellwake_engine::characteristics::PowerToughness> = power_toughness.map(Into::into); let (pw, tw) = pt.map_or((0.into(), 0.into()), |v| (v.power, v.toughness)); Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::Source), payload: spellwake_engine::toolbox::ContinuousPayload::DynamicBoost { power: ValueExpr::Literal(pw), toughness: ValueExpr::Literal(tw), keywords: keyword_set(keywords)?, suppress_keywords: BTreeSet::new() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })) },
+                    Op::BoostLoneAttacker {} => return Err("BoostLoneAttacker retired".to_owned()),
+                    Op::Equip {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::attach_ability(
+                            spellwake_engine::attachment::AttachAbility::Equip,
+                        ),
+                    )),
+                    Op::Reconfigure {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::attach_ability(
+                            spellwake_engine::attachment::AttachAbility::Reconfigure,
+                        ),
+                    )),
+                    Op::ResolvePowerAbility { kind } => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::resolve_power_ability(
+                            match kind.as_str() {
+                                "Station" => spellwake_engine::activated::PowerAbility::Station,
+                                "Crew" => spellwake_engine::activated::PowerAbility::Crew,
+                                "Saddle" => spellwake_engine::activated::PowerAbility::Saddle,
+                                _ => return Err("unknown power ability".into()),
+                            },
+                        ),
+                    )),
                     Op::PutCountersOnSource { amount } => {
-                        Instruction::PutCountersOnSource { amount }
+                        Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::PlusOne, amount: ValueExpr::Literal(amount) }))))
                     }
-                    Op::UnattachEquipmentAndProtectHost {} => Instruction::UnattachEquipmentAndProtectHost,
-                    Op::Unattach {} => Instruction::Unattach,
-                    Op::Fortify {} => {
-                        Instruction::Attach(spellwake_engine::attachment::AttachAbility::Fortify)
-                    }
-                    Op::DestroyTarget {} => Instruction::DestroyTarget,
-                    Op::ExileCombatDamagedCreature {} => Instruction::ExileCombatDamagedCreature,
-                    Op::DestroyCapturedDamageSource {} => Instruction::DestroyCapturedDamageSource,
-                    Op::ExileTarget {} => Instruction::ExileTarget,
-                    Op::ExileAbilitySource {} => Instruction::ExileAbilitySource,
-                    Op::ExileCreatureAtMostRevealedPower {} => Instruction::ExileCreatureAtMostRevealedPower,
-                    Op::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue {} => Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue,
-                    Op::ExileAllGraveyards {} => Instruction::ExileAllGraveyards,
-                    Op::ReturnOwnedCommandersToHand {} => Instruction::ReturnOwnedCommandersToHand,
-                    Op::ShuffleOwnLibrary {} => Instruction::ShuffleOwnLibrary,
-                    Op::ExileTargetUntilNonlandForFreeCast {} => Instruction::ExileTargetUntilNonlandForFreeCast,
-                    Op::OfferOpponentsDamage {} => Instruction::OfferOpponentsDamage,
-                    Op::ExileTopRepeatOnPermanentEntry {} => Instruction::ExileTopRepeatOnPermanentEntry,
-                    Op::ExileTopForFreePlay {} => Instruction::ExileTopForFreePlay,
-                    Op::ShuffleEachHandAndGraveyard {} => Instruction::ShuffleEachHandAndGraveyard,
-                    Op::EndControllerTurn {} => Instruction::EndControllerTurn,
-                    Op::ShuffleOwnGraveyardIntoLibrary {} => Instruction::ShuffleOwnGraveyardIntoLibrary,
-                    Op::ReturnUpToOneRecentGraveyardCard {}=>Instruction::ReturnUpToOneRecentGraveyardCard,
-                    Op::ReturnTargetGraveyardCreatureToHand {} => Instruction::ReturnTargetGraveyardCreatureToHand,
+                    Op::Unattach {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ObjectMutation::Attach(spellwake_engine::toolbox::AttachOp::Unattach)))),
+                    Op::Fortify {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::attach_ability(
+                            spellwake_engine::attachment::AttachAbility::Fortify,
+                        ),
+                    )),
+                    Op::ExileTarget {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::exile()))),
+                    Op::ExileAbilitySource {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ZoneDest::exile()))),
+                    Op::ExileAllGraveyards {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachPlayer))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ZoneDest::exile()))),
+                    Op::ShuffleOwnLibrary {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::shuffle(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller)))),
+                    Op::ShuffleEachHandAndGraveyard {} => Instruction::ForEachPlayerQuery { selector: Box::new(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachPlayer)), bind_player: spellwake_engine::toolbox::BindingId(901), body: Box::new(spellwake_engine::program::ExecutableBody::new(spellwake_engine::program::BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Union(vec![spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Hand(Box::new(spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(901)))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Bound(spellwake_engine::toolbox::BindingId(901)))), spellwake_engine::program::ObjectFilter::any())]), spellwake_engine::toolbox::ZoneDest::Library { position: spellwake_engine::toolbox::LibraryOrderPos::ShuffleInto })))])) },
+                    Op::EndControllerTurn {} => Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::end_turn())),
+                    Op::ShuffleOwnGraveyardIntoLibrary {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::ZoneScan { zone: spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), filter: Box::new(spellwake_engine::program::ObjectFilter::default()), slice: spellwake_engine::toolbox::QuerySlice::All }, spellwake_engine::toolbox::ZoneDest::Library { position: spellwake_engine::toolbox::LibraryOrderPos::ShuffleInto }))),
+                    Op::ReturnTargetGraveyardCreatureToHand {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Hand))),
                     Op::ReturnRandomGraveyardCards { count, kind, subtype, to_battlefield } => {
                         use spellwake_engine::program::ObjectFilter as F;
                         let filter = match (kind.as_deref(), subtype) {
@@ -5243,104 +5138,121 @@ impl Body {
                             (None, Some(subtype)) => Some(Box::new(F::any().with_subtype(creature_types::id(subtype, vocabulary)?))),
                             _ => return Err("unsupported random graveyard card filter".into()),
                         };
-                        Instruction::ReturnRandomGraveyardCards { count, filter, to_battlefield }
+                        Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), filter.map_or_else(spellwake_engine::program::ObjectFilter::any, |b| *b)), spellwake_engine::toolbox::ZoneSelection::Random { count: Box::new(spellwake_engine::program::ValueExpr::literal(i64::from(count.get()))), chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller) }, if to_battlefield { spellwake_engine::toolbox::ZoneDest::battlefield(spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller)))) } else { spellwake_engine::toolbox::ZoneDest::Hand })))
                     }
-                    Op::ChooseRevealedHandCard { minimum_mana_value, nonland_only, count, exile } => Instruction::ChooseRevealedHandCard {
-                        count: count.unwrap_or(std::num::NonZeroU8::MIN),
-                        nonland_only,
+                    Op::ChooseRevealedHandCard {
                         minimum_mana_value,
-                        filter: None,
-                        action: if exile { spellwake_engine::program::ChosenHandAction::Exile } else { spellwake_engine::program::ChosenHandAction::Discard },
-                    },
-                    Op::ReturnUpToOneOwnGraveyardCreatureToHand {} => Instruction::ReturnUpToOneOwnGraveyardCreatureToHand,
-                    Op::ExileGraveyardTarget {} => Instruction::ExileGraveyardTarget,
-                    Op::ExileCapturedGraveyardCard {} => Instruction::ExileCapturedGraveyardCard,
-                    Op::ExileCardsFromGraveyard { player, count } => Instruction::ExileCardsFromGraveyard { player: player.into(), count },
-                    Op::PutOwnHandCardOnLibraryBottom {} => Instruction::PutOwnHandCardOnLibraryBottom,
-                    Op::PutTargetInLibrary { placement } => Instruction::PutTargetInLibrary(match placement.as_str() {
-                        "Top" => spellwake_engine::program::LibraryPlacement::Top,
-                        "Bottom" => spellwake_engine::program::LibraryPlacement::Bottom,
-                        _ => return Err("invalid library placement".into()),
-                    }),
-                    Op::PutGroupOnLibraryBottom { group } => Instruction::PutGroupOnLibraryBottom(Box::new(permanent_group(&group, vocabulary)?)),
-                    Op::ExileUpToTwoGraveyardTargetsGainLife {} => Instruction::ExileUpToTwoGraveyardTargetsGainLife,
-                    Op::ReturnSourceGraveyardToBattlefield { tapped } => Instruction::ReturnSourceGraveyardToBattlefield { tapped },
-                    Op::ReturnSourceGraveyardToHand {} => Instruction::ReturnSourceGraveyardToHand,
-                    Op::LinkedPlayerLosesDamageAmount {} => Instruction::LinkedPlayerLosesDamageAmount,
-                    Op::ExileTargetAsAbilityDonor {} => Instruction::ExileTargetAsAbilityDonor,
-                    Op::ImprintTargetCreature {} => Instruction::ImprintTargetCreature,
-                    Op::ImprintTargetLand {} => Instruction::ImprintTargetLand,
-                    Op::ExileTargetUntilSourceLeaves {} => Instruction::ExileTargetUntilSourceLeaves,
-                    Op::ExileUntilNextEndStep {} => Instruction::ExileUntilNextEndStep,
-                    Op::ExileTargetUntilOpponentMonarch {} => Instruction::ExileTargetUntilOpponentMonarch,
-                    Op::ReturnToOwnersHand {} => Instruction::ReturnToOwnersHand,
-                    Op::CastTargetGraveyardInstant {}=>Instruction::CastTargetGraveyardInstant,
-                    Op::ReturnOwnGraveyardCreatureToBattlefield {} => Instruction::ReturnOwnGraveyardCreatureToBattlefield,
-                    Op::ReturnAnyGraveyardCreatureBlackSubtype { kind } => Instruction::ReturnAnyGraveyardCreatureBlackSubtype(creature_types::id(kind, vocabulary)?),
-                    Op::ReturnAnyGraveyardCreatureOrPlaneswalker {} => Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker,
-                    Op::ReturnOwnGraveyardPermanentToBattlefield { tapped } => Instruction::ReturnOwnGraveyardPermanentToBattlefield { tapped },
-                    Op::CounterSpell {} => Instruction::CounterSpell,
-                    Op::WatchNextSpellOrLoyaltyTwice {}=>Instruction::WatchNextSpellOrLoyaltyTwice,
-                    Op::Myriad {}=>Instruction::Myriad,
-                    Op::CopyForOtherCreatures {}=>Instruction::CopyForOtherCreatures,
-                    Op::CopyResolvingSpell {}=>Instruction::CopyResolvingSpell,
-                    Op::RequireCastFromGraveyard {}=>Instruction::RequireCondition(spellwake_engine::program::InterveningCondition::CastFromGraveyard),
-                    Op::WatchNextLoyaltyCopy {}=>Instruction::WatchNextLoyaltyCopy,
-                    Op::ChoosePlaneswalkerTypeForCopies {}=>Instruction::ChoosePlaneswalkerTypeForCopies,
-                    Op::CopyAbility {}=>Instruction::CopyAbility,
-                    Op::CopySpell {} => Instruction::CopySpell,
+                        nonland_only,
+                        count,
+                        exile,
+                    } => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::choose_revealed_hand_card(
+                            minimum_mana_value,
+                            nonland_only,
+                            None,
+                            count.unwrap_or(std::num::NonZeroU8::MIN),
+                            if exile {
+                                spellwake_engine::program::ChosenHandAction::Exile
+                            } else {
+                                spellwake_engine::program::ChosenHandAction::Discard
+                            },
+                        ),
+                    )),
+                    Op::ExileGraveyardTarget {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::exile()))),
+                    Op::ExileCardsFromGraveyard { player, count } => { let p: spellwake_engine::program::ResolvingPlayer = player.into(); let n = spellwake_engine::program::ValueExpr::literal(i64::from(count.get())); Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(p))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(p), min: Box::new(n.clone()), max: Box::new(n), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: false }, spellwake_engine::toolbox::ZoneDest::exile()))) }
+                    Op::PutOwnHandCardOnLibraryBottom {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::simple(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Hand(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), spellwake_engine::program::ObjectFilter::any()), spellwake_engine::toolbox::ZoneSelection::Prompt { chooser: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), min: Box::new(spellwake_engine::program::ValueExpr::literal(1)), max: Box::new(spellwake_engine::program::ValueExpr::literal(1)), constraint: None, category: spellwake_engine::toolbox::ChoiceCategory::Generic, hidden: true }, spellwake_engine::toolbox::ZoneDest::Library { position: spellwake_engine::toolbox::LibraryOrderPos::Bottom }))),
+                    Op::PutTargetInLibrary { placement } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Library { position: match placement.as_str() { "Top" => spellwake_engine::toolbox::LibraryOrderPos::Top, "Bottom" => spellwake_engine::toolbox::LibraryOrderPos::Bottom, _ => return Err("invalid library placement".into()) } }))),
+                    Op::PutGroupOnLibraryBottom { group } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, permanent_group(&group, vocabulary)?), spellwake_engine::toolbox::ZoneDest::Library { position: spellwake_engine::toolbox::LibraryOrderPos::Bottom }))),
+                    Op::ReturnSourceGraveyardToBattlefield { tapped } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ZoneDest::Battlefield { controller: spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), tapped, attacking: false, transformed: false, face_down: None, entering_counters: Vec::new(), attach_to: None }))),
+                    Op::ReturnSourceGraveyardToHand {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Source, spellwake_engine::toolbox::ZoneDest::Hand))),
+                    Op::ExileTargetUntilSourceLeaves {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Exile { face_down: false, viewer: None, link_to_source: true, delayed_return: None, link_group: None }))),
+                    Op::ExileUntilNextEndStep {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Exile { face_down: false, viewer: None, link_to_source: false, delayed_return: Some(spellwake_engine::program::DelayedReturnTiming::NextEndStep), link_group: None }))),
+                    Op::ReturnToOwnersHand {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Hand))),
+                    Op::ReturnOwnGraveyardCreatureToBattlefield {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::battlefield(spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))))))),
+                    Op::ReturnAnyGraveyardCreatureOrPlaneswalker {} => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::battlefield(spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))))))),
+                    Op::ReturnOwnGraveyardPermanentToBattlefield { tapped } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Battlefield { controller: spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), tapped, attacking: false, transformed: false, face_down: None, entering_counters: Vec::new(), attach_to: None }))),
+                    Op::CounterSpell {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::counter_targeted(spellwake_engine::toolbox::CounterDestination::Graveyard))),
+                    Op::WatchNextSpellOrLoyaltyTwice {}=>Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::watch_next_spell_or_loyalty(false))),
+                    Op::Myriad {} => Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::myriad(),
+                    )),
+                    Op::RequireCastFromGraveyard {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                            spellwake_engine::program::InterveningCondition::CastFromGraveyard,
+                        ),
+                    )),
+                    Op::WatchNextLoyaltyCopy {}=>Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::watch_next_spell_or_loyalty(true))),
+                    Op::CopyAbility {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::copy_targeted_ability())),
+                    Op::CopySpell {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell())),
                     Op::CopyTargetToSource {
                         duration,
                         power_toughness,
-                    } => Instruction::CopyTargetToSource {
-                        duration: duration.into(),
-                        power_toughness: power_toughness.map(Into::into),
-                    },
-                    Op::PutIndestructibleCounter {} => Instruction::PutIndestructibleCounter,
-                    Op::PutLoyaltyCounter {} => Instruction::PutLoyaltyCounter,
-                    Op::GrantProtectionChosenColor { for_controller_and_permanents } => Instruction::GrantProtectionChosenColor(
-                        if for_controller_and_permanents { spellwake_engine::program::ProtectionRecipients::ControllerAndPermanents }
-                        else { spellwake_engine::program::ProtectionRecipients::TargetPermanent }),
+                    } => Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::become_copy(
+                            spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(
+                                spellwake_engine::program::EffectSubject::AbilitySource,
+                            )),
+                            spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                                spellwake_engine::program::MoveSubjectRef::TargetObject,
+                            ),
+                            duration.into(),
+                            spellwake_engine::program::CopyExceptions {
+                                override_pt: power_toughness.map(Into::into),
+                                ..Default::default()
+                            },
+                        ),
+                    )),
+                    Op::PutIndestructibleCounter {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Indestructible, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::PutLoyaltyCounter {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Counters(spellwake_engine::toolbox::CounterOp::Add { kind: spellwake_engine::effects::CounterKind::Loyalty, amount: ValueExpr::Literal(1.into()) })))),
+                    Op::GrantProtectionChosenColor { for_controller_and_permanents } => Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::chosen_color_protection(
+                            if for_controller_and_permanents { spellwake_engine::program::ProtectionRecipients::ControllerAndPermanents }
+                            else { spellwake_engine::program::ProtectionRecipients::TargetPermanent },
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        ),
+                    )),
                     Op::PutPowerToughnessCounters { counters } => {
-                        Instruction::PutPowerToughnessCounters {
-                            counters: counters.into(),
-                        }
-                    }
-                    Op::AnimateTargetAsCountedCreature { amount, subtype, keywords, duration } => Instruction::AnimateTargetAsCountedCreature {
-                        amount: amount.native(vocabulary)?, subtype: creature_types::id(subtype, vocabulary)?, keywords: keyword_set(keywords)?, duration: duration.into(),
-                    },
-                    Op::WeakenTargetByChosenX {}=>Instruction::WeakenTargetByChosenX,
-                    Op::LookTopOneRestBottom { count } => Instruction::LookTopOneRestBottom { count: match count {
-                        LookCount::Number(count) => ValueExpr::Literal(i64::from(count).into()),
-                        LookCount::Amount(amount) => amount.native(vocabulary)?,
-                    } },
-                    Op::RevealTopCreaturesAndLandsRestBottom { count } => Instruction::RevealTopCreaturesAndLandsRestBottom { count },
-                    Op::MayRevealLibraryTop {} => Instruction::MayRevealLibraryTop,
-                    Op::LookTopOneRestGraveyard {count}=>Instruction::LookTopOneRestGraveyard {count},
-                    Op::RevealTopHandRestGraveyard { count, all_lands } => Instruction::RevealTopHandRestGraveyard {
-                        count,
-                        hand: if all_lands {
-                            spellwake_engine::program::RevealedHandSelection::AllLands
+                        let c: spellwake_engine::characteristics::PowerToughnessCounters = counters.into();
+                        let (kind, amount) = if c.minus_one.is_positive() {
+                            (spellwake_engine::effects::CounterKind::MinusOne, c.minus_one)
                         } else {
-                            spellwake_engine::program::RevealedHandSelection::OneCreature
-                        },
-                    },
-                    Op::BoostTargetPower { amount, keywords, also_toughness } => Instruction::BoostTargetPower { amount: amount.native(vocabulary)?, also_toughness, keywords: keyword_set(keywords)? },
+                            (spellwake_engine::effects::CounterKind::PlusOne, c.plus_one)
+                        };
+                        Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ObjectMutation::Counters(
+                                spellwake_engine::toolbox::CounterOp::Add {
+                                    kind,
+                                    amount: ValueExpr::Literal(amount),
+                                },
+                            ),
+                        )))
+                    }
+                    Op::MayRevealLibraryTop {} => Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::may_reveal_library_top(),
+                    )),
+                    Op::BoostTargetPower { amount, keywords, also_toughness } => { let amt = amount.native(vocabulary)?; let tw = if also_toughness { amt.clone() } else { ValueExpr::Literal(0.into()) }; Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets), payload: spellwake_engine::toolbox::ContinuousPayload::DynamicBoost { power: amt, toughness: tw, keywords: keyword_set(keywords)?, suppress_keywords: BTreeSet::new() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })) },
                     Op::CreateContinuousEffect { parts, duration } => {
-                        Instruction::CreateContinuousEffect {
-                            parts: ResolvedPartsSpec(
+                        Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec {
+                            selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets),
+                            payload: spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(Box::new(ResolvedPartsSpec(
                                 parts
                                     .into_iter()
                                     .map(|part| part.native(vocabulary))
                                     .collect::<Result<Vec<_>, _>>()?,
-                            ),
+                            ))),
                             duration: duration.into(),
-                        }
+                            condition: None, one_shot: false, as_emblem: None, emblem_label: None,
+                        }))
                     }
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(ExecutableBody::new(target, instructions))
+                }),
+            }
+        }
+        let mut body = ExecutableBody::new(target, instructions);
+        if let Some((min, max)) = permanent_target_bounds {
+            body = body.with_permanent_target_bounds(min, max);
+        }
+        Ok(body)
     }
 }
 #[derive(Deserialize)]
@@ -5353,6 +5265,8 @@ enum EntryTapWire {
     UnlessTwoBasicLands {},
     AlwaysChooseColorExcept { excluded: String },
     ChooseCreatureType {},
+    ChooseCardName {},
+    ChooseNonlandCardName {},
     ChosenOpponentControls {},
     ChooseTwoPlayers {},
     SiegeProtector {},
@@ -5380,6 +5294,8 @@ impl EntryTapWire {
             }
             Self::ChosenOpponentControls {} => EntryTap::ChosenOpponentControls,
             Self::ChooseCreatureType {} => EntryTap::ChooseCreatureType,
+            Self::ChooseCardName {} => EntryTap::ChooseCardName,
+            Self::ChooseNonlandCardName {} => EntryTap::ChooseNonlandCardName,
             Self::UnlessTwoOtherLands {} => EntryTap::UnlessTwoOtherLands,
             Self::UnlessTwoOrFewerOtherLands {} => EntryTap::UnlessTwoOrFewerOtherLands,
             Self::UnlessTwoBasicLands {} => EntryTap::UnlessTwoBasicLands,
@@ -6656,6 +6572,7 @@ fn effect_group_wire(group: spellwake_engine::program::EffectSubject) -> Value {
             json!(format!("{filter:?}"))
         }
         EffectSubject::CreatedTokens => json!("CreatedTokens"),
+        EffectSubject::LinkedFirst => json!({"kind":"LinkedFirst"}),
         EffectSubject::LastMoved => json!("LastMoved"),
         EffectSubject::TargetAndSameNameMatching(filter) => {
             json!({"target_and_same_name_matching": permanent_group_wire(filter)})
@@ -6841,7 +6758,7 @@ impl Condition {
             ),
             Self::UnrenownedSelfDealsCombatDamageToPlayer {} => {
                 TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::UnrenownedSource)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::unrenowned_source())
             }
             Self::SelfBecomesBlockedCaptureDefender {} => TriggerSpec::blocks_or_blocked(
                 ObjectFilter::self_object(),
@@ -6956,12 +6873,14 @@ impl Condition {
                 true,
             ),
             Self::SelfDealsCombatDamageToPlayerWithoutOtherCreatures {} => {
-                TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::NoOtherControlledCreatures)
+                TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                    spellwake_engine::toolbox::ConditionExpr::no_other_controlled_creatures(),
+                )
             }
             Self::SelfDealsCombatDamageToPlayerWithMoreLands {} => {
-                TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::DefendingPlayerHasMoreLands)
+                TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                    spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands(),
+                )
             }
             Self::SelfDealsCombatDamageToPlayer {} => {
                 TriggerSpec::self_deals_combat_damage_to_player()
@@ -6998,7 +6917,7 @@ impl Condition {
             ),
             Self::OwnMeldPairAtStep { at } => {
                 TriggerSpec::step_began(step(&at)?, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsMeldPair)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair)
             }
             Self::Soulbond { entrant_only } => {
                 TriggerSpec::keyword(TriggerKeywordEvent::Soulbond { entrant_only })
@@ -7040,8 +6959,9 @@ impl Condition {
                 cast_origin: None,
                 attached_to_creature: false,
             }),
-            Self::SelfEntersDuringDeclareAttackers {} => TriggerSpec::self_enters()
-                .only_if(TriggerCondition::DuringStep(Step::DeclareAttackers)),
+            Self::SelfEntersDuringDeclareAttackers {} => TriggerSpec::self_enters().only_if(
+                spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareAttackers),
+            ),
             Self::SelfFirstAttack { highest_life } => TriggerSpec::attacks(
                 ObjectFilter::self_object(),
                 AttackTriggerMode::FirstThisTurn { highest_life },
@@ -7056,9 +6976,8 @@ impl Condition {
                     capture_defender: true,
                 },
             ),
-            Self::SelfAttacksWhileSaddled {} => {
-                TriggerSpec::self_attacks().only_if(TriggerCondition::SourceSaddled)
-            }
+            Self::SelfAttacksWhileSaddled {} => TriggerSpec::self_attacks()
+                .only_if(spellwake_engine::toolbox::ConditionExpr::source_saddled()),
             Self::SelfAttacksOrBlocks {} => TriggerSpec::any_of(vec![
                 TriggerEvent::Attacks {
                     subject: ObjectFilter::self_object(),
@@ -7092,6 +7011,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: true,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
             }
             Self::OwnCreatureCardsPutIntoGraveyardOnOwnTurn {} => {
@@ -7100,6 +7020,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: false,
                     own_turn_only: true,
+                    exclude_battlefield: false,
                 })
             }
             Self::SelfBlocksOrBecomesBlocked {} => TriggerSpec::blocks_or_blocked(
@@ -7271,9 +7192,9 @@ impl Condition {
                     amount,
                 })
             }
-            Self::SelfCastBelowHandSize { cards } => {
-                TriggerSpec::self_cast().only_if(TriggerCondition::HandSizeBelow(cards))
-            }
+            Self::SelfCastBelowHandSize { cards } => TriggerSpec::self_cast().only_if(
+                spellwake_engine::toolbox::ConditionExpr::hand_size_below(cards),
+            ),
             Self::SelfCast {} => TriggerSpec::self_cast(),
             Self::SpellCast { player, filter } => {
                 TriggerSpec::spell_cast(player_relation(&player)?, filter.native(vocabulary)?)
@@ -7294,7 +7215,7 @@ impl Condition {
                 ObjectFilter::any_types(CardTypeMask::from_card_type(card_type(&kind)?))
                     .controlled(),
             )
-            .only_if(TriggerCondition::SourceHasLoyalty),
+            .only_if(spellwake_engine::toolbox::ConditionExpr::source_has_loyalty()),
             Self::Enters { object } => TriggerSpec::enters(object_relation(&object)?),
             Self::LeavesBattlefield { object } => {
                 TriggerSpec::leaves_battlefield(object_relation(&object)?)
@@ -7360,23 +7281,26 @@ impl Condition {
             ),
             Self::UpkeepWithCityBlessing {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControllerHasCityBlessing)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::has_city_blessing())
             }
             Self::MonarchUpkeep { opponent } => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::Monarch { opponent })
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::monarch(opponent))
             }
             Self::CombatWhileControllingOwnCommander {} => {
                 TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsOwnCommander)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::controls_own_commander())
             }
             Self::OpponentAttacksController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
                 AttackTriggerMode::OpponentsAtController { minimum: 1 },
             ),
             Self::OwnBeginningCombatTotalPowerAtLeast { minimum } => {
-                TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::TotalControlledPowerAtLeast(minimum))
+                TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::total_controlled_power_at_least(
+                        minimum,
+                    ),
+                )
             }
             Self::ControllerCastsOrCopiesInstantOrSorcery {} => {
                 TriggerSpec::new(TriggerEvent::SpellCast {
@@ -7403,24 +7327,30 @@ impl Condition {
                 },
             ]),
             Self::OwnEndPowerAtLeast { minimum } => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlledCreaturePowerAtLeast(minimum))
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(
+                        minimum,
+                    ),
+                )
             }
             Self::UpkeepOpponentMoreLands {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::OpponentHasMoreLands)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands())
             }
             Self::OwnEndWithoutAttacking {} => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::SourceDidNotAttackThisTurn)
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::source_did_not_attack_this_turn(),
+                )
             }
             Self::EndWithoutLoyaltyActivation {} => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::NoLoyaltyActivationThisTurn)
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::no_loyalty_activation_this_turn(),
+                )
             }
             Self::EndOpponentLostLife { amount } => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::OpponentLostLifeAtLeast(amount))
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(amount),
+                )
             }
             Self::OpponentGraveyardWithQuestCounters { amount } => {
                 TriggerSpec::new(TriggerEvent::PutIntoGraveyard {
@@ -7428,15 +7358,18 @@ impl Condition {
                     player: PlayerRelation::Opponent,
                     from_library: false,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
-                .only_if(TriggerCondition::SourceCounterAtLeast {
-                    kind: spellwake_engine::effects::CounterKind::Quest,
-                    minimum: amount,
-                })
+                .only_if(
+                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                        spellwake_engine::effects::CounterKind::Quest,
+                        u16::from(amount),
+                    ),
+                )
             }
             Self::UpkeepGreatestArtifact {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsGreatestArtifact)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact())
             }
             Self::ControllerCastsSpellTargetingOnlySource {} => TriggerSpec::spell_cast(
                 PlayerRelation::Controller,
@@ -7452,8 +7385,9 @@ impl Condition {
                     .in_zone(TriggerZone::Graveyard)
             }
             Self::ControllerStepWithCreatureCount { step: name, count } => {
-                TriggerSpec::step_began(step(&name)?, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlledCreatureCount(count))
+                TriggerSpec::step_began(step(&name)?, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_count(count),
+                )
             }
             Self::StepBegan { step: name, player } => {
                 TriggerSpec::step_began(step(&name)?, player_relation(&player)?)
@@ -7872,6 +7806,12 @@ fn entry_counters(values: &[spellwake_engine::program::EntryCounterAbility]) -> 
                 BloodthirstX => json!({"tag":"BloodthirstX"}),
                 Bloodthirst(n) => json!({"tag":"Bloodthirst","amount":n}),
                 Amplify(n) => json!({"tag":"Amplify","amount":n}),
+                OptionChoiceEffect(effects) => {
+                    json!({"tag":"OptionChoiceEffect","count":effects.len()})
+                }
+                RevealOrControlCounter { kind, amount } => {
+                    json!({"tag":"RevealOrControlCounter","kind":format!("{kind:?}"),"amount":amount})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -7913,6 +7853,8 @@ struct SplitDefinition {
     left: Value,
     right: Value,
     aftermath: bool,
+    #[serde(default)]
+    fuse: bool,
 }
 
 #[derive(Deserialize)]
@@ -8344,6 +8286,7 @@ pub fn decode_for_owner(
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: BTreeMap::new(),
         activation_target_cost_reductions: BTreeMap::new(),
@@ -8424,6 +8367,8 @@ pub fn decode_for_owner(
                 })
             })
             .collect::<Result<_, String>>()?,
+        per_extra_target_cost: None,
+        can_be_commander: false,
         additional_cast_costs: raw
             .additional_cast_costs
             .into_iter()
@@ -8515,7 +8460,7 @@ pub fn decode_for_owner(
             cost.native().map(|cost|SpliceAbility {quality,cost})
         }).transpose()?,
         split: raw.split.map(|split| -> Result<_, String> {Ok(Box::new(spellwake_engine::program::SplitCard {
-            left:decode_for_owner(split.left,vocabulary)?, right:decode_for_owner(split.right,vocabulary)?, aftermath:split.aftermath,
+            left:decode_for_owner(split.left,vocabulary)?, right:decode_for_owner(split.right,vocabulary)?, aftermath:split.aftermath, fuse:split.fuse,
         }))}).transpose()?,
         adventure:raw.adventure.map(|value|decode_for_owner(value,vocabulary).map(Box::new)).transpose()?,
         prepare_spell: None,
@@ -8555,18 +8500,18 @@ pub fn decode_for_owner(
                     ActivatedAbilityId(id),
                     match rule.as_str() {
                         "Sorcery" => spellwake_engine::activated::ActivationRestriction::Sorcery,
-                        "HasCityBlessing" => spellwake_engine::activated::ActivationRestriction::HasCityBlessing,
-                        "EmptyHand" => spellwake_engine::activated::ActivationRestriction::EmptyHand,
-                        "ControlsCreaturePowerFourOrGreater" => spellwake_engine::activated::ActivationRestriction::ControlsCreaturePowerFourOrGreater,
-                        "CreatedTokenThisTurn" => spellwake_engine::activated::ActivationRestriction::CreatedTokenThisTurn,
-                        "CreatureDiedThisTurn" => spellwake_engine::activated::ActivationRestriction::CreatureDiedThisTurn,
-                        "ControlsThreeLandsWithSameName" => spellwake_engine::activated::ActivationRestriction::ControlsThreeLandsWithSameName,
-                        "DuringUpkeep" => spellwake_engine::activated::ActivationRestriction::DuringUpkeep,
+                        "HasCityBlessing" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::has_city_blessing()),
+                        "EmptyHand" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::empty_hand()),
+                        "ControlsCreaturePowerFourOrGreater" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(4)),
+                        "CreatedTokenThisTurn" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::created_token_this_turn()),
+                        "CreatureDiedThisTurn" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                        "ControlsThreeLandsWithSameName" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::ControlsSameNameCount { filter: Box::new(spellwake_engine::program::ObjectFilter::land().controlled()), minimum: 3 }),
+                        "DuringUpkeep" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::during_step(Step::Upkeep)),
                         "OwnTurnBeforeAttackers" => spellwake_engine::activated::ActivationRestriction::OwnTurnBeforeAttackers,
                         "AnyPlayer" => spellwake_engine::activated::ActivationRestriction::AnyPlayer,
                         "DiscountLegendaryCreaturesAndPlaneswalkers" => spellwake_engine::activated::ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers,
                         "PowerUp" => spellwake_engine::activated::ActivationRestriction::PowerUp,
-                        "OnceEachTurn" => spellwake_engine::activated::ActivationRestriction::OnceEachTurn,
+                        "OnceEachTurn" => spellwake_engine::activated::ActivationRestriction::once_each_turn(),
                         "Exhaust" => spellwake_engine::activated::ActivationRestriction::Exhaust,
                         "Boast" => spellwake_engine::activated::ActivationRestriction::Boast,
                         _ => return Err("invalid activation restriction".to_owned()),
@@ -8889,6 +8834,12 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::SetPTExpr { power, toughness } => {
                     json!({"tag":"SetPTExpr","power":instruction_amount(power),"toughness":instruction_amount(toughness)})
                 }
+                ResolvedPartSpec::SetPower(power) => {
+                    json!({"tag":"SetPower","power":instruction_amount(power)})
+                }
+                ResolvedPartSpec::SetToughness(toughness) => {
+                    json!({"tag":"SetToughness","toughness":instruction_amount(toughness)})
+                }
                 ResolvedPartSpec::SwitchPT => json!({"tag":"SwitchPT"}),
                 ResolvedPartSpec::Abilities(value) => ability_part(value),
                 ResolvedPartSpec::BlockingRestriction(value) => blocking_restriction(value),
@@ -8912,6 +8863,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 }
                 ResolvedPartSpec::MustBlockSubject(subject) => {
                     json!({"tag":"MustBlockSubject","subject":format!("{subject:?}")})
+                }
+                ResolvedPartSpec::GrantLoyalty { ability, loyalty, variable_loyalty } => {
+                    json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
             })
             .collect::<Vec<_>>()
@@ -8954,6 +8908,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::SetPT(value) => {
                     json!({"tag":"SetPT","power":value.power,"toughness":value.toughness})
                 }
+                ResolvedPart::SetPower(value) => {
+                    json!({"tag":"SetPower","power":value})
+                }
                 ResolvedPart::SetToughness(value) => {
                     json!({"tag":"SetToughness","toughness":value})
                 }
@@ -8981,6 +8938,15 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 }
                 ResolvedPart::GrantRestriction(restriction) => {
                     json!({"tag":"GrantRestriction","restriction":format!("{restriction:?}")})
+                }
+                ResolvedPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
+                    json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
+                }
+                ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
+                }
+                ResolvedPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
             })
             .collect::<Vec<_>>()
@@ -9032,6 +8998,19 @@ pub fn duration(value: ResolvedDuration) -> Value {
             player,
             created_in_turn,
         } => json!({"tag":"ThroughNextTurn","player":player.0,"created_in_turn":created_in_turn}),
+        ResolvedDuration::UntilControllerNextEndStep => json!("UntilControllerNextEndStep"),
+        ResolvedDuration::UntilPlayerNextEndStep { player } => {
+            json!({"tag":"UntilPlayerNextEndStep","player":player.0})
+        }
+        ResolvedDuration::UntilControllerNextUpkeep => json!("UntilControllerNextUpkeep"),
+        ResolvedDuration::UntilPlayerNextUpkeep { player } => {
+            json!({"tag":"UntilPlayerNextUpkeep","player":player.0})
+        }
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            json!({"tag":"WhileTargetHasCounter","kind":format!("{kind:?}")})
+        }
+        ResolvedDuration::WhileTargetEnchanted => json!("WhileTargetEnchanted"),
+        ResolvedDuration::WhileTargetTapped => json!("WhileTargetTapped"),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {
@@ -9064,6 +9043,7 @@ fn selector(value: &PermanentSelector) -> Value {
             NameFilter::Named(name) => json!({"tag":"Named","name":name}),
             NameFilter::SharesWithSource => json!({"tag":"SharesWithSource"}),
             NameFilter::DifferentFromSource => json!({"tag":"DifferentFromSource"}),
+            NameFilter::MatchesSourceChosenName => json!({"tag":"MatchesSourceChosenName"}),
         },
         "controller":match value.controller {
             ControllerSelector::Any => "Any",
@@ -9073,6 +9053,8 @@ fn selector(value: &PermanentSelector) -> Value {
             ControllerSelector::SourceController => "SourceController",
             ControllerSelector::Opponents => "Opponents",
             ControllerSelector::EnchantedPlayer => "EnchantedPlayer",
+            ControllerSelector::OwnerIsSourceController => "OwnerIsSourceController",
+            ControllerSelector::OwnerIsOpponent => "OwnerIsOpponent",
         },
         "exclude_source":value.exclude_source,
     });
@@ -9274,6 +9256,28 @@ fn expression(value: &NumericExpression) -> Value {
         } => {
             json!({"tag":"Count","selector":selector(value),"multiplier":multiplier,"offset":offset})
         }
+        NumericExpression::Add(lhs, rhs) => {
+            json!({"tag":"Add","lhs":expression(lhs),"rhs":expression(rhs)})
+        }
+        NumericExpression::Scale {
+            expr,
+            multiplier,
+            offset,
+        } => {
+            json!({"tag":"Scale","expr":expression(expr),"multiplier":multiplier,"offset":offset})
+        }
+        NumericExpression::Cap { expr, max } => {
+            json!({"tag":"Cap","expr":expression(expr),"max":max})
+        }
+        NumericExpression::PlayerStat(StaticPlayerStat::TotalUnspentMana) => {
+            json!({"tag":"PlayerStat","stat":"TotalUnspentMana"})
+        }
+        NumericExpression::PlayerStat(StaticPlayerStat::OtherControlledCreatureCounters(kind)) => {
+            json!({"tag":"PlayerStat","stat":"OtherControlledCreatureCounters","kind":format!("{kind:?}")})
+        }
+        NumericExpression::PlayerStat(StaticPlayerStat::OwnGraveyardWithCycling) => {
+            json!({"tag":"PlayerStat","stat":"OwnGraveyardWithCycling"})
+        }
     }
 }
 /// The current singleton static definition, with exact variant-specific fields.
@@ -9447,6 +9451,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                         SpellDiscount::ControlledCreaturesWithPlusOneCounters => {
                             json!({"tag":"ControlledCreaturesWithPlusOneCounters"})
                         }
+                        SpellDiscount::Dynamic(expr) => {
+                            json!({"tag":"Dynamic","expr":instruction_amount(expr)})
+                        }
                     };
                     json!({"tag":"ControllerSpellsCostLess","id":id.0,"matching":matching,"amount":amount})
                 }
@@ -9489,6 +9496,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"IncreaseSpellCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"amount":amount})
                 }
+                SpellCostModifier::IncreaseMana {
+                    any_player,
+                    opponents_only,
+                    matching,
+                    mana,
+                } => {
+                    json!({"tag":"IncreaseSpellManaCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"mana":cost(mana)})
+                }
                 SpellCostModifier::FirstSpellRule {
                     filter,
                     own_turn_only,
@@ -9504,8 +9519,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     mana,
                     once_each_turn,
                     own_turn_only,
+                    pay_life_mv,
+                    each_player,
                 } => {
-                    json!({"tag":"AlternativeForMatching","id":id.0,"filter":format!("{filter:?}"),"mana":cost(mana),"once_each_turn":once_each_turn,"own_turn_only":own_turn_only})
+                    json!({"tag":"AlternativeForMatching","id":id.0,"filter":format!("{filter:?}"),"mana":cost(mana),"once_each_turn":once_each_turn,"own_turn_only":own_turn_only,"pay_life_mv":pay_life_mv,"each_player":each_player})
                 }
                 SpellCostModifier::KeywordCastCost {
                     keyword,
@@ -9514,6 +9531,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     less,
                 } => {
                     json!({"tag":"KeywordCastCost","id":id.0,"keyword":format!("{keyword:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less})
+                }
+                SpellCostModifier::DiscountMana {
+                    any_player,
+                    matching,
+                    mana,
+                    colored_only,
+                } => {
+                    json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only})
                 }
             };
         }
@@ -9670,6 +9695,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::MayChooseNotToUntapSource => {
                     json!({"tag":"MayChooseNotToUntapSource","id":id.0})
                 }
+                StaticUntapRule::UntapCap {
+                    player,
+                    max,
+                    filter,
+                } => {
+                    json!({"tag":"UntapCap","id":id.0,"player":format!("{player:?}"),"max":max,"filter":format!("{filter:?}")})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -9749,6 +9781,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerCantLoseOpponentsCantWin => {
                     json!({"tag":"ControllerCantLoseOpponentsCantWin","id":id.0})
                 }
+                StaticRestriction::ControllerCantLoseGame => {
+                    json!({"tag":"ControllerCantLoseGame","id":id.0})
+                }
                 StaticRestriction::ControllerCantLoseForZeroLife => {
                     json!({"tag":"ControllerCantLoseForZeroLife","id":id.0})
                 }
@@ -9790,11 +9825,23 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"CantBeTargetedBy","id":id.0,"selector":format!("{selector:?}"),"auras_only":auras_only,"colors":format!("{colors:?}")})
                 }
+                StaticRestriction::CantBeTargetedByExtended {
+                    selector,
+                    any_spell,
+                    non_colors,
+                    opponent_spells_of_colors,
+                    other_auras,
+                } => {
+                    json!({"tag":"CantBeTargetedByExtended","id":id.0,"selector":format!("{selector:?}"),"any_spell":any_spell,"non_colors":format!("{non_colors:?}"),"opponent_spells_of_colors":format!("{opponent_spells_of_colors:?}"),"other_auras":other_auras})
+                }
                 StaticRestriction::ControllerOneSpellPerTurn => {
                     json!({"tag":"ControllerOneSpellPerTurn","id":id.0})
                 }
                 StaticRestriction::OpponentsCantCastDuringCombat => {
                     json!({"tag":"OpponentsCantCastDuringCombat","id":id.0})
+                }
+                StaticRestriction::OpponentsSorceryOnly => {
+                    json!({"tag":"OpponentsSorceryOnly","id":id.0})
                 }
                 StaticRestriction::SkipStep { player, step } => {
                     json!({"tag":"SkipStep","id":id.0,"player":format!("{player:?}"),"step":format!("{step:?}")})
@@ -9960,8 +10007,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     less,
                     scale,
                     minimum_total_mana,
+                    except_mana,
                 } => {
-                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana})
+                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana})
+                }
+                StaticModifierRule::SpendManaAsAnyColor {
+                    player,
+                    filter,
+                    any_type,
+                } => {
+                    json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
                 }
             };
         }
@@ -10023,6 +10078,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticPart::SetPT(value) => {
             json!({"tag":"SetPT","power":expression(&value.power),"toughness":expression(&value.toughness)})
         }
+        StaticPart::SetPower(power) => {
+            json!({"tag":"SetPower","power":expression(power)})
+        }
+        StaticPart::SetToughness(toughness) => {
+            json!({"tag":"SetToughness","toughness":expression(toughness)})
+        }
         StaticPart::ModifyPT(value) => {
             json!({"tag":"ModifyPT","power":expression(&value.power),"toughness":expression(&value.toughness)})
         }
@@ -10043,12 +10104,23 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 StaticPart::GrantProtectionChosenColor => json!({"tag":"GrantProtectionChosenColor"}),
                 StaticPart::GrantProtectionChosenPlayer => json!({"tag":"GrantProtectionChosenPlayer"}),
+                StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
+                StaticPart::GrantProtectionControlledColors => json!({"tag":"GrantProtectionControlledColors"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
                 StaticPart::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
                 }
                 StaticPart::GrantRestriction(restriction) => {
                     json!({"tag":"GrantRestriction","restriction":format!("{restriction:?}")})
+                }
+                StaticPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
+                    json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
+                }
+                StaticPart::InheritZoneAbilities { zone, filter, loyalty_only } => {
+                    json!({"tag":"InheritZoneAbilities","zone":format!("{zone:?}"),"filter":format!("{filter:?}"),"loyalty_only":loyalty_only})
+                }
+                StaticPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
     }).collect::<Vec<_>>();
     json!({"tag":"Battlefield","id":id.0,"selector":selector(target),"parts":parts})
@@ -10435,6 +10507,7 @@ fn permanent_type_filter(value: &PermanentTypeFilter) -> Value {
     }
     row
 }
+#[allow(dead_code)]
 fn life_adjustment(value: &LifeAdjustment) -> Value {
     match value {
         LifeAdjustment::Gain(amount) => json!({"tag":"Gain","amount":amount}),
@@ -10671,379 +10744,592 @@ pub fn resolution_condition(value: &ResolutionCondition) -> Value {
 pub fn body(value: &ExecutableBody) -> Value {
     let target = match value.target {
         BodyTarget::None => json!({"tag":"None"}),
-        BodyTarget::FilteredPermanent(filter) => {
-            use spellwake_engine::program::{CardTypeMask, ObjectFilter, SubtypeFilter};
-            if let ObjectFilter::Clause(c) = filter
-                && let SubtypeFilter::Has(kind) = c.subtypes
-                && filter == ObjectFilter::creature().with_subtype(kind)
-            {
-                json!({"tag":"CreatureOfSubtype","subtype":projection::creature_type_id(kind)})
-            } else if let ObjectFilter::Clause(c) = filter
-                && let SubtypeFilter::Has(kind) = c.subtypes
-                && c.any_types == CardTypeMask::EMPTY
-                && filter == ObjectFilter::any().with_subtype(kind)
-            {
-                json!({"tag":"PermanentOfCreatureSubtype","subtype":projection::creature_type_id(kind)})
+        BodyTarget::Object { zone, filter } => match zone {
+            TargetZone::Battlefield => {
+                if filter == ObjectFilter::any() {
+                    json!({"tag":"SinglePermanent"})
+                } else if filter == ObjectFilter::creature() {
+                    json!({"tag":"SingleCreature"})
+                } else if filter == ObjectFilter::planeswalker() {
+                    json!({"tag":"SinglePlaneswalker"})
+                } else if let ObjectFilter::Clause(c) = filter
+                    && let SubtypeFilter::Has(kind) = c.subtypes
+                    && filter == ObjectFilter::creature().with_subtype(kind)
+                {
+                    json!({"tag":"CreatureOfSubtype","subtype":projection::creature_type_id(kind)})
+                } else if let ObjectFilter::Clause(c) = filter
+                    && let SubtypeFilter::Has(kind) = c.subtypes
+                    && c.any_types == CardTypeMask::EMPTY
+                    && filter == ObjectFilter::any().with_subtype(kind)
+                {
+                    json!({"tag":"PermanentOfCreatureSubtype","subtype":projection::creature_type_id(kind)})
+                } else {
+                    json!({"tag":"FilteredPermanent","filter":battlefield_filter_label(filter)})
+                }
+            }
+            TargetZone::OwnGraveyard => {
+                if filter == ObjectFilter::any() {
+                    json!({"tag":"SingleOwnGraveyardCard"})
+                } else if let ObjectFilter::Clause(c) = filter
+                    && let SubtypeFilter::Has(kind) = c.subtypes
+                    && filter == ObjectFilter::any().with_subtype(kind)
+                {
+                    json!({"tag":"OwnGraveyardCardWithSubtype","subtype":projection::creature_type_id(kind)})
+                } else {
+                    json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
+                }
+            }
+            TargetZone::AnyGraveyard { opponents_only } => {
+                if !opponents_only && filter == ObjectFilter::any() {
+                    json!({"tag":"AnyGraveyardCard"})
+                } else if !opponents_only && filter == ObjectFilter::creature() {
+                    json!({"tag":"AnyGraveyardCreature"})
+                } else if !opponents_only && filter == ObjectFilter::creature_or_planeswalker() {
+                    json!({"tag":"AnyGraveyardCreatureOrPlaneswalker"})
+                } else {
+                    json!({"tag":"FilteredAnyGraveyardCard","filter":permanent_group_wire(filter),"opponents_only":opponents_only})
+                }
+            }
+            TargetZone::Exile {
+                owned_flashback_only,
+            } => {
+                if owned_flashback_only && filter == ObjectFilter::any() {
+                    json!({"tag":"OwnedExiledFlashbackCard"})
+                } else {
+                    json!({"tag":"FilteredExiledCard","filter":permanent_group_wire(filter)})
+                }
+            }
+            TargetZone::RecentlyDiscardedOrFromLibrary => {
+                json!({"tag":"RecentlyDiscardedOrFromLibrary"})
+            }
+        },
+        BodyTarget::Player { opponents_only } => {
+            if opponents_only {
+                json!({"tag":"SingleOpponent"})
             } else {
-                json!({"tag":"FilteredPermanent","filter":battlefield_filter_label(filter)})
+                json!({"tag":"SinglePlayer"})
             }
         }
-        BodyTarget::AnyGraveyardCreatureOrPlaneswalker => {
-            json!({"tag":"AnyGraveyardCreatureOrPlaneswalker"})
-        }
-        BodyTarget::RecentlyDiscardedOrFromLibrary => {
-            json!({"tag":"RecentlyDiscardedOrFromLibrary"})
-        }
-        BodyTarget::OwnedExiledFlashbackCard => json!({"tag":"OwnedExiledFlashbackCard"}),
-        BodyTarget::AnyGraveyardCard => json!({"tag":"AnyGraveyardCard"}),
-        BodyTarget::AnyGraveyardCreature => json!({"tag":"AnyGraveyardCreature"}),
-        BodyTarget::FilteredOwnGraveyardCard(filter) => {
-            use spellwake_engine::program::{ObjectFilter, SubtypeFilter};
-            if let ObjectFilter::Clause(c) = filter
-                && let SubtypeFilter::Has(kind) = c.subtypes
-                && filter == ObjectFilter::any().with_subtype(kind)
-            {
-                json!({"tag":"OwnGraveyardCardWithSubtype","subtype":projection::creature_type_id(kind)})
-            } else {
-                json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
+        BodyTarget::AnyTarget(kind) => match kind {
+            AnyTargetKind::Any => json!({"tag":"SingleAnyTarget"}),
+            AnyTargetKind::CreatureOrPlayer => json!({"tag":"SingleCreatureOrPlayer"}),
+            AnyTargetKind::PlayerOrPlaneswalker => json!({"tag":"SinglePlayerOrPlaneswalker"}),
+            AnyTargetKind::OpponentOrPlaneswalker => json!({"tag":"SingleOpponentOrPlaneswalker"}),
+            AnyTargetKind::OpponentOrPlaneswalkerThenCreature => {
+                json!({"tag":"OpponentOrPlaneswalkerThenCreature"})
             }
-        }
-        BodyTarget::FilteredAnyGraveyardCard {
-            filter,
-            opponents_only,
+        },
+        BodyTarget::Spell {
+            filter: gate,
+            include_abilities,
         } => {
-            json!({"tag":"FilteredAnyGraveyardCard","filter":permanent_group_wire(filter),"opponents_only":opponents_only})
-        }
-        BodyTarget::SinglePermanent => json!({"tag":"SinglePermanent"}),
-        BodyTarget::SingleCreature => json!({"tag":"SingleCreature"}),
-        BodyTarget::SingleOpponent => json!({"tag":"SingleOpponent"}),
-        BodyTarget::SinglePlayer => json!({"tag":"SinglePlayer"}),
-        BodyTarget::SingleOwnGraveyardCard => json!({"tag":"SingleOwnGraveyardCard"}),
-        BodyTarget::SingleCreatureOrPlayer => json!({"tag":"SingleCreatureOrPlayer"}),
-        BodyTarget::SinglePlayerOrPlaneswalker => json!({"tag":"SinglePlayerOrPlaneswalker"}),
-        BodyTarget::SingleOpponentOrPlaneswalker => {
-            json!({"tag":"SingleOpponentOrPlaneswalker"})
-        }
-        BodyTarget::OpponentOrPlaneswalkerThenCreature => {
-            json!({"tag":"OpponentOrPlaneswalkerThenCreature"})
-        }
-        BodyTarget::SinglePlaneswalker => json!({"tag":"SinglePlaneswalker"}),
-        BodyTarget::ControlledAbility { colorless_source } => {
-            json!({"tag":"ControlledAbility","colorless_source":colorless_source})
-        }
-        BodyTarget::StackEntryTargetingControlledPermanent => {
-            json!({"tag":"StackEntryTargetingControlledPermanent"})
-        }
-        BodyTarget::SingleStackEntry => json!({"tag":"SingleStackEntry"}),
-        BodyTarget::SingleAnyTarget => json!({"tag":"SingleAnyTarget"}),
-        BodyTarget::SingleSpell(gate) => {
-            let support_gate = if gate == SpellFilter::any() {
-                "AnySpell".to_owned()
-            } else if gate == SpellFilter::any().not_from_owners_hand() {
-                "NotCastFromOwnersHand".to_owned()
-            } else if gate == SpellFilter::any().single_target() {
-                "SpellWithSingleTarget".to_owned()
-            } else if gate == SpellFilter::any().targeting_player() {
-                "SpellTargetingPlayer".to_owned()
-            } else if let Some(ordinal) = gate.ordinal_this_turn
-                && gate == SpellFilter::any().ordinal_this_turn(ordinal)
-            {
-                format!("CastNumberThisTurn({})", ordinal.get())
-            } else if gate == SpellFilter::of_type(CardType::Sorcery) {
-                "SorcerySpell".to_owned()
-            } else if gate == SpellFilter::noncreature() {
-                "NoncreatureSpell".to_owned()
-            } else if gate == SpellFilter::creature() {
-                "CreatureSpell".to_owned()
-            } else if gate == SpellFilter::instant_or_sorcery().controlled() {
-                "ControlledInstantOrSorcery".to_owned()
-            } else if gate == SpellFilter::copyable_instruction() {
-                "CopyableInstructionSpell".to_owned()
+            if include_abilities {
+                json!({"tag":"SingleStackObject","filter":format!("{gate:?}")})
             } else {
-                format!("{gate:?}")
-            };
-            json!({"tag":"SingleSpell","support_gate":support_gate})
+                let support_gate = if gate == SpellFilter::any() {
+                    "AnySpell".to_owned()
+                } else if gate == SpellFilter::any().not_from_owners_hand() {
+                    "NotCastFromOwnersHand".to_owned()
+                } else if gate == SpellFilter::any().single_target() {
+                    "SpellWithSingleTarget".to_owned()
+                } else if gate == SpellFilter::any().targeting_player() {
+                    "SpellTargetingPlayer".to_owned()
+                } else if let Some(ordinal) = gate.ordinal_this_turn
+                    && gate == SpellFilter::any().ordinal_this_turn(ordinal)
+                {
+                    format!("CastNumberThisTurn({})", ordinal.get())
+                } else if gate == SpellFilter::of_type(CardType::Sorcery) {
+                    "SorcerySpell".to_owned()
+                } else if gate == SpellFilter::noncreature() {
+                    "NoncreatureSpell".to_owned()
+                } else if gate == SpellFilter::creature() {
+                    "CreatureSpell".to_owned()
+                } else if gate == SpellFilter::instant_or_sorcery().controlled() {
+                    "ControlledInstantOrSorcery".to_owned()
+                } else if gate == SpellFilter::copyable_instruction() {
+                    "CopyableInstructionSpell".to_owned()
+                } else {
+                    format!("{gate:?}")
+                };
+                json!({"tag":"SingleSpell","support_gate":support_gate})
+            }
         }
-        BodyTarget::SingleStackObject(filter) => {
-            json!({"tag":"SingleStackObject","filter":format!("{filter:?}")})
-        }
+        BodyTarget::StackEntry(kind) => match kind {
+            StackTargetKind::AnyEntry => json!({"tag":"SingleStackEntry"}),
+            StackTargetKind::TargetingControlledPermanent => {
+                json!({"tag":"StackEntryTargetingControlledPermanent"})
+            }
+            StackTargetKind::ControlledAbility { colorless_source } => {
+                json!({"tag":"ControlledAbility","colorless_source":colorless_source})
+            }
+            StackTargetKind::FilteredAbility {
+                activated_only,
+                triggered_only,
+                controller,
+                source_filter,
+                single_target_only,
+            } => json!({
+                "tag": "FilteredAbility",
+                "activated_only": activated_only,
+                "triggered_only": triggered_only,
+                "controller": format!("{controller:?}"),
+                "source_filter": format!("{source_filter:?}"),
+                "single_target_only": single_target_only,
+            }),
+        },
+        BodyTarget::SpellOrPermanent { spell, permanent } => json!({
+            "tag": "SpellOrPermanent",
+            "spell": format!("{spell:?}"),
+            "permanent": format!("{permanent:?}"),
+        }),
     };
     let instructions = value
         .instructions
         .iter()
         .map(|instruction| match instruction {
-            Instruction::Scry { player, amount } => json!({"op":"Scry","player":format!("{player:?}"),"amount":instruction_amount(amount)}),
-            Instruction::Surveil { player, amount } => json!({"op":"Surveil","player":format!("{player:?}"),"amount":instruction_amount(amount)}),
-            Instruction::Mill { player, amount } => json!({"op":"Mill","player":format!("{player:?}"),"amount":instruction_amount(amount)}),
-            Instruction::OfferSourceCounters{amount,placed_destination,declined_destination}=>json!({"op":"OfferSourceCounters","amount":amount,"placed_destination":placed_destination,"declined_destination":declined_destination}),
-            Instruction::OptionalSequence { chooser, instructions } => json!({"op":"OptionalSequence","chooser":format!("{chooser:?}"),"instructions":instructions}),
-            Instruction::OptionalEffect { chooser } => json!({"op":"OptionalEffect","chooser":format!("{chooser:?}")}),
-            Instruction::OfferManaPayment { payer, cost: quoted, paid_destination, declined_destination } => json!({"op":"OfferManaPayment","payer":format!("{payer:?}"),"cost":cost(quoted),"paid_destination":paid_destination.to_string(),"declined_destination":declined_destination.to_string()}),
-            Instruction::BranchIfFalse { condition, destination } => json!({"op":"BranchIfFalse","condition":resolution_condition(condition),"destination":destination.to_string()}),
-            Instruction::Jump { destination } => json!({"op":"Jump","destination":destination.to_string()}),
-            Instruction::CreateTokenAndAttach { definition } => json!({"op":"CreateTokenAndAttach","definition":token_definition(definition)}),
-            Instruction::CreateTokensToFight(definition) => json!({"op":"CreateTokensToFight","definition":token_definition(definition)}),
-            Instruction::FightPairedCreatures(pairs) => json!({"op":"FightPairedCreatures","pairs":format!("{pairs:?}")}),
-            Instruction::TemptWithTokens { creation, phase: spellwake_engine::token::TemptingTokenPhase::Initial } =>
-                json!({"op":"TemptWithTokens","creation":token_creation(creation)}),
-            Instruction::TemptWithTokens { creation, phase } =>
-                json!({"op":"TemptWithTokens","creation":token_creation(creation),"phase":format!("{phase:?}")}),
-            Instruction::CreateAttackingTokens {
-                creations,
-                defender_scope,
-            } => {
-                if *defender_scope == spellwake_engine::token::AttackingDefenderScope::AnyLegal {
-                    json!({"op":"CreateAttackingTokens","creations":creations.iter().map(token_creation).collect::<Vec<_>>()})
+            Instruction::OptionalSequence { chooser, instructions } => {
+                if *instructions == 1 {
+                    json!({"op":"OptionalEffect","chooser":format!("{chooser:?}")})
                 } else {
-                    json!({"op":"CreateAttackingTokens","creations":creations.iter().map(token_creation).collect::<Vec<_>>(),"defender_scope":format!("{defender_scope:?}")})
+                    json!({"op":"OptionalSequence","chooser":format!("{chooser:?}"),"instructions":instructions})
+                }
+            }
+            Instruction::Jump { destination } => json!({"op":"Jump","destination":destination.to_string()}),
+            Instruction::ZoneOp(spec) => {
+                if let Some((players, amount, filter, object_filter)) = spec.as_group_sacrifice()
+                    && let spellwake_engine::program::ObjectFilter::Clause(clause) = filter
+                {
+                    const ALL_TYPES: [CardType; 9] = [
+                        CardType::Battle,
+                        CardType::Planeswalker,
+                        CardType::Land,
+                        CardType::Artifact,
+                        CardType::Creature,
+                        CardType::Enchantment,
+                        CardType::Kindred,
+                        CardType::Instant,
+                        CardType::Sorcery,
+                    ];
+                    let mask_to_set =
+                        |mask: spellwake_engine::program::CardTypeMask| -> BTreeSet<CardType> {
+                            ALL_TYPES
+                                .into_iter()
+                                .filter(|&kind| mask.contains(kind))
+                                .collect()
+                        };
+                    let ptf = PermanentTypeFilter {
+                        any_types: mask_to_set(clause.any_types),
+                        required_types: mask_to_set(clause.required_types),
+                        forbidden_types: mask_to_set(clause.forbidden_types),
+                        object_filter,
+                    };
+                    json!({"op":"Sacrifice","players":affected_players(players),"amount":instruction_amount(amount),"filter":permanent_type_filter(&ptf)})
+                } else if let Some((players, amount)) = spec.as_group_discard() {
+                    json!({"op":"Discard","players":affected_players(players),"amount":instruction_amount(amount)})
+                } else if matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
+                    && matches!(spec.selection, spellwake_engine::toolbox::ZoneSelection::All)
+                    && matches!(spec.destination, spellwake_engine::toolbox::ZoneDest::Hand)
+                {
+                    json!({"op":"ReturnToOwnersHand"})
+                } else if let spellwake_engine::toolbox::ZoneDest::Delayed(action) =
+                    &spec.destination
+                {
+                    use spellwake_engine::toolbox::DelayedZoneAction;
+                    match action {
+                        DelayedZoneAction::ReturnExiledTargetCohort {
+                            next_end_step,
+                            owner_controls,
+                        } => {
+                            let mut value = json!({"op":"ReturnExiledTargetCohort","next_end_step":next_end_step});
+                            if *owner_controls {
+                                value["owner_controls"] = json!(true);
+                            }
+                            value
+                        }
+                        DelayedZoneAction::ReturnChosenXGraveyardCreatures => {
+                            json!({"op":"ReturnChosenXGraveyardCreatures"})
+                        }
+                        DelayedZoneAction::PutHandPermanentsOntoBattlefield {
+                            player,
+                            types,
+                            maximum,
+                            tapped,
+                        } => {
+                            let mut value = json!({"op":"PutHandPermanentsOntoBattlefield","player":format!("{player:?}"),"types":types.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>(),"maximum":maximum});
+                            if *tapped {
+                                value["tapped"] = json!(true);
+                            }
+                            value
+                        }
+                        _ => json!({"op":"ZoneOp","spec":format!("{spec:?}")}),
+                    }
+                } else {
+                    json!({"op":"ZoneOp","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::DrawCards(spec) => {
+                if matches!(
+                    &spec.players,
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller
+                    )
+                ) && spec.bind_drawn.is_none()
+                {
+                    json!({"op":"DrawController","amount":instruction_amount(&spec.amount)})
+                } else {
+                    json!({"op":"DrawCards","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::MutateObject(spec) => {
+                use spellwake_engine::toolbox::{
+                    AttachOp, KeywordZoneOp, ObjectMutation, ObjectStateMarkerOp, TokenAttachOp,
+                };
+                match &spec.op {
+                    ObjectMutation::Attach(AttachOp::ToObject {
+                        ability: Some(kind),
+                        ..
+                    }) => json!({"op":format!("{kind:?}")}),
+                    ObjectMutation::TokenAttach(TokenAttachOp::CreateAndAttach { definition }) => {
+                        json!({"op":"CreateTokenAndAttach","definition":token_definition(definition)})
+                    }
+                    ObjectMutation::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => {
+                        json!({"op":"RememberPermanentTarget"})
+                    }
+                    ObjectMutation::ResolveKeywordTrigger(keyword) => match keyword {
+                        CombatTriggerKeyword::Afflict(amount) => {
+                            json!({"op":"Afflict","amount":amount})
+                        }
+                        CombatTriggerKeyword::Dethrone => json!({"op":"Dethrone"}),
+                        CombatTriggerKeyword::Melee => json!({"op":"Melee"}),
+                        CombatTriggerKeyword::Renown(amount) => {
+                            json!({"op":"Renown","amount":amount})
+                        }
+                        CombatTriggerKeyword::Training => json!({"op":"Training"}),
+                        CombatTriggerKeyword::Prowess => json!({"op":"Prowess"}),
+                        CombatTriggerKeyword::BattleCry => json!({"op":"BattleCry"}),
+                        CombatTriggerKeyword::Bushido(amount) => {
+                            json!({"op":"Bushido","amount":amount})
+                        }
+                        CombatTriggerKeyword::Rampage(amount) => {
+                            json!({"op":"Rampage","amount":amount})
+                        }
+                        CombatTriggerKeyword::Decayed => json!({"op":"Decayed"}),
+                        CombatTriggerKeyword::Mobilize(n) => json!({"op":"Mobilize","amount":n}),
+                        CombatTriggerKeyword::Ingest => json!({"op":"Ingest"}),
+                        CombatTriggerKeyword::Poisonous(amount) => {
+                            json!({"op":"Poisonous","amount":amount})
+                        }
+                        CombatTriggerKeyword::Frenzy(amount) => {
+                            json!({"op":"Frenzy","amount":amount})
+                        }
+                        CombatTriggerKeyword::Flanking => json!({"op":"Flanking"}),
+                    },
+                    ObjectMutation::Ninjutsu => json!({"op":"Ninjutsu"}),
+                    ObjectMutation::Unearth => json!({"op":"Unearth"}),
+                    ObjectMutation::ResolveCounterKeyword(k) => {
+                        json!({"op":"ResolveCounterKeyword","keyword":counter_keyword(*k)})
+                    }
+                    ObjectMutation::ResolveTransfer(k) => match k {
+                        spellwake_engine::program::TransferKeyword::Graft(amount) => {
+                            json!({"op":"Graft","amount":amount})
+                        }
+                        spellwake_engine::program::TransferKeyword::Modular(amount) => {
+                            json!({"op":"Modular","amount":amount})
+                        }
+                        spellwake_engine::program::TransferKeyword::Soulshift(maximum) => {
+                            json!({"op":"Soulshift","maximum":maximum})
+                        }
+                    },
+                    ObjectMutation::KeywordZoneAction(KeywordZoneOp::ExileDefeatedSiege) => json!({"op":"ExileDefeatedSiege"}),
+                    ObjectMutation::ResolveGrowth(k) => match k {
+                        spellwake_engine::program::GrowthKeyword::Increment => {
+                            json!({"op":"Increment"})
+                        }
+                        spellwake_engine::program::GrowthKeyword::Mentor => json!({"op":"Mentor"}),
+                        spellwake_engine::program::GrowthKeyword::Evolve => json!({"op":"Evolve"}),
+                        spellwake_engine::program::GrowthKeyword::Backup {
+                            amount,
+                            printed_below,
+                        } => {
+                            json!({"op":"Backup","amount":amount,"printed_below":keywords(printed_below)})
+                        }
+                    },
+                    ObjectMutation::KeywordZoneAction(KeywordZoneOp::SacrificeEvoked) => {
+                        json!({"op":"SacrificeEvoked"})
+                    }
+                    ObjectMutation::KeywordZoneAction(
+                        KeywordZoneOp::SacrificeStateTriggerSource,
+                    ) => {
+                        json!({"op":"SacrificeStateTriggerSource"})
+                    }
+                    ObjectMutation::ResolvePowerAbility(kind) => {
+                        json!({"op":"ResolvePowerAbility","kind":format!("{kind:?}")})
+                    }
+                    ObjectMutation::Myriad => json!({"op":"Myriad"}),
+                    _ => json!({"op":"MutateObject","spec":format!("{spec:?}")}),
+                }
+            }
+            Instruction::AdjustLife(spec) => {
+                use spellwake_engine::{
+                    life::LifeAdjustment as LA,
+                    program::{ResolvingPlayer as RP, ValueExpr as VE},
+                    toolbox::{LifeOp, PlayerSelector as PS},
+                };
+                if spec.bind_amount.is_none() {
+                    match (&spec.players, &spec.op) {
+                        (PS::Resolving(RP::Controller), LifeOp::Gain(VE::Literal(n))) => {
+                            json!({"op":"AdjustControllerLife","adjustment":life_adjustment(&LA::Gain(n.clone()))})
+                        }
+                        (PS::Resolving(RP::Controller), LifeOp::Lose(VE::Literal(n))) => {
+                            json!({"op":"AdjustControllerLife","adjustment":life_adjustment(&LA::Lose(n.clone()))})
+                        }
+                        (PS::Resolving(RP::Controller), LifeOp::Set(VE::Literal(n))) => {
+                            json!({"op":"AdjustControllerLife","adjustment":life_adjustment(&LA::Set(n.clone()))})
+                        }
+                        (PS::Resolving(RP::TargetPlayer), LifeOp::Gain(VE::Literal(n))) => {
+                            json!({"op":"AdjustTargetLife","adjustment":life_adjustment(&LA::Gain(n.clone()))})
+                        }
+                        (PS::Resolving(RP::TargetPlayer), LifeOp::Lose(VE::Literal(n))) => {
+                            json!({"op":"AdjustTargetLife","adjustment":life_adjustment(&LA::Lose(n.clone()))})
+                        }
+                        (PS::Resolving(RP::TargetPlayer), LifeOp::Set(VE::Literal(n))) => {
+                            json!({"op":"AdjustTargetLife","adjustment":life_adjustment(&LA::Set(n.clone()))})
+                        }
+                        (PS::Resolving(RP::Controller), LifeOp::Gain(expr)) => {
+                            json!({"op":"GainControllerLife","amount":instruction_amount(expr)})
+                        }
+                        _ => json!({"op":"AdjustLife","spec":format!("{spec:?}")}),
+                    }
+                } else {
+                    json!({"op":"AdjustLife","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::DealDamage(spec) => {
+                if matches!(spec.source, spellwake_engine::toolbox::DamageSourceQuery::EntrySource)
+                    && matches!(spec.recipients, spellwake_engine::toolbox::DamageTargetQuery::Targets)
+                    && !spec.exile_if_dies
+                    && let spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::Literal(n),
+                    ) = &spec.amount
+                {
+                    json!({"op":"Damage","amount":n})
+                } else {
+                    json!({"op":"DealDamage","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::MutatePlayer(spec) => {
+                use spellwake_engine::toolbox::{
+                    LibraryTopAction, PlayerKeywordAction, PlayerMutation,
+                };
+                match (&spec.op, spec.resolving_player()) {
+                    (
+                        PlayerMutation::LibraryTop(LibraryTopAction::Scry(amount)),
+                        Some(player),
+                    ) => {
+                        json!({"op":"Scry","player":format!("{player:?}"),"amount":instruction_amount(amount)})
+                    }
+                    (
+                        PlayerMutation::LibraryTop(LibraryTopAction::Surveil(amount)),
+                        Some(player),
+                    ) => {
+                        json!({"op":"Surveil","player":format!("{player:?}"),"amount":instruction_amount(amount)})
+                    }
+                    (
+                        PlayerMutation::LibraryTop(LibraryTopAction::Mill(amount)),
+                        Some(player),
+                    ) => {
+                        json!({"op":"Mill","player":format!("{player:?}"),"amount":instruction_amount(amount)})
+                    }
+                    (
+                        PlayerMutation::OfferSourceCounters {
+                            amount,
+                            placed_destination,
+                            declined_destination,
+                        },
+                        _,
+                    ) => {
+                        json!({"op":"OfferSourceCounters","amount":amount,"placed_destination":placed_destination,"declined_destination":declined_destination})
+                    }
+                    (PlayerMutation::RequireCondition(cond), _) => match cond {
+                        spellwake_engine::program::InterveningCondition::ReturnSourceOnBattlefield => {
+                            json!({"op":"RequireReturnSourceOnBattlefield"})
+                        }
+                        spellwake_engine::program::InterveningCondition::Monarch { opponent } => {
+                            json!({"op":"RequireMonarch","opponent":opponent})
+                        }
+                        spellwake_engine::program::InterveningCondition::OwnCommander => {
+                            json!({"op":"RequireOwnCommander"})
+                        }
+                        spellwake_engine::program::InterveningCondition::OpponentMoreLands => {
+                            json!({"op":"RequireOpponentMoreLands"})
+                        }
+                        spellwake_engine::program::InterveningCondition::NoLoyaltyActivation => {
+                            json!({"op":"RequireNoLoyaltyActivation"})
+                        }
+                        spellwake_engine::program::InterveningCondition::OpponentLifeLoss(amount) => {
+                            json!({"op":"RequireOpponentLifeLoss","amount":amount})
+                        }
+                        spellwake_engine::program::InterveningCondition::SourceLoyalty => {
+                            json!({"op":"RequireSourceLoyalty"})
+                        }
+                        spellwake_engine::program::InterveningCondition::SourceQuestCounters(amount) => {
+                            json!({"op":"RequireSourceQuestCounters","amount":amount})
+                        }
+                        spellwake_engine::program::InterveningCondition::GreatestArtifact => {
+                            json!({"op":"RequireGreatestArtifact"})
+                        }
+                        spellwake_engine::program::InterveningCondition::NoOtherControlledCreatures => {
+                            json!({"op":"RequireNoOtherControlledCreatures"})
+                        }
+                        spellwake_engine::program::InterveningCondition::ControlledCreatureCount(count) => {
+                            json!({"op":"RequireControlledCreatureCount","count":count})
+                        }
+                        spellwake_engine::program::InterveningCondition::CastFromGraveyard => {
+                            json!({"op":"RequireCastFromGraveyard"})
+                        }
+                    },
+                    (PlayerMutation::ExileOnePerPlayerUntilSourceLeaves, _) => {
+                        json!({"op":"ExileOnePerPlayerUntilSourceLeaves"})
+                    }
+                    (PlayerMutation::SacrificeRandomUntilLand, _) => {
+                        json!({"op":"SacrificeRandomUntilLand"})
+                    }
+                    (PlayerMutation::KeywordAction(PlayerKeywordAction::ExtortDrain), _) => json!({"op":"ExtortDrain"}),
+                    (
+                        PlayerMutation::ChooseRevealedHandCard {
+                            minimum_mana_value,
+                            nonland_only,
+                            count,
+                            action,
+                            filter: _,
+                        },
+                        _,
+                    ) => {
+                        let mut wire = json!({"op":"ChooseRevealedHandCard","minimum_mana_value":minimum_mana_value,"exile":*action==spellwake_engine::program::ChosenHandAction::Exile});
+                        if *nonland_only {
+                            wire["nonland_only"] = json!(true);
+                        }
+                        if count.get() != 1 {
+                            wire["count"] = json!(count.get());
+                        }
+                        wire
+                    }
+                    (PlayerMutation::LibraryTop(LibraryTopAction::MayRevealTop), _) => {
+                        json!({"op":"MayRevealLibraryTop"})
+                    }
+                    _ => json!({"op":"MutatePlayer","spec":format!("{spec:?}")}),
+                }
+            }
+            Instruction::ApplyContinuous(spec) => {
+                if matches!(spec.selector, Some(spellwake_engine::toolbox::ObjectQuery::Targets))
+                    && spec.condition.is_none()
+                    && !spec.one_shot
+                    && spec.as_emblem.is_none()
+                    && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) = &spec.payload
+                {
+                    json!({"op":"CreateContinuousEffect","parts":parts_spec(parts),"duration":duration(spec.duration)})
+                } else if spec.selector.is_none()
+                    && spec.condition.is_none()
+                    && spec.as_emblem.is_none()
+                    && let spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount } = &spec.payload
+                {
+                    json!({"op":"CreatePreventionShield","amount":amount})
+                } else if spec.condition.is_none()
+                    && !spec.one_shot
+                    && spec.as_emblem.is_none()
+                    && let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, exceptions } = &spec.payload
+                {
+                    json!({"op":"BecomeCopy","receiver":format!("{:?}", spec.selector),"donor":format!("{donor:?}"),"duration":format!("{:?}", spec.duration),"exceptions":format!("{exceptions:?}")})
+                } else {
+                    json!({"op":"ApplyContinuous","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::PromptChoice(spec) => {
+                if let spellwake_engine::toolbox::PromptDomain::Subtype {
+                    kind: spellwake_engine::toolbox::SubtypeChoiceKind::Creature,
+                    excluding,
+                    legacy_slot: Some(into),
+                } = &spec.domain
+                {
+                    json!({"op":"ChooseCreatureType","into":into.ordinal().to_string(),"excluding":excluding.iter().map(|value|projection::creature_type_id(*value)).collect::<Vec<_>>()})
+                } else if let Some((
+                    payer,
+                    fixed,
+                    extra_generic,
+                    paid_destination,
+                    declined_destination,
+                )) = spec.as_mana_payment()
+                {
+                    if *extra_generic == ValueExpr::Literal(0.into()) {
+                        json!({"op":"OfferManaPayment","payer":format!("{payer:?}"),"cost":cost(fixed),"paid_destination":paid_destination.to_string(),"declined_destination":declined_destination.to_string()})
+                    } else {
+                        json!({"op":"OfferDynamicManaPayment","payer":format!("{payer:?}"),"fixed":format!("{fixed:?}"),"extra_generic":instruction_amount(extra_generic),"paid":paid_destination,"declined":declined_destination})
+                    }
+                } else {
+                    json!({"op":"PromptChoice","spec":format!("{spec:?}")})
+                }
+            }
+            Instruction::BranchCondition { condition, destination } => {
+                if let spellwake_engine::toolbox::ConditionExpr::Resolution(cond) = condition.as_ref() {
+                    json!({"op":"BranchIfFalse","condition":resolution_condition(cond),"destination":destination.to_string()})
+                } else {
+                    json!({"op":"BranchCondition","condition":format!("{condition:?}"),"destination":destination.to_string()})
+                }
+            }
+            Instruction::ForEach { query, bind_item, .. } => json!({"op":"ForEach","query":format!("{query:?}"),"bind_item":bind_item.0}),
+            Instruction::ForEachPlayerQuery { selector, bind_player, .. } => json!({"op":"ForEachPlayerQuery","selector":format!("{selector:?}"),"bind_player":bind_player.0}),
+            Instruction::BindEnv { binding, value } => json!({"op":"BindEnv","binding":binding.0,"value":format!("{value:?}")}),
+            Instruction::SetObjectTag { query, key, value } => json!({"op":"SetObjectTag","query":format!("{query:?}"),"key":format!("{key:?}"),"value":format!("{value:?}")}),
+            Instruction::UpdateStateTrack { key, op } => json!({"op":"UpdateStateTrack","key":format!("{key:?}"),"op":format!("{op:?}")}),
+            Instruction::SideDeckOp(spec) => json!({"op":"SideDeckOp","spec":format!("{spec:?}")}),
+            Instruction::StackOp(spec) => {
+                use spellwake_engine::toolbox::{CounterDestination, StackOpKind, StackOpSpec};
+                if **spec == StackOpSpec::counter_targeted(CounterDestination::Graveyard) {
+                    json!({"op":"CounterSpell"})
+                } else if **spec == StackOpSpec::copy_targeted_spell() {
+                    json!({"op":"CopySpell"})
+                } else if **spec == StackOpSpec::copy_targeted_ability() {
+                    json!({"op":"CopyAbility"})
+                } else if **spec == StackOpSpec::retarget(true) {
+                    json!({"op":"ChangeOnlyTarget"})
+                } else if **spec == StackOpSpec::retarget(false) {
+                    json!({"op":"ChooseNewTargets"})
+                } else if **spec == StackOpSpec::gain_control() {
+                    json!({"op":"GainControlOfSpell"})
+                } else if **spec == StackOpSpec::counter_ward_source() {
+                    json!({"op":"CounterWardSource"})
+                } else {
+                    match &spec.op {
+                        StackOpKind::Cascade => json!({"op":"Cascade"}),
+                        StackOpKind::CascadeBottom => json!({"op":"CascadeBottom"}),
+                        StackOpKind::Encore => json!({"op":"Encore"}),
+                        StackOpKind::CastDefeatedSiege => json!({"op":"CastDefeatedSiege"}),
+                        StackOpKind::CopyOnCast(keyword) => match keyword {
+                            spellwake_engine::program::CastCopyKeyword::CopyThisPermanentSpell => {
+                                json!({"op":"CopyOnCast","keyword":"CopyThisPermanentSpell"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::CopyObservedSpell => {
+                                json!({"op":"CopyOnCast","keyword":"CopyObservedSpell"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::OfferCopyToOtherPlayers => {
+                                json!({"op":"CopyOnCast","keyword":"OfferCopyToOtherPlayers"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::Storm => {
+                                json!({"op":"CopyOnCast","keyword":"Storm"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::Gravestorm => {
+                                json!({"op":"CopyOnCast","keyword":"Gravestorm"})
+                            }
+                            spellwake_engine::program::CastCopyKeyword::Replicate(i) => {
+                                json!({"op":"CopyOnCast","keyword":"Replicate","replicate":i})
+                            }
+                        },
+                        _ => json!({"op":"StackOp","spec":format!("{spec:?}")}),
+                    }
                 }
             }
             Instruction::CreateTokens { creations } =>
                 json!({"op":"CreateTokens","creations":creations.iter().map(token_creation).collect::<Vec<_>>()}),
-            Instruction::DrainTargetAndGain(amount) => json!({"op":"DrainTargetAndGain","amount":instruction_amount(amount)}),
-            Instruction::GainControllerLife { amount } => json!({"op":"GainControllerLife","amount":instruction_amount(amount)}),
-            Instruction::AdjustControllerLife { adjustment } => {
-                json!({"op":"AdjustControllerLife","adjustment":life_adjustment(adjustment)})
-            }
-            Instruction::ExchangeLifeWithSourceToughness => {
-                json!({"op":"ExchangeLifeWithSourceToughness"})
-            }
-            Instruction::AdjustTargetLife { adjustment } => json!({"op":"AdjustTargetLife","adjustment":life_adjustment(adjustment)}),
-            Instruction::OpponentsLoseAndControllerGains(amount) => json!({"op":"OpponentsLoseAndControllerGains","amount":instruction_amount(amount)}),
-            Instruction::RepeatOpponentLifeLoss => json!({"op":"RepeatOpponentLifeLoss"}),
-            Instruction::AdjustEachOpponentLife { adjustment, controller_adjustment } => json!({"op":"AdjustEachOpponentLife","adjustment":life_adjustment(adjustment),"controller_adjustment":controller_adjustment.as_ref().map(life_adjustment)}),
-            Instruction::AdjustPlayersLife { players, gain, amount } => json!({"op":"AdjustPlayersLife","players":format!("{players:?}"),"gain":gain,"amount":instruction_amount(amount)}),
-            Instruction::RememberPermanentTarget => json!({"op":"RememberPermanentTarget"}),
-            Instruction::ControllerLosesRememberedManaValue => json!({"op":"ControllerLosesRememberedManaValue"}),
-            Instruction::ExiledTargetControllerGainsPower => json!({"op":"ExiledTargetControllerGainsPower"}),
-            Instruction::DamageGroup { group, amount } => {
-                use spellwake_engine::program::DamageGroup;
-                match group {
-                    DamageGroup::CreaturesWithoutFlying => json!({"op":"DamageGroup","group":"CreaturesWithoutFlying","amount":amount}),
-                    DamageGroup::CreaturesOfSubtype(subtype) => json!({"op":"DamageCreaturesOfSubtype","subtype":projection::creature_type_id(*subtype),"amount":amount}),
-                    DamageGroup::CreaturesExcept(subtype) => json!({"op":"DamageCreaturesExcept","subtype":projection::creature_type_id(*subtype),"amount":amount}),
-                    DamageGroup::Controller => json!({"op":"DamageGroup","group":"Controller","amount":amount}),
-                    DamageGroup::CapturedAttackedPlayerOrPlaneswalker =>
-                        json!({"op":"DamageGroup","group":"CapturedAttackedPlayerOrPlaneswalker","amount":amount}),
-                    DamageGroup::DestroyedTargetController =>
-                        json!({"op":"DamageGroup","group":"DestroyedTargetController","amount":amount}),
-                    DamageGroup::ControllerAndTargetCreature => json!({"op":"DamageGroup","group":"ControllerAndTargetCreature","amount":amount}),
-                    DamageGroup::VolunteeringOpponent => json!({"op":"DamageGroup","group":"VolunteeringOpponent","amount":amount}),
-                    DamageGroup::RelatedPlayer => json!({"op":"DamageGroup","group":"RelatedPlayer","amount":amount}),
-                    DamageGroup::RelatedPlayerOrTheirPlaneswalker => json!({"op":"DamageGroup","group":"RelatedPlayerOrTheirPlaneswalker","amount":amount}),
-                    DamageGroup::Opponents => json!({"op":"DamageEachOpponent","amount":amount}),
-                    DamageGroup::CreaturesAndPlaneswalkers => json!({"op":"DamageGroup","group":"CreaturesAndPlaneswalkers","amount":amount}),
-                    DamageGroup::Creatures => json!({"op":"DamageGroup","group":"Creatures","amount":amount}),
-                    DamageGroup::Players => json!({"op":"DamageGroup","group":"Players","amount":amount}),
-                    DamageGroup::CreaturesAndPlayers => json!({"op":"DamageGroup","group":"CreaturesAndPlayers","amount":amount}),
-                    DamageGroup::AbilitySource => json!({"op":"DamageGroup","group":"AbilitySource","amount":amount}),
-                    DamageGroup::Filtered(filter) => json!({"op":"DamageGroup","group":"Filtered","filter":permanent_group_wire(*filter),"amount":amount}),
-                    DamageGroup::FilteredAndPlayers { filter, players } => json!({"op":"DamageGroup","group":"FilteredAndPlayers","filter":permanent_group_wire(*filter),"players":format!("{players:?}"),"amount":amount}),
-                    DamageGroup::AffectedPlayers(players) => json!({"op":"DamageGroup","group":"AffectedPlayers","players":format!("{players:?}"),"amount":amount}),
-                }
-            }
-            Instruction::DamageGroupAmount { group, amount } => {
-                json!({"op":"DamageGroupAmount","group":format!("{group:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::DoublePowerToughness { target_self, power, toughness, duration: dur } => {
-                json!({"op":"DoublePowerToughness","target_self":target_self,"power":power,"toughness":toughness,"duration":duration(*dur)})
-            }
-            Instruction::AdditionalCombat {untap}=>match untap {
-                spellwake_engine::program::CombatUntapGroup::None=>json!({"op":"ExtraCombatNone"}),
-                spellwake_engine::program::CombatUntapGroup::ControlledCreatures=>json!({"op":"ExtraCombatControlled"}),
-                spellwake_engine::program::CombatUntapGroup::AttackersIfSourceAttacksHighestLife=>json!({"op":"ExtraCombatHighestLife"}),
-                spellwake_engine::program::CombatUntapGroup::SourceAndControlledSubtype(subtype)=>json!({"op":"ExtraCombatSubtype","subtype":projection::creature_type_id(*subtype)}),
-            },
-            Instruction::AdditionalCombatAfterUntappingAttackers=>json!({"op":"AdditionalCombatAfterUntappingAttackers"}),
-            Instruction::TakeExtraTurn => json!({"op":"TakeExtraTurn"}),
-            Instruction::DisallowDamagePreventionThisTurn => {
-                json!({"op":"DisallowDamagePreventionThisTurn"})
-            }
-            Instruction::GrantNoMaxHandSizeRestOfGame => {
-                json!({"op":"GrantNoMaxHandSizeRestOfGame"})
-            }
-            Instruction::PreventDamageThisTurn(spellwake_engine::damage::TurnPreventionFilter::CombatFromCreaturesWithoutSubtype(subtype)) =>
-                json!({"op":"PreventCombatDamageFromOtherSubtypes","subtype":projection::creature_type_id(*subtype)}),
-            Instruction::PreventDamageThisTurn(spellwake_engine::damage::TurnPreventionFilter::CombatFromCreaturesWithoutEitherSubtype(first,second)) =>
-                json!({"op":"PreventCombatDamageWithoutEitherSubtype","first":projection::creature_type_id(*first),"second":projection::creature_type_id(*second)}),
-            Instruction::PreventDamageThisTurn(filter) => json!({"op":"PreventDamageThisTurn","filter":format!("{filter:?}")}),
-            Instruction::ChangeOnlyTarget => json!({"op":"ChangeOnlyTarget"}),
-            Instruction::LoseLifeEqualToTargetSpellManaValue => json!({"op":"LoseLifeEqualToTargetSpellManaValue"}),
-            Instruction::GainControlOfSpell => json!({"op":"GainControlOfSpell"}),
-            Instruction::ChooseNewTargets => json!({"op":"ChooseNewTargets"}),
-            Instruction::MoveGroup { group, destination } => json!({"op":"MoveGroup","group":permanent_group_wire(**group),"destination":format!("{destination:?}")}),
-            Instruction::DestroyGroupWithoutRegeneration(group) => json!({"op":"DestroyGroupWithoutRegeneration","group":permanent_group_wire(**group)}),
-            Instruction::DestroyGroup(group) => json!({"op":"DestroyGroup","group":permanent_group_wire(**group)}),
-            Instruction::DrawTargetPlayer { amount } => json!({"op":"DrawTargetPlayer","amount":instruction_amount(amount)}),
-            Instruction::DrawPlayer { players, amount } => json!({"op":"DrawPlayer","players":format!("{players:?}"),"amount":instruction_amount(amount)}),
-            Instruction::RegisterTokenLinkedExile => json!({"op":"RegisterTokenLinkedExile"}),
-            Instruction::ReturnTokenLinkedExile => json!({"op":"ReturnTokenLinkedExile"}),
-            Instruction::ExileRelatedTopForCastThisTurn=>json!({"op":"ExileRelatedTopForCastThisTurn"}),
-            Instruction::ExileRelatedTopForPlay=>json!({"op":"ExileRelatedTopForPlay"}),
-            Instruction::ExileTopForEachSpellType(count)=>json!({"op":"ExileTopForEachSpellType","count":count}),
-            Instruction::ShuffleOnePermanentPerPlayer=>json!({"op":"RewritePermanentForEachPlayer"}),
-            Instruction::ExileMilledCreatures {maximum}=>json!({"op":"ExileMilledCreatures","maximum":maximum}),
-            Instruction::VoteForGraveyardCards {types}=>json!({"op":"VoteForGraveyardCards","types":types.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()}),
-            Instruction::ReturnOddGraveyardPermanentIfPaid {mana,minimum} => json!({"op":"ReturnOddGraveyardPermanentIfPaid","kind":format!("{mana:?}"),"minimum":minimum}),
-            Instruction::PutGraveyardCreatureAtMostX=>json!({"op":"PutGraveyardCreatureAtMostX"}),
-            Instruction::SacrificeCombatContributor=>json!({"op":"SacrificeCombatContributor"}),
-            Instruction::RevealCreatureOfSacrificedType=>json!({"op":"RevealCreatureOfSacrificedType"}),
-            Instruction::ExileNonlandForFormerControllers=>json!({"op":"ExileNonlandForFormerControllers"}),
-            Instruction::ReturnExiledTargetCohort {next_end_step,owner_controls}=>{
-                let mut value = json!({"op":"ReturnExiledTargetCohort","next_end_step":next_end_step});
-                if *owner_controls { value["owner_controls"] = json!(true); }
-                value
-            },
-            Instruction::ReturnDelayedExileWithCounters(objects)=>json!({"op":"ReturnDelayedExileWithCounters","objects":format!("{objects:?}")}),
-            Instruction::RevealCreatureForEachTargetController=>json!({"op":"RevealCreatureForEachTargetController"}),
-            Instruction::PutLandFromExiledCohort=>json!({"op":"PutLandFromExiledCohort"}),
-            Instruction::ExileTopFreeNoncreatureSpells(count)=>json!({"op":"ExileTopFreeNoncreatureSpells","count":count}),
-            Instruction::ExileTopForPlay {until_next_from_source}=>json!({"op":"ExileTopForPlay","until_next_from_source":until_next_from_source}),
-            Instruction::ExileTopFaceDown => json!({"op":"ExileTopFaceDown"}),
-            Instruction::ImpulseCastOrDamage(amount) => json!({"op":"ImpulseCastOrDamage","amount":amount}),
-            Instruction::AbandonSourceScheme => json!({"op":"AbandonSourceScheme"}),
-            Instruction::TabletopHonorAction { prompt } => json!({"op":"TabletopHonorAction","prompt":prompt}),
-            Instruction::AddMana(yield_kind) => match yield_kind {
-                spellwake_engine::program::EffectManaYield::Fixed(produced) => json!({"op":"AddFixedMana","produced":mana_values(produced)}),
-                spellwake_engine::program::EffectManaYield::RestrictedChoice { colors, .. } => json!({"op":"AddRestrictedManaChoice","colors":colors.iter().map(|color|format!("{color:?}")).collect::<Vec<_>>()}),
-                spellwake_engine::program::EffectManaYield::RestrictedFixed { bundle, restriction } => json!({"op":"AddRestrictedFixedMana","produced":mana_values(bundle),"restriction":format!("{restriction:?}")}),
-                spellwake_engine::program::EffectManaYield::RestrictedCounted { kind, amount, restriction } => json!({"op":"AddRestrictedCountedMana","kind":format!("{kind:?}"),"amount":instruction_amount(amount),"restriction":format!("{restriction:?}")}),
-                spellwake_engine::program::EffectManaYield::CombatDamageUntilCleanup(kind) => json!({"op":"AddCombatDamageManaUntilCleanup","kind":format!("{kind:?}")}),
-                spellwake_engine::program::EffectManaYield::RetainedUntilEndOfCombat { kind, amount } => json!({"op":"AddRetainedUntilEndOfCombatMana","kind":format!("{kind:?}"),"amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::Counted { kind, amount } => json!({"op":"AddCountedMana","kind":format!("{kind:?}"),"amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::Split { first, second, amount } => json!({"op":"AddSplitMana","first":format!("{first:?}"),"second":format!("{second:?}"),"amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::Choice { colors, amount } => json!({"op":"AddManaChoice","colors":colors.iter().map(|color|format!("{color:?}")).collect::<Vec<_>>(),"amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::ChoiceBundle { options } => json!({"op":"AddManaChoiceBundle","options":options.iter().map(mana_values).collect::<Vec<_>>()}),
-                spellwake_engine::program::EffectManaYield::LandProducible { controller, amount } => json!({"op":"AddManaLandProducible","controller":affected_players(*controller),"amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::CommanderIdentity { amount } => json!({"op":"AddManaCommanderIdentity","amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::SourceChosenColor { amount } => json!({"op":"AddManaSourceChosenColor","amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::DistinctColors { amount } => json!({"op":"AddManaDistinctColors","amount":instruction_amount(amount)}),
-                spellwake_engine::program::EffectManaYield::RetainedUntilCleanup(inner) => json!({"op":"AddManaRetainedUntilCleanup","inner":format!("{inner:?}")}),
-            },
-            Instruction::RequireCondition(cond) => match cond {
-                spellwake_engine::program::InterveningCondition::ReturnSourceOnBattlefield => json!({"op":"RequireReturnSourceOnBattlefield"}),
-                spellwake_engine::program::InterveningCondition::Monarch { opponent } => json!({"op":"RequireMonarch","opponent":opponent}),
-                spellwake_engine::program::InterveningCondition::OwnCommander => json!({"op":"RequireOwnCommander"}),
-                spellwake_engine::program::InterveningCondition::OpponentMoreLands => json!({"op":"RequireOpponentMoreLands"}),
-                spellwake_engine::program::InterveningCondition::NoLoyaltyActivation => json!({"op":"RequireNoLoyaltyActivation"}),
-                spellwake_engine::program::InterveningCondition::OpponentLifeLoss(amount) => json!({"op":"RequireOpponentLifeLoss","amount":amount}),
-                spellwake_engine::program::InterveningCondition::SourceLoyalty => json!({"op":"RequireSourceLoyalty"}),
-                spellwake_engine::program::InterveningCondition::SourceQuestCounters(amount) => json!({"op":"RequireSourceQuestCounters","amount":amount}),
-                spellwake_engine::program::InterveningCondition::GreatestArtifact => json!({"op":"RequireGreatestArtifact"}),
-                spellwake_engine::program::InterveningCondition::NoOtherControlledCreatures => json!({"op":"RequireNoOtherControlledCreatures"}),
-                spellwake_engine::program::InterveningCondition::ControlledCreatureCount(count) => json!({"op":"RequireControlledCreatureCount","count":count}),
-                spellwake_engine::program::InterveningCondition::CastFromGraveyard => json!({"op":"RequireCastFromGraveyard"}),
-            },
-            Instruction::DrawAndLoseLifeForTargetGraveyardCreatures => json!({"op":"DrawAndLoseLifeForTargetGraveyardCreatures"}),
-            Instruction::DrawControllerAndTarget {amount} => json!({"op":"DrawControllerAndTarget","amount":instruction_amount(amount)}),
-            Instruction::DrawEachPlayer { amount } => json!({"op":"DrawEachPlayer","amount":instruction_amount(amount)}),
-            Instruction::DrawPlayersControllingName(name) => json!({"op":"DrawPlayersControllingName","name":name.as_str()}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }) => json!({"op":"CreateOpponentUpkeepDamageEmblems","amount":amount}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }) => json!({"op":"CreateOpponentSpellcastDamageEmblems","amount":amount,"noncreature_only":noncreature_only}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness, keywords: granted }) => json!({"op":"CreateOpponentCreatureBonusEmblems","power_toughness":pt(power_toughness),"keywords":keywords(granted)}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::Authored { label, .. }) => json!({"op":"CreateOpponentAuthoredEmblems","label":label}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn) => json!({"op":"CreateUnlimitedHandWithGraveyardReturnEmblem"}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts) => json!({"op":"CreateReturnFallenArtifactsEmblem"}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn) => json!({"op":"CreateOpponentUnlimitedHandWithGraveyardReturnEmblems"}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::ReturnFallenArtifacts) => json!({"op":"CreateOpponentReturnFallenArtifactsEmblems"}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw) => json!({"op":"CreateSacrificeCreatureGainLifeDrawEmblem"}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::SacrificeCreatureGainLifeDraw) => json!({"op":"CreateOpponentSacrificeCreatureGainLifeDrawEmblems"}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::PreventAllButOne) => json!({"op":"CreatePreventAllButOneEmblem"}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::PreventAllButOne) => json!({"op":"CreateOpponentPreventAllButOneEmblems"}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn) => json!({"op":"CreateLoyaltyAnyTurnEmblem"}),
-            Instruction::CreateOpponentEmblems(spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn) => json!({"op":"CreateOpponentLoyaltyAnyTurnEmblems"}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::UpkeepDamage { amount }) => json!({"op":"CreateUpkeepDamageEmblem","amount":amount}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only }) => json!({"op":"CreateSpellcastDamageEmblem","amount":amount,"noncreature_only":noncreature_only}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness, keywords: granted }) => json!({"op":"CreateEmblem","power_toughness":pt(power_toughness),"keywords":keywords(granted)}),
-            Instruction::CreateEmblem(spellwake_engine::emblem::EmblemDefinition::Authored { label, .. }) => json!({"op":"CreateAuthoredEmblem","label":label}),
-            Instruction::DrawController { amount } => {
-                json!({"op":"DrawController","amount":instruction_amount(amount)})
-            }
-            Instruction::ModifyAnyNumberOfPermanents {parts,duration:at}=>json!({"op":"ModifyAnyNumberOfPermanents","parts":parts_spec(parts),"duration":duration(*at)}),
-            Instruction::AffectPermanentTargets { action: spellwake_engine::program::PermanentTargetAction::ModifyWithPartner { parts, duration: value }, .. } =>
-                json!({"op":"ModifyPermanentTargetAndPartner","parts":parts_spec(parts),"duration":duration(*value)}),
-            Instruction::AffectPermanentTargets {minimum,maximum,action:spellwake_engine::program::PermanentTargetAction::Modify { parts, duration: value }} => json!({"op":"ModifyPermanentTargets","minimum":minimum,"maximum":maximum,"parts":parts_spec(parts),"duration":duration(*value)}),
-            Instruction::AffectPermanentTargets {minimum,maximum,action} => json!({"op":"AffectPermanentTargets","minimum":minimum,"maximum":maximum,"action":format!("{action:?}")}),
-            Instruction::PutLibraryCohortIntoGraveyard(cohort) => json!({"op":"PutLibraryCohortIntoGraveyard","cohort":format!("{cohort:?}")}),
-            Instruction::MillEachPlayer(amount) => json!({"op":"MillEachPlayer","amount":amount}),
-            Instruction::ExileRelatedPermanents(group) => json!({"op":match group {
-                spellwake_engine::program::RelatedExileGroup::CreaturesSharingTargetName => "ExileCreaturesSharingTargetName",
-                spellwake_engine::program::RelatedExileGroup::TargetPlayerNonlandsUntilNextEndStep => "ExileTargetPlayerNonlandsUntilNextEndStep",
-            }}),
-            Instruction::ExileOnePerPlayerUntilSourceLeaves => json!({"op":"ExileOnePerPlayerUntilSourceLeaves"}),
-            Instruction::AttachOnEntry {entering_equipment}=>json!({"op":"AttachOnEntry","entering_equipment":entering_equipment}),
-            Instruction::AttachBattlefieldAurasToSource => json!({"op":"AttachBattlefieldAurasToSource"}),
-            Instruction::EnterHandOrGraveyardAurasAttachedToSource => json!({"op":"EnterHandOrGraveyardAurasAttachedToSource"}),
-            Instruction::AttachControlledToSource {optional_auras_and_equipment}=>json!({"op":"AttachControlledToSource","optional_auras_and_equipment":optional_auras_and_equipment}),
-            Instruction::ExileForBlackToken {subtype,size,add_types} => json!({"op":"ExileForBlackToken","subtype":projection::creature_type_id(*subtype),"size":size,"add_types":add_types}),
-            Instruction::ExileForSubtypeToken(subtype) => json!({"op":"ExileForSubtypeToken","subtype":projection::creature_type_id(*subtype)}),
-            Instruction::LoseLifeAndScryForSubtype(subtype) => json!({"op":"LoseLifeAndScryForSubtype","subtype":projection::creature_type_id(*subtype)}),
-            Instruction::ReturnDelayedGraveyardToHand(object) => json!({"op":"ReturnDelayedGraveyardToHand","object":format!("{object:?}")}),
-            Instruction::GiveEquippedCreatureToUpkeepPlayer => json!({"op":"GiveEquippedCreatureToUpkeepPlayer"}),
-            Instruction::CopyEntrantAsArtifact => json!({"op":"CopyEntrantAsArtifact"}),
-            Instruction::CopyCreatureExiledForAbility => json!({"op":"CopyCreatureExiledForAbility"}),
-            Instruction::DamageFromGrantingPermanent { amount } => json!({"op":"DamageFromGrantingPermanent","amount":amount}),
-            Instruction::ReplaceSourceCreatedTokens => json!({"op":"ReplaceSourceCreatedTokens"}),
-            Instruction::CopyEntrantOnceEachTurn => json!({"op":"CopyEntrantOnceEachTurn"}),
-            Instruction::CopyCreatureAsToken => json!({"op":"CopyCreatureAsToken"}),
-            Instruction::CopyOtherControlledNontokensAsEntryHost => json!({"op":"CopyOtherControlledNontokensAsEntryHost"}),
-            Instruction::CopyDifferentlyNamedTokens => json!({"op":"CopyDifferentlyNamedTokens"}),
-            Instruction::Populate => json!({"op":"Populate"}),
-            Instruction::Bolster(amount) => json!({"op":"Bolster","amount":amount}),
-            Instruction::CreateArmyIfAbsent { army, subtype } => json!({"op":"CreateArmyIfAbsent","army":projection::creature_type_id(*army),"subtype":projection::creature_type_id(*subtype)}),
-            Instruction::Amass { army, subtype, amount } => json!({"op":"Amass","army":projection::creature_type_id(*army),"subtype":projection::creature_type_id(*subtype),"amount":amount}),
-            Instruction::UntapUpTo {kind, maximum} => json!({"op":"UntapUpTo","kind":format!("{kind:?}"),"maximum":maximum}),
-            Instruction::ChooseCreaturesToKeep => json!({"op":"ChooseCreaturesToKeep"}),
-            Instruction::DestroyOtherCreatures => json!({"op":"DestroyOtherCreatures"}),
-            Instruction::ChooseVowedCreatures => json!({"op":"ChooseVowedCreatures"}),
-            Instruction::SacrificeOtherCreatures => json!({"op":"SacrificeOtherCreatures"}),
-            Instruction::SacrificeColoredPermanents => json!({"op":"SacrificeColoredPermanents"}),
-            Instruction::ExileChosenPermanents { players, amount, filter } => json!({"op":"ExileChosenPermanents","players":affected_players(*players),"amount":instruction_amount(amount),"filter":permanent_type_filter(filter)}),
-            Instruction::ChooseOtherControlledCreature { sacrifice, or_exile_source } => json!({"op":"ChooseOtherControlledCreature","sacrifice":sacrifice,"or_exile_source":or_exile_source}),
-            Instruction::ReturnControlledPermanents { players, amount, filter } => json!({"op":"ReturnControlledPermanents","players":affected_players(*players),"amount":instruction_amount(amount),"filter":permanent_type_filter(filter)}),
-            Instruction::Sacrifice { players, amount, filter } => json!({"op":"Sacrifice","players":affected_players(*players),"amount":instruction_amount(amount),"filter":permanent_type_filter(filter)}),
-            Instruction::DiscardOneAtRandom(ResolvingPlayer::Controller) => json!({"op":"DiscardOneAtRandom"}),
-            Instruction::DiscardOneAtRandom(player) => json!({"op":"DiscardOneAtRandom","player":format!("{player:?}")}),
-            Instruction::SacrificeRandomUntilLand => json!({"op":"SacrificeRandomUntilLand"}),
-            Instruction::DiscardUpTo {maximum} => json!({"op":"DiscardUpTo","maximum":maximum}),
-            Instruction::SacrificeMatching(filter) => match filter {
-                spellwake_engine::program::SacrificeSelection::Subtype(kind) => json!({"op":"SacrificeMatching","subtype":projection::creature_type_id(*kind)}),
-                spellwake_engine::program::SacrificeSelection::NontokenCreature => json!({"op":"SacrificeMatching","subtype":null}),
-                other => json!({"op":"SacrificeMatching","kind":format!("{other:?}")}),
-            },
-            Instruction::SacrificeToContinue {filter} => json!({"op":"SacrificeToContinue","filter":permanent_type_filter(filter)}),
-            Instruction::Discard { players, amount } => json!({"op":"Discard","players":affected_players(*players),"amount":instruction_amount(amount)}),
-            Instruction::OrderArtifactCreatureLandSacrifices => json!({"op":"OrderArtifactCreatureLandSacrifices"}),
-            Instruction::ChooseTypeThenDestroyUnchosen => json!({"op":"ChooseTypeThenDestroyUnchosen"}),
-            Instruction::ChooseCreatureTypeForPlayer { player, into } => json!({"op":"ChooseCreatureTypeForPlayer","player":player.0,"into":into.ordinal()}),
-            Instruction::ChooseCreatureType { into, excluding } => {
-                json!({"op":"ChooseCreatureType","into":into.ordinal().to_string(),"excluding":excluding.iter().map(|value|projection::creature_type_id(*value)).collect::<Vec<_>>()})
-            }
-            Instruction::Damage { amount } => json!({"op":"Damage","amount":amount}),
-            Instruction::CreateReflectingShield => json!({"op":"CreateReflectingShield"}),
-            Instruction::CreatePreventionShield { amount } => {
-                json!({"op":"CreatePreventionShield","amount":amount})
-            }
-            Instruction::CreateDamageMultiplier { factor } => {
-                json!({"op":"CreateDamageMultiplier","factor":factor})
-            }
-            Instruction::ResolveKeywordTrigger(keyword) => match keyword {
-                CombatTriggerKeyword::Afflict(amount) => json!({"op":"Afflict","amount":amount}),
-                CombatTriggerKeyword::Dethrone => json!({"op":"Dethrone"}),
-                CombatTriggerKeyword::Melee => json!({"op":"Melee"}),
-                CombatTriggerKeyword::Renown(amount) => json!({"op":"Renown","amount":amount}),
-                CombatTriggerKeyword::Training => json!({"op":"Training"}),
-                CombatTriggerKeyword::Prowess => json!({"op":"Prowess"}),
-                CombatTriggerKeyword::BattleCry => json!({"op":"BattleCry"}),
-                CombatTriggerKeyword::Bushido(amount) => json!({"op":"Bushido","amount":amount}),
-                CombatTriggerKeyword::Rampage(amount) => json!({"op":"Rampage","amount":amount}),
-                CombatTriggerKeyword::Decayed=>json!({"op":"Decayed"}),
-                CombatTriggerKeyword::Mobilize(n)=>json!({"op":"Mobilize","amount":n}),
-                CombatTriggerKeyword::Ingest=>json!({"op":"Ingest"}),
-                CombatTriggerKeyword::Poisonous(amount) => json!({"op":"Poisonous","amount":amount}),
-                CombatTriggerKeyword::Frenzy(amount) => json!({"op":"Frenzy","amount":amount}),
-                CombatTriggerKeyword::Flanking => json!({"op":"Flanking"}),
-            },
             Instruction::SearchLibrary { filter } => {
                 use spellwake_engine::program::{
                     SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount, SearchDestination,
@@ -11115,6 +11401,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "first": first.wire_label(),
                         "second": second.wire_label()
                     }),
+                    SearchPairConstraint::DifferentNames => json!({"tag":"DifferentNames"}),
                 });
                 let destination = match filter.destination {
                     SearchDestination::Hand => json!({"tag":"Hand"}),
@@ -11146,6 +11433,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "link": format!("{link:?}")
                     }),
                     SearchDestination::Graveyard => json!({"tag":"Graveyard"}),
+                    SearchDestination::BindOnly => json!({"tag":"BindOnly"}),
                 };
                 let source = match filter.source {
                     SearchSource::OwnLibrary => "OwnLibrary".to_owned(),
@@ -11153,6 +11441,12 @@ pub fn body(value: &ExecutableBody) -> Value {
                     SearchSource::TargetOpponentLibrary => "TargetOpponentLibrary".to_owned(),
                     SearchSource::TargetPlayerLibrary => "TargetPlayerLibrary".to_owned(),
                     SearchSource::PlayerLibrary(seat) => format!("PlayerLibrary({})", seat.0),
+                    SearchSource::MultiZone {
+                        owner,
+                        graveyard,
+                        hand,
+                        library,
+                    } => format!("MultiZone({owner:?},gy={graveyard},hand={hand},lib={library})"),
                 };
                 json!({
                     "op":"SearchLibrary",
@@ -11168,656 +11462,25 @@ pub fn body(value: &ExecutableBody) -> Value {
                     }
                 })
             }
-            Instruction::Cascade=>json!({"op":"Cascade"}),
-            Instruction::FlipCoin {lose_destination}=>json!({"op":"FlipCoin","lose_destination":lose_destination}),
-            Instruction::CascadeBottom=>json!({"op":"CascadeBottom"}),
-            Instruction::BindOrderedPermanents {minimum,maximum}=>json!({"op":"BindOrderedPermanents","minimum":minimum,"maximum":maximum}),
-            Instruction::ExileOrderedPermanent(position)=>json!({"op":"ExileOrderedPermanent","position":position}),
-            Instruction::ExileLibraryTop {player,amount} => json!({"op":"ExileLibraryTop","player":format!("{player:?}"),"amount":amount}),
-            Instruction::ExileFromTargetLibrary=>json!({"op":"ExileFromTargetLibrary"}),
             Instruction::FixedTargetClause(clause)=>json!({"op":"FixedTargetClause","body":body(clause)}),
-            Instruction::ExileResolvingSpell=>json!({"op":"ExileResolvingSpell"}),
-            Instruction::ReturnFixedTargets => json!({"op":"ReturnFixedTargets"}),
-            Instruction::FightFixedTargets => json!({"op":"FightFixedTargets"}),
-            Instruction::DestroyFixedTargets=>json!({"op":"DestroyFixedTargets"}),
-            Instruction::DestroyTargetAndAttachedEquipment => json!({"op":"DestroyTargetAndAttachedEquipment"}),
-            Instruction::CopyOtherTargetAsArtifact=>json!({"op":"CopyOtherTargetAsArtifact"}),
-            Instruction::ExileUntilOtherTargetLeaves=>json!({"op":"ExileUntilOtherTargetLeaves"}),
-            Instruction::CreateNonlegendaryLoyaltyCopy => json!({"op":"CreateNonlegendaryLoyaltyCopy"}),
-            Instruction::PhaseOutObjects(objects)=>json!({"op":"PhaseOutObjects","objects":format!("{objects:?}")}),
-            Instruction::PhaseOtherPlaneswalkersNextEndStep=>json!({"op":"PhaseOtherPlaneswalkersNextEndStep"}),
-            Instruction::ChooseMeldPartner(name) => json!({"op":"ChooseMeldPartner","name":name}),
-            Instruction::ExileMeldPair => json!({"op":"ExileMeldPair"}),
-            Instruction::MeldExiledPair(back) => json!({"op":"MeldExiledPair","back":view(back)}),
-            Instruction::PairWithCreature { entrant_only } => json!({"op":"PairWithCreature","entrant_only":entrant_only}),
-            Instruction::PhaseOut(subject) => json!({"op":"PhaseOut","subject":format!("{subject:?}")}),
-            Instruction::ReturnOneNonlandPerOpponent=>json!({"op":"ReturnOneNonlandPerOpponent"}),
-            Instruction::WeakenOpposingAttackersUntilNextTurn => json!({"op":"WeakenOpposingAttackersUntilNextTurn"}),
-            Instruction::WeakenDelayedAttacker(object) => json!({"op":"WeakenDelayedAttacker","object":format!("{object:?}")}),
-            Instruction::DrawRevealRemoveLoyalty => json!({"op":"DrawRevealRemoveLoyalty"}),
-            Instruction::CreateReflexiveDiscardDamage=>json!({"op":"CreateReflexiveDiscardDamage"}),
-            Instruction::RemoveLoyaltyExileTopForPlay=>json!({"op":"RemoveLoyaltyExileTopForPlay"}),
-            Instruction::DamageRelatedPlayerAmount(value) => json!({"op":"DamageRelatedPlayerAmount","amount":instruction_amount(value)}),
-            Instruction::DamageOpponentsAmount(amount)=>json!({"op":"DamageOpponentsAmount","amount":instruction_amount(amount)}),
-            Instruction::ReturnGraveyardTargetsTapped(count) => json!({"op":"ReturnGraveyardTargetsTapped","count":count}),
-            Instruction::ReturnChosenXGraveyardCreatures=>json!({"op":"ReturnChosenXGraveyardCreatures"}),
-            Instruction::ReturnGraveyardCohort(returning) => {
-                use spellwake_engine::program::GraveyardReturnFilter as Filter;
-                let additions = returning.additions;
-                'row: {
-                if !returning.from_all_graveyards && returning.under_resolving_players_control && additions == Default::default() {
-                    match (returning.filter, returning.tapped) {
-                        (Filter::Permanent, false) => break 'row json!({"op":"ReturnAllOwnGraveyardPermanentsToBattlefield"}),
-                        (Filter::CreatureSubtype(kind), tapped) => {
-                            let mut row = json!({"op":"ReturnAllOwnGraveyardCreaturesOfSubtype","subtype":projection::creature_type_id(kind)});
-                            if tapped { row["tapped"] = json!(true); }
-                            break 'row row;
-                        }
-                        (Filter::CardType(kind), false) => break 'row json!({"op":"ReturnAllOwnGraveyardTypeToBattlefield","kind":format!("{kind:?}")}),
-                        _ => {}
-                    }
-                }
-                let filter = match returning.filter {
-                    Filter::Permanent => json!({"kind":"Permanent"}),
-                    Filter::CardType(kind) => json!({"kind":"CardType","card_type":format!("{kind:?}")}),
-                    Filter::CreatureSubtype(kind) => json!({"kind":"CreatureSubtype","subtype":projection::creature_type_id(kind)}),
-                };
-                json!({"op":"ReturnGraveyardCohort", "filter":filter, "from_all_graveyards":returning.from_all_graveyards,
-                    "under_resolving_players_control":returning.under_resolving_players_control, "tapped":returning.tapped,
-                    "creature_subtype":additions.creature_subtype.map(projection::creature_type_id),
-                    "color":additions.color.map(|shade|format!("{shade:?}"))})
-                }
-            }
-            Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { subtype, color } =>
-                json!({"op":"ReturnCapturedDyingCreatureWithTypeAndColor","subtype":projection::creature_type_id(*subtype),"color":format!("{color:?}")}),
-            Instruction::ReturnCapturedDyingCreature => json!({"op":"ReturnCapturedDyingCreature"}),
-            Instruction::ReturnGraveyardCreatureWithSubtypeCounters { subtype, amount } =>
-                json!({"op":"ReturnGraveyardCreatureWithSubtypeCounters","subtype":projection::creature_type_id(*subtype),"amount":amount}),
-            Instruction::DamageTargetControllersCreatures { amount, include_target, require_damaged_creatures_to_attack } =>
-                json!({"op":"DamageTargetControllersCreatures","amount":instruction_amount(amount),"include_target":include_target,
-                    "require_damaged_creatures_to_attack":require_damaged_creatures_to_attack}),
-            Instruction::DistributePlusOneCounters { total } => json!({"op":"DistributePlusOneCounters","total":total}),
-            Instruction::DivideThreeDamageAmongTargets => json!({"op":"DivideThreeDamageAmongTargets"}),
-            Instruction::DamageOrderedTargets { first, others }=>json!({"op":"DamageOrderedTargets","first":first,"others":others}),
-            Instruction::CopyOnCast(keyword)=>match keyword {
-                spellwake_engine::program::CastCopyKeyword::CopyThisPermanentSpell=>json!({"op":"CopyOnCast","keyword":"CopyThisPermanentSpell"}),
-                spellwake_engine::program::CastCopyKeyword::CopyObservedSpell=>json!({"op":"CopyOnCast","keyword":"CopyObservedSpell"}),
-                spellwake_engine::program::CastCopyKeyword::OfferCopyToOtherPlayers=>json!({"op":"CopyOnCast","keyword":"OfferCopyToOtherPlayers"}),
-                spellwake_engine::program::CastCopyKeyword::Storm=>json!({"op":"CopyOnCast","keyword":"Storm"}),
-                spellwake_engine::program::CastCopyKeyword::Gravestorm=>json!({"op":"CopyOnCast","keyword":"Gravestorm"}),
-                spellwake_engine::program::CastCopyKeyword::Replicate(i)=>json!({"op":"CopyOnCast","keyword":"Replicate","replicate":i}),
-            },
-            Instruction::MadnessCast => json!({"op":"MadnessCast"}),
-            Instruction::MiracleCast(object) => json!({"op":"MiracleCast","object":projection::opaque(object)}),
-            Instruction::ReboundCast(object)=>json!({"op":"ReboundCast","object":format!("{object:?}")}),
-            Instruction::EndStepCast{kind,permanent,turn}=>json!({"op":"EndStepCast","kind":format!("{kind:?}"),"object":format!("{permanent:?}"),"turn":turn}),
-            Instruction::SacrificeDelayedObjects(objects) => json!({"op":"SacrificeDelayedObjects","objects":objects.iter().map(|o|format!("{o:?}")).collect::<Vec<_>>()}),
-            Instruction::ScheduleGraveyardReturnAtEndStep(rule) => json!({"op":"ScheduleGraveyardReturnAtEndStep","rule":format!("{rule:?}")}),
-            Instruction::ScheduleArtifactReturn(object) => json!({"op":"ScheduleArtifactReturn","object":format!("{object:?}")}),
-            Instruction::ReturnDyingCreatureAsForest => json!({"op":"ReturnDyingCreatureAsForest"}),
-            Instruction::ReturnDyingSourceTapped => json!({"op":"ReturnDyingSourceTapped"}),
-            Instruction::ReturnSacrificedCardToBattlefield => json!({"op":"ReturnSacrificedCardToBattlefield"}),
-            Instruction::ReturnDelayedGraveyardCardTransformed(object) => json!({"op":"ReturnDelayedGraveyardCardTransformed","object":format!("{object:?}")}),
-            Instruction::ReturnDelayedGraveyardCard(object) => json!({"op":"ReturnDelayedGraveyardCard","object":format!("{object:?}")}),
-            Instruction::ReturnDelayedPermanentToHand(object) => json!({"op":"ReturnDelayedPermanentToHand","object":format!("{object:?}")}),
-            Instruction::ReturnDelayedExile(objects) => if let [object]=objects.as_slice() {json!({"op":"ReturnDelayedExile","object":format!("{object:?}")})} else {json!({"op":"ReturnDelayedExile","objects":objects.iter().map(|o|format!("{o:?}")).collect::<Vec<_>>()})},
-            Instruction::ExileUnearthed(object) => json!({"op":"ExileUnearthed","object":format!("{object:?}")}),
-            Instruction::IncreaseSpeed=>json!({"op":"IncreaseSpeed"}),
-            Instruction::TapEnchantedCreature=>json!({"op":"TapEnchantedCreature"}),
-            Instruction::BecomeMonarch(None)=>json!({"op":"BecomeMonarch"}),
-            Instruction::BecomeMonarch(Some(player))=>json!({"op":"InternalBecomeMonarch","player":player.0}),
-            Instruction::RequireAttackSourceNextTurn => json!({"op":"RequireAttackSourceNextTurn"}),
-            Instruction::ReselectAttackDefender => json!({"op":"ReselectAttackDefender"}),
-            Instruction::ChooseAttackDirection => json!({"op":"ChooseAttackDirection"}),
-            Instruction::SetBlockDeclarations(rule) => json!({"op":"SetBlockDeclarations","rule":format!("{rule:?}")}),
-            Instruction::AdditionalLoyaltyActivation => json!({"op":"AdditionalLoyaltyActivation"}),
-            Instruction::AbilitySourceControllerLosesLife(amount) => json!({"op":"AbilitySourceControllerLosesLife","amount":amount}),
-            Instruction::RelatedPlayerLosesLife(amount) => json!({"op":"RelatedPlayerLosesLife","amount":amount}),
-            Instruction::MoveLoyaltyCounterToEnteringPermanent => json!({"op":"MoveLoyaltyCounterToEnteringPermanent"}),
-            Instruction::Ninjutsu=>json!({"op":"Ninjutsu"}),
-            Instruction::Unearth => json!({"op":"Unearth"}),
-            Instruction::ResolveCounterKeyword(k)=>json!({"op":"ResolveCounterKeyword","keyword":counter_keyword(*k)}),
-            Instruction::ResolveTransfer(k)=>match k{
-                spellwake_engine::program::TransferKeyword::Graft(amount)=>json!({"op":"Graft","amount":amount}),
-                spellwake_engine::program::TransferKeyword::Modular(amount)=>json!({"op":"Modular","amount":amount}),
-                spellwake_engine::program::TransferKeyword::Soulshift(maximum)=>json!({"op":"Soulshift","maximum":maximum}),
-            },
-            Instruction::CreatureDealsPowerDamageToOther { trample_overflow } => json!({"op":"CreatureDealsPowerDamageToOther","trample_overflow":trample_overflow}),
-            Instruction::DamageFromPower(source) => json!({"op":"DamageFromPower","source":format!("{source:?}")}),
-            Instruction::DrawHighestEntrantController => json!({"op":"DrawHighestEntrantController"}),
-            Instruction::DrawCombatDamageSourceController => json!({"op":"DrawCombatDamageSourceController"}),
-            Instruction::DrawRelatedPlayer => json!({"op":"DrawRelatedPlayer"}),
-            Instruction::DamageDamagedPlayersCreatures => json!({"op":"DamageDamagedPlayersCreatures"}),
-            Instruction::UntapControlledCreatures => json!({"op":"UntapControlledCreatures"}),
-            Instruction::TapAttackersAndSkipNextUntap => json!({"op":"TapAttackersAndSkipNextUntap"}),
-            Instruction::UntapControlledLands => json!({"op":"UntapControlledLands"}),
-            Instruction::DamageCapturedBlocker(amount) => json!({"op":"DamageCapturedBlocker","amount":amount}),
-            Instruction::RevealTopAndRemoveAttackerIfForest => json!({"op":"RevealTopAndRemoveAttackerIfForest"}),
-            Instruction::ControlledSubtypeDamagesAttacker(subtype) => json!({"op":"ControlledSubtypeDamagesAttacker","subtype":projection::creature_type_id(*subtype)}),
-            Instruction::ChangeControlledPlaneswalkers {parts,duration:value} => json!({"op":"ChangeControlledPlaneswalkers","parts":parts_spec(parts),"duration":duration(*value)}),
-            Instruction::ChangeGroup {group,parts,duration:value} => json!({"op":"ChangeGroup","group":format!("{group:?}"),"parts":parts_spec(parts),"duration":duration(*value)}),
-            Instruction::GiveControlOfAbilitySource => json!({"op":"GiveControlOfAbilitySource"}),
-            Instruction::ChangeAbilitySource {parts, duration:value} => json!({"op":"ChangeAbilitySource","parts":parts_spec(parts),"duration":duration(*value)}),
-            Instruction::UntapAndControlCreatures=>json!({"op":"UntapAndControlCreatures"}),
-            Instruction::DoubleCountersOnTargets=>json!({"op":"DoubleCountersOnTargets"}),
-            Instruction::RemoveCreatureCounters { maximum } => json!({"op":"RemoveCreatureCounters","maximum":maximum}),
-            Instruction::Proliferate=>json!({"op":"Proliferate"}),
-            Instruction::DamagePlayersHalfLife => json!({"op":"DamagePlayersHalfLife"}),
-            Instruction::DrawAndDamageOpponents { amount } => json!({"op":"DrawAndDamageOpponents","amount":instruction_amount(amount)}),
-            Instruction::LookTopTakeOne { count } => json!({"op":"LookTopTakeOne","count":count}),
-            Instruction::DrawToChosenOpponentHandSize => json!({"op":"DrawToChosenOpponentHandSize"}),
-            Instruction::RevealOpponentChoosesCreature => json!({"op":"RevealOpponentChoosesCreature"}),
-            Instruction::LookOpponentExileForCast {count}=>json!({"op":"LookOpponentExileForCast","count":count}),
-            Instruction::MayTurnControlledCreatureFaceUp=>json!({"op":"MayTurnControlledCreatureFaceUp"}),
-            Instruction::ExploreSource=>json!({"op":"ExploreSource"}),
-            Instruction::ExileNonlandsToHandAndDamage {repeat_at}=>json!({"op":"ExileNonlandsToHandAndDamage","repeat_at":repeat_at}),
-            Instruction::ManifestTop {player,amount}=>json!({"op":"ManifestTop","player":format!("{player:?}"),"amount":instruction_amount(amount)}),
-            Instruction::RevealTopHandLoseManaValue {gain_life}=>json!({"op":"RevealTopHandLoseManaValue","gain_life":gain_life}),
-            Instruction::RevealSharedTypeCreatureCastOrBottom => json!({"op":"RevealSharedTypeCreatureCastOrBottom"}),
-            Instruction::RevealOddCastOrDraw =>json!({"op":"RevealOddCastOrDraw"}),
-            Instruction::RevealUntilLandKind => json!({"op":"RevealUntilLandKind"}),
-            Instruction::OfferVariablePayment {each_player}=>json!({"op":"OfferVariablePayment","each_player":each_player}),
-            Instruction::DrawEachPlayerForPayments=>json!({"op":"DrawEachPlayerForPayments"}),
-            Instruction::CreateReflexiveGraveyardReturn=>json!({"op":"CreateReflexiveGraveyardReturn"}),
-            Instruction::ReturnGraveyardCreatureWithCorpse(x)=>json!({"op":"ReturnGraveyardCreatureWithCorpse","mana_value":x}),
-            Instruction::ReturnRandomLinkedExile=>json!({"op":"ReturnRandomLinkedExile"}),
-            Instruction::ReturnLinkedSearchCards => json!({"op":"ReturnLinkedSearchCards"}),
-            Instruction::ShuffleAbilitySourceIntoLibrary => json!({"op":"ShuffleAbilitySourceIntoLibrary"}),
-            Instruction::RevealToNameAfterSourceShuffle(name) => json!({"op":"RevealToNameAfterSourceShuffle","name":name.as_str()}),
-            Instruction::ChooseMatchingHandSpellToCast => json!({"op":"ChooseMatchingHandSpellToCast"}),
-            Instruction::ChooseFoundSpell => json!({"op":"ChooseFoundSpell"}),
-            Instruction::CastFoundSpell(object)=>json!({"op":"CastFoundSpell","object":format!("{object:?}")}),
-            Instruction::WatchTargetCombatDamageDraw => json!({"op":"WatchTargetCombatDamageDraw"}),
-            Instruction::WatchSmallCreatureCombatDraw(limit) => json!({"op":"WatchSmallCreatureCombatDraw","maximum_power":limit}),
-            Instruction::ChooseOwnCommanderToCast => json!({"op":"ChooseOwnCommanderToCast"}),
-            Instruction::SearchEachLibraryForFreeCast => json!({"op":"SearchEachLibraryForFreeCast"}),
-            Instruction::RevealHandAndBottomPiles => json!({"op":"RevealHandAndBottomPiles"}),
-            Instruction::ReturnCardsDestroyedThisWay => json!({"op":"ReturnCardsDestroyedThisWay"}),
-            Instruction::DivideTargetPermanentsAndSacrificePile => json!({"op":"DivideTargetPermanentsAndSacrificePile"}),
-            Instruction::RevealDividePiles => json!({"op":"RevealDividePiles"}),
-            Instruction::PutTargetOwnedExiledLandsOntoBattlefield=>json!({"op":"PutTargetOwnedExiledLandsOntoBattlefield"}),
-            Instruction::PutHandPermanentsOntoBattlefield {player,types,maximum,tapped}=>{let mut value=json!({"op":"PutHandPermanentsOntoBattlefield","player":format!("{player:?}"),"types":types.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>(),"maximum":maximum});if *tapped {value["tapped"]=json!(true);}value},
-            Instruction::LookTopPlaneswalkers => json!({"op":"LookTopPlaneswalkers"}),
-            Instruction::RevealTopPermanentOrHand => json!({"op":"RevealTopPermanentOrHand"}),
-            Instruction::LookTopLandBattlefieldTapped => json!({"op":"LookTopLandBattlefieldTapped"}),
-            Instruction::LookTopReveal {count,filter:spellwake_engine::program::LookTopFilter::AllOfChosenType(slot)} => json!({"op":"LookTopRevealChosenType","count":count,"slot":slot.ordinal()}),
-            Instruction::LookTopReveal { count, filter } => json!({"op":"LookTopReveal","count":count,"filter":format!("{filter:?}")}),
-            Instruction::DamageAmountThenExileIfDies(value) => json!({"op":"DamageAmountThenExileIfDies","amount":instruction_amount(value)}),
-            Instruction::DamageCreatureAtSpellMastery { amount, minimum } => json!({"op":"DamageCreatureAtSpellMastery","amount":instruction_amount(amount),"minimum":minimum}),
-            Instruction::DamageAmount(value) => json!({"op":"DamageAmount","amount":instruction_amount(value)}),
-            Instruction::DrainOpponents(value) => json!({"op":"DrainOpponents","amount":instruction_amount(value)}),
-            Instruction::RegenerateTarget => json!({"op":"RegenerateTarget"}),
-            Instruction::ExileDefeatedSiege => json!({"op":"ExileDefeatedSiege"}),
-            Instruction::CastDefeatedSiege => json!({"op":"CastDefeatedSiege"}),
-            Instruction::ExileSourceAndGainLife(amount) => json!({"op":"ExileSourceAndGainLife","amount":amount}),
-            Instruction::ReturnSourceToHand => json!({"op":"ReturnSourceToHand"}),
-            Instruction::RelatedPlayerLosesHalfLife => json!({"op":"RelatedPlayerLosesHalfLife"}),
-            Instruction::PutCreatureAndOtherPlaneswalkerCounters => json!({"op":"PutCreatureAndOtherPlaneswalkerCounters"}),
-            Instruction::PutCountersOnControlledCreaturesAndGrant(granted) => json!({"op":"PutCountersOnControlledCreaturesAndGrant","keywords":keywords(granted)}),
-            Instruction::PutCountersOnControlledCreatures => json!({"op":"PutCountersOnControlledCreatures"}),
-            Instruction::PutCountersOnControlledSubtype(kind) => {
-                json!({"op":"PutCountersOnControlledSubtype","subtype":projection::creature_type_id(*kind)})
-            }
-            Instruction::PutCounterOnRelatedPermanent => json!({"op":"PutCounterOnRelatedPermanent"}),
-            Instruction::PayControllerLife(amount) => json!({"op":"PayControllerLife","amount":amount}),
-            Instruction::EquipNewToken => json!({"op":"EquipNewToken"}),
-            Instruction::PutEquipmentFromHandOrGraveyard => json!({"op":"PutEquipmentFromHandOrGraveyard"}),
-            Instruction::Encore => json!({"op":"Encore"}),
-            Instruction::ScheduleCreatedTokenSacrifice => json!({"op":"ScheduleCreatedTokenSacrifice"}),
-            Instruction::ScheduleCreatedTokenExile(at)=>json!({"op":"ScheduleCreatedTokenExile","at":format!("{at:?}")}),
-            Instruction::ExileDelayedObjects(objects)=>json!({"op":"ExileDelayedObjects","objects":objects.iter().map(|o|format!("{o:?}")).collect::<Vec<_>>()}),
-            Instruction::GrantNewTokensHaste => json!({"op":"GrantNewTokensHaste"}),
-            Instruction::PutCountersOnOtherCreatures => json!({"op":"PutCountersOnOtherCreatures"}),
-            Instruction::PutNamedCounterOnSource { kind, amount: 1 } => json!({"op":"PutNamedCounterOnSource","kind":format!("{kind:?}")}),
-            Instruction::PutNamedCounterOnSource { kind, amount } => json!({"op":"PutNamedCounterOnSource","kind":format!("{kind:?}"),"amount":amount}),
-            Instruction::PayLifeOrSacrificeCreatures => json!({"op":"PayLifeOrSacrificeCreatures"}),
-            Instruction::ExileRelatedHandCardForPlay => json!({"op":"ExileRelatedHandCardForPlay"}),
-            Instruction::ExileFromHandOrBattlefield(amount) => json!({"op":"ExileFromHandOrBattlefield","amount":instruction_amount(amount)}),
-            Instruction::PutBlessingCounterOnSource => json!({"op":"PutBlessingCounterOnSource"}),
-            Instruction::PutChargeCounterOnSource => json!({"op":"PutChargeCounterOnSource"}),
-            Instruction::PutQuestCounterOnSource => json!({"op":"PutQuestCounterOnSource"}),
-            Instruction::PutStorageCounterOnSource => json!({"op":"PutStorageCounterOnSource"}),
-            Instruction::UntapAbilitySource => json!({"op":"UntapAbilitySource"}),
-            Instruction::TapAbilitySource => json!({"op":"TapAbilitySource"}),
-            Instruction::TransformSubtype(kind) => json!({"op":"TransformSubtype","subtype":projection::creature_type_id(*kind)}),
-            Instruction::DestroyAttachedEnchantmentSubtype(kind) =>
-                json!({"op":"DestroyAttachedEnchantmentSubtype","kind":format!("{kind:?}")}),
-            Instruction::DestroyCapturedCombatCreature { no_regeneration } =>
-                json!({"op":"DestroyCapturedCombatCreature","no_regeneration":no_regeneration}),
-            Instruction::TargetDamagesItsControllersOtherCreatures => json!({"op":"TargetDamagesItsControllersOtherCreatures"}),
-            Instruction::ChooseAndReturnOwnGraveyardCardsByType => json!({"op":"ChooseAndReturnOwnGraveyardCardsByType"}),
-            Instruction::ReturnOwnGraveyardCardsOfTypeToHand(kind) =>
-                json!({"op":"ReturnOwnGraveyardCardsOfTypeToHand","kind":format!("{kind:?}")}),
-            Instruction::ExileTargetWithLink(group) => json!({"op":"ExileTargetWithLink","group":format!("{group:?}")}),
-            Instruction::ReturnCardsExiledWithLink(group) => json!({"op":"ReturnCardsExiledWithLink","group":format!("{group:?}")}),
-            Instruction::OtherCreaturesReturnPowerDamage => json!({"op":"OtherCreaturesReturnPowerDamage"}),
-            Instruction::ReflectAttachedCreatureDamage => json!({"op":"ReflectAttachedCreatureDamage"}),
-            Instruction::GrantFlashback(subject) => json!({"op":"GrantFlashback","targeted":*subject==spellwake_engine::program::FlashbackSubject::Target}),
-            Instruction::TapTargetWhileControllingSource => json!({"op":"TapTargetWhileControllingSource"}),
-            Instruction::TransformSourceAndAttachToTarget => json!({"op":"TransformSourceAndAttachToTarget"}),
-            Instruction::TransformSource => json!({"op":"TransformSource"}),
-            Instruction::AdvanceClassLevel(level) => json!({"op":"AdvanceClassLevel","level":level}),
-            Instruction::SolveSourceCase => json!({"op":"SolveSourceCase"}),
-            Instruction::BecomePreparedSource => json!({"op":"BecomePreparedSource"}),
-            Instruction::FightSourceWithTarget => json!({"op":"FightSourceWithTarget"}),
-            Instruction::ClearSourceCounters(kind) => json!({"op":"ClearSourceCounters","kind":format!("{kind:?}")}),
-            Instruction::RegenerateSource => json!({"op":"RegenerateSource"}),
-            Instruction::RemoveTargetFromCombat => json!({"op":"RemoveTargetFromCombat"}),
-            Instruction::RegenerateControlledSubtype(subtype) => json!({"op":"RegenerateControlledSubtype","subtype":projection::creature_type_id(*subtype)}),
-            Instruction::RequireTargetAttack => json!({"op":"RequireTargetAttack"}),
-            Instruction::GoadTarget => json!({"op":"GoadTarget"}),
-            Instruction::GoadOtherPlayersCreatures => json!({"op":"GoadOtherPlayersCreatures"}),
-            Instruction::ExtortDrain=>json!({"op":"ExtortDrain"}),
-            Instruction::ResolveGrowth(k)=>match k{spellwake_engine::program::GrowthKeyword::Increment=>json!({"op":"Increment"}),spellwake_engine::program::GrowthKeyword::Mentor=>json!({"op":"Mentor"}),spellwake_engine::program::GrowthKeyword::Evolve=>json!({"op":"Evolve"}),spellwake_engine::program::GrowthKeyword::Backup{amount,printed_below}=>json!({"op":"Backup","amount":amount,"printed_below":keywords(printed_below)})},
-            Instruction::SacrificeEvoked => json!({"op":"SacrificeEvoked"}),
-            Instruction::SacrificeStateTriggerSource => json!({"op":"SacrificeStateTriggerSource"}),
-            Instruction::SacrificeUpkeepSource(kind) => json!({"op":format!("Sacrifice{kind:?}Source")}),
-            Instruction::CounterWardSource => json!({"op":"CounterWardSource"}),
-            Instruction::SetControlledCreatureSizeToHand => json!({"op":"SetControlledCreatureSizeToHand"}),
-            Instruction::ModifyGroupByAmount { group, scale, amount, keywords: grants } => json!({"op":"ModifyGroupByAmount","group":effect_group_wire(**group),"scale":pt(scale),"amount":instruction_amount(amount),"keywords":keywords(grants)}),
-            Instruction::AddExperienceCounter=>json!({"op":"AddExperienceCounter"}),
-            Instruction::GrantControllerFlashUntilCleanup => json!({"op":"GrantControllerFlashUntilCleanup"}),
-            Instruction::ControlManaSourceThroughNextTurn=>json!({"op":"ControlManaSourceThroughNextTurn"}),
-            Instruction::RequireBlocksAgainstTargetThisTurn => json!({"op":"RequireBlocksAgainstTargetThisTurn"}),
-            Instruction::RequireOpponentsCreaturesBlockThisTurn => json!({"op":"RequireOpponentsCreaturesBlockThisTurn"}),
-            Instruction::SuppressGroupKeywords { group, keywords: blocked } => json!({"op":"SuppressGroupKeywords","group":effect_group_wire(**group),"keywords":keywords(blocked)}),
-            Instruction::ModifyGroupUntilEndOfTurn { group, power_toughness, keywords: grants } => json!({"op":"ModifyGroupUntilEndOfTurn","group":effect_group_wire(**group),"power_toughness":power_toughness.as_ref().map(pt),"keywords":keywords(grants)}),
-            Instruction::Adapt(amount) => json!({"op":"Adapt","amount":amount}),
-            Instruction::BoostSource{power_toughness,keywords:grants}=>json!({"op":"BoostSource","power_toughness":power_toughness.as_ref().map(pt),"keywords":keywords(grants)}),
-            Instruction::BoostLoneAttacker => json!({"op":"BoostLoneAttacker"}),
-            Instruction::BoostSourceByCastManaValue => json!({"op":"BoostSourceByCastManaValue"}),
-            Instruction::ResolvePowerAbility(kind) => json!({"op":"ResolvePowerAbility","kind":format!("{kind:?}")}),
-            Instruction::BoostSaddledAttacker {adjustment,keyword} => json!({"op":"BoostSaddledAttacker","power":adjustment.power,"toughness":adjustment.toughness,"keyword":format!("{keyword:?}")}),
-            Instruction::PutCountersOnSource {amount}=>json!({"op":"PutCountersOnSource","amount":amount}),
-            Instruction::UnattachEquipmentAndProtectHost => json!({"op":"UnattachEquipmentAndProtectHost"}),
-            Instruction::Unattach => json!({"op":"Unattach"}),
-            Instruction::Attach(kind) => json!({"op":format!("{kind:?}")}),
-            Instruction::DestroyTarget => json!({"op":"DestroyTarget"}),
-            Instruction::ExileCombatDamagedCreature => json!({"op":"ExileCombatDamagedCreature"}),
-            Instruction::DestroyCapturedDamageSource => json!({"op":"DestroyCapturedDamageSource"}),
-            Instruction::ExileTarget => json!({"op":"ExileTarget"}),
-            Instruction::ExileAbilitySource => json!({"op":"ExileAbilitySource"}),
-            Instruction::ExileCreatureAtMostRevealedPower => json!({"op":"ExileCreatureAtMostRevealedPower"}),
-            Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue => json!({"op":"ExileCreaturesAndPlaneswalkersBelowRevealedManaValue"}),
-            Instruction::AddCounterAndDischargeOnResolution(ordinal) => json!({"op":"AddCounterAndDischargeOnResolution","ordinal":ordinal}),
-            Instruction::CastLinkedSpellMatchingX => json!({"op":"CastLinkedSpellMatchingX"}),
-            Instruction::PutChosenXChargeCounters => json!({"op":"PutChosenXChargeCounters"}),
-            Instruction::DestroyDamagedPlayersNonlandsAtX => json!({"op":"DestroyDamagedPlayersNonlandsAtX"}),
-            Instruction::DestroyNonlandsAtSourceChargeCount => json!({"op":"DestroyNonlandsAtSourceChargeCount"}),
-            Instruction::ExileAllGraveyards => json!({"op":"ExileAllGraveyards"}),
-            Instruction::ReturnOwnedCommandersToHand => json!({"op":"ReturnOwnedCommandersToHand"}),
-            Instruction::ShuffleOwnLibrary => json!({"op":"ShuffleOwnLibrary"}),
-            Instruction::ShufflePlayerLibrary(player) => {
-                json!({"op":"ShufflePlayerLibrary","player":format!("{player:?}")})
-            }
-            Instruction::ShuffleTargetIntoLibrary => json!({"op":"ShuffleTargetIntoLibrary"}),
-            Instruction::RevealPlayerHand(player) => {
-                json!({"op":"RevealPlayerHand","player":format!("{player:?}")})
-            }
-            Instruction::ExileTargetUntilNonlandForFreeCast => json!({"op":"ExileTargetUntilNonlandForFreeCast"}),
-            Instruction::OfferOpponentsDamage => json!({"op":"OfferOpponentsDamage"}),
-            Instruction::ExileTopRepeatOnPermanentEntry => json!({"op":"ExileTopRepeatOnPermanentEntry"}),
-            Instruction::ExileTopForFreePlay => json!({"op":"ExileTopForFreePlay"}),
-            Instruction::ShuffleEachHandAndGraveyard => json!({"op":"ShuffleEachHandAndGraveyard"}),
-            Instruction::EndControllerTurn => json!({"op":"EndControllerTurn"}),
-            Instruction::ShuffleOwnGraveyardIntoLibrary => json!({"op":"ShuffleOwnGraveyardIntoLibrary"}),
-            Instruction::ShuffleTargetGraveyardCards { maximum } => json!({"op":"ShuffleTargetGraveyardCards","maximum":maximum}),
-            Instruction::ReturnUpToOneRecentGraveyardCard=>json!({"op":"ReturnUpToOneRecentGraveyardCard"}),
-            Instruction::ReturnTargetGraveyardCreatureToHand => json!({"op":"ReturnTargetGraveyardCreatureToHand"}),
-            Instruction::ReturnRandomGraveyardCards { count, filter, to_battlefield } => {
-                use spellwake_engine::program::{ObjectFilter, SubtypeFilter};
-                match filter.as_deref().copied() {
-                    None => json!({"op":"ReturnRandomGraveyardCards","count":count.get(),"to_battlefield":to_battlefield}),
-                    Some(f) if matches!(f, ObjectFilter::Clause(c) if matches!(c.subtypes, SubtypeFilter::Has(_)) && c.any_types.is_empty()) => {
-                        let ObjectFilter::Clause(c) = f else { unreachable!() };
-                        let SubtypeFilter::Has(kind) = c.subtypes else { unreachable!() };
-                        json!({"op":"ReturnRandomGraveyardCards","count":count.get(),"to_battlefield":to_battlefield,"subtype":projection::creature_type_id(kind)})
-                    }
-                    Some(f) => json!({"op":"ReturnRandomGraveyardCards","count":count.get(),"to_battlefield":to_battlefield,"kind":graveyard_filter_label(f)}),
-                }
-            }
-            Instruction::ChooseRevealedHandCard { minimum_mana_value, nonland_only, count, action, filter: _ } => {
-                let mut wire = json!({"op":"ChooseRevealedHandCard","minimum_mana_value":minimum_mana_value,"exile":*action==spellwake_engine::program::ChosenHandAction::Exile});
-                if *nonland_only { wire["nonland_only"] = json!(true); }
-                if count.get() != 1 { wire["count"] = json!(count.get()); }
-                wire
-            }
-            Instruction::ReturnUpToOneOwnGraveyardCreatureToHand => json!({"op":"ReturnUpToOneOwnGraveyardCreatureToHand"}),
-            Instruction::ExileGraveyardTarget => json!({"op":"ExileGraveyardTarget"}),
-            Instruction::ExileCapturedGraveyardCard => json!({"op":"ExileCapturedDyingCreature"}),
-            Instruction::GrantGraveyardCastAndWatchAbilities => json!({"op":"GrantGraveyardCastAndWatchAbilities"}),
-            Instruction::GainCastCardAbilities {recipient, donor} =>
-                json!({"op":"GainCastCardAbilities","recipient":format!("{recipient:?}"),"donor":format!("{:?}",donor.object)}),
-            Instruction::ExileCardsFromGraveyard { player, count } => json!({"op":"ExileCardsFromGraveyard","player":format!("{player:?}"),"count":count.get()}),
-            Instruction::PutOwnHandCardOnLibraryBottom => json!({"op":"PutOwnHandCardOnLibraryBottom"}),
-            Instruction::PutTargetInLibrary(placement) => json!({"op":"PutTargetInLibrary","placement":format!("{placement:?}")}),
-            Instruction::PutGroupOnLibraryBottom(group) => json!({"op":"PutGroupOnLibraryBottom","group":permanent_group_wire(**group)}),
-            Instruction::ExileUpToTwoGraveyardTargetsGainLife => json!({"op":"ExileUpToTwoGraveyardTargetsGainLife"}),
-            Instruction::ReturnSourceGraveyardToBattlefield { tapped } => json!({"op":"ReturnSourceGraveyardToBattlefield","tapped":tapped}),
-            Instruction::ReturnSourceGraveyardToHand => json!({"op":"ReturnSourceGraveyardToHand"}),
-            Instruction::LinkedPlayerLosesDamageAmount => json!({"op":"LinkedPlayerLosesDamageAmount"}),
-            Instruction::ExileTargetAsAbilityDonor => json!({"op":"ExileTargetAsAbilityDonor"}),
-            Instruction::ImprintTargetCreature => json!({"op":"ImprintTargetCreature"}),
-            Instruction::ImprintTargetLand => json!({"op":"ImprintTargetLand"}),
-            Instruction::ExileTargetUntilSourceLeaves => json!({"op":"ExileTargetUntilSourceLeaves"}),
-            Instruction::ExileUntilNextEndStep => json!({"op":"ExileUntilNextEndStep"}),
-            Instruction::ExileTargetUntilOpponentMonarch => json!({"op":"ExileTargetUntilOpponentMonarch"}),
-            Instruction::ReturnToOwnersHand => json!({"op":"ReturnToOwnersHand"}),
-            Instruction::CastTargetGraveyardInstant=>json!({"op":"CastTargetGraveyardInstant"}),
-            Instruction::ReturnOwnGraveyardCreatureToBattlefield => json!({"op":"ReturnOwnGraveyardCreatureToBattlefield"}),
-            Instruction::ReturnAnyGraveyardCreatureBlackSubtype(kind) => json!({"op":"ReturnAnyGraveyardCreatureBlackSubtype","kind":projection::creature_type_id(*kind)}),
-            Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker => json!({"op":"ReturnAnyGraveyardCreatureOrPlaneswalker"}),
-            Instruction::ReturnOwnGraveyardPermanentToBattlefield { tapped } => json!({"op":"ReturnOwnGraveyardPermanentToBattlefield","tapped":tapped}),
-            Instruction::CounterSpellToExile => json!({"op":"CounterSpellToExile"}),
-            Instruction::CounterSpell => json!({"op":"CounterSpell"}),
-            Instruction::WatchNextSpellOrLoyaltyTwice=>json!({"op":"WatchNextSpellOrLoyaltyTwice"}),
-            Instruction::Myriad=>json!({"op":"Myriad"}),
-            Instruction::CopyForOtherCreatures=>json!({"op":"CopyForOtherCreatures"}),
-            Instruction::CopyResolvingSpell=>json!({"op":"CopyResolvingSpell"}),
-            Instruction::WatchNextLoyaltyCopy =>json!({"op":"WatchNextLoyaltyCopy"}),
-            Instruction::ChoosePlaneswalkerTypeForCopies =>json!({"op":"ChoosePlaneswalkerTypeForCopies"}),
-            Instruction::CopyCapturedAbility =>json!({"op":"CopyCapturedAbility"}),
-            Instruction::CopyAbility=>json!({"op":"CopyAbility"}),
-            Instruction::CopySpell => json!({"op":"CopySpell"}),
-            Instruction::CopyTargetToSource { duration: value, power_toughness } => {
-                json!({"op":"CopyTargetToSource","duration":duration(*value),"power_toughness":power_toughness.as_ref().map(pt)})
-            }
-            Instruction::AnimateTargetAsCountedCreature { amount, subtype, keywords: granted, duration: value } => json!({"op":"AnimateTargetAsCountedCreature","amount":instruction_amount(amount),"subtype":projection::creature_type_id(*subtype),"keywords":keywords(granted),"duration":duration(*value)}),
-            Instruction::WeakenTargetByChosenX=>json!({"op":"WeakenTargetByChosenX"}),
-            Instruction::LookTopOneRestBottom { count } => json!({"op":"LookTopOneRestBottom","count":match count {
-                ValueExpr::Literal(value) if value.to_usize().is_some_and(|count| u8::try_from(count).is_ok()) => json!(value.to_usize()),
-                _ => instruction_amount(count),
-            }}),
-            Instruction::LookTopCreatureSharingAttachedSubtype { count } => json!({"op":"LookTopCreatureSharingAttachedSubtype","count":count}),
-            Instruction::RevealTopCreaturesAndLandsRestBottom { count } => json!({"op":"RevealTopCreaturesAndLandsRestBottom","count":count}),
-            Instruction::RevealTopHandRestGraveyard { count, hand } =>
-                json!({"op":"RevealTopHandRestGraveyard","count":count,"all_lands":*hand == spellwake_engine::program::RevealedHandSelection::AllLands}),
-            Instruction::MayRevealLibraryTop => json!({"op":"MayRevealLibraryTop"}),
-            Instruction::LookTopOneRestGraveyard {count}=>json!({"op":"LookTopOneRestGraveyard","count":count}),
-            Instruction::BoostTargetPower { amount, keywords: granted, also_toughness: true } =>
-                json!({"op":"BoostTargetPower","amount":instruction_amount(amount),"keywords":keywords(granted),"also_toughness":true}),
-            Instruction::BoostTargetPower { amount, keywords: granted, also_toughness: false } => json!({"op":"BoostTargetPower","amount":instruction_amount(amount),"keywords":keywords(granted)}),
-            Instruction::CreateContinuousEffect { parts, duration: value } => {
-                json!({"op":"CreateContinuousEffect","parts":parts_spec(parts),"duration":duration(*value)})
-            }
-            Instruction::PutIndestructibleCounter => json!({"op":"PutIndestructibleCounter"}),
-            Instruction::PutLoyaltyCounter => json!({"op":"PutLoyaltyCounter"}),
-            Instruction::PutNamedCounterOnTarget { kind, amount } => {
-                json!({"op":"PutNamedCounterOnTarget","kind":format!("{kind:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::AddPlayerCounter { players, kind, amount } => {
-                json!({"op":"AddPlayerCounter","players":affected_players(*players),"kind":format!("{kind:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::DiscardFiltered { players, amount, filter } => {
-                json!({"op":"DiscardFiltered","players":affected_players(*players),"amount":instruction_amount(amount),"filter":format!("{filter:?}")})
-            }
-            Instruction::ExileTopPlay { count, library_owner, duration, cast_only, free, any_color, face_down, grant_play } => {
-                json!({"op":"ExileTopPlay","count":instruction_amount(count),"library_owner":affected_players(*library_owner),"duration":format!("{duration:?}"),"cast_only":cast_only,"free":free,"any_color":any_color,"face_down":face_down,"grant_play":grant_play})
-            }
-            Instruction::LookTopChoose { count, filter, reveal, to_battlefield, enters_tapped, take_all_matching, max_picks, rest_to_graveyard, rest_to_exile, rest_to_top, .. } => {
-                json!({"op":"LookTopChoose","count":instruction_amount(count),"filter":filter.as_ref().map(|f| format!("{f:?}")),"reveal":reveal,"to_battlefield":to_battlefield,"enters_tapped":enters_tapped,"take_all_matching":take_all_matching,"max_picks":max_picks,"rest_to_graveyard":rest_to_graveyard,"rest_to_exile":rest_to_exile,"rest_to_top":rest_to_top})
-            }
-            Instruction::MoveGraveyardGroup { filter, all_graveyards, to_battlefield, tapped } => {
-                json!({"op":"MoveGraveyardGroup","filter":format!("{filter:?}"),"all_graveyards":all_graveyards,"to_battlefield":to_battlefield,"tapped":tapped})
-            }
-            Instruction::PutHandPermanentFiltered { player, filter, maximum, tapped } => {
-                json!({"op":"PutHandPermanentFiltered","player":format!("{player:?}"),"filter":format!("{filter:?}"),"maximum":maximum,"tapped":tapped})
-            }
             Instruction::RepeatLoop { count, body } => {
                 json!({"op":"RepeatLoop","count":instruction_amount(count),"body":format!("{body:?}")})
-            }
-            Instruction::OfferDynamicManaPayment {
-                payer,
-                fixed,
-                extra_generic,
-                paid_destination,
-                declined_destination,
-            } => {
-                json!({"op":"OfferDynamicManaPayment","payer":format!("{payer:?}"),"fixed":format!("{fixed:?}"),"extra_generic":instruction_amount(extra_generic),"paid":paid_destination,"declined":declined_destination})
-            }
-            Instruction::PayLife { player, amount } => {
-                json!({"op":"PayLife","player":format!("{player:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::PayEnergy { player, amount } => {
-                json!({"op":"PayEnergy","player":format!("{player:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::ExileFromZone {
-                players,
-                zone,
-                amount,
-                filter,
-            } => {
-                json!({"op":"ExileFromZone","players":affected_players(*players),"zone":format!("{zone:?}"),"amount":instruction_amount(amount),"filter":format!("{filter:?}")})
-            }
-            Instruction::TapOrUntapControlled {
-                players,
-                tap,
-                amount,
-                filter,
-            } => {
-                json!({"op":"TapOrUntapControlled","players":affected_players(*players),"tap":tap,"amount":instruction_amount(amount),"filter":format!("{filter:?}")})
-            }
-            Instruction::ExertAbilitySource => json!({"op":"ExertAbilitySource"}),
-            Instruction::CollectEvidence { player, minimum } => {
-                json!({"op":"CollectEvidence","player":format!("{player:?}"),"minimum":instruction_amount(minimum)})
-            }
-            Instruction::Blight { player, amount } => {
-                json!({"op":"Blight","player":format!("{player:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::RevealUntilMatch { filter, to_battlefield, enters_tapped, keep_all_revealed, rest_to_graveyard, rest_to_exile, rest_to_bottom, .. } => {
-                json!({"op":"RevealUntilMatch","filter":format!("{filter:?}"),"to_battlefield":to_battlefield,"enters_tapped":enters_tapped,"keep_all_revealed":keep_all_revealed,"rest_to_graveyard":rest_to_graveyard,"rest_to_exile":rest_to_exile,"rest_to_bottom":rest_to_bottom})
-            }
-            Instruction::GrantProtectionChosenColor(spellwake_engine::program::ProtectionRecipients::TargetPermanent) =>
-                json!({"op":"GrantProtectionChosenColor"}),
-            Instruction::GrantProtectionChosenColor(spellwake_engine::program::ProtectionRecipients::ControllerAndPermanents) =>
-                json!({"op":"GrantProtectionChosenColor","for_controller_and_permanents":true}),
-            Instruction::GrantProtectionChosenColor(spellwake_engine::program::ProtectionRecipients::AbilitySource) =>
-                json!({"op":"GrantProtectionChosenColor","ability_source":true}),
-            Instruction::GrantProtectionChosenColor(spellwake_engine::program::ProtectionRecipients::Matching(filter)) =>
-                json!({"op":"GrantProtectionChosenColor","matching":format!("{filter:?}")}),
-            Instruction::PutPowerToughnessCounters { counters: value } => {
-                json!({"op":"PutPowerToughnessCounters","counters":counters(value)})
             }
             Instruction::ScheduleDelayedStepTrigger {
                 step,
                 own_step_only,
+                step_owner,
+                skip_current_turn,
                 body: delayed,
             } => {
-                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"body":body(delayed)})
+                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"step_owner":step_owner.map(|p| format!("{p:?}")),"skip_current_turn":skip_current_turn,"body":body(delayed)})
             }
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
             }
-            Instruction::ExilePlayerGraveyards(players) => {
-                json!({"op":"ExilePlayerGraveyards","players":format!("{players:?}")})
+            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once, bind_target } => {
+                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target})
             }
-            Instruction::PayControllerEnergy(amount) => {
-                json!({"op":"PayControllerEnergy","amount":amount})
-            }
-            Instruction::RemoveCountersFromPermanent { target_self, kind, amount } => {
-                json!({"op":"RemoveCountersFromPermanent","target_self":target_self,"kind":kind.map(|k| format!("{k:?}")),"amount":instruction_amount(amount)})
-            }
-            Instruction::PutCountersOnSubject { subject, kind, amount } => {
-                json!({"op":"PutCountersOnSubject","subject":format!("{subject:?}"),"kind":format!("{kind:?}"),"amount":instruction_amount(amount)})
-            }
-            Instruction::SetGroupTapped { filter, tapped } => {
-                json!({"op":"SetGroupTapped","filter":format!("{filter:?}"),"tapped":tapped})
-            }
-            Instruction::DestroyTargetWithoutRegeneration => {
-                json!({"op":"DestroyTargetWithoutRegeneration"})
-            }
-            Instruction::MoveSubject { subject, destination } => {
-                json!({"op":"MoveSubject","subject":format!("{subject:?}"),"destination":format!("{destination:?}")})
-            }
-            Instruction::SelectZoneCardsToZone { player, source_zone, filter, min, max, destination, reveal } => {
-                json!({"op":"SelectZoneCardsToZone","player":format!("{player:?}"),"source_zone":format!("{source_zone:?}"),"filter":format!("{filter:?}"),"min":instruction_amount(min),"max":instruction_amount(max),"destination":format!("{destination:?}"),"reveal":reveal})
-            }
-            Instruction::ChooseObjects { players, source_zone, filter, min, max, distinct_powers, max_total_power, unchosen_action } => {
-                json!({"op":"ChooseObjects","players":format!("{players:?}"),"source_zone":format!("{source_zone:?}"),"filter":format!("{filter:?}"),"min":instruction_amount(min),"max":instruction_amount(max),"distinct_powers":distinct_powers,"max_total_power":max_total_power.as_ref().map(instruction_amount),"unchosen_action":format!("{unchosen_action:?}")})
-            }
-            Instruction::ChooseOption { chooser, options } => {
-                json!({"op":"ChooseOption","chooser":format!("{chooser:?}"),"options":options.len()})
-            }
-            Instruction::DealDamageFrom { source, recipients, amount } => {
-                json!({"op":"DealDamageFrom","source":format!("{source:?}"),"recipients":format!("{recipients:?}"),"amount":format!("{amount:?}")})
-            }
-            Instruction::DivideDamageAmongTargets { total } => {
-                json!({"op":"DivideDamageAmongTargets","total":total})
-            }
-            Instruction::AttachPermanent { attachment, host } => {
-                json!({"op":"AttachPermanent","attachment":format!("{attachment:?}"),"host":format!("{host:?}")})
-            }
-            Instruction::SkipNextUntap { subject } => {
-                json!({"op":"SkipNextUntap","subject":format!("{subject:?}")})
-            }
-            Instruction::RequireCombatAction { subject, kind } => {
-                json!({"op":"RequireCombatAction","subject":format!("{subject:?}"),"kind":format!("{kind:?}")})
-            }
-            Instruction::CreateTemporaryRule { rule, duration } => {
-                json!({"op":"CreateTemporaryRule","rule":format!("{rule:?}"),"duration":format!("{duration:?}")})
-            }
-            Instruction::DestroySubject { subject, no_regeneration } => {
-                json!({"op":"DestroySubject","subject":format!("{subject:?}"),"no_regeneration":no_regeneration})
-            }
-            Instruction::GrantCardPlayPermission { player, subject, duration, cast_only, free, any_color } => {
-                json!({"op":"GrantCardPlayPermission","player":format!("{player:?}"),"subject":format!("{subject:?}"),"duration":format!("{duration:?}"),"cast_only":cast_only,"free":free,"any_color":any_color})
-            }
-            Instruction::CreateTokenCopy { source, count, tapped, attacking, sacrifice_at_end_step, exile_at_end_step, grant_keywords, nonlegendary, override_pt, override_colors, add_subtypes, add_card_types, strip_mana_cost, recipients } => {
-                json!({"op":"CreateTokenCopy","source":format!("{source:?}"),"count":instruction_amount(count),"tapped":tapped,"attacking":attacking,"sacrifice_at_end_step":sacrifice_at_end_step,"exile_at_end_step":exile_at_end_step,"grant_keywords":format!("{grant_keywords:?}"),"nonlegendary":nonlegendary,"override_pt":override_pt,"override_colors":format!("{override_colors:?}"),"add_subtypes":format!("{add_subtypes:?}"),"add_card_types":format!("{add_card_types:?}"),"strip_mana_cost":strip_mana_cost,"recipients":format!("{recipients:?}")})
-            }
-            Instruction::BindResolutionX(expr) => {
-                json!({"op":"BindResolutionX","expr":instruction_amount(expr)})
-            }
-            Instruction::PutResolvingSpellInLibrary(placement) => {
-                json!({"op":"PutResolvingSpellInLibrary","placement":format!("{placement:?}")})
-            }
-            Instruction::PutSubjectIntoLibraryFromTop { subject, offset } => {
-                json!({"op":"PutSubjectIntoLibraryFromTop","subject":format!("{subject:?}"),"offset":instruction_amount(offset)})
-            }
-            Instruction::SetDayNight(clock) => {
-                json!({"op":"SetDayNight","clock":format!("{clock:?}")})
-            }
-            Instruction::CreateAuraTokenAttached { definition, host, up_to_one } => {
-                json!({"op":"CreateAuraTokenAttached","definition":format!("{definition:?}"),"host":format!("{host:?}"),"up_to_one":up_to_one})
-            }
-            Instruction::ExploreSubject(subject) => {
-                json!({"op":"ExploreSubject","subject":format!("{subject:?}")})
-            }
-            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once } => {
-                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once})
-            }
-            Instruction::ReturnResolvingSpellToHand => json!({"op":"ReturnResolvingSpellToHand"}),
-            Instruction::Ascend => json!({"op":"Ascend"}),
-            Instruction::GainControlOfPermanent { subject, controller, duration } => {
-                json!({"op":"GainControlOfPermanent","subject":format!("{subject:?}"),"controller":format!("{controller:?}"),"duration":format!("{duration:?}")})
-            }
-            Instruction::GiveFixedTargetControl { duration } => {
-                json!({"op":"GiveFixedTargetControl","duration":format!("{duration:?}")})
-            }
-            Instruction::BecomeCopy { receiver, donor, duration, exceptions } => {
-                json!({"op":"BecomeCopy","receiver":format!("{receiver:?}"),"donor":format!("{donor:?}"),"duration":format!("{duration:?}"),"exceptions":format!("{exceptions:?}")})
-            }
-            Instruction::BecomeCopyFixedTargets { duration, exceptions } => {
-                json!({"op":"BecomeCopyFixedTargets","duration":format!("{duration:?}"),"exceptions":format!("{exceptions:?}")})
-            }
-            Instruction::DoublePowerToughnessSubject { subject, power, toughness, duration } => {
-                json!({"op":"DoublePowerToughnessSubject","subject":format!("{subject:?}"),"power":power,"toughness":toughness,"duration":format!("{duration:?}")})
-            }
-            Instruction::DoubleCountersOnSubject { subject, kind } => {
-                json!({"op":"DoubleCountersOnSubject","subject":format!("{subject:?}"),"kind":format!("{kind:?}")})
-            }
-            Instruction::ShuffleSubjectIntoLibrary { subject, zone } => {
-                json!({"op":"ShuffleSubjectIntoLibrary","subject":format!("{subject:?}"),"zone":format!("{zone:?}")})
-            }
-            Instruction::WinGame(player) => json!({"op":"WinGame","player":format!("{player:?}")}),
-            Instruction::LoseGame(players) => json!({"op":"LoseGame","players":format!("{players:?}")}),
-            Instruction::DistributeCountersAmongTargets { kind, total } => {
-                json!({"op":"DistributeCountersAmongTargets","kind":format!("{kind:?}"),"total":total})
-            }
-            Instruction::RollDie { player, sides, count, mode, bands } => {
-                json!({"op":"RollDie","player":format!("{player:?}"),"sides":sides.get(),"count":instruction_amount(count),"mode":format!("{mode:?}"),"bands":bands.len()})
-            }
-            Instruction::FlipCoins { player, mode, .. } => {
-                json!({"op":"FlipCoins","player":format!("{player:?}"),"mode":format!("{mode:?}")})
-            }
-            Instruction::ChooseValue { chooser, domain } => {
-                json!({"op":"ChooseValue","chooser":format!("{chooser:?}"),"domain":format!("{domain:?}")})
-            }
-            Instruction::ChooseOptionForPlayers { players, options } => {
-                json!({"op":"ChooseOptionForPlayers","players":format!("{players:?}"),"options":options.len()})
-            }
-            Instruction::Vote { options, secret } => {
-                json!({"op":"Vote","options":options,"secret":secret})
-            }
-            Instruction::Incubate { count } => {
-                json!({"op":"Incubate","count":instruction_amount(count)})
-            }
-            Instruction::Connive { subject, count } => {
-                json!({"op":"Connive","subject":format!("{subject:?}"),"count":instruction_amount(count)})
-            }
-            Instruction::ConniveFinalize { subject } => {
-                json!({"op":"ConniveFinalize","subject":format!("{subject:?}")})
-            }
-            Instruction::Discover { value } => {
-                json!({"op":"Discover","value":instruction_amount(value)})
-            }
-            Instruction::Clash { chooser } => json!({"op":"Clash","chooser":format!("{chooser:?}")}),
-            Instruction::RingTemptsYou => json!({"op":"RingTemptsYou"}),
-            Instruction::VentureIntoDungeon { player, undercity } => {
-                json!({"op":"VentureIntoDungeon","player":format!("{player:?}"),"undercity":undercity})
-            }
-            Instruction::TakeInitiative { player } => {
-                json!({"op":"TakeInitiative","player":format!("{player:?}")})
-            }
-            Instruction::UnlockDoor { subject, door, allow_lock } => {
-                json!({"op":"UnlockDoor","subject":format!("{subject:?}"),"door":format!("{door:?}"),"allow_lock":allow_lock})
-            }
-            Instruction::Behold { filter, optional } => {
-                json!({"op":"Behold","filter":format!("{filter:?}"),"optional":optional})
-            }
-            Instruction::ManifestDread => json!({"op":"ManifestDread"}),
-            Instruction::Monstrosity { amount } => json!({"op":"Monstrosity","amount":instruction_amount(amount)}),
-            Instruction::Fight { first, second } => json!({"op":"Fight","first":format!("{first:?}"),"second":format!("{second:?}")}),
-            Instruction::Exchange(spec) => json!({"op":"Exchange","spec":format!("{spec:?}")}),
-            Instruction::CopyStackObject { target, count, may_choose_new_targets } => json!({"op":"CopyStackObject","target":format!("{target:?}"),"count":instruction_amount(count),"may_choose_new_targets":may_choose_new_targets}),
-            Instruction::ExileGroupFromZone { players, zone, filter } => json!({"op":"ExileGroupFromZone","players":format!("{players:?}"),"zone":format!("{zone:?}"),"filter":format!("{filter:?}")}),
-            Instruction::SacrificeSubject { subject } => json!({"op":"SacrificeSubject","subject":format!("{subject:?}")}),
-            Instruction::DestroyChosen { chooser, filter, count, allow_regeneration } => json!({"op":"DestroyChosen","chooser":format!("{chooser:?}"),"filter":format!("{filter:?}"),"count":instruction_amount(count),"allow_regeneration":allow_regeneration}),
-            Instruction::CastLinkedFaceDownFree => json!({"op":"CastLinkedFaceDownFree"}),
-            Instruction::Ripple(n) => json!({"op":"Ripple","count":n}),
-            Instruction::Demonstrate => json!({"op":"Demonstrate"}),
-            Instruction::Enlist => json!({"op":"Enlist"}),
-            Instruction::CounterSpellToLibrary { top } => json!({"op":"CounterSpellToLibrary","top":top}),
-            Instruction::CounterTriggeringStackObject => json!({"op":"CounterTriggeringStackObject"}),
-            Instruction::SetSubjectTapped { subject, tapped } => json!({"op":"SetSubjectTapped","subject":format!("{subject:?}"),"tapped":tapped}),
-            Instruction::ForEachPlayer { players, body: inner } => json!({"op":"ForEachPlayer","players":format!("{players:?}"),"body":body(inner)}),
-            Instruction::OfferAnyPlayer { players, cost_body, paid_body, declined_body } => json!({"op":"OfferAnyPlayer","players":format!("{players:?}"),"cost_body":body(cost_body),"paid_body":body(paid_body),"declined_body":declined_body.as_ref().map(body)}),
-            Instruction::DealDamageToAnnouncedTargets { amount, min_targets, max_targets } => json!({"op":"DealDamageToAnnouncedTargets","amount":instruction_amount(amount),"min_targets":min_targets,"max_targets":max_targets}),
-            Instruction::GrantChosenProtection { recipients, duration: dur } => json!({"op":"GrantChosenProtection","recipients":format!("{recipients:?}"),"duration":duration(*dur)}),
-            Instruction::RemoveCountersFromSubject { subject, kind, amount } => json!({"op":"RemoveCountersFromSubject","subject":format!("{subject:?}"),"kind":format!("{kind:?}"),"amount":amount.as_ref().map(instruction_amount)}),
-            Instruction::MoveGroupToLibrary { group, placement } => json!({"op":"MoveGroupToLibrary","group":format!("{group:?}"),"placement":format!("{placement:?}")}),
-            Instruction::ExileLibraryTopLinked { player, amount, group, face_down } => json!({"op":"ExileLibraryTopLinked","player":format!("{player:?}"),"amount":instruction_amount(amount),"group":format!("{group:?}"),"face_down":face_down}),
-            Instruction::UntapOrTapSelect { chooser, filter, count, up_to, tap } => json!({"op":"UntapOrTapSelect","chooser":format!("{chooser:?}"),"filter":format!("{filter:?}"),"count":instruction_amount(count),"up_to":up_to,"tap":tap}),
-            Instruction::MoveGraveyardGroupOwned { players, filter, destination } => json!({"op":"MoveGraveyardGroupOwned","players":format!("{players:?}"),"filter":format!("{filter:?}"),"destination":format!("{destination:?}")}),
-            Instruction::LookTopChooseExt { library_owner, chooser, count, filter, max_picks, take_all_matching, keep_dest, rest_dest, reveal_kept } => json!({"op":"LookTopChooseExt","library_owner":format!("{library_owner:?}"),"chooser":format!("{chooser:?}"),"count":instruction_amount(count),"filter":format!("{filter:?}"),"max_picks":max_picks,"take_all_matching":take_all_matching,"keep_dest":format!("{keep_dest:?}"),"rest_dest":format!("{rest_dest:?}"),"reveal_kept":reveal_kept}),
-            Instruction::RevealTopTwoPiles { count, controller_divides, target_opponent, chosen_dest, other_dest } => json!({"op":"RevealTopTwoPiles","count":instruction_amount(count),"controller_divides":controller_divides,"target_opponent":target_opponent,"chosen_dest":format!("{chosen_dest:?}"),"other_dest":format!("{other_dest:?}")}),
-            Instruction::RevealUntilMatchExt { library_owner, chooser, filter, count, match_dest, rest_dest } => json!({"op":"RevealUntilMatchExt","library_owner":format!("{library_owner:?}"),"chooser":format!("{chooser:?}"),"filter":format!("{filter:?}"),"count":instruction_amount(count),"match_dest":format!("{match_dest:?}"),"rest_dest":format!("{rest_dest:?}")}),
-            Instruction::CreateTokenCopyExt { source, count, recipients, enters_tapped, enters_attacking, haste, sacrifice_at_end_step, exile_at_end_step, nonlegendary, extra_types, extra_subtypes, extra_keywords, override_pt, extra_colors, defender_scope } => json!({"op":"CreateTokenCopyExt","source":format!("{source:?}"),"count":instruction_amount(count),"recipients":format!("{recipients:?}"),"enters_tapped":enters_tapped,"enters_attacking":enters_attacking,"haste":haste,"sacrifice_at_end_step":sacrifice_at_end_step,"exile_at_end_step":exile_at_end_step,"nonlegendary":nonlegendary,"extra_types":format!("{extra_types:?}"),"extra_subtypes":format!("{extra_subtypes:?}"),"extra_keywords":format!("{extra_keywords:?}"),"override_pt":format!("{override_pt:?}"),"extra_colors":format!("{extra_colors:?}"),"defender_scope":format!("{defender_scope:?}")}),
-            Instruction::MoveCounters { from, to, kind, all, any_number, amount } => json!({"op":"MoveCounters","from":format!("{from:?}"),"to":format!("{to:?}"),"kind":format!("{kind:?}"),"all":all,"any_number":any_number,"amount":amount.as_ref().map(instruction_amount)}),
-            Instruction::ExileSubjectUntilSourceLeaves { subject } => json!({"op":"ExileSubjectUntilSourceLeaves","subject":effect_group_wire(**subject)}),
-            Instruction::ReturnCardsExiledWithLinkExt { group, under_controller_control, tapped } => json!({"op":"ReturnCardsExiledWithLinkExt","group":format!("{group:?}"),"under_controller_control":under_controller_control,"tapped":tapped}),
-            Instruction::DrawGame => json!({"op":"DrawGame"}),
-            Instruction::TurnFaceUpSubject { subject } => json!({"op":"TurnFaceUpSubject","subject":effect_group_wire(**subject)}),
-            Instruction::DiscardUpToExt { players, max_count, filter, any_number } => json!({"op":"DiscardUpToExt","players":format!("{players:?}"),"max_count":instruction_amount(max_count),"filter":filter.as_deref().map(|f| permanent_group_wire(*f)),"any_number":any_number}),
-            Instruction::Earthbend { amount } => json!({"op":"Earthbend","amount":instruction_amount(amount)}),
-            Instruction::ReturnEarthbentCard => json!({"op":"ReturnEarthbentCard"}),
-            Instruction::RegenerateSubject { subject } => json!({"op":"RegenerateSubject","subject":effect_group_wire(**subject)}),
-            Instruction::AddManaForPlayer { player, yield_kind } => json!({"op":"AddManaForPlayer","player":format!("{player:?}"),"yield_kind":format!("{yield_kind:?}")}),
-            Instruction::SkipNextTurns { player, count } => json!({"op":"SkipNextTurns","player":format!("{player:?}"),"count":count}),
-            Instruction::SelectExtremeLifePlayer { highest, tie_mode } => json!({"op":"SelectExtremeLifePlayer","highest":highest,"tie_mode":format!("{tie_mode:?}")}),
-            Instruction::AttachFixedTargets => json!({"op":"AttachFixedTargets"}),
-            Instruction::AttachPermanentToPlayer { attachment, player } => json!({"op":"AttachPermanentToPlayer","attachment":format!("{attachment:?}"),"player":format!("{player:?}")}),
-            Instruction::AttachChoosingPermanent { chooser, attachment, host, optional, all } => json!({"op":"AttachChoosingPermanent","chooser":format!("{chooser:?}"),"attachment":format!("{attachment:?}"),"host":format!("{host:?}"),"optional":optional,"all":all}),
         })
         .collect::<Vec<_>>();
     let mut result = json!({"target":target,"instructions":instructions});
@@ -11924,8 +11587,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::UnrenownedSource),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond == spellwake_engine::toolbox::ConditionExpr::unrenowned_source() =>
+        {
             json!({"tag":"UnrenownedSelfDealsCombatDamageToPlayer"})
         }
         (
@@ -12125,8 +11790,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::NoOtherControlledCreatures),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond
+                == spellwake_engine::toolbox::ConditionExpr::no_other_controlled_creatures() =>
+        {
             json!({"tag":"SelfDealsCombatDamageToPlayerWithoutOtherCreatures"})
         }
         (
@@ -12136,8 +11804,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::DefendingPlayerHasMoreLands),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond
+                == spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands() =>
+        {
             json!({"tag":"SelfDealsCombatDamageToPlayerWithMoreLands"})
         }
         (
@@ -12226,14 +11897,18 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             _,
-            Some(TriggerCondition::PreviousTurnCasts(cond)),
+            Some(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(cond)),
         ) => {
             json!({"tag":"PreviousTurnUpkeep","condition":format!("{cond:?}")})
         }
-        (TriggerEvent::Enters { .. }, _, Some(TriggerCondition::Morbid)) => {
+        (TriggerEvent::Enters { .. }, _, Some(cond))
+            if *cond == spellwake_engine::toolbox::ConditionExpr::morbid() =>
+        {
             json!({"tag":"MorbidEnters"})
         }
-        (TriggerEvent::StepBegan { step, .. }, _, Some(TriggerCondition::Morbid)) => {
+        (TriggerEvent::StepBegan { step, .. }, _, Some(cond))
+            if *cond == spellwake_engine::toolbox::ConditionExpr::morbid() =>
+        {
             json!({"tag":"MorbidStep","step":format!("{step:?}")})
         }
         (
@@ -12246,7 +11921,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"SelfTurnsFaceUp"})
         }
-        (TriggerEvent::StepBegan { step: at, .. }, _, Some(TriggerCondition::ControlsMeldPair)) => {
+        (
+            TriggerEvent::StepBegan { step: at, .. },
+            _,
+            Some(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair),
+        ) => {
             json!({"tag":"OwnMeldPairAtStep","at":format!("{at:?}")})
         }
         (TriggerEvent::Keyword(TriggerKeywordEvent::Soulbond { entrant_only }), _, _) => {
@@ -12325,11 +12004,12 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"SelfEntersFromGraveyard"})
         }
-        (
-            TriggerEvent::Enters { .. },
-            _,
-            Some(TriggerCondition::DuringStep(Step::DeclareAttackers)),
-        ) => {
+        (TriggerEvent::Enters { .. }, _, Some(cond))
+            if *cond
+                == spellwake_engine::toolbox::ConditionExpr::during_step(
+                    Step::DeclareAttackers,
+                ) =>
+        {
             json!({"tag":"SelfEntersDuringDeclareAttackers"})
         }
         (
@@ -12365,8 +12045,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) if *subject == ObjectFilter::self_object() => {
             json!({"tag":"SelfAttacksCaptureDefender"})
         }
-        (TriggerEvent::Attacks { subject, .. }, _, Some(TriggerCondition::SourceSaddled))
-            if *subject == ObjectFilter::self_object() =>
+        (TriggerEvent::Attacks { subject, .. }, _, Some(cond))
+            if *subject == ObjectFilter::self_object()
+                && *cond == spellwake_engine::toolbox::ConditionExpr::source_saddled() =>
         {
             json!({"tag":"SelfAttacksWhileSaddled"})
         }
@@ -12821,8 +12502,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 self_cast: true, ..
             },
             _,
-            Some(TriggerCondition::HandSizeBelow(cards)),
-        ) => {
+            Some(cond),
+        ) if cond.as_hand_size_below().is_some() => {
+            let cards = cond.as_hand_size_below().unwrap();
             json!({"tag":"SelfCastBelowHandSize","cards":cards})
         }
         (
@@ -12950,8 +12632,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             _,
-            Some(TriggerCondition::SourceHasLoyalty),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::source_has_loyalty() => {
             let types = mask_card_types(c.any_types);
             json!({"tag":"EntersWhileSourceHasLoyalty","kind":format!("{:?}", types[0])})
         }
@@ -13119,8 +12801,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControllerHasCityBlessing),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::has_city_blessing() => {
             json!({"tag":"UpkeepWithCityBlessing"})
         }
         (
@@ -13128,8 +12810,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::Monarch { opponent }),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::monarch(false)
+            || *cond == spellwake_engine::toolbox::ConditionExpr::monarch(true) =>
+        {
+            let opponent = *cond == spellwake_engine::toolbox::ConditionExpr::monarch(true);
             json!({"tag":"MonarchUpkeep","opponent":opponent})
         }
         (
@@ -13138,8 +12823,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlsOwnCommander),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::controls_own_commander() => {
             json!({"tag":"CombatWhileControllingOwnCommander"})
         }
         (
@@ -13148,8 +12833,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::TotalControlledPowerAtLeast(minimum)),
-        ) => {
+            Some(cond),
+        ) if cond.as_total_controlled_power_at_least().is_some() => {
+            let minimum = cond.as_total_controlled_power_at_least().unwrap();
             json!({"tag":"OwnBeginningCombatTotalPowerAtLeast","minimum":minimum})
         }
         (
@@ -13157,8 +12843,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlledCreaturePowerAtLeast(minimum)),
-        ) => {
+            Some(cond),
+        ) if cond.as_controlled_creature_power_at_least().is_some() => {
+            let minimum = cond.as_controlled_creature_power_at_least().unwrap();
             json!({"tag":"OwnEndPowerAtLeast","minimum":minimum})
         }
         (
@@ -13166,8 +12853,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::OpponentHasMoreLands),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands() => {
             json!({"tag":"UpkeepOpponentMoreLands"})
         }
         (
@@ -13175,8 +12862,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::SourceDidNotAttackThisTurn),
-        ) => {
+            Some(cond),
+        ) if cond.is_source_did_not_attack_this_turn() => {
             json!({"tag":"OwnEndWithoutAttacking"})
         }
         (
@@ -13184,8 +12871,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::NoLoyaltyActivationThisTurn),
-        ) => {
+            Some(cond),
+        ) if *cond
+            == spellwake_engine::toolbox::ConditionExpr::no_loyalty_activation_this_turn() =>
+        {
             json!({"tag":"EndWithoutLoyaltyActivation"})
         }
         (
@@ -13193,7 +12882,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::OpponentLostLifeAtLeast(amount)),
+            Some(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(amount)),
         ) => {
             json!({"tag":"EndOpponentLostLife","amount":amount})
         }
@@ -13203,11 +12892,13 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             _,
-            Some(TriggerCondition::SourceCounterAtLeast {
-                kind: spellwake_engine::effects::CounterKind::Quest,
-                minimum: amount,
-            }),
-        ) => {
+            Some(cond),
+        ) if matches!(
+            cond.as_source_counter_at_least(),
+            Some((spellwake_engine::effects::CounterKind::Quest, _))
+        ) =>
+        {
+            let amount = cond.as_source_counter_at_least().unwrap().1;
             json!({"tag":"OpponentGraveyardWithQuestCounters","amount":amount})
         }
         (
@@ -13215,8 +12906,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlsGreatestArtifact),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact() => {
             json!({"tag":"UpkeepGreatestArtifact"})
         }
         (
@@ -13228,11 +12919,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"GraveyardUpkeep"})
         }
-        (
-            TriggerEvent::StepBegan { step, .. },
-            _,
-            Some(TriggerCondition::ControlledCreatureCount(count)),
-        ) => {
+        (TriggerEvent::StepBegan { step, .. }, _, Some(cond))
+            if cond.as_controlled_creature_count().is_some() =>
+        {
+            let count = cond.as_controlled_creature_count().unwrap();
             json!({"tag":"ControllerStepWithCreatureCount","step":format!("{step:?}"),"count":count})
         }
         (
@@ -13585,6 +13275,13 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             SpecialColorYield::CommanderColorIdentity => json!({"tag":"CommanderColorIdentity"}),
             SpecialColorYield::ChosenPlayerColor => json!({"tag":"ChosenPlayerColor"}),
             SpecialColorYield::OpponentsLandColors => json!({"tag":"OpponentsLandColors"}),
+            SpecialColorYield::ColorsAmong(permanents) => {
+                json!({"tag":"ColorsAmong","permanents":selector(permanents)})
+            }
+            SpecialColorYield::ExiledWithSource => json!({"tag":"ExiledWithSource"}),
+            SpecialColorYield::ColorCombination { amount, colors } => {
+                json!({"tag":"ColorCombination","amount":amount,"colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
+            }
             SpecialColorYield::EntryChosenColor { fixed } => {
                 json!({"tag":"EntryChosenColor","fixed":format!("{fixed:?}")})
             }
@@ -13732,6 +13429,7 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
             .iter()
             .map(|ability| match ability {
                 FaceUpAbility::Morph(p) => json!({"Morph":cost(p)}),
+                FaceUpAbility::MorphWithExtra { mana, .. } => json!({"MorphWithExtra":cost(mana)}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
             })
@@ -13793,6 +13491,12 @@ pub fn printed_text(value: &PrintedText) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {
@@ -13892,7 +13596,7 @@ pub fn printed_text(value: &PrintedText) -> Value {
             value
                 .activation_restrictions
                 .iter()
-                .map(|(id, rule)| (id.0, format!("{rule:?}")))
+                .map(|(id, rule)| (id.0, format_activation_restriction(rule)))
                 .collect::<BTreeMap<_, _>>()
         );
     }
@@ -13965,6 +13669,12 @@ pub fn view(value: &Program) -> Value {
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(a, b) => {
                         json!({"tag":"UnlessRevealHandLandType","first":a.land_type().wire_label(),"second":b.land_type().wire_label()})
                     }
+                    spellwake_engine::land::EntryTap::UnlessRevealHandSubtype {
+                        subtype,
+                        or_control,
+                    } => {
+                        json!({"tag":"UnlessRevealHandSubtype","subtype":projection::creature_type_id(subtype),"orControl":or_control})
+                    }
                     _ => json!({"tag":format!("{rule:?}")}),
                 };
             }
@@ -14030,6 +13740,8 @@ pub fn view(value: &Program) -> Value {
                 match symbol {
                     AttackCostSymbol::OneGeneric | AttackCostSymbol::Generic(_) => "Generic",
                     AttackCostSymbol::WhitePhyrexian => "WhitePhyrexian",
+                    AttackCostSymbol::EnchantmentsControlled => "EnchantmentsControlled",
+                    AttackCostSymbol::DomainCount => "DomainCount",
                 }
             ),
             rule => format!("{rule:?}"),
@@ -14153,6 +13865,12 @@ pub fn view(value: &Program) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {
@@ -14281,7 +13999,11 @@ pub fn view(value: &Program) -> Value {
         result["splice"] = json!({format!("{:?}", splice.quality):cost(&splice.cost)});
     }
     if let Some(split) = &value.split {
-        result["split"] = serde_json::json!({"left":view(&split.left), "right":view(&split.right), "aftermath":split.aftermath});
+        result["split"] = if split.fuse {
+            serde_json::json!({"left":view(&split.left), "right":view(&split.right), "aftermath":split.aftermath, "fuse":true})
+        } else {
+            serde_json::json!({"left":view(&split.left), "right":view(&split.right), "aftermath":split.aftermath})
+        };
     }
     if let Some(adventure) = &value.adventure {
         result["adventure"] = view(adventure);
@@ -14318,6 +14040,41 @@ pub fn token_member(value: &Value) -> Result<spellwake_engine::token::TokenBatch
         .map_err(|error| error.to_string())
 }
 
+fn format_activation_restriction(
+    rule: &spellwake_engine::activated::ActivationRestriction,
+) -> String {
+    use spellwake_engine::activated::ActivationRestriction;
+    use spellwake_engine::toolbox::ConditionExpr;
+    match rule {
+        ActivationRestriction::MaxPerTurn(1) => "OnceEachTurn".to_string(),
+        ActivationRestriction::Condition(cond) => {
+            if **cond == ConditionExpr::has_city_blessing() {
+                "HasCityBlessing".to_string()
+            } else if **cond == ConditionExpr::empty_hand() {
+                "EmptyHand".to_string()
+            } else if **cond == ConditionExpr::controlled_creature_power_at_least(4) {
+                "ControlsCreaturePowerFourOrGreater".to_string()
+            } else if **cond == ConditionExpr::created_token_this_turn() {
+                "CreatedTokenThisTurn".to_string()
+            } else if **cond == ConditionExpr::morbid() {
+                "CreatureDiedThisTurn".to_string()
+            } else if **cond
+                == (ConditionExpr::ControlsSameNameCount {
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::land().controlled()),
+                    minimum: 3,
+                })
+            {
+                "ControlsThreeLandsWithSameName".to_string()
+            } else if **cond == ConditionExpr::during_step(Step::Upkeep) {
+                "DuringUpkeep".to_string()
+            } else {
+                format!("{rule:?}")
+            }
+        }
+        other => format!("{other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -14346,51 +14103,6 @@ mod tests {
             invalid["unexpected"] = json!(true);
             assert!(serde_json::from_value::<Amount>(invalid.clone()).is_err());
             assert!(serde_json::from_value::<ConditionValueWire>(invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn wave12_source_prevention_codec_preserves_binding_and_direction() {
-        use spellwake_engine::damage::TurnPreventionFilter as F;
-        let vocabulary = super::super::creature_types::synthetic_vocabulary();
-        for filter in [
-            F::FromTarget,
-            F::CombatFromTarget,
-            F::CombatToOrFromTarget,
-            F::Creatures,
-            F::CombatFromCreatures,
-        ] {
-            let target = if matches!(filter, F::Creatures | F::CombatFromCreatures) {
-                BodyTarget::None
-            } else {
-                BodyTarget::SingleCreature
-            };
-            let program = Program::instant(
-                ManaCost::free(),
-                ExecutableBody::new(target, vec![Instruction::PreventDamageThisTurn(filter)]),
-            );
-            program.validate(&vocabulary).unwrap();
-            assert_eq!(decode(view(&program), &vocabulary).unwrap(), program);
-        }
-        for filter in [
-            F::FromAbilitySource,
-            F::CombatFromAbilitySource,
-            F::CombatToOrFromAbilitySource,
-        ] {
-            let mut program = Program::artifact(None, vec![]);
-            program
-                .activated
-                .push(spellwake_engine::activated::ActivatedAbility {
-                    id: spellwake_engine::activated::ActivatedAbilityId(1),
-                    mana_cost: ManaCost::free(),
-                    source_cost: spellwake_engine::activated::SourceCost::None,
-                    body: ExecutableBody::new(
-                        BodyTarget::None,
-                        vec![Instruction::PreventDamageThisTurn(filter)],
-                    ),
-                });
-            program.validate(&vocabulary).unwrap();
-            assert_eq!(decode(view(&program), &vocabulary).unwrap(), program);
         }
     }
 
@@ -14493,9 +14205,9 @@ mod tests {
         ] {
             let target = match role {
                 ResolvingPlayer::TargetSpellController => {
-                    BodyTarget::SingleSpell(SpellFilter::any())
+                    BodyTarget::single_spell(SpellFilter::any())
                 }
-                ResolvingPlayer::TargetPlayer => BodyTarget::SinglePlayer,
+                ResolvingPlayer::TargetPlayer => BodyTarget::SINGLE_PLAYER,
                 ResolvingPlayer::HighestEntrantController
                 | ResolvingPlayer::TriggeringAttackerController
                 | ResolvingPlayer::CombatDamageSourceController
@@ -14520,17 +14232,31 @@ mod tests {
                 }
             };
             let primitive = match role {
-                ResolvingPlayer::TargetSpellController => Instruction::CounterSpell,
-                ResolvingPlayer::TargetPlayer => Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                },
+                ResolvingPlayer::TargetSpellController => Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                )),
+                ResolvingPlayer::TargetPlayer => Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                )),
                 ResolvingPlayer::HighestEntrantController
                 | ResolvingPlayer::TriggeringAttackerController
                 | ResolvingPlayer::CombatDamageSourceController
                 | ResolvingPlayer::Controller
-                | ResolvingPlayer::UniqueRelatedPlayer => Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                },
+                | ResolvingPlayer::UniqueRelatedPlayer => Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                )),
                 ResolvingPlayer::ExiledTargetController
                 | ResolvingPlayer::DestructionTargetController
                 | ResolvingPlayer::TargetController
@@ -14550,13 +14276,22 @@ mod tests {
                 }
             };
             for instructions in [
-                vec![Instruction::OptionalEffect { chooser: role }, primitive],
-                vec![Instruction::OfferManaPayment {
-                    payer: role,
-                    cost: quoted.clone(),
-                    paid_destination: 1,
-                    declined_destination: 1,
-                }],
+                vec![
+                    Instruction::OptionalSequence {
+                        chooser: role,
+                        instructions: 1,
+                    },
+                    primitive,
+                ],
+                vec![Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        role,
+                        quoted.clone(),
+                        ValueExpr::Literal(0.into()),
+                        1,
+                        1,
+                    ),
+                ))],
             ] {
                 let body = ExecutableBody::new(target, instructions);
                 let (program, body_pointer) = if role == ResolvingPlayer::UniqueRelatedPlayer {
@@ -14810,9 +14545,11 @@ mod tests {
         for players in scopes {
             for amount in &amounts {
                 let target = match players {
-                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer) => BodyTarget::SinglePlayer,
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer) => {
+                        BodyTarget::SINGLE_PLAYER
+                    }
                     AffectedPlayers::One(ResolvingPlayer::TargetSpellController) => {
-                        BodyTarget::SingleSpell(SpellFilter::any())
+                        BodyTarget::single_spell(SpellFilter::any())
                     }
                     AffectedPlayers::One(
                         ResolvingPlayer::HighestEntrantController
@@ -14850,32 +14587,36 @@ mod tests {
                         ..
                     }
                 ) {
-                    instructions.push(Instruction::ChooseCreatureType {
-                        into: CreatureTypeSlot::new(0),
-                        excluding: BTreeSet::new(),
-                    });
+                    instructions.push(Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                            CreatureTypeSlot::new(0),
+                            BTreeSet::new(),
+                        ),
+                    )));
                 }
                 instructions.extend([
-                    Instruction::Sacrifice {
+                    Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                            players,
+                            amount.clone(),
+                            PermanentTypeFilter {
+                                any_types: Default::default(),
+                                required_types: BTreeSet::from([
+                                    CardType::Artifact,
+                                    CardType::Creature,
+                                ]),
+                                forbidden_types: BTreeSet::from([
+                                    CardType::Land,
+                                    CardType::Enchantment,
+                                ]),
+                                object_filter: None,
+                            },
+                        ),
+                    )),
+                    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
                         players,
-                        amount: amount.clone(),
-                        filter: PermanentTypeFilter {
-                            any_types: Default::default(),
-                            required_types: BTreeSet::from([
-                                CardType::Artifact,
-                                CardType::Creature,
-                            ]),
-                            forbidden_types: BTreeSet::from([
-                                CardType::Land,
-                                CardType::Enchantment,
-                            ]),
-                            object_filter: None,
-                        },
-                    },
-                    Instruction::Discard {
-                        players,
-                        amount: amount.clone(),
-                    },
+                        amount.clone(),
+                    ))),
                 ]);
                 let mut program = Program::artifact(None, vec![]);
                 program.triggered.push(TriggeredAbility {
@@ -14919,11 +14660,13 @@ mod tests {
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::None,
             body: ExecutableBody::new(
-                BodyTarget::SinglePlayer,
-                vec![Instruction::Discard {
-                    players: AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
-                    amount: ValueExpr::Literal(2.into()),
-                }],
+                BodyTarget::SINGLE_PLAYER,
+                vec![Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::discard(
+                        AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
+                        ValueExpr::Literal(2.into()),
+                    ),
+                ))],
             ),
         });
         leaf.triggered.push(TriggeredAbility {
@@ -14932,16 +14675,18 @@ mod tests {
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::Sacrifice {
-                    players: AffectedPlayers::EachPlayer,
-                    amount: ValueExpr::event(EventValueKind::MatchedOccurrences),
-                    filter: PermanentTypeFilter {
-                        any_types: Default::default(),
-                        required_types: BTreeSet::from([CardType::Creature]),
-                        forbidden_types: BTreeSet::new(),
-                        object_filter: None,
-                    },
-                }],
+                vec![Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+                        AffectedPlayers::EachPlayer,
+                        ValueExpr::event(EventValueKind::MatchedOccurrences),
+                        PermanentTypeFilter {
+                            any_types: Default::default(),
+                            required_types: BTreeSet::from([CardType::Creature]),
+                            forbidden_types: BTreeSet::new(),
+                            object_filter: None,
+                        },
+                    ),
+                ))],
             ),
         });
         let token = TokenDefinition::new(
@@ -15334,13 +15079,22 @@ mod tests {
         let p = Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Names(NameOperation::Set(
-                        ObjectNames::nameless(),
-                    ))]),
-                    duration: ResolvedDuration::NoStatedDuration,
-                }],
+                BodyTarget::SINGLE_PERMANENT,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets),
+                        payload: spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(
+                            Box::new(ResolvedPartsSpec(vec![ResolvedPartSpec::Names(
+                                NameOperation::Set(ObjectNames::nameless()),
+                            )])),
+                        ),
+                        duration: ResolvedDuration::NoStatedDuration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         );
         let mut wrong = view(&p);
@@ -15572,9 +15326,14 @@ mod tests {
                 grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Gain(1.into()),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             });
             assert_eq!(decode(view(&native), &vocabulary).unwrap(), native);

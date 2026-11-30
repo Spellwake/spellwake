@@ -25,7 +25,6 @@ pub(super) struct TokenEntryWork {
     entry_choices: BTreeMap<TokenBatchMember, crate::land::EntryChoice>,
     entry_controllers: BTreeMap<TokenBatchMember, SeatId>,
     aura_hosts: BTreeMap<TokenBatchMember, TargetRef>,
-    fight_pairs: Vec<(TokenBatchMember, ObjectId)>,
     copy_pool: entry_copy::EntryCopyPool,
     used_intrinsic_copies: BTreeMap<TokenBatchMember, Vec<crate::program::EntryCopyRule>>,
     used_battlefield_copies: BTreeMap<TokenBatchMember, BTreeSet<ObjectId>>,
@@ -34,24 +33,6 @@ pub(super) struct TokenEntryWork {
 }
 
 impl EffectWindow {
-    pub(super) fn entering_copy_candidate(&self) -> Result<Option<&Program>, EffectError> {
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let trigger = self
-            .execution_bindings(entry.id())
-            .and_then(|b| b.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        if self
-            .triggers
-            .optional_trigger_effect_used(trigger, entry.controller())
-        {
-            return Ok(None);
-        }
-        self.trigger_entrant_definition(trigger)
-    }
-
     fn token_player_relation_matches(
         &self,
         rel: crate::program::PlayerRelation,
@@ -89,44 +70,28 @@ impl EffectWindow {
             {
                 return false;
             }
+            if let Some(exact) = c.exact_name
+                && !exact.matches_exact_names(&program.names)
+            {
+                return false;
+            }
+            if c.required_counter_kind.is_some() || c.forbidden_counter_kind.is_some() {
+                return false;
+            }
             let attachment = program.permanent().and_then(|p| p.attachment);
-            let subtype_ok = match c.subtypes {
-                crate::program::SubtypeFilter::Any => true,
-                crate::program::SubtypeFilter::Has(k) => program.creature_subtypes.contains(&k),
-                crate::program::SubtypeFilter::Lacks(k) => !program.creature_subtypes.contains(&k),
-                crate::program::SubtypeFilter::AnyOf(ks) => {
-                    ks.iter().any(|k| program.creature_subtypes.contains(k))
-                }
-                crate::program::SubtypeFilter::NoneOf(ks) => {
-                    ks.iter().all(|k| !program.creature_subtypes.contains(k))
-                }
-                crate::program::SubtypeFilter::Land(k) => program.land_subtypes.contains(&k),
-                crate::program::SubtypeFilter::NotLand(k) => !program.land_subtypes.contains(&k),
-                crate::program::SubtypeFilter::AnyLandMask(mask) => program
-                    .land_subtypes
-                    .iter()
-                    .any(|lt| (mask & lt.bit()) != 0),
-                crate::program::SubtypeFilter::NotLandMask(mask) => program
-                    .land_subtypes
-                    .iter()
-                    .all(|lt| (mask & lt.bit()) == 0),
-                crate::program::SubtypeFilter::Artifact(k) => {
-                    program.artifact_subtypes.contains(&k)
-                }
-                crate::program::SubtypeFilter::Enchantment(k) => {
-                    program.enchantment_subtypes.contains(&k)
-                }
-                crate::program::SubtypeFilter::Planeswalker(k) => {
-                    program.planeswalker_subtypes.contains(&k)
-                }
-                crate::program::SubtypeFilter::Spell(k) => program.spell_subtypes.contains(&k),
-                crate::program::SubtypeFilter::Aura => {
-                    matches!(attachment, Some(crate::attachment::AttachmentKind::Aura(_)))
-                }
-                crate::program::SubtypeFilter::ExceptChosenSlot(_)
-                | crate::program::SubtypeFilter::MatchesChosenSlot(_)
-                | crate::program::SubtypeFilter::OutsideNamedSlots => false,
-            };
+            let is_aura = matches!(attachment, Some(crate::attachment::AttachmentKind::Aura(_)));
+            let subtype_ok = c
+                .subtypes
+                .matches_sets(
+                    &program.creature_subtypes,
+                    &program.land_subtypes,
+                    &program.artifact_subtypes,
+                    &program.enchantment_subtypes,
+                    &program.planeswalker_subtypes,
+                    &program.spell_subtypes,
+                    is_aura,
+                )
+                .unwrap_or(false);
             if !subtype_ok {
                 return false;
             }
@@ -180,6 +145,11 @@ impl EffectWindow {
                             || stats.toughness <= i64::from(max).into()
                     })
                 }
+                crate::program::PowerFilter::TotalPtAtMost(max) => {
+                    pt.as_ref().is_some_and(|stats| {
+                        stats.power.plus(&stats.toughness) <= i64::from(max).into()
+                    })
+                }
                 crate::program::PowerFilter::AtMostX
                 | crate::program::PowerFilter::EqualX
                 | crate::program::PowerFilter::AtLeastX
@@ -226,12 +196,7 @@ impl EffectWindow {
                 | crate::program::ManaValueFilter::CompareAnchor { .. } => false,
             }
         }
-        match filter {
-            crate::program::ObjectFilter::Clause(a) => clause_ok(a, program),
-            crate::program::ObjectFilter::Either(a, b) => {
-                clause_ok(a, program) || clause_ok(b, program)
-            }
-        }
+        filter.any_clause(|&clause| clause_ok(clause, program))
     }
 
     /// Apply active `StaticModifierRule::StealCreatedTokens` replacements (CR 614.1, e.g. Crafty Cutpurse)
@@ -565,53 +530,6 @@ impl EffectWindow {
         Ok(out)
     }
 
-    pub(super) fn trigger_entrant_definition(
-        &self,
-        trigger: &crate::occurrence::TriggerBinding,
-    ) -> Result<Option<&Program>, EffectError> {
-        use crate::occurrence::TriggerRelated;
-        let [member] = trigger.causes.members() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let after = match &member.related {
-            TriggerRelated::ZoneChange { after, .. }
-            | TriggerRelated::TokenCreated { after, .. } => after,
-            _ => return Err(EffectError::InconsistentProgram),
-        };
-        let donor = after.object.id();
-        let copied = self
-            .window
-            .cards()
-            .get(donor)
-            .filter(|card| card.zone() == ObjectZone::Battlefield)
-            .and_then(|_| self.copiable_program(donor))
-            .or_else(|| self.departed_copy_sources.get(&donor));
-        Ok(copied.filter(|program| program.permanent().is_some()))
-    }
-
-    pub(super) fn copy_entering_permanent_once(&mut self) -> Result<(), EffectError> {
-        let Some(program) = self.entering_copy_candidate()?.cloned() else {
-            return self.advance_instruction();
-        };
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let controller = entry.controller();
-        let trigger = self
-            .execution_bindings(entry.id())
-            .and_then(|b| b.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let (source, grant, definition) = (
-            trigger.source.object.id(),
-            trigger.granting_effect,
-            trigger.definition,
-        );
-        self.triggers
-            .use_optional_trigger_effect(source, grant, definition, controller);
-        self.begin_materialized_token_entries(vec![(controller, 1, program, false)], None, false)
-    }
-
     pub(super) fn begin_token_entries(
         &mut self,
         creations: &[TokenCreation],
@@ -755,26 +673,34 @@ impl EffectWindow {
             .controller();
         let current = self.evaluated_characteristics()?;
         let current_inst = self.current_instruction()?;
+        let token_attacking_scope = match current_inst {
+            Instruction::CreateTokens { creations } => creations
+                .iter()
+                .find_map(|creation| creation.attacking_defender),
+            _ => None,
+        };
         let enters_attacking = mobilize
+            || token_attacking_scope.is_some()
             || matches!(
                 current_inst,
-                Instruction::CreateAttackingTokens { .. }
-                    | Instruction::CreateTokenCopy {
-                        attacking: true,
-                        ..
-                    }
-                    | Instruction::CreateTokenCopyExt {
-                        enters_attacking: true,
-                        ..
-                    }
+                Instruction::MutateObject(spec)
+                    if matches!(
+                        &spec.op,
+                        crate::toolbox::ObjectMutation::TokenAttach(
+                            crate::toolbox::TokenAttachOp::CreateCopy(copy)
+                        ) if copy.enters_attacking
+                    )
             );
         let defender_scope = match current_inst {
-            Instruction::CreateAttackingTokens { defender_scope, .. }
-            | Instruction::CreateTokenCopyExt {
-                enters_attacking: true,
-                defender_scope,
-                ..
-            } => *defender_scope,
+            Instruction::CreateTokens { .. } => {
+                token_attacking_scope.unwrap_or(crate::token::AttackingDefenderScope::AnyLegal)
+            }
+            Instruction::MutateObject(spec) => match &spec.op {
+                crate::toolbox::ObjectMutation::TokenAttach(
+                    crate::toolbox::TokenAttachOp::CreateCopy(copy),
+                ) if copy.enters_attacking => copy.defender_scope,
+                _ => crate::token::AttackingDefenderScope::AnyLegal,
+            },
             _ => crate::token::AttackingDefenderScope::AnyLegal,
         };
         let defenders = if enters_attacking
@@ -871,7 +797,13 @@ impl EffectWindow {
             .try_reserve_exact(total)
             .map_err(|_| EffectError::TokenCapacity)?;
         let mut encore_defenders = Vec::new();
-        if !groups.is_empty() && self.current_instruction()? == &Instruction::Encore {
+        if !groups.is_empty()
+            && matches!(
+                self.current_instruction()?,
+                Instruction::StackOp(spec)
+                    if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
+            )
+        {
             let opponents = self
                 .combat_rules
                 .opponents(self.window.participants(), controller)?;
@@ -885,35 +817,7 @@ impl EffectWindow {
                 encore_defenders.extend(std::iter::repeat_n(opponent, *count));
             }
         }
-        let fight_opponents = if !groups.is_empty()
-            && matches!(
-                self.current_instruction()?,
-                Instruction::CreateTokensToFight(_)
-            ) {
-            let entry = self.window.resolving().ok_or(EffectError::WrongPhase)?;
-            let captured = self
-                .effect_group(
-                    entry,
-                    crate::program::EffectSubject::Matching(
-                        crate::program::ObjectFilter::creature().opposing(),
-                    ),
-                )?
-                .into_iter()
-                .collect::<Vec<_>>();
-            if captured.len() != groups.len() {
-                return Err(EffectError::InconsistentProgram);
-            }
-            captured
-        } else {
-            Vec::new()
-        };
-        let mut fight_pairs = Vec::new();
-        for (index, (creator, count, definition, enters_tapped)) in groups.into_iter().enumerate() {
-            if count > 0
-                && let Some(&opponent) = fight_opponents.get(index)
-            {
-                fight_pairs.push((TokenBatchMember::new(members.len()), opponent));
-            }
+        for (creator, count, definition, enters_tapped) in groups {
             for _ in 0..count {
                 members.push(TokenEntryPreview {
                     enters_tapped,
@@ -983,7 +887,6 @@ impl EffectWindow {
             entry_choices: BTreeMap::new(),
             entry_controllers: BTreeMap::new(),
             aura_hosts: BTreeMap::new(),
-            fight_pairs,
             copy_pool,
             used_intrinsic_copies: BTreeMap::new(),
             used_battlefield_copies: BTreeMap::new(),
@@ -1273,7 +1176,7 @@ impl EffectWindow {
                     revision: self.revision,
                     chooser: member.creator,
                     member: member.member,
-                    preview: member.clone(),
+                    preview: Box::new(member.clone()),
                     rule,
                     eligible_reveals: Vec::new(),
                 }));
@@ -1307,10 +1210,12 @@ impl EffectWindow {
             };
             let eligible_reveals = match rule {
                 crate::land::EntryTap::ReadAhead { .. }
+                | crate::land::EntryTap::AlwaysChooseColor
                 | crate::land::EntryTap::AlwaysChooseColorExcept(_)
                 | crate::land::EntryTap::ChooseColor
                 | crate::land::EntryTap::ChooseColorExcept(_)
                 | crate::land::EntryTap::ChooseCreatureType
+                | crate::land::EntryTap::ChooseCardName
                 | crate::land::EntryTap::ChooseNonlandCardName
                 | crate::land::EntryTap::ChooseOpponent
                 | crate::land::EntryTap::ChoosePlayer
@@ -1343,6 +1248,34 @@ impl EffectWindow {
                         .map(GameObject::id)
                         .collect()
                 }
+                crate::land::EntryTap::UnlessRevealHandSubtype {
+                    subtype,
+                    or_control,
+                } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    if or_control
+                        && evaluated.objects.values().any(|p| {
+                            p.zone == ObjectZone::Battlefield
+                                && p.controller == Some(chooser)
+                                && p.current_creature_subtypes.contains(&subtype)
+                        })
+                    {
+                        continue;
+                    }
+                    self.window
+                        .cards()
+                        .iter()
+                        .filter(|card| {
+                            card.card_id().is_some() && card.zone() == ObjectZone::Hand(chooser)
+                        })
+                        .filter(|card| {
+                            evaluated
+                                .get(card.id())
+                                .is_some_and(|c| c.current_creature_subtypes.contains(&subtype))
+                        })
+                        .map(GameObject::id)
+                        .collect()
+                }
                 _ => continue,
             };
             let chooser = if matches!(rule, crate::land::EntryTap::Tribute(_)) {
@@ -1357,7 +1290,7 @@ impl EffectWindow {
                 revision: self.revision,
                 chooser,
                 member: member.member,
-                preview: member.clone(),
+                preview: Box::new(member.clone()),
                 rule,
                 eligible_reveals,
             }));
@@ -1395,8 +1328,10 @@ impl EffectWindow {
                 | crate::land::EntryTap::ChooseColorExcept(excluded),
                 crate::land::EntryChoice::Color(color),
             ) if color != excluded && color != ManaType::Colourless => {}
-            (crate::land::EntryTap::ChooseColor, crate::land::EntryChoice::Color(color))
-                if color != ManaType::Colourless => {}
+            (
+                crate::land::EntryTap::ChooseColor | crate::land::EntryTap::AlwaysChooseColor,
+                crate::land::EntryChoice::Color(color),
+            ) if color != ManaType::Colourless => {}
             (
                 crate::land::EntryTap::ReadAhead { final_chapter },
                 crate::land::EntryChoice::Chapter(n),
@@ -1406,7 +1341,8 @@ impl EffectWindow {
                 crate::land::EntryChoice::CreatureType(kind),
             ) if self.creature_vocabulary.label(kind).is_some() => {}
             (
-                crate::land::EntryTap::ChooseNonlandCardName,
+                crate::land::EntryTap::ChooseCardName
+                | crate::land::EntryTap::ChooseNonlandCardName,
                 crate::land::EntryChoice::CardName(index),
             ) if frame.card_names().get(index.0).is_some() => {}
             (
@@ -1424,11 +1360,13 @@ impl EffectWindow {
                 crate::land::EntryChoice::Players(players),
             ) if self.valid_distinct_players(players) => {}
             (
-                crate::land::EntryTap::UnlessRevealHandLandType(_, _),
+                crate::land::EntryTap::UnlessRevealHandLandType(_, _)
+                | crate::land::EntryTap::UnlessRevealHandSubtype { .. },
                 crate::land::EntryChoice::Reveal(None),
             ) => {}
             (
-                crate::land::EntryTap::UnlessRevealHandLandType(_, _),
+                crate::land::EntryTap::UnlessRevealHandLandType(_, _)
+                | crate::land::EntryTap::UnlessRevealHandSubtype { .. },
                 crate::land::EntryChoice::Reveal(Some(id)),
             ) if frame.eligible_reveals.contains(&id) => {}
             (crate::land::EntryTap::UnlessPayLife(_), crate::land::EntryChoice::PayLife(false)) => {
@@ -1499,7 +1437,7 @@ impl EffectWindow {
                 return Ok(Some(crate::token::TokenAuraChoiceFrame {
                     revision: self.revision,
                     chooser,
-                    preview: preview.clone(),
+                    preview: Box::new(preview.clone()),
                     domain,
                 }));
             }
@@ -1660,7 +1598,6 @@ impl EffectWindow {
             entry_choices,
             entry_controllers,
             aura_hosts,
-            fight_pairs,
             copied,
             original_definitions,
             ..
@@ -1876,19 +1813,6 @@ impl EffectWindow {
                     .collect()
             },
         )?;
-        if !fight_pairs.is_empty() {
-            let pairs = fight_pairs
-                .into_iter()
-                .filter_map(|(member, opponent)| {
-                    by_member.get(&member).map(|token| (*token, opponent))
-                })
-                .collect();
-            let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) else {
-                return Err(EffectError::InconsistentProgram);
-            };
-            payload.body.instructions[instruction] = Instruction::FightPairedCreatures(pairs);
-            return Ok(None);
-        }
         if !encore_defenders.is_empty() {
             let entry = self
                 .window
@@ -1953,13 +1877,20 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(Instruction::CreateAuraTokenAttached { host, .. }) = self
+        if let Some(Instruction::MutateObject(spec)) = self
             .stack_body(entry)
             .and_then(|body| body.instructions.get(instruction))
             .cloned()
+            && matches!(
+                spec.op,
+                crate::toolbox::ObjectMutation::TokenAttach(
+                    crate::toolbox::TokenAttachOp::CreateAuraAttached { .. }
+                )
+            )
         {
+            let host = spec.source.to_move_subject();
             let entry_obj = self.window.resolving().filter(|e| e.id() == entry).cloned();
-            let host_target = entry_obj.as_ref().and_then(|resolving| match host {
+            let host_target = entry_obj.as_ref().and_then(|resolving| match host? {
                 crate::program::MoveSubjectRef::TargetObject => self
                     .instruction_target(resolving)
                     .ok()
@@ -2023,18 +1954,17 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(Instruction::CreateTokenCopy {
-            sacrifice_at_end_step,
-            exile_at_end_step,
-            ..
-        }) = self
+        if let Some(Instruction::MutateObject(spec)) = self
             .stack_body(entry)
             .and_then(|body| body.instructions.get(instruction))
-            && (*sacrifice_at_end_step || *exile_at_end_step)
+            && let crate::toolbox::ObjectMutation::TokenAttach(
+                crate::toolbox::TokenAttachOp::CreateCopy(copy),
+            ) = &spec.op
+            && (copy.sacrifice_at_end_step || copy.exile_at_end_step)
             && !objects.is_empty()
         {
-            let sacrifice_at_end_step = *sacrifice_at_end_step;
-            let exile_at_end_step = *exile_at_end_step;
+            let sacrifice_at_end_step = copy.sacrifice_at_end_step;
+            let exile_at_end_step = copy.exile_at_end_step;
             let ids: Vec<ObjectId> = objects.iter().map(GameObject::id).collect();
             let resolving = self.window.resolving().cloned();
             if let Some(resolving) = resolving {

@@ -1,0 +1,1688 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/combat-damage-division-arcbond-redirect-annihilator-and-poison-stacking",
+  "title": "Post-Foundations Combat Damage Division (Dreadmaw vs 3 Devils & Arcbond Dodge), Main Phase Removal + End of Combat Reconnaissance, Windshaper Planetar Annihilator Redirect + First-Strike Thune + Settle the Wreckage, and Infect + Toxic + Poisonous + Stifle",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.7",
+        "summary": "A token in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability resolves."
+      },
+      {
+        "rule": "120.3b",
+        "summary": "Damage dealt to a player by a source with infect causes that source's controller to give the player that many poison counters instead of causing loss of life."
+      },
+      {
+        "rule": "120.3g",
+        "summary": "Combat damage dealt to a player by a creature with toxic gives that player poison counters equal to its total toxic value in addition to the damage's other results (static, does not use the stack)."
+      },
+      {
+        "rule": "500.2",
+        "summary": "A phase or step ends only when the stack is empty and all players pass priority in succession; acting in Precombat Main returns priority to the active player in Precombat Main."
+      },
+      {
+        "rule": "500.6",
+        "summary": "At-the-beginning-of-step triggers (such as Akroma's Beginning of Combat trigger) trigger only when that step begins."
+      },
+      {
+        "rule": "508.1k",
+        "summary": "An attacking creature remains an attacking creature until it is removed from combat or the combat phase ends."
+      },
+      {
+        "rule": "508.5",
+        "summary": "When an attacking creature's ability refers to a defending player, it evaluates the player that creature is currently attacking upon resolution."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature blocked by two or more creatures assigns its combat damage divided freely as its controller chooses among them (post-Foundations, with no blocker damage assignment order)."
+      },
+      {
+        "rule": "510.4",
+        "summary": "If any attacking or blocking creature has first strike or double strike, combat has two combat damage steps with a full priority window between them."
+      },
+      {
+        "rule": "511.1",
+        "summary": "The end of combat step grants priority while surviving creatures that attacked or blocked remain attacking or blocking creatures."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects (such as Volatile Claws granting all creature types including Sliver)."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding effects (such as Virulent Sliver granting Poisonous 1 to all Sliver creatures after Layer 4)."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects that modify power and toughness (such as Volatile Claws +2/+0 and +1/+1 counters from Archangel of Thune)."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike deals combat damage in both the first-strike and regular combat damage steps."
+      },
+      {
+        "rule": "702.7b",
+        "summary": "A creature with first strike deals combat damage in the first combat damage step, allowing triggered abilities to resolve before regular combat damage."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "A creature with trample need not assign lethal damage to all blocking creatures (in which case it assigns 0 damage to the defending player) and may over-assign damage to blockers."
+      },
+      {
+        "rule": "702.70a",
+        "summary": "Poisonous N is a triggered ability that triggers whenever the creature deals combat damage to a player, uses the stack, and can be countered by Stifle."
+      },
+      {
+        "rule": "702.86a",
+        "summary": "Annihilator N is a triggered ability causing the defending player to sacrifice N permanents without targeting any player or permanent."
+      },
+      {
+        "rule": "702.90a",
+        "summary": "Infect is a static ability that does not use the stack and cannot be targeted by Stifle."
+      },
+      {
+        "rule": "702.90b",
+        "summary": "Damage dealt to a player by a source with infect doesn't cause that player to lose life; instead it causes that source's controller to give the player that many poison counters, while still counting as combat damage dealt to a player."
+      },
+      {
+        "rule": "702.164a",
+        "summary": "Toxic N is a static ability that does not use the stack and cannot be targeted by Stifle."
+      },
+      {
+        "rule": "702.164c",
+        "summary": "Combat damage dealt to a player by a creature with toxic causes that creature's controller to give the player poison counters equal to its total toxic value in addition to the damage's other results."
+      },
+      {
+        "rule": "704.5c",
+        "summary": "A player with ten or more poison counters loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5d",
+        "summary": "If a token is in a zone other than the battlefield, it ceases to exist as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 111.7, 117.3b, 120.3b/g, 500.2, 500.6, 508.1k, 508.5, 510.1c, 510.4, 511.1, 613.1d/f, 613.4c, 702.4b, 702.7b, 702.19b, 702.70a, 702.86a, 702.90a/b, 702.164a/c, and 704.5c/d via Keeping It Casual (@keepingitcasualmtg) shorts qT0KWB-KzKk, 3YgrRqWI1w8 (merged), XsVEReYtbSs, 3GEEx_xq-uE, and zIwWor8EpWc.",
+    "scope_notes": "Preemptive declarative benchmark covering post-Foundations free combat damage division (no blocker damage assignment order) to spare a Devil token or dodge Arcbond, Precombat Main removal before Beginning of Combat triggers plus End of Combat Reconnaissance, Windshaper Planetar Annihilator redirect plus first-strike Archangel of Thune scaling plus End of Combat Settle the Wreckage, and stacking Infect + Toxic + Poisonous + Double Strike with Stifle legality."
+  },
+  "required_capabilities": [
+    "combat.annihilator-defending-player-checked-on-resolution-508-5",
+    "combat.end-of-combat-attacking-status-511-1",
+    "combat.first-strike-lifelink-triggers-before-regular-damage-510-4",
+    "combat.free-damage-division-without-blocker-order-510-1c",
+    "combat.infect-toxic-poisonous-stacking-and-stifle-120-3",
+    "priority.main-phase-action-returns-priority-in-main-phase-500-2"
+  ],
+  "cards": {
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "devil_token": {
+      "name": "Devil",
+      "oracle_id": "02d1dc2f-625e-4be3-9daf-e48c44bc9bf7",
+      "mana_cost": "",
+      "type_line": "Token Creature — Devil",
+      "oracle_text": "When this creature dies, it deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "akroma": {
+      "name": "Akroma, Vision of Ixidor",
+      "oracle_id": "b9be5ce9-08bb-4361-940c-9031e429ba86",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, first strike, vigilance, trample\nAt the beginning of each combat, until end of turn, each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, vigilance, and partner.\nPartner",
+      "power": "6",
+      "toughness": "6"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "reconnaissance": {
+      "name": "Reconnaissance",
+      "oracle_id": "32599d7c-243b-447b-9d5d-e8e29830ac61",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "{0}: Remove target attacking creature you control from combat and untap it. (If you activate during end of combat, the creature will untap after it deals combat damage.)"
+    },
+    "kozilek_distortion": {
+      "name": "Kozilek, the Great Distortion",
+      "oracle_id": "4c1c1537-e519-4e2f-9bc2-d34b289d4487",
+      "mana_cost": "{8}{C}{C}",
+      "type_line": "Legendary Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, if you have fewer than seven cards in hand, draw cards equal to the difference.\nMenace\nDiscard a card with mana value X: Counter target spell with mana value X.",
+      "power": "12",
+      "toughness": "12"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "eager_cadet": {
+      "name": "Eager Cadet",
+      "oracle_id": "39780477-01ba-40c6-8fe6-2178efb10b92",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "arcbond": {
+      "name": "Arcbond",
+      "oracle_id": "01790829-cc03-430f-a899-2f274b7dbf62",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose target creature. Whenever that creature is dealt damage this turn, it deals that much damage to each other creature and each player."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "kozilek_butcher": {
+      "name": "Kozilek, Butcher of Truth",
+      "oracle_id": "7b8528b0-71eb-4c9e-bed9-aa2d2e84038f",
+      "mana_cost": "{10}",
+      "type_line": "Legendary Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+      "power": "12",
+      "toughness": "12"
+    },
+    "windshaper_planetar": {
+      "name": "Windshaper Planetar",
+      "oracle_id": "c47050c2-9b46-427e-85d6-058fd6a61e67",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters during the declare attackers step, for each attacking creature, you may reselect which player or permanent that creature is attacking. (It can't attack its controller or their permanents.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "lyra": {
+      "name": "Lyra Dawnbringer",
+      "oracle_id": "592c91fc-6430-4c76-9460-65f047350f67",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying\nFirst strike (This creature deals combat damage before creatures without first strike.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nOther Angels you control get +1/+1 and have lifelink.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "archangel_of_thune": {
+      "name": "Archangel of Thune",
+      "oracle_id": "4f2d4538-dc1d-4c09-964b-b0d7c240fb7d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nWhenever you gain life, put a +1/+1 counter on each creature you control.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "flawless_maneuver": {
+      "name": "Flawless Maneuver",
+      "oracle_id": "4e183439-17d2-47ff-9d99-5e22821d91e3",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nCreatures you control gain indestructible until end of turn."
+    },
+    "settle_the_wreckage": {
+      "name": "Settle the Wreckage",
+      "oracle_id": "2a2ea189-b663-4f4a-bb23-ff7a4af25f71",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile all attacking creatures target player controls. That player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "volatile_claws": {
+      "name": "Volatile Claws",
+      "oracle_id": "0a064c10-5bd1-41ec-b2b5-d0eb33c73c9b",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, creatures you control get +2/+0 and gain all creature types."
+    },
+    "virulent_sliver": {
+      "name": "Virulent Sliver",
+      "oracle_id": "767c896d-4ff6-4cd4-b3a4-80179e84e1cd",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Sliver",
+      "oracle_text": "All Sliver creatures have poisonous 1. (Whenever a Sliver deals combat damage to a player, that player gets a poison counter. A player with ten or more poison counters loses the game.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "glistener_elf": {
+      "name": "Glistener Elf",
+      "oracle_id": "9d95d173-5c7f-4e0c-bcdc-9b90fcd7339b",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Phyrexian Elf Warrior",
+      "oracle_text": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "jawbone_duelist": {
+      "name": "Jawbone Duelist",
+      "oracle_id": "14af3ec5-d90a-4560-a70a-8645765f1253",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Phyrexian Soldier",
+      "oracle_text": "Double strike\nToxic 1 (Players dealt combat damage by this creature also get a poison counter.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "colossal-dreadmaw-trample-over-assigns-to-spare-devil-token",
+      "name": "Colossal Dreadmaw freely over-assigns combat damage to spare a third 1/1 Devil token under post-Foundations CR 510.1c and CR 702.19b",
+      "summary": "Colossal Dreadmaw (6/6 Trample) is triple-blocked by three 1/1 Devil tokens ('When this creature dies, it deals 1 damage to any target.'). Under post-Foundations CR 510.1c (which abolished blocker damage assignment order) and CR 702.19b, Player A legally assigns 1 damage to devil_1, 5 damage to devil_2, 0 damage to devil_3, and 0 trample damage to Player B. Only two Devil death triggers fire (3 combat damage + 2 ping damage = 5 marked), so Dreadmaw survives and devil_3 stays alive.",
+      "rules": [
+        "111.7",
+        "510.1c",
+        "702.19b",
+        "704.5d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "devil_1",
+            "card": "devil_token",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "devil_2",
+            "card": "devil_token",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "devil_3",
+            "card": "devil_token",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Player A attacks Player B with Colossal Dreadmaw (6/6 Trample)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "devil_1",
+              "devil_2",
+              "devil_3"
+            ],
+            "description": "Player B triple-blocks Colossal Dreadmaw with three 1/1 Devil tokens. No blocker damage assignment order is declared under post-Foundations CR 510.1c."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Player A assigns 1 damage to devil_1, 5 damage to devil_2, 0 damage to devil_3, and 0 trample damage to Player B; the three Devils deal 3 total combat damage to Colossal Dreadmaw."
+          },
+          "checkpoint": {
+            "id": "two-devils-die-third-survives-zero-trample",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "devil_1",
+                "amount": 1
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "devil_2",
+                "amount": 5
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "devil_3",
+                "amount": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Devil",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "devil_3",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "devil_3",
+                "damage": 0
+              },
+              {
+                "kind": "trigger-count",
+                "source": "devil_1",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "devil_2",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "devil_3"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The two Devil death triggers target Colossal Dreadmaw and resolve for 2 additional damage (5 total marked on the 6/6)."
+          },
+          "checkpoint": {
+            "id": "dreadmaw-survives-with-five-damage-marked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw",
+                "damage": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "devil_3",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-allows-voluntary-over-assignment-without-blocker-order",
+          "rules": [
+            "510.1c",
+            "702.19b"
+          ],
+          "description": "Under post-Foundations CR 510.1c and CR 702.19b, an attacking Trample creature's controller divides combat damage freely among blockers without a prior blocker order and may voluntarily over-assign damage to spare a blocker while assigning 0 trample damage."
+        }
+      ]
+    },
+    {
+      "id": "main-phase-removal-end-of-combat-reconnaissance-and-arcbond-dodge",
+      "name": "Precombat Main removal stops Akroma while returning Main Phase priority, Kozilek assigns 12/0 to dodge Arcbond, and Reconnaissance untaps in End of Combat",
+      "summary": "Player B destroys Akroma, Vision of Ixidor with Murder in Precombat Main Phase to prevent her Beginning of Combat trigger (CR 500.6), returning priority to Player A in Precombat Main (CR 500.2, 117.3b). In combat, Kozilek, the Great Distortion (12/12 Menace) is blocked by Grizzly Bears and an Arcbond-targeted 1/1 Eager Cadet; Player A assigns all 12 damage to Grizzly Bears and 0 to Eager Cadet (CR 510.1c), preventing Arcbond from triggering. Meanwhile an unblocked Bear deals 2 damage to Player B and is then untapped in End of Combat by Reconnaissance (CR 511.1, 508.1k).",
+      "rules": [
+        "117.3b",
+        "500.2",
+        "500.6",
+        "508.1k",
+        "510.1c",
+        "511.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 10,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "akroma",
+            "card": "akroma",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reconnaissance",
+            "card": "reconnaissance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kozilek",
+            "card": "kozilek_distortion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "attacker_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blocker_bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cadet",
+            "card": "eager_cadet",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "arcbond",
+            "card": "arcbond",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swamp_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority in Precombat Main Phase to attempt moving to Beginning of Combat."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_1",
+            "description": "In Precombat Main Phase, Player B taps Swamp 1, Swamp 2, and Swamp 3 for {B}{B}{B} (representing three land mana abilities)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_2",
+            "description": "Player B taps Swamp 2 for {B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_3",
+            "description": "Player B taps Swamp 3 for {B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "akroma",
+            "description": "Player B casts Murder targeting Akroma, Vision of Ixidor during Precombat Main Phase so Akroma dies before Beginning of Combat."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Akroma; under CR 500.2 and CR 117.3b, Player A regains priority still in Precombat Main Phase."
+          },
+          "checkpoint": {
+            "id": "akroma-destroyed-in-main-phase-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "akroma",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "akroma",
+                "ability": "beginning-of-combat"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Both players pass in Precombat Main, Beginning of Combat occurs with 0 Akroma triggers, and game enters Declare Attackers."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "kozilek",
+              "attacker_bear"
+            ],
+            "description": "Player A attacks Player B with Kozilek, the Great Distortion (12/12 Menace) and attacker_bear (2/2)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "blocker_bear",
+              "cadet"
+            ],
+            "description": "Player B double-blocks Kozilek with blocker_bear (2/2) and Eager Cadet (1/1), leaving attacker_bear unblocked."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "mountain_1",
+            "description": "During Declare Blockers priority, Player B taps Mountain 1 for {R}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "mountain_2",
+            "description": "Player B taps Mountain 2 for {R}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "mountain_3",
+            "description": "Player B taps Mountain 3 for {R}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "arcbond",
+            "target": "cadet",
+            "description": "Player B casts Arcbond targeting Eager Cadet."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arcbond resolves, setting up its delayed damage trigger on Eager Cadet."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "kozilek",
+            "description": "Under post-Foundations CR 510.1c, Player A assigns all 12 of Kozilek's combat damage to blocker_bear and 0 to Eager Cadet; attacker_bear deals 2 unblocked combat damage to Player B."
+          },
+          "checkpoint": {
+            "id": "kozilek-dodges-arcbond-with-12-0-split",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "kozilek",
+                "target": "blocker_bear",
+                "amount": 12
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "kozilek",
+                "target": "cadet",
+                "amount": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "blocker_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cadet",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cadet",
+                "damage": 0
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "arcbond"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_END",
+            "description": "Game advances to the End of Combat step (CR 511.1) while attacker_bear and Kozilek are still attacking creatures (CR 508.1k)."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "reconnaissance",
+            "target": "attacker_bear",
+            "description": "During End of Combat, Player A activates Reconnaissance targeting attacker_bear after it already dealt combat damage."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reconnaissance removes attacker_bear from combat and untaps it without undoing the 2 combat damage already dealt to Player B."
+          },
+          "checkpoint": {
+            "id": "reconnaissance-untaps-attacker-after-damage-in-end-of-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "attacker_bear",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "attacker_bear",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "main-phase-priority-free-damage-split-and-end-of-combat-reconnaissance",
+          "rules": [
+            "117.3b",
+            "500.2",
+            "508.1k",
+            "510.1c",
+            "511.1"
+          ],
+          "description": "Acting in Precombat Main Phase keeps the game in Precombat Main afterward, post-Foundations CR 510.1c permits 12/0 combat damage splits to avoid Arcbond triggers, and Reconnaissance can untap attackers during End of Combat after damage is dealt."
+        }
+      ]
+    },
+    {
+      "id": "windshaper-planetar-annihilator-redirect-first-strike-thune-and-end-of-combat-settle",
+      "name": "Windshaper Planetar redirects Annihilator 4 to Player C (CR 508.5), Lyra first-strike lifelink buffs Archangel of Thune before regular damage, and End of Combat Settle the Wreckage exiles Kozilek",
+      "summary": "In a 3-player game, Player A attacks Player B with Kozilek, Butcher of Truth (12/12 Annihilator 4) and Colossal Dreadmaw (6/6). In response to Annihilator 4, Player B flashes in Windshaper Planetar to redirect Kozilek to Player C, so CR 508.5 makes Player C sacrifice 4 Plains on resolution. Player B blocks Dreadmaw with Lyra Dawnbringer (5/5 First Strike, Lifelink) and Archangel of Thune (4/5 with Lyra's buff) and casts Flawless Maneuver paying {2}{W} with three Plains. Lyra's first-strike lifelink triggers Archangel of Thune before regular combat damage (CR 510.4), buffing Archangel to 5/6 so it deals 5 regular lifelink damage to finish Dreadmaw while Kozilek hits Player C for 12. In End of Combat (CR 511.1), Settle the Wreckage exiles still-attacking Kozilek.",
+      "rules": [
+        "508.1k",
+        "508.5",
+        "510.4",
+        "511.1",
+        "613.4c",
+        "702.7b",
+        "702.86a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "W": 5
+            }
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 10,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "kozilek",
+            "card": "kozilek_butcher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lyra",
+            "card": "lyra",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "thune",
+            "card": "archangel_of_thune",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "planetar",
+            "card": "windshaper_planetar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flawless_maneuver",
+            "card": "flawless_maneuver",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "settle",
+            "card": "settle_the_wreckage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_7",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_1",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_2",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_3",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_4",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "kozilek",
+              "dreadmaw"
+            ],
+            "description": "Player A attacks Player B with Kozilek, Butcher of Truth (Annihilator 4) and Colossal Dreadmaw; Annihilator 4 goes on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "planetar",
+            "description": "In response to Annihilator 4 during Declare Attackers, Player B casts Windshaper Planetar ({4}{W}) with Flash."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Windshaper Planetar enters the battlefield and its ETB trigger goes on the stack above Annihilator 4."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Windshaper Planetar's ETB trigger resolves, redirecting Kozilek to attack Player C while leaving Colossal Dreadmaw attacking Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kozilek's Annihilator 4 trigger resolves; under CR 508.5, defending player is Player C, who sacrifices c_plains_1 through c_plains_4 while Player B sacrifices nothing."
+          },
+          "checkpoint": {
+            "id": "player-c-sacrifices-four-to-redirected-annihilator",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c_plains_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_plains_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_plains_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_plains_4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lyra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "thune",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "lyra",
+              "thune"
+            ],
+            "description": "Player B blocks Colossal Dreadmaw (6/6) with Lyra Dawnbringer (5/5 First Strike, Lifelink) and Archangel of Thune (4/5 Flying, Lifelink with Lyra's +1/+1); Player C has no blockers for Kozilek."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_5",
+            "description": "During Declare Blockers priority, Player B taps b_plains_5 for {W}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_6",
+            "description": "Player B taps b_plains_6 for {W}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_7",
+            "description": "Player B taps b_plains_7 for {W}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "flawless_maneuver",
+            "description": "During Declare Blockers priority, Player B casts Flawless Maneuver paying its {2}{W} mana cost."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flawless Maneuver resolves, granting Player B's creatures indestructible until end of turn."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "source": "lyra",
+            "description": "First-Strike Combat Damage step (CR 510.4): Lyra Dawnbringer deals 5 first-strike lifelink damage to Colossal Dreadmaw (5 marked, survives at toughness 6), gaining Player B 5 life (40 -> 45) and triggering Archangel of Thune."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Archangel of Thune's lifegain trigger resolves before the regular combat damage step, putting a +1/+1 counter on Lyra (6/6), Archangel of Thune (5/6), and Windshaper Planetar (6/6)."
+          },
+          "checkpoint": {
+            "id": "first-strike-thune-buffs-before-regular-combat-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 45
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw",
+                "damage": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "lyra",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-stats",
+                "object": "thune",
+                "power": 5,
+                "toughness": 6
+              },
+              {
+                "kind": "object-stats",
+                "object": "planetar",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "source": "thune",
+            "description": "Regular Combat Damage step: buffed Archangel of Thune deals 5 lifelink damage to Colossal Dreadmaw (10 total marked -> dies), gaining Player B 5 life (45 -> 50) and triggering Archangel again; Dreadmaw deals 6 damage to indestructible Lyra; Kozilek deals 12 unblocked damage to Player C (40 -> 28)."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Archangel of Thune's second trigger puts another +1/+1 counter on each of Player B's Angels (Lyra 7/7, Archangel 6/7, Planetar 7/7)."
+          },
+          "checkpoint": {
+            "id": "after-regular-combat-damage-dreadmaw-dead-and-c-at-28",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lyra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 50
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 28
+              },
+              {
+                "kind": "object-stats",
+                "object": "thune",
+                "power": 6,
+                "toughness": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_END",
+            "description": "Game enters End of Combat step (CR 511.1); Kozilek is still an attacking creature because Player C survived combat."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_1",
+            "description": "Player B taps b_plains_1 for {W}."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_2",
+            "description": "Player B taps b_plains_2 for {W}."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_3",
+            "description": "Player B taps b_plains_3 for {W}."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_4",
+            "description": "Player B taps b_plains_4 for {W}."
+          }
+        },
+        {
+          "step": 21,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "settle",
+            "target": "A",
+            "description": "Player B casts Settle the Wreckage targeting Player A during End of Combat."
+          }
+        },
+        {
+          "step": 22,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Settle the Wreckage exiles still-attacking Kozilek, Butcher of Truth after Kozilek already dealt 12 damage to Player C."
+          },
+          "checkpoint": {
+            "id": "settle-the-wreckage-exiles-kozilek-in-end-of-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kozilek",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "kozilek",
+                "ability": "graveyard-shuffle"
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 28
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "annihilator-redirect-first-strike-scaling-and-end-of-combat-exile",
+          "rules": [
+            "508.1k",
+            "508.5",
+            "510.4",
+            "511.1",
+            "702.86a"
+          ],
+          "description": "Annihilator evaluates defending player on resolution after redirects (CR 508.5), first-strike lifelink resolves Archangel of Thune counters before regular combat damage (CR 510.4), and surviving attackers remain legal targets for Settle the Wreckage during End of Combat (CR 511.1)."
+        }
+      ]
+    },
+    {
+      "id": "infect-toxic-poisonous-double-strike-stacking-and-stifle",
+      "name": "Volatile Claws + Virulent Sliver stacks Infect, Toxic 1, Poisonous 1, and Double Strike (9 life lost, 9 poison uncountered / 8 with Stifle on Poisonous)",
+      "summary": "Volatile Claws grants +2/+0 and all creature types (Layer 4) so Virulent Sliver grants Poisonous 1 (Layer 6) to Glistener Elf (Infect) and Jawbone Duelist (Double Strike, Toxic 1). Unblocked attacks deal 9 total life loss (6 from Jawbone Duelist, 0 from Infect Glistener Elf, 3 from Virulent Sliver) and produce 9 total poison counters uncountered (4 from Jawbone Duelist via two Toxic 1 + two Poisonous 1, 4 from Glistener Elf via 3 Infect + 1 Poisonous 1 since Infect still counts as combat damage to a player, and 1 from Virulent Sliver). Stifle cannot target static Toxic or Infect, but countering one Poisonous 1 trigger reduces final poison from 9 to 8.",
+      "rules": [
+        "120.3b",
+        "120.3g",
+        "510.4",
+        "613.1d",
+        "613.1f",
+        "613.4c",
+        "702.4b",
+        "702.70a",
+        "702.90a",
+        "702.90b",
+        "702.164a",
+        "702.164c",
+        "704.5c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "virulent_sliver",
+            "card": "virulent_sliver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "glistener_elf",
+            "card": "glistener_elf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jawbone_duelist",
+            "card": "jawbone_duelist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "volatile_claws",
+            "card": "volatile_claws",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "virulent_sliver",
+              "glistener_elf",
+              "jawbone_duelist"
+            ],
+            "description": "Player A attacks Player B with Virulent Sliver (1/1), Glistener Elf (1/1 Infect), and Jawbone Duelist (1/1 Double Strike, Toxic 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "volatile_claws",
+            "description": "Player A casts Volatile Claws ({2}{R}), giving all three creatures +2/+0 (Layer 7c) and all creature types including Sliver (Layer 4), enabling Virulent Sliver's Poisonous 1 grant (Layer 6)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Volatile Claws resolves; all three attackers are now 3/1 Slivers with Poisonous 1. Player B declares no blockers."
+          },
+          "checkpoint": {
+            "id": "volatile-claws-layer4-enables-virulent-sliver-poisonous",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "glistener_elf",
+                "power": 3,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "jawbone_duelist",
+                "power": 3,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "glistener_elf",
+                "abilities": [
+                  "infect",
+                  "poisonous-1"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "jawbone_duelist",
+                "abilities": [
+                  "double-strike",
+                  "toxic-1",
+                  "poisonous-1"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "jawbone_duelist",
+            "description": "First-Strike Combat Damage step: Jawbone Duelist (3/1) deals 3 combat damage (3 life loss -> Player B at 17, plus 1 immediate poison counter from static Toxic 1) and puts Poisonous 1 on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island",
+            "description": "Player B taps Island for {U} so Stifle has mana available before testing target legality."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "stifle",
+            "target": "jawbone_duelist",
+            "ability": "toxic-1",
+            "description": "Player B attempts to cast Stifle targeting Jawbone Duelist's Toxic 1 ability."
+          },
+          "checkpoint": {
+            "id": "stifle-cannot-target-static-toxic",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Toxic 1 is a static damage-result modifier under CR 702.164a, CR 702.164c, and CR 120.3g, not a triggered ability on the stack"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-counters",
+                "object": "B",
+                "counter": "poison",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "jawbone_duelist",
+                "ability": "poisonous-1"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "jawbone_duelist",
+            "ability": "poisonous-1",
+            "description": "Player B legally casts Stifle targeting Jawbone Duelist's first-strike Poisonous 1 triggered ability on the stack."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stifle counters Jawbone Duelist's first-strike Poisonous 1 trigger (keeping Player B at 1 poison counter instead of 2)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "jawbone_duelist",
+              "glistener_elf",
+              "virulent_sliver"
+            ],
+            "description": "Regular Combat Damage step: Jawbone Duelist deals 3 damage (-3 life, +1 Toxic poison, +1 Poisonous trigger); Glistener Elf deals 3 Infect damage (0 life loss, +3 Infect poison, AND +1 Poisonous trigger); Virulent Sliver deals 3 damage (-3 life, +1 Poisonous trigger)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All three regular-step Poisonous 1 triggers resolve (+3 poison counters, bringing Player B to 8 total poison counters, down from 9 without Stifle, and 11 life)."
+          },
+          "checkpoint": {
+            "id": "final-life-11-and-poison-8-with-one-stifle",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 11
+              },
+              {
+                "kind": "object-counters",
+                "object": "B",
+                "counter": "poison",
+                "count": 8
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "trigger-count",
+                "source": "glistener_elf",
+                "ability": "poisonous-1",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "jawbone_duelist",
+                "ability": "poisonous-1",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "virulent_sliver",
+                "ability": "poisonous-1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "infect-toxic-static-vs-poisonous-triggered-and-infect-triggers-poisonous",
+          "rules": [
+            "120.3b",
+            "120.3g",
+            "702.70a",
+            "702.90a",
+            "702.90b",
+            "702.164a",
+            "702.164c"
+          ],
+          "description": "Infect and Toxic are static damage-result modifiers that do not use the stack and cannot be Stifled, Infect combat damage still triggers Poisonous even though 0 life is lost, and Poisonous uses the stack so Stifle can counter it."
+        }
+      ]
+    }
+  ]
+}

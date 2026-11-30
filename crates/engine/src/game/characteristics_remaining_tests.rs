@@ -10,7 +10,7 @@ use crate::{
     mana::ManaCost,
     object_identity::{CardId, ObjectDestination},
     occurrence::{RulesOccurrence, RulesRecord},
-    program::{CardType, Instruction, Program, ProgramKind, TriggeredAbility, TriggeredAbilityId},
+    program::{CardType, Program, ProgramKind, TriggeredAbility, TriggeredAbilityId},
 };
 
 const A: SeatId = SeatId(0);
@@ -308,10 +308,29 @@ fn effect_spell(parts: Vec<ResolvedPartSpec>, duration: ResolvedDuration) -> Pro
     Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SinglePermanent,
-            vec![Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(parts),
-                duration,
+            BodyTarget::SINGLE_PERMANENT,
+            vec![{
+                struct _Tmp {
+                    parts: crate::characteristics::ResolvedPartsSpec,
+                    duration: crate::characteristics::ResolvedDuration,
+                }
+                let _t = _Tmp {
+                    parts: ResolvedPartsSpec(parts),
+                    duration,
+                };
+                crate::program::Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: Some(crate::toolbox::ObjectQuery::Targets),
+                        payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                            _t.parts,
+                        )),
+                        duration: _t.duration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))
             }],
         ),
     )
@@ -342,9 +361,14 @@ fn cleanup_repeat_prefix() -> (
         condition: crate::program::TriggerSpec::dies(crate::program::ObjectFilter::self_object()),
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            }],
+            vec![crate::program::Instruction::DrawCards(Box::new(
+                crate::toolbox::DrawCardsSpec::simple(
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    crate::program::ValueExpr::Literal(1.into()),
+                ),
+            ))],
         ),
     });
     let cards = vec![

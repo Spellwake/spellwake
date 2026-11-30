@@ -1,6 +1,6 @@
 use super::{
     TestResult, connection,
-    pricing::{buyer, product},
+    pricing::{mature_buyer as buyer, product},
 };
 use serde_json::{Value, json};
 use tokio_postgres::Client;

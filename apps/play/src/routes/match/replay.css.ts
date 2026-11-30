@@ -119,6 +119,60 @@ export const setting = style({
   gap: "12px",
   fontSize: t.font.hint,
 });
+export const verifyTrigger = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  width: "100%",
+  minHeight: "36px",
+  padding: "6px 12px",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.goldEdge}`,
+  background: "transparent",
+  color: t.color.ink,
+  fontSize: t.font.hint,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      color: t.color.gold,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const verifyCard = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+  padding: "10px 12px",
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.fieldEdge}`,
+  background: "rgba(12, 11, 10, 0.55)",
+  fontSize: t.font.hint,
+  lineHeight: 1.35,
+  color: t.color.muted,
+});
+export const verifyOk = style({
+  color: "#9fd6a2",
+  margin: 0,
+  fontWeight: 600,
+});
+export const verifyFail = style({
+  color: "#f29a9a",
+  margin: 0,
+  fontWeight: 600,
+});
+export const verifyHash = style({
+  margin: 0,
+  fontFamily: "monospace",
+  fontSize: "11px",
+  wordBreak: "break-all",
+  color: t.color.ink,
+});
 export const notice = style({
   margin: 0,
   fontSize: t.font.hint,

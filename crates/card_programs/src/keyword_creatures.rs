@@ -47,7 +47,6 @@ mod monarch;
 mod mutate;
 mod ninja;
 mod opponents_mana;
-pub(crate) mod oracle_lowering;
 mod ordinary_text;
 mod ordinary_triggers;
 mod paid_color_mana;
@@ -68,6 +67,7 @@ mod station;
 mod thriving_mana;
 mod thryx;
 mod token_activations;
+pub(crate) mod toolbox_emit;
 mod transfers;
 mod transforming;
 mod upkeep;
@@ -445,7 +445,7 @@ fn compile_card_for_profile(
             loyalty_source_verified,
         )
         .or_else(|| {
-            oracle_lowering::compile_planeswalker(
+            crate::v2_lowering::compile_v2_planeswalker(
                 compiler_input,
                 inventory,
                 vocabulary,
@@ -474,7 +474,7 @@ fn compile_card_for_profile(
                     )
                 })
                 .or_else(|| {
-                    oracle_lowering::compile_transforming(
+                    crate::v2_lowering::compile_v2_transforming(
                         card,
                         inventory,
                         vocabulary,
@@ -491,7 +491,7 @@ fn compile_card_for_profile(
                 .oracle_id
                 .as_deref()
                 .and_then(|id| inventory.back_color_indicator(id));
-            oracle_lowering::compile_modal_dfc(
+            crate::v2_lowering::compile_v2_modal_dfc(
                 card,
                 inventory,
                 vocabulary,
@@ -539,7 +539,8 @@ fn compile(
 ) -> Result<Program, &'static str> {
     compile_legacy(card, vocabulary, profile).or_else(|reason| {
         if profile == Profile::Current {
-            oracle_lowering::compile(card, vocabulary).ok_or(reason)
+            crate::v2_lowering::compile_v2_with_reason(card, vocabulary)
+                .map_err(|err| err.reason_code())
         } else {
             Err(reason)
         }
@@ -1270,7 +1271,7 @@ fn compile_legacy(
                 .or_else(|| mana_permanents::compile(card, vocabulary))
                 .or_else(|| avacyn_restored::compile(card, vocabulary))
                 .or_else(|| innistrad::compile(card, vocabulary))
-                .or_else(|| oracle_lowering::compile(card, vocabulary))
+                .or_else(|| crate::v2_lowering::compile_v2(card, vocabulary))
                 .ok_or(reason)
         } else {
             Err(reason)
@@ -1361,7 +1362,17 @@ fn partner_cast_trigger(
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PutCountersOnSource { amount: 1.into() }],
+            vec![Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                        spellwake_engine::toolbox::CounterOp::Add {
+                            kind: spellwake_engine::effects::CounterKind::PlusOne,
+                            amount: spellwake_engine::program::ValueExpr::literal(1),
+                        },
+                    ),
+                ),
+            ))],
         ),
     });
     Some(program)
@@ -1922,7 +1933,7 @@ fn static_keyword(label: &str) -> Option<KeywordAbility> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[allow(dead_code)] // Shared strict loader also exposes wire-view helpers to other consumers.

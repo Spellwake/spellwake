@@ -51,17 +51,19 @@ pub(super) fn padeem(
             spellwake_engine::turn::Step::Upkeep,
             spellwake_engine::program::PlayerRelation::Controller,
         )
-        .only_if(spellwake_engine::program::TriggerCondition::ControlsGreatestArtifact),
+        .only_if(spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact()),
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::RequireCondition(
-                    spellwake_engine::program::InterveningCondition::GreatestArtifact,
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                        spellwake_engine::program::InterveningCondition::GreatestArtifact,
+                    ),
+                )),
+                crate::keyword_creatures::toolbox_emit::draw_controller(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
                 ),
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
             ],
         ),
     });
@@ -138,7 +140,22 @@ pub(super) fn skittering_cicada(
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::BoostSourceByCastManaValue],
+            vec![Instruction::ApplyContinuous(Box::new(
+                spellwake_engine::toolbox::ApplyContinuousSpec::dynamic_boost(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::program::ValueExpr::object_stat(
+                        spellwake_engine::program::ValueObjectRef::TriggeringSpell,
+                        spellwake_engine::program::ObjectStatKind::ManaValue,
+                    ),
+                    spellwake_engine::program::ValueExpr::object_stat(
+                        spellwake_engine::program::ValueObjectRef::TriggeringSpell,
+                        spellwake_engine::program::ObjectStatKind::ManaValue,
+                    ),
+                    BTreeSet::from([KeywordAbility::Trample]),
+                    BTreeSet::new(),
+                    spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                ),
+            ))],
         ),
     });
     Some(program)
@@ -260,9 +277,9 @@ pub(super) fn immortal_sun(card: &InventoryCard, profile: Profile) -> Option<Pro
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::draw_controller(
+                spellwake_engine::program::ValueExpr::Literal(1.into()),
+            )],
         ),
     });
     Some(program)
@@ -313,7 +330,12 @@ pub(super) fn starfield_mystic(
         grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PutCountersOnSource { amount: 1.into() }],
+            vec![
+                crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ],
         ),
     });
     Some(program)

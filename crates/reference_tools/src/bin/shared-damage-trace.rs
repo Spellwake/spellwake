@@ -147,27 +147,47 @@ impl Fixture {
                 "Unsummon",
                 B,
                 ManaType::Blue,
-                Instruction::ReturnToOwnersHand,
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Hand,
+                ))),
             )),
             "D08" => Some((
                 "Giant Growth",
                 A,
                 ManaType::Green,
-                Instruction::CreateContinuousEffect {
-                    parts: spellwake_engine::characteristics::ResolvedPartsSpec(vec![
-                        ResolvedPartSpec::ModifyPT(PowerToughness {
-                            power: 3.into(),
-                            toughness: 3.into(),
-                        }),
-                    ]),
-                    duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
-                },
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                            ResolvedPartSpec::ModifyPT(PowerToughness {
+                                power: 3.into(),
+                                toughness: 3.into(),
+                            }),
+                        ]),
+                        spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
+                    ),
+                )),
             )),
             "D12" | "D13" | "D14" | "N01" | "N02" => Some((
                 "Healing Salve",
                 A,
                 ManaType::White,
-                Instruction::CreatePreventionShield { amount: 3.into() },
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 3.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
             )),
             _ => None,
         };
@@ -181,7 +201,7 @@ impl Fixture {
                     destination: ObjectDestination::Hand,
                     program: Program::instant(
                         ManaCost::one(color),
-                        ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction]),
+                        ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![instruction]),
                     ),
                 },
             );

@@ -1,6 +1,7 @@
 /** Approved rounded Magic card, pressed soft-sleeve, and instanced deck-edge geometries. */
 import * as THREE from "three";
 import { createPressedSleeveSeam } from "./sleeve-profile";
+export { createPressedSleeveSeam, type SleeveFilmProfile } from "./sleeve-profile";
 
 /** Standard card dimensions in scene units (2.5 x 3.49 in proportion). */
 export const CARD_WIDTH = 2.5;

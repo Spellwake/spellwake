@@ -2,149 +2,6 @@
 use super::*;
 use crate::attachment::{AttachmentKind, EnchantRestriction};
 impl EffectWindow {
-    pub(super) fn equipment_protection_frame(
-        &self,
-    ) -> Result<Option<ResolutionSelectionFrame>, EffectError> {
-        if self.current_instruction()? != &Instruction::UnattachEquipmentAndProtectHost {
-            return Err(EffectError::WrongResolutionFrame);
-        }
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let evaluated = self.evaluated_characteristics()?;
-        let equipment = evaluated.objects.values().filter(|source| {
-            source.zone == ObjectZone::Battlefield
-                && source.attachment_kind == Some(crate::attachment::AttachmentKind::Equipment)
-                && source.current_artifact_subtypes.contains(&crate::program::ArtifactSubtype::Equipment)
-                && matches!(source.attached_to, Some(TargetRef::Object(host)) if evaluated.get(host).is_some_and(|creature|
-                    creature.zone == ObjectZone::Battlefield && creature.controller == Some(entry.controller()) && creature.is_creature()))
-        }).map(|source| source.object).collect::<Vec<_>>();
-        if equipment.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(ResolutionSelectionFrame::hand_entry(
-            self.revision,
-            entry.id(),
-            self.resolution_cursor()
-                .ok_or(EffectError::WrongResolutionFrame)?
-                .instruction,
-            entry.controller(),
-            equipment,
-            1,
-            ResolutionSelectionKind::UnattachControlledEquipment,
-        )))
-    }
-
-    pub(super) fn resume_equipment_protection(
-        &self,
-        expected: u64,
-        frame: &ResolutionSelectionFrame,
-        actor: SeatId,
-        reply: DecisionReply,
-    ) -> Result<RuleProgress, EffectError> {
-        use crate::occurrence::{EventCause, RulesOccurrence, StatusReason};
-        let revision = self.next_revision(expected)?;
-        if self.equipment_protection_frame()?.as_ref() != Some(frame) {
-            return Err(EffectError::WrongResolutionFrame);
-        }
-        if actor != frame.chooser() {
-            return Err(EffectError::WrongChooser);
-        }
-        let DecisionReply::SelectResolution(selected) = reply else {
-            return Err(EffectError::WrongDecisionKind);
-        };
-        let mut next = self.clone();
-        next.revision = revision;
-        let mut append = RulesJournal::default();
-        match selected.as_slice() {
-            [] => {}
-            [source] if frame.domain().contains(source) => {
-                let entry = next
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                let instruction = frame.instruction();
-                let cause = EventCause::Instruction {
-                    entry: entry.id(),
-                    instruction,
-                };
-                let before = next.rules_snapshot(None)?;
-                let Some(TargetRef::Object(host)) = next.characteristics.detach(*source) else {
-                    return Err(EffectError::InconsistentProgram);
-                };
-                next.emit_from(cause.clone(), &before, None, &mut append, |_, _, _| {
-                    Ok(vec![RulesOccurrence::AttachmentChanged {
-                        source: *source,
-                        before: Some(TargetRef::Object(host)),
-                        after: None,
-                    }])
-                })?;
-                if next.window.cards().get(host).and_then(GameObject::tapped) == Some(false) {
-                    let before = next.rules_snapshot(None)?;
-                    let (window, changes) = next.window.tap_for_effect(entry.id(), &[host])?;
-                    next.window = window;
-                    next.emit_from(cause, &before, None, &mut append, |_, _, _| {
-                        Ok(occurrence_flow::status_occurrences(
-                            changes,
-                            StatusReason::Effect,
-                        ))
-                    })?;
-                }
-                next.modify_objects(
-                    &entry,
-                    instruction,
-                    [host].into(),
-                    None,
-                    [KeywordAbility::Indestructible].into(),
-                    &mut append,
-                )?;
-            }
-            _ => return Err(EffectError::IllegalTarget),
-        }
-        next.advance_instruction()?;
-        next.progress_rules(
-            DamageJournal::default(),
-            vec![],
-            vec![],
-            DrawJournal::default(),
-            append,
-        )
-    }
-
-    pub(super) fn equipped_creature_for_control(&self) -> Result<Option<ObjectId>, EffectError> {
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let trigger = self
-            .execution_bindings(entry.id())
-            .and_then(|bindings| bindings.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let source = trigger.source.object.id();
-        let host = if self
-            .window
-            .cards()
-            .get(source)
-            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-        {
-            self.attached_to(source)
-        } else {
-            self.departed_reflexive_sources
-                .get(&source)
-                .unwrap_or(&trigger.source)
-                .attached_to
-        };
-        let Some(TargetRef::Object(host)) = host else {
-            return Ok(None);
-        };
-        Ok(self
-            .current_characteristics(host)?
-            .is_some_and(|card| card.zone == ObjectZone::Battlefield && card.is_creature())
-            .then_some(host))
-    }
-
     /// Current host of this exact Aura or Equipment incarnation.
     pub fn attached_to(&self, attachment: ObjectId) -> Option<TargetRef> {
         self.characteristics.attachments.get(&attachment).copied()
@@ -166,6 +23,32 @@ impl EffectWindow {
         }
     }
 
+    /// Resolve the player currently enchanted by `source` (or its last known enchanted player if departed).
+    /// Returns `None` when `source` is absent or not attached to a player.
+    pub(super) fn enchanted_player_of(&self, source: Option<ObjectId>) -> Option<SeatId> {
+        let src = source?;
+        let host = self.attachment_host_for_ability(src).or_else(|| {
+            let on_battlefield = self
+                .window
+                .cards()
+                .get(src)
+                .is_some_and(|card| card.zone() == ObjectZone::Battlefield);
+            if on_battlefield {
+                return None;
+            }
+            self.window
+                .resolving()
+                .and_then(|entry| self.execution_bindings(entry.id()))
+                .and_then(|bindings| bindings.trigger.as_ref())
+                .filter(|trigger| trigger.source.object.id() == src)
+                .and_then(|trigger| trigger.source.attached_to)
+        });
+        match host {
+            Some(TargetRef::Player(seat)) => Some(seat),
+            _ => None,
+        }
+    }
+
     pub(super) fn validate_attach_activation(
         &self,
         body: &ExecutableBody,
@@ -175,23 +58,30 @@ impl EffectWindow {
         target: Option<TargetRef>,
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
-        match body.instructions.as_slice() {
-            [Instruction::Attach(kind)] => {
-                validate_main_phase(&self.window, turn, actor)?;
-                if *kind == crate::attachment::AttachAbility::Reconfigure
-                    && target == Some(TargetRef::Object(source))
-                {
-                    return Err(EffectError::IllegalTarget);
+        if let [Instruction::MutateObject(spec)] = body.instructions.as_slice() {
+            match &spec.op {
+                crate::toolbox::ObjectMutation::Attach(crate::toolbox::AttachOp::ToObject {
+                    ability: Some(kind),
+                    ..
+                }) => {
+                    validate_main_phase(&self.window, turn, actor)?;
+                    if *kind == crate::attachment::AttachAbility::Reconfigure
+                        && target == Some(TargetRef::Object(source))
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
                 }
-            }
-            [Instruction::Unattach] => {
-                validate_main_phase(&self.window, turn, actor)?;
-                if !matches!(self.attached_to(source),Some(TargetRef::Object(host)) if evaluated.get(host).is_some_and(|v| v.zone==ObjectZone::Battlefield && v.is_creature()))
+                crate::toolbox::ObjectMutation::Attach(crate::toolbox::AttachOp::Unattach)
+                    if matches!(spec.source, crate::toolbox::ObjectQuery::Source) =>
                 {
-                    return Err(EffectError::NotAbilitySource);
+                    validate_main_phase(&self.window, turn, actor)?;
+                    if !matches!(self.attached_to(source),Some(TargetRef::Object(host)) if evaluated.get(host).is_some_and(|v| v.zone==ObjectZone::Battlefield && v.is_creature()))
+                    {
+                        return Err(EffectError::NotAbilitySource);
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
         Ok(())
     }
@@ -204,10 +94,19 @@ impl EffectWindow {
             .filter(|a| source.abilities.activated.contains(&a.id))
             .chain(source.granted_activated.values())
             .any(|ability| {
-                ability.body.instructions.as_slice()
-                    == [Instruction::Attach(
-                        crate::attachment::AttachAbility::Reconfigure,
-                    )]
+                matches!(
+                    ability.body.instructions.as_slice(),
+                    [Instruction::MutateObject(spec)]
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::Attach(
+                                crate::toolbox::AttachOp::ToObject {
+                                    ability: Some(crate::attachment::AttachAbility::Reconfigure),
+                                    ..
+                                }
+                            )
+                        )
+                )
             })
     }
 
@@ -270,37 +169,6 @@ impl EffectWindow {
         self.attach_at_cut(entry, source, target, &current)
     }
 
-    pub(super) fn entry_attachment(
-        &self,
-        entering_equipment: bool,
-    ) -> Result<(ObjectId, TargetRef), EffectError> {
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let trigger = self
-            .execution_bindings(entry.id())
-            .and_then(|b| b.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let [event] = trigger.causes.members() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let crate::occurrence::TriggerRelated::ZoneChange { after, .. } = &event.related else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        Ok(if entering_equipment {
-            (
-                after.object.id(),
-                self.instruction_target(entry)?.choice().target,
-            )
-        } else {
-            (
-                trigger.source.object.id(),
-                TargetRef::Object(after.object.id()),
-            )
-        })
-    }
-
     pub(super) fn attach_at_cut(
         &mut self,
         entry: StackEntryId,
@@ -341,7 +209,13 @@ impl EffectWindow {
     ) -> Result<Option<ResolutionSelectionFrame>, EffectError> {
         if !matches!(
             self.current_instruction()?,
-            Instruction::EquipNewToken | Instruction::CreateTokenAndAttach { .. }
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateAndAttach { .. }
+                    )
+                )
         ) {
             return Err(EffectError::InconsistentProgram);
         }
@@ -476,12 +350,33 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let Some(host) = host else { return false };
+        let exempt_from_protection = matches!(
+            host,
+            TargetRef::Object(host_id)
+                if evaluated
+                    .get(host_id)
+                    .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
+        );
+        let blocked_other_aura = matches!(
+            self.attachment_kind(attachment.object),
+            Some(AttachmentKind::Aura(_))
+        ) && matches!(
+            host,
+            TargetRef::Object(host_id)
+                if evaluated.get(host_id).is_some_and(|view| {
+                    view.cannot_be_enchanted_by_other_auras
+                        .iter()
+                        .any(|&exempt_src| exempt_src != attachment.object)
+                })
+        );
         if attachment.has_type(CardType::Battle)
-            || Self::protected_target(
-                host,
-                &super::protection::ProtectionSource::from(attachment),
-                evaluated,
-            )
+            || blocked_other_aura
+            || (!exempt_from_protection
+                && Self::protected_from_attachment(
+                    host,
+                    &super::protection::ProtectionSource::from(attachment),
+                    evaluated,
+                ))
         {
             return false;
         }

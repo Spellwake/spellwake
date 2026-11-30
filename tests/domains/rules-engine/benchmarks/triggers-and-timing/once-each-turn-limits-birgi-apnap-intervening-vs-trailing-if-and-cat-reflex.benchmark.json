@@ -1,0 +1,1695 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/once-each-turn-limits-birgi-apnap-intervening-vs-trailing-if-and-cat-reflex",
+  "title": "Once-each-turn trigger vs action limits (Welcoming Vampire/Pantlaza/Fractured Realm/Terrasymbiosis/Cloudshift), Birgi non-mana cast trigger APNAP vs Rhystic Study, intervening-if (The Gaffer/Gyre Sage) vs trailing-if (Haliya/Selvala), and Ajani reflexive trigger with Anointed Procession vs Divine Visitation",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When one rule or effect allows something and another states that it cannot happen, the restriction takes precedence."
+      },
+      {
+        "rule": "101.4",
+        "summary": "When multiple players make choices or take actions simultaneously, they act in Active Player, Nonactive Player (APNAP) order."
+      },
+      {
+        "rule": "118.3c",
+        "summary": "Activating mana abilities is not mandatory, even if paying a cost is."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic ability 'This permanent enters with a number of loyalty counters on it equal to its printed loyalty number,' which creates a replacement effect."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass priority in succession, the top spell or ability on the stack resolves."
+      },
+      {
+        "rule": "500.5",
+        "summary": "As a step or phase ends, any unspent mana left in a player's mana pool empties as a turn-based action that does not use the stack."
+      },
+      {
+        "rule": "603.2c",
+        "summary": "A triggered ability can trigger repeatedly if a single event contains multiple occurrences of its trigger condition."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "An effect causing a triggered ability to trigger an additional time makes that ability trigger that many times unless a restriction prevents it."
+      },
+      {
+        "rule": "603.2g",
+        "summary": "An ability triggers only if its trigger event actually occurs; an event that is prevented or replaced does not trigger it."
+      },
+      {
+        "rule": "603.2h",
+        "summary": "A triggered ability with an instruction followed by 'Do this only once each turn' triggers only if its source's controller has not yet taken the indicated action that turn."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities that are not mana abilities are placed onto the stack the next time a player would receive priority."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Simultaneous waiting triggered abilities are placed onto the stack in APNAP order, with each player choosing the relative order of their own triggers."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening-if triggered ability checks its condition both when triggering and again on resolution; an 'if' appearing after the effect is not an intervening-if clause."
+      },
+      {
+        "rule": "603.5",
+        "summary": "Optional triggered abilities ('may' or 'unless') go onto the stack regardless of whether the player intends to take the option, and the choice is made on resolution."
+      },
+      {
+        "rule": "603.12",
+        "summary": "A resolving spell or ability may instruct an action and create a reflexive triggered ability ('When you do...') checked immediately after creation."
+      },
+      {
+        "rule": "603.12a",
+        "summary": "If the trigger event of a reflexive triggered ability occurs multiple times during resolution of the creating spell or ability, the reflexive ability triggers once for each occurrence."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability is a mana ability only if it does not target, triggers from an activated mana ability or mana being added, and could add mana on resolution."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "An activated mana ability does not use the stack and resolves immediately."
+      },
+      {
+        "rule": "606.3",
+        "summary": "A player may activate a loyalty ability of a permanent they control only once during each of their turns at sorcery timing."
+      },
+      {
+        "rule": "608.2a",
+        "summary": "On resolution, an intervening-if triggered ability rechecks its condition and does nothing if false."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs instead."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to an event, the affected object's controller chooses the order in which they apply."
+      },
+      {
+        "rule": "701.7a",
+        "summary": "To create one or more tokens with specified characteristics, put that many tokens with those characteristics onto the battlefield."
+      },
+      {
+        "rule": "701.57a",
+        "summary": "Discover N exiles cards from top of library until a nonland card with mana value N or less is exiled, allowing the player to cast it for free or put it into hand."
+      },
+      {
+        "rule": "702.100a",
+        "summary": "Evolve is an intervening-if triggered ability checking whether the entering creature has greater power or toughness than the creature with evolve."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and lethal damage marked on it is destroyed as a state-based action."
+      },
+      {
+        "rule": "709.5d",
+        "summary": "A Room permanent enters with its cast half unlocked."
+      },
+      {
+        "rule": "712.14a",
+        "summary": "When an effect returns a transforming double-faced card to the battlefield transformed, it enters with its back face up."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 101.4, 118.3c, 306.5b, 400.7, 405.5, 500.5, 603.2c, 603.2d, 603.2g, 603.2h, 603.3, 603.3b, 603.4, 603.5, 603.12, 603.12a, 605.1b, 605.3b, 606.3, 608.2a, 614.6, 616.1, 701.7a, 701.57a, 702.100a, 704.5g, 709.5d, and 712.14a via Keeping It Casual (@keepingitcasualmtg) shorts IdKJNMDiF7I, ialeAAziUMI, 4R-mb7ngmXs, jJ83PyFLL9Y, RQ9RsXP9pQA, lzZLCs3vnuc, and W4m-zM6VHZI.",
+    "scope_notes": "Preemptive declarative benchmark covering 'triggers only once each turn' vs 'Do this only once each turn' (Terrasymbiosis multi-creature counters, Welcoming Vampire vs Pantlaza under Fractured Realm, and Cloudshift CR 400.7 reset), Birgi's non-mana cast trigger obeying APNAP against Rhystic Study, intervening-if (The Gaffer, Gyre Sage) vs trailing-if (Haliya, Selvala) with CR 500.5 phase-boundary mana emptying respected via untapped Forests in the end step, and Ajani, Nacatl Avenger (back-face printed starting loyalty 3 under CR 306.5b) CR 603.12a reflexive trigger firing twice under Anointed Procession and zero times under Divine Visitation per CR 614.6/603.2g and official Oracle ruling."
+  },
+  "required_capabilities": [
+    "mana.cast-trigger-not-mana-ability-apnap-605-1b",
+    "triggers.do-this-once-vs-triggers-once-and-flicker-reset-603-2h",
+    "triggers.intervening-if-vs-trailing-if-603-4",
+    "triggers.reflexive-token-replacement-scaling-603-12a"
+  ],
+  "cards": {
+    "terrasymbiosis": {
+      "name": "Terrasymbiosis",
+      "oracle_id": "4ac94586-3ac7-4ade-af31-ad0d0e3ffc4a",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever you put one or more +1/+1 counters on a creature you control, you may draw that many cards. Do this only once each turn."
+    },
+    "blessings_of_nature": {
+      "name": "Blessings of Nature",
+      "oracle_id": "1e77cf90-ac51-4ac7-b123-be04aabe1688",
+      "mana_cost": "{4}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Distribute four +1/+1 counters among any number of target creatures.\nMiracle {G} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "fractured_realm": {
+      "name": "Mirror Room // Fractured Realm",
+      "oracle_id": "e7a1c21b-5966-4ce0-a925-0b3cb3c3db00",
+      "mana_cost": "{2}{U} // {5}{U}{U}",
+      "type_line": "Enchantment — Room // Enchantment — Room",
+      "oracle_text": "Mirror Room ({2}{U}, Enchantment — Room): When you unlock this door, create a token that's a copy of target creature you control, except it's a Reflection in addition to its other creature types.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)\n//\nFractured Realm ({5}{U}{U}, Enchantment — Room): If a triggered ability of a permanent you control triggers, that ability triggers an additional time.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+    },
+    "welcoming_vampire": {
+      "name": "Welcoming Vampire",
+      "oracle_id": "605c1ee0-5e8a-4e0a-a99b-42a38873f822",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Flying\nWhenever one or more other creatures you control with power 2 or less enter, draw a card. This ability triggers only once each turn.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "pantlaza": {
+      "name": "Pantlaza, Sun-Favored",
+      "oracle_id": "b828ba28-e98d-498b-9ab4-d4aa7143e407",
+      "mana_cost": "{2}{R}{G}{W}",
+      "type_line": "Legendary Creature — Dinosaur",
+      "oracle_text": "Whenever Pantlaza or another Dinosaur you control enters, you may discover X, where X is that creature's toughness. Do this only once each turn. (Exile cards from the top of your library until you exile a nonland card with that mana value or less. Cast it without paying its mana cost or put it into your hand. Put the rest on the bottom in a random order.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "birgi": {
+      "name": "Birgi, God of Storytelling // Harnfel, Horn of Bounty",
+      "oracle_id": "fb81e4d3-1d8c-4779-be62-87cf49277e51",
+      "mana_cost": "{2}{R} // {4}{R}",
+      "type_line": "Legendary Creature — God // Legendary Artifact",
+      "oracle_text": "Birgi, God of Storytelling ({2}{R}, Legendary Creature — God): Whenever you cast a spell, add {R}. Until end of turn, you don't lose this mana as steps and phases end.\nCreatures you control can boast twice during each of your turns rather than once.\n//\nHarnfel, Horn of Bounty ({4}{R}, Legendary Artifact): Discard a card: Exile the top two cards of your library. You may play those cards this turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "rhystic_study": {
+      "name": "Rhystic Study",
+      "oracle_id": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+    },
+    "desperate_ritual": {
+      "name": "Desperate Ritual",
+      "oracle_id": "3620ab8f-b693-4225-bb96-5ca3cb3fa465",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Add {R}{R}{R}.\nSplice onto Arcane {1}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "the_gaffer": {
+      "name": "The Gaffer",
+      "oracle_id": "a177295e-3b58-4e46-a1cb-fc003a7a0848",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Halfling Peasant",
+      "oracle_text": "At the beginning of each end step, if you gained 3 or more life this turn, draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "haliya": {
+      "name": "Haliya, Guided by Light",
+      "oracle_id": "9b0af3ad-1b4d-4480-af91-fe9baee5d1c5",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Whenever Haliya or another creature or artifact you control enters, you gain 1 life.\nAt the beginning of your end step, draw a card if you've gained 3 or more life this turn.\nWarp {W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "gyre_sage": {
+      "name": "Gyre Sage",
+      "oracle_id": "e3aa16cf-079b-4737-9ffd-7bfdffef0cb2",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than this creature, put a +1/+1 counter on this creature.)\n{T}: Add {G} for each +1/+1 counter on this creature.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "selvala": {
+      "name": "Selvala, Heart of the Wilds",
+      "oracle_id": "1d725121-e50c-42f0-9128-56802f07c89e",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Legendary Creature — Elf Scout",
+      "oracle_text": "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "gingerbrute": {
+      "name": "Gingerbrute",
+      "oracle_id": "10b8d4c7-7553-4d76-b643-d98b80701e13",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Food Golem",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\n{1}: This creature can't be blocked this turn except by creatures with haste.\n{2}, {T}, Sacrifice this creature: You gain 3 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "burrenton_forge_tender": {
+      "name": "Burrenton Forge-Tender",
+      "oracle_id": "70bb275b-3458-4690-a50f-b231fbf0bccb",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Kithkin Wizard",
+      "oracle_text": "Protection from red\nSacrifice this creature: Prevent all damage a red source of your choice would deal this turn.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "vines_of_vastwood": {
+      "name": "Vines of Vastwood",
+      "oracle_id": "8998d211-5ca6-41d2-bc64-f51f70bd41e5",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {G} (You may pay an additional {G} as you cast this spell.)\nTarget creature can't be the target of spells or abilities your opponents control this turn. If this spell was kicked, that creature gets +4/+4 until end of turn."
+    },
+    "scryb_ranger": {
+      "name": "Scryb Ranger",
+      "oracle_id": "d1961110-575b-4a1b-9cee-db0e1f0fdbc1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Faerie Ranger",
+      "oracle_text": "Flash\nFlying, protection from blue\nReturn a Forest you control to its owner's hand: Untap target creature. Activate only once each turn.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ajani": {
+      "name": "Ajani, Nacatl Pariah // Ajani, Nacatl Avenger",
+      "oracle_id": "2588f348-d7a3-46c8-9ace-dca53ed5ef99",
+      "mana_cost": "{1}{W} // ",
+      "type_line": "Legendary Creature — Cat Warrior // Legendary Planeswalker — Ajani",
+      "oracle_text": "Ajani, Nacatl Pariah ({1}{W}, Legendary Creature — Cat Warrior): When Ajani enters, create a 2/1 white Cat Warrior creature token.\nWhenever one or more other Cats you control die, you may exile Ajani, then return him to the battlefield transformed under his owner's control.\n//\nAjani, Nacatl Avenger (, Legendary Planeswalker — Ajani): +2: Put a +1/+1 counter on each Cat you control.\n0: Create a 2/1 white Cat Warrior creature token. When you do, if you control a red permanent other than Ajani, he deals damage equal to the number of creatures you control to any target.\n−4: Each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "anointed_procession": {
+      "name": "Anointed Procession",
+      "oracle_id": "7246d45b-2185-4cdd-981b-5419b7d52bce",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "divine_visitation": {
+      "name": "Divine Visitation",
+      "oracle_id": "5917216f-5b42-41fa-8976-401bdbeb782e",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more creature tokens would be created under your control, that many 4/4 white Angel creature tokens with flying and vigilance are created instead."
+    },
+    "goblin_chainwhirler": {
+      "name": "Goblin Chainwhirler",
+      "oracle_id": "0342b085-be20-475a-bc38-59b9cb6012e8",
+      "mana_cost": "{R}{R}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "First strike\nWhen this creature enters, it deals 1 damage to each opponent and each creature and planeswalker they control.",
+      "power": "3",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "once-each-turn-pantlaza-fractured-realm-terrasymbiosis-and-flicker-400-7",
+      "name": "Do this only once each turn (Terrasymbiosis, Pantlaza) vs triggers only once each turn (Welcoming Vampire) under Fractured Realm and Cloudshift CR 400.7 reset",
+      "summary": "Part A puts 1 +1/+1 counter on Storm Crow 1 and 3 +1/+1 counters on Storm Crow 2 simultaneously via Blessings of Nature: Terrasymbiosis stacks two triggers (CR 603.2c, 603.2h), allowing Player A to decline the 1-card trigger (CR 603.5) and accept the 3-card trigger. Part B casts Fractured Realm (CR 709.5d, 603.2d): Welcoming Vampire ('triggers only once each turn') still triggers only once (CR 101.2), whereas Pantlaza, Sun-Favored ('Do this only once each turn') triggers twice, choosing discover on the first neutralizes the second, and flickering Pantlaza with Cloudshift creates a new object (CR 400.7) that can discover again this turn.",
+      "rules": [
+        "101.2",
+        "400.7",
+        "603.2c",
+        "603.2d",
+        "603.2h",
+        "603.3b",
+        "603.5",
+        "701.57a",
+        "709.5d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 3,
+              "U": 2,
+              "R": 1,
+              "W": 2,
+              "C": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "terrasymbiosis",
+            "card": "terrasymbiosis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "welcoming_vampire",
+            "card": "welcoming_vampire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_crow_1",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_crow_2",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blessings",
+            "card": "blessings_of_nature",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fractured_realm",
+            "card": "fractured_realm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pantlaza",
+            "card": "pantlaza",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_shock_lib_1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_shock_lib_2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessings",
+            "targets": [
+              "a_crow_1",
+              "a_crow_2"
+            ],
+            "description": "Player A casts Blessings of Nature ({4}{G}) distributing 1 +1/+1 counter onto Storm Crow 1 and 3 +1/+1 counters onto Storm Crow 2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Blessings of Nature resolves putting 1 counter on Storm Crow 1 and 3 counters on Storm Crow 2 simultaneously; Terrasymbiosis triggers TWICE (CR 603.2c, 603.2h), and Player A stacks the 1-card trigger above the 3-card trigger (CR 603.3b)."
+          },
+          "checkpoint": {
+            "id": "terrasymbiosis-stacks-two-simultaneous-triggers",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "a_crow_1",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_crow_2",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "terrasymbiosis",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Top Terrasymbiosis trigger (1 card) resolves; Player A declines the optional draw (CR 603.5), leaving the once-per-turn action unused."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Terrasymbiosis trigger (3 cards) resolves; Player A accepts and draws 3 cards (a_lib_0 through a_lib_2), consuming Terrasymbiosis's once-per-turn action."
+          },
+          "checkpoint": {
+            "id": "terrasymbiosis-draws-three-after-declining-one",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fractured_realm",
+            "ability": "cast-right-half-fractured-realm",
+            "description": "Player A casts the Fractured Realm half ({5}{U}{U}) of Mirror Room // Fractured Realm and lets it enter unlocked (CR 709.5d)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fractured Realm enters the battlefield unlocked, doubling permanent triggered abilities where permitted (CR 603.2d)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_bears",
+            "description": "Player A casts Grizzly Bears ({1}{G}, power 2) to test Welcoming Vampire ('triggers only once each turn') under Fractured Realm."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Grizzly Bears enters; because Welcoming Vampire's restriction ('triggers only once each turn') overrides Fractured Realm's additional-trigger effect (CR 101.2), Welcoming Vampire triggers only ONCE."
+          },
+          "checkpoint": {
+            "id": "welcoming-vampire-triggers-only-once-under-fractured-realm",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "welcoming_vampire",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Welcoming Vampire's single trigger resolves; Player A draws 1 card (a_lib_3, total 4 drawn)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pantlaza",
+            "description": "Player A casts Pantlaza, Sun-Favored ({2}{R}{G}{W}, 4/4) while Fractured Realm is unlocked."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Pantlaza enters; because 'Do this only once each turn' restricts the action rather than triggering (CR 603.2h), Fractured Realm makes Pantlaza trigger TWICE (CR 603.2d)."
+          },
+          "checkpoint": {
+            "id": "pantlaza-triggers-twice-under-fractured-realm",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "pantlaza",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "First Pantlaza trigger resolves: Player A chooses to discover 4 (CR 701.57a), exiling a_shock_lib_1 and putting it into hand. Second Pantlaza trigger resolves and does nothing because the once-per-turn action was already taken."
+          },
+          "checkpoint": {
+            "id": "first-pantlaza-discover-neutralizes-second-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_shock_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_shock_lib_2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "pantlaza",
+            "description": "Player A casts Cloudshift ({W}) targeting Pantlaza to flicker it into a brand-new object (CR 400.7)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cloudshift exiles and returns Pantlaza as a new object with no memory of its prior discover (CR 400.7); Fractured Realm causes the new Pantlaza to trigger twice (CR 603.2d, 603.2h)."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "First post-flicker Pantlaza trigger resolves: Player A discovers 4 again, exiling a_shock_lib_2 and putting it into hand; the second post-flicker trigger does nothing."
+          },
+          "checkpoint": {
+            "id": "flickered-pantlaza-is-new-object-and-discovers-again",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pantlaza",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_shock_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "do-this-once-allows-multiple-queued-triggers-and-selective-acceptance",
+          "rules": [
+            "603.2c",
+            "603.2h",
+            "603.5"
+          ],
+          "description": "Terrasymbiosis stacks separate triggers for each creature receiving +1/+1 counters simultaneously; declining an earlier trigger keeps the once-each-turn allowance available for a larger queued trigger."
+        },
+        {
+          "id": "triggers-once-blocks-fractured-realm-while-do-this-once-doubles-and-resets-on-flicker",
+          "rules": [
+            "101.2",
+            "400.7",
+            "603.2d",
+            "603.2h"
+          ],
+          "description": "Fractured Realm cannot make Welcoming Vampire trigger a second time (CR 101.2), whereas Pantlaza triggers twice (only one discover allowed per object per turn) and flickering Pantlaza via Cloudshift resets the limit under CR 400.7."
+        }
+      ]
+    },
+    {
+      "id": "birgi-non-mana-cast-trigger-605-1b-apnap-vs-rhystic-study-603-3b",
+      "name": "Birgi's cast-spell trigger is NOT a mana ability (CR 605.1b), so APNAP puts Rhystic Study on top on Player A's turn (cannot pay {1}) and Birgi on top on Player B's turn (can pay {1})",
+      "summary": "Birgi, God of Storytelling triggers whenever its controller casts a spell to add {R}, which fails CR 605.1b because it triggers from casting a spell rather than an activated mana ability or mana being added. Thus Birgi uses the stack and obeys APNAP (CR 101.4, 603.3b) against Player B's Rhystic Study: casting Desperate Ritual on Player A's turn stacks Birgi below Rhystic Study so Player A cannot pay {1} with Birgi's {R} and Player B draws a card, whereas casting Shock on Player B's turn stacks Birgi above Rhystic Study so Birgi resolves first and pays {1} to deny Player B's draw.",
+      "rules": [
+        "101.4",
+        "118.3c",
+        "405.5",
+        "603.3",
+        "603.3b",
+        "603.5",
+        "605.1b",
+        "605.3b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "birgi",
+            "card": "birgi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "desperate_ritual",
+            "card": "desperate_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rhystic_study",
+            "card": "rhystic_study",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "desperate_ritual",
+            "description": "On Player A's turn, Player A spends {R}{R} to cast Desperate Ritual (emptying A's mana pool). Birgi is NOT a mana ability (CR 605.1b), so APNAP (CR 603.3b) stacks Birgi below Player B's Rhystic Study."
+          },
+          "checkpoint": {
+            "id": "active-turn-rhystic-stacks-above-birgi",
+            "assertions": [
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "rhystic_study:cast-tax-trigger",
+                  "birgi:cast-mana-trigger",
+                  "desperate_ritual"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {}
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Rhystic Study resolves first (CR 405.5); Birgi's unresolved {R} is not yet in Player A's mana pool, and Player A declines to tap a_mountain (activating mana abilities is not mandatory under CR 118.3c), so Player A does not pay {1} and Player B draws 1 card (b_lib_0)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Birgi's trigger adds {R}, then Desperate Ritual resolves adding {R}{R}{R} ({R: 4} total in Player A's pool)."
+          },
+          "checkpoint": {
+            "id": "active-turn-b-drew-before-birgi-resolved",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "R": 4
+                }
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 5 precombat main phase (Player A's Turn 4 mana emptied at end of turn; Player B drew b_lib_1 for turn)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Active Player B passes priority in Turn 5 precombat main phase (CR 117.3a, 117.3d), giving Player A priority."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "description": "On Player B's turn, Player A taps Mountain for {R} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "B",
+            "description": "Player A spends {R} to cast Shock targeting Player B (leaving 0 mana in pool). Because Player B is now the active player, APNAP (CR 101.4, 603.3b) stacks Rhystic Study on the bottom and Birgi on TOP."
+          },
+          "checkpoint": {
+            "id": "opponent-turn-birgi-stacks-above-rhystic",
+            "assertions": [
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "birgi:cast-mana-trigger",
+                  "rhystic_study:cast-tax-trigger",
+                  "shock"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Birgi's trigger resolves first (CR 405.5), adding {R} to Player A's mana pool."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Rhystic Study's trigger resolves; Player A spends Birgi's {R} to pay {1} (CR 603.5), preventing Player B from drawing a card."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves dealing 2 damage to Player B (20 -> 18 life)."
+          },
+          "checkpoint": {
+            "id": "opponent-turn-birgi-pays-for-rhystic-study",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 2
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {}
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "birgi-cast-trigger-is-not-a-mana-ability",
+          "rules": [
+            "603.3",
+            "605.1b"
+          ],
+          "description": "Birgi's 'Whenever you cast a spell, add {R}' triggers from spell casting rather than a mana ability or mana addition, so it uses the stack instead of resolving immediately."
+        },
+        {
+          "id": "apnap-reverses-birgi-vs-rhystic-resolution-order-across-turns",
+          "rules": [
+            "101.4",
+            "405.5",
+            "603.3b"
+          ],
+          "description": "On Player A's turn Rhystic Study resolves before Birgi (denying Birgi's {R} for the {1} tax), while on Player B's turn Birgi resolves before Rhystic Study (allowing Player A to pay {1} with Birgi's {R})."
+        }
+      ]
+    },
+    {
+      "id": "intervening-if-603-4-the-gaffer-gyre-sage-vs-trailing-if-haliya-selvala",
+      "name": "Intervening-if triggers (Gyre Sage evolve, The Gaffer end step) never fire if initially false (CR 603.4), whereas trailing-if triggers (Selvala, Haliya) fire and succeed when satisfied in response",
+      "summary": "Part A contrasts Gyre Sage's intervening-if Evolve (CR 603.4, 702.100a) against Selvala, Heart of the Wilds's trailing-if: casting 1/1 Burrenton Forge-Tender does not trigger 1/2 Gyre Sage at all, yet DOES trigger Selvala so kicking Vines of Vastwood (+4/+4 -> 5/5) in response draws a card while Gyre Sage gets 0 counters. Part B enters Player A's end step with only 2 life gained this turn (1 from Gingerbrute + Haliya, 1 from Forge-Tender + Haliya): The Gaffer ('At the beginning of each end step, if you gained 3 or more life this turn, draw a card') does NOT trigger (CR 603.4), whereas Haliya, Guided by Light ('At the beginning of your end step, draw a card if you've gained 3 or more life this turn') DOES trigger so flashing in Scryb Ranger for 1 more life in response draws a card on resolution.",
+      "rules": [
+        "500.5",
+        "603.3",
+        "603.4",
+        "605.3b",
+        "608.2a",
+        "702.100a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "the_gaffer",
+            "card": "the_gaffer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "haliya",
+            "card": "haliya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gyre_sage",
+            "card": "gyre_sage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "selvala",
+            "card": "selvala",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gingerbrute",
+            "card": "gingerbrute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forge_tender",
+            "card": "burrenton_forge_tender",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vines",
+            "card": "vines_of_vastwood",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "scryb_ranger",
+            "card": "scryb_ranger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gingerbrute",
+            "description": "Player A casts Gingerbrute ({1}, 1/1) and resolves all resulting triggers: Haliya grants 1 life (20 -> 21, 1 life gained this turn), Gyre Sage does not trigger (1/1 vs 1/2), and Selvala's trailing-if resolves without drawing (power 1 < Haliya's power 3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Gingerbrute enters, Haliya grants 1 life (total 1 life gained this turn), and Selvala's trigger resolves drawing 0 cards."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "forge_tender",
+            "description": "Player A casts Burrenton Forge-Tender ({W}, 1/1) and resolves the creature spell."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Burrenton Forge-Tender (1/1) enters: Gyre Sage's intervening-if Evolve (CR 603.4, 702.100a) does NOT trigger at all (1/1 is not greater than 1/2), whereas Selvala's trailing-if DOES trigger alongside Haliya's +1 life ETB trigger."
+          },
+          "checkpoint": {
+            "id": "forge-tender-triggers-selvala-not-gyre-sage",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "gyre_sage"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "selvala:greatest-power-draw-trigger",
+                  "haliya:etb-gain-life-trigger"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vines",
+            "target": "forge_tender",
+            "ability": "kicked",
+            "description": "In response to Selvala's trigger, Player A casts kicked Vines of Vastwood ({G}{G}) targeting Burrenton Forge-Tender (+4/+4 until end of turn -> 5/5)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kicked Vines makes Forge-Tender 5/5; Haliya grants 1 life (21 -> 22, exactly 2 life gained this turn); Selvala's trailing-if checks power on resolution (5 > all others) so Player A draws 1 card (a_lib_0), while Gyre Sage still has 0 +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "kicked-vines-satisfies-selvala-while-gyre-sage-stays-zero",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "forge_tender",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "gyre_sage",
+                "counters": {
+                  "+1/+1": 0
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step (any unspent main-phase mana empties per CR 500.5; Player A has 0 mana floating and 2 untapped Forests) with only 2 life gained this turn: The Gaffer's intervening-if (CR 603.4) does NOT trigger, whereas Haliya's trailing-if DOES trigger and goes onto the stack."
+          },
+          "checkpoint": {
+            "id": "end-step-triggers-haliya-but-not-the-gaffer",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "the_gaffer"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "haliya:end-step-draw-trigger"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest_1",
+            "ability": "tap-for-green",
+            "description": "In response to Haliya's end-step trigger, Player A taps a_forest_1 to add {G} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest_2",
+            "ability": "tap-for-green",
+            "description": "Player A taps a_forest_2 to add {G} (CR 605.3b), floating {G}{G} to cast Scryb Ranger ({1}{G})."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "scryb_ranger",
+            "description": "In response to Haliya's end-step trigger, Player A flashes in Scryb Ranger ({1}{G}, 1/1) using {G}{G} from the two Forests to trigger Haliya's +1 life ETB ability."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scryb Ranger enters, Haliya's ETB grants 1 life (22 -> 23, now 3 life gained this turn; Selvala draws 0 for 1/1 Scryb Ranger), and then Haliya's end-step trailing-if resolves seeing 3 life gained this turn so Player A draws a card (a_lib_1, total 2 drawn). The Gaffer never triggered and draws 0 cards."
+          },
+          "checkpoint": {
+            "id": "haliya-draws-after-end-step-lifegain-while-gaffer-never-triggered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "the_gaffer"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "intervening-if-must-be-true-at-trigger-time-to-stack",
+          "rules": [
+            "603.4",
+            "608.2a",
+            "702.100a"
+          ],
+          "description": "Both Gyre Sage's Evolve and The Gaffer's end-step ability use CR 603.4 intervening-if clauses; when false at trigger time, neither ability goes on the stack and later pumps or end-step lifegain cannot retroactively trigger them."
+        },
+        {
+          "id": "trailing-if-always-triggers-and-checks-only-on-resolution",
+          "rules": [
+            "603.3",
+            "603.4"
+          ],
+          "description": "Selvala and Haliya place their 'if' clauses after the effect (outside CR 603.4), so both always trigger and evaluate their condition on resolution, succeeding after in-response creature pumping or end-step lifegain."
+        }
+      ]
+    },
+    {
+      "id": "reflexive-trigger-603-12a-ajani-anointed-procession-vs-divine-visitation",
+      "name": "Ajani, Nacatl Avenger's CR 603.12a reflexive ability triggers TWICE under Anointed Procession (two Cat Warriors -> 6 total damage) and ZERO times under Divine Visitation (Angel replacement -> 0 damage)",
+      "summary": "Player A transforms Ajani, Nacatl Pariah into Ajani, Nacatl Avenger (CR 712.14a; back-face printed starting loyalty 3 under CR 306.5b) while controlling Goblin Chainwhirler (another red permanent). Part A casts Anointed Procession and activates Ajani's 0 loyalty ability: replacing one 2/1 Cat Warrior token with two 2/1 Cat Warrior tokens satisfies the reflexive trigger condition twice during resolution (CR 603.12, 603.12a, and Ajani's Oracle ruling), stacking TWO reflexive triggers that each deal 3 damage (3 creatures controlled) to Player B for 6 total damage. Part B casts Divine Visitation, advances to Player A's next turn (CR 606.3), and activates Ajani's 0 ability again: replacing the Cat Warrior tokens with two 4/4 white Angel tokens means zero Cat Warrior tokens were created (CR 614.6, 603.2g, and Ajani's Oracle ruling), so Ajani's reflexive trigger fires ZERO times.",
+      "rules": [
+        "306.5b",
+        "400.7",
+        "603.2g",
+        "603.12",
+        "603.12a",
+        "606.3",
+        "614.6",
+        "616.1",
+        "701.7a",
+        "704.5g",
+        "712.14a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "R": 1,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_red_creature",
+            "card": "goblin_chainwhirler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ajani",
+            "card": "ajani",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "anointed_procession",
+            "card": "anointed_procession",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "divine_visitation",
+            "card": "divine_visitation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ajani",
+            "description": "Player A casts Ajani, Nacatl Pariah ({1}{W}) and resolves its ETB trigger creating a 2/1 white Cat Warrior creature token."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ajani, Nacatl Pariah enters and creates one 2/1 white Cat Warrior token."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_shock",
+            "target": "cat_warrior_token_initial",
+            "description": "Player A casts Shock ({R}) on the 2/1 Cat Warrior token; its death (CR 704.5g) triggers Ajani, Nacatl Pariah to exile and return transformed as Ajani, Nacatl Avenger (CR 400.7, 712.14a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock kills the Cat Warrior token; Ajani exiles and returns transformed as Ajani, Nacatl Avenger with 3 loyalty counters equal to its back-face printed starting loyalty of 3 (CR 306.5b)."
+          },
+          "checkpoint": {
+            "id": "ajani-transformed-into-nacatl-avenger",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "ajani",
+                "name": "Ajani, Nacatl Avenger"
+              },
+              {
+                "kind": "object-counters",
+                "object": "ajani",
+                "counters": {
+                  "loyalty": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "anointed_procession",
+            "description": "Player A casts Anointed Procession ({3}{W}) and lets it resolve onto the battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Anointed Procession enters under Player A's control."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ajani",
+            "ability": "loyalty-0-create-cat-warrior",
+            "description": "Player A activates Ajani, Nacatl Avenger's 0 loyalty ability (CR 606.3)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Ajani's 0 loyalty ability resolves: Anointed Procession replaces creating one 2/1 Cat Warrior token with creating TWO 2/1 Cat Warrior tokens (CR 614.6, 701.7a). Because a Cat Warrior token was created twice, the CR 603.12a reflexive ability triggers TWICE, both targeting Player B."
+          },
+          "checkpoint": {
+            "id": "anointed-procession-triggers-ajani-reflexive-twice",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Cat Warrior",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ajani",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both reflexive triggers resolve: Player A controls Goblin Chainwhirler (another red permanent) plus 2 Cat Warriors = 3 creatures, so each trigger deals 3 damage to Player B (20 -> 14 life total)."
+          },
+          "checkpoint": {
+            "id": "both-reflexive-triggers-deal-six-total-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "divine_visitation",
+            "description": "Player A casts Divine Visitation ({3}{W}{W}) while still in Turn 6 precombat main phase and lets it resolve."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divine Visitation enters under Player A's control alongside Anointed Procession."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 7 (Player B passes without action)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 8 precombat main phase so Ajani's loyalty ability can be activated again (CR 606.3)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ajani",
+            "ability": "loyalty-0-create-cat-warrior",
+            "description": "Player A activates Ajani, Nacatl Avenger's 0 loyalty ability with both Anointed Procession and Divine Visitation on the battlefield."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Anointed Procession and Divine Visitation replace creating a 2/1 Cat Warrior token with creating two 4/4 white Angel tokens with flying and vigilance (CR 616.1, 614.6). Because zero Cat Warrior tokens were created, CR 603.2g and Ajani's Oracle ruling mean the reflexive ability triggers ZERO times."
+          },
+          "checkpoint": {
+            "id": "divine-visitation-prevents-ajani-reflexive-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 2
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Cat Warrior",
+                "count": 2
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ajani",
+                "ability": "loyalty-0-reflexive-damage",
+                "event": "divine-visitation-angel-replacement"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doubling-matching-token-doubles-reflexive-trigger-count",
+          "rules": [
+            "603.12",
+            "603.12a",
+            "614.6",
+            "701.7a"
+          ],
+          "description": "When Anointed Procession causes Ajani's 0 ability to create two 2/1 white Cat Warrior tokens instead of one, the reflexive 'When you do' ability triggers once for each Cat Warrior created (twice total)."
+        },
+        {
+          "id": "replacing-with-different-token-prevents-reflexive-trigger",
+          "rules": [
+            "603.2g",
+            "603.12",
+            "614.6"
+          ],
+          "description": "When Divine Visitation replaces the Cat Warrior tokens with 4/4 white Angel tokens, no Cat Warrior token is created, so Ajani's reflexive trigger does not fire at all."
+        }
+      ]
+    }
+  ]
+}

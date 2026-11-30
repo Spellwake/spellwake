@@ -1,0 +1,308 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/bolt-the-tarmogoyf-and-sba-timing",
+  "title": "Lightning Bolt versus 2/3 Tarmogoyf and state-based action timing",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "604.3",
+        "summary": "Characteristic-defining abilities function in all zones and continuously recalculate power and toughness."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of a resolving spell follows its instructions in the order written."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final part of resolving an instant or sorcery spell, it is put into its owner's graveyard."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked only when a player would receive priority, never in the middle of resolving a spell."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and lethal damage marked on it is destroyed as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 604.3, 608.2c, 608.2n, 704.3, and 704.5g via the classic Lightning Bolt vs 2/3 Tarmogoyf interaction.",
+    "scope_notes": "Preemptive declarative benchmark verifying that instant/sorcery spells enter the graveyard as the final step of resolution before state-based actions inspect lethal damage against Tarmogoyf's CDA."
+  },
+  "required_capabilities": [
+    "layers.cda-graveyard-card-types",
+    "sba.lethal-damage-after-resolution",
+    "spells.instant-moves-to-graveyard-608-2n"
+  ],
+  "cards": {
+    "tarmogoyf": {
+      "name": "Tarmogoyf",
+      "oracle_id": "45900b2f-f6a9-4c42-9642-008f3c1cf6dd",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Lhurgoyf",
+      "oracle_text": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+      "power": "*",
+      "toughness": "1+*"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "bolt-2-3-tarmogoyf-without-instant-in-graveyard-survives",
+      "name": "Lightning Bolt deals 3 to a 2/3 Tarmogoyf with no instant in graveyard and Tarmogoyf survives as 3/4",
+      "summary": "With Creature and Land in graveyards (2 types), Tarmogoyf is 2/3. Lightning Bolt deals 3 damage and moves to the graveyard as the final step of resolution (CR 608.2n) before SBAs check (CR 704.3). Tarmogoyf immediately becomes 3/4 with 3 damage marked and lives.",
+      "rules": [
+        "604.3",
+        "608.2c",
+        "608.2n",
+        "704.3",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "goyf",
+            "card": "tarmogoyf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_gy",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "forest_gy",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "goyf",
+            "description": "Player B casts Lightning Bolt targeting Player A's 2/3 Tarmogoyf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt deals 3 damage to Tarmogoyf and moves to Player B's graveyard before SBAs run."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions check lethal damage after Lightning Bolt is already in the graveyard."
+          },
+          "checkpoint": {
+            "id": "goyf-survives-as-3-4-with-3-marked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "goyf",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "goyf",
+                "power": 3,
+                "toughness": 4
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "goyf",
+                "damage": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "no-mid-resolution-sba-check",
+          "rules": [
+            "608.2n",
+            "704.3"
+          ],
+          "description": "State-based actions must not run between dealing Lightning Bolt's damage and moving Lightning Bolt to its owner's graveyard."
+        }
+      ]
+    },
+    {
+      "id": "bolt-2-3-tarmogoyf-with-instant-already-in-graveyard-dies",
+      "name": "Control: Lightning Bolt kills a 2/3 Tarmogoyf when an instant is already in a graveyard",
+      "summary": "With Instant and Land already in graveyards (2 types), resolving a second Lightning Bolt adds no new card type, leaving Tarmogoyf 2/3 with 3 damage marked so SBA 704.5g destroys it.",
+      "rules": [
+        "604.3",
+        "608.2n",
+        "704.3",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "goyf",
+            "card": "tarmogoyf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "forest_gy",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt_hand",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_hand",
+            "target": "goyf",
+            "description": "Player B casts Lightning Bolt targeting the 2/3 Tarmogoyf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt resolves and SBAs run; Tarmogoyf remains 2/3 with 3 damage and dies."
+          },
+          "checkpoint": {
+            "id": "goyf-dies-to-lethal-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt_hand",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "goyf",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "duplicate-card-type-does-not-grow-goyf",
+          "rules": [
+            "604.3",
+            "704.5g"
+          ],
+          "description": "A second Instant in graveyards does not increase Tarmogoyf's card-type count, so 3 damage is lethal."
+        }
+      ]
+    }
+  ]
+}

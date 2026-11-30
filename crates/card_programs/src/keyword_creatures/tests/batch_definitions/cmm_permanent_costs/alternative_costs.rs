@@ -210,7 +210,20 @@ fn cmm_deadly_rollick_and_flawless_maneuver_pay_the_printed_price_or_use_a_contr
                     4,
                     A,
                     ObjectDestination::LibraryBottom,
-                    free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                    free_instant(
+                        BodyTarget::SINGLE_CREATURE,
+                        crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics:
+                                        spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                            allow_regenerate: true,
+                                        },
+                                },
+                            ),
+                        ),
+                    ),
                 ),
             ],
         );
@@ -351,8 +364,12 @@ fn cmm_deflecting_swat_can_retain_or_change_a_spell_or_an_ability_target_and_use
  {
     use spellwake_engine::effects::CopyTargetChoice;
     let bolt = ExecutableBody::new(
-        BodyTarget::SinglePlayer,
-        vec![Instruction::Damage { amount: 1.into() }],
+        BodyTarget::SINGLE_PLAYER,
+        vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            spellwake_engine::program::ValueExpr::literal(1),
+            false,
+        )],
     );
     let mut pinger = Program::artifact(Some(ManaCost::free()), vec![]);
     pinger.activated.push(ActivatedAbility {
@@ -437,9 +454,12 @@ fn cmm_darksteel_monolith_survives_destruction_and_pays_zero_for_only_one_colorl
             ManaCost::generic(3.into()),
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: spellwake_engine::life::LifeAdjustment::Gain(1.into()),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                )],
             ),
         )
     };
@@ -456,7 +476,19 @@ fn cmm_darksteel_monolith_survives_destruction_and_pays_zero_for_only_one_colorl
                 5,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_PERMANENT,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
             seed(6, A, ObjectDestination::Graveyard, life()),
         ],
@@ -503,8 +535,12 @@ fn cmm_darksteel_monolith_survives_destruction_and_pays_zero_for_only_one_colorl
 fn cmm_obscuring_haze_prevents_damage_only_from_opposing_creatures_and_only_during_the_current_turn()
  {
     let bolt = ExecutableBody::new(
-        BodyTarget::SinglePlayer,
-        vec![Instruction::Damage { amount: 2.into() }],
+        BodyTarget::SINGLE_PLAYER,
+        vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            spellwake_engine::program::ValueExpr::literal(2),
+            false,
+        )],
     );
     let mut pinger = Program::creature(
         Some(ManaCost::free()),
@@ -811,7 +847,19 @@ fn cmm_starfield_mystic_and_herald_of_the_pantheon_discount_enchantments_and_tri
                 4,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_PERMANENT,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
             seed(
                 5,
@@ -1024,8 +1072,12 @@ fn cmm_imps_mischief_requires_a_single_target_changes_it_and_costs_life_equal_to
     let original = Program::instant(
         ManaCost::generic(3.into()),
         ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::Damage { amount: 2.into() }],
+            BodyTarget::SINGLE_PLAYER,
+            vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                spellwake_engine::program::ValueExpr::literal(2),
+                false,
+            )],
         ),
     );
     let opening = game(
@@ -1110,8 +1162,17 @@ fn cmm_imps_mischief_requires_a_single_target_changes_it_and_costs_life_equal_to
 fn cmm_not_of_this_world_counters_a_spell_or_ability_targeting_an_own_permanent_and_is_free_at_seven_power()
  {
     let body = ExecutableBody::new(
-        BodyTarget::SinglePermanent,
-        vec![Instruction::DestroyTarget],
+        BodyTarget::SINGLE_PERMANENT,
+        vec![crate::keyword_creatures::toolbox_emit::zone_op(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                        allow_regenerate: true,
+                    },
+                },
+            ),
+        )],
     );
     let ability = ActivatedAbility {
         id: ActivatedAbilityId(0),
@@ -1301,8 +1362,12 @@ fn cmm_commandeer_pays_the_normal_price_or_exiles_two_blue_hand_cards_takes_cont
                 B,
                 ObjectDestination::Hand,
                 free_instant(
-                    BodyTarget::SinglePlayer,
-                    Instruction::Damage { amount: 2.into() },
+                    BodyTarget::SINGLE_PLAYER,
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    ),
                 ),
             ),
             seed(4, B, ObjectDestination::Hand, creature),
@@ -1424,8 +1489,12 @@ fn cmm_abstruse_archaic_copies_controlled_colorless_activated_and_triggered_abil
         mana_cost: ManaCost::free(),
         source_cost: SourceCost::None,
         body: ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::Damage { amount: 1.into() }],
+            BodyTarget::SINGLE_PLAYER,
+            vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                spellwake_engine::program::ValueExpr::literal(1),
+                false,
+            )],
         ),
     };
     let artifact = Program::artifact(None, vec![ping]);

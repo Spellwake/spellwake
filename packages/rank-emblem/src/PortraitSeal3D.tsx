@@ -1,0 +1,759 @@
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { PortraitSealId } from "./emblem-spec";
+import { createEmblemStudioEnvironment } from "./emblem-studio";
+import {
+  buildSealGemOverlays,
+  type DisposableGemAttachment,
+} from "./seal-gem-overlays";
+
+export interface PortraitCropRect {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+}
+
+export interface PortraitSeal3DProps {
+  /** Canonical 27-seal identifier (default-unbadged, ranked-*, or patreon-*). */
+  sealId: PortraitSealId;
+  /** Base URL serving `<sealId>.glb` files (e.g. `/seals/glb` or CDN base). */
+  glbBaseUrl: string;
+  /** Optional Scryfall / player portrait art URL rendered inside the recessed circular aperture. */
+  portraitUrl?: string | null | undefined;
+  /** Optional normalized crop `{ x: 0..1, y: 0..1, scale >= 1 }` matching CroppedArt. */
+  portraitCrop?: PortraitCropRect | null | undefined;
+  /** Fallback 2D WebP URL shown only if WebGL or GLB loading fails. */
+  fallbackImageUrl?: string | null | undefined;
+  /** Rendered square CSS pixel size (default 220). */
+  size?: number | undefined;
+  /** Stretch to fill parent container instead of fixed CSS pixel dimensions. */
+  fitContainer?: boolean | undefined;
+  /** Enable pointer drag to inspect the seal in 3D (default true). */
+  interactive?: boolean | undefined;
+  /** Enable gentle showcase sway animation (default true, disabled under reduced motion). */
+  sway?: boolean | undefined;
+  className?: string | undefined;
+  ariaLabel?: string | undefined;
+}
+
+const MAX_ROT_Y = 0.52;
+const MAX_ROT_X = 0.36;
+const REST_ROT_X = 0.03;
+const CAMERA_Z = 3.96;
+
+const gltfLoader = new GLTFLoader();
+const templateCache = new Map<string, Promise<THREE.Group>>();
+const portraitSourceCache = new Map<string, Promise<CanvasImageSource | null>>();
+
+type SharedRenderEntry = {
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly getTargetCanvas: () => HTMLCanvasElement | null;
+  readonly getPixelSize: () => number;
+  readonly isLoaded: () => boolean;
+  readonly isDragging: () => boolean;
+  readonly isAnimating: () => boolean;
+  readonly consumeDirty: () => boolean;
+  readonly tick: (dt: number) => void;
+  lastRenderedAt: number;
+};
+
+const MAX_SHARED_BUFFER_PX = 544;
+const PASSIVE_FRAME_INTERVAL_MS = 33;
+const LOADING_BACKOFF_INTERVAL_MS = 100;
+
+/**
+ * Single shared offscreen WebGL renderer for all mounted 3D portrait seals.
+ * Keeps active WebGL contexts at 1 regardless of how many seals are visible,
+ * preventing Chromium context eviction and cross-context texture failures.
+ *
+ * Uses a grow-only shared drawing buffer (never resizing per entry per frame)
+ * so mixed hero (272px) and picker (144px) seals never thrash WebGL buffers
+ * or Three.js transmission render targets.
+ */
+class SharedSealRenderer {
+  private renderer: THREE.WebGLRenderer | null = null;
+  private envTex: THREE.Texture | null = null;
+  private entries = new Set<SharedRenderEntry>();
+  private rafId = 0;
+  private lastTime = 0;
+  private bufferSize = 0;
+  private initFailed = false;
+
+  private ensureInitialized(): boolean {
+    if (this.renderer) return true;
+    if (this.initFailed) return false;
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(256, 256, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      this.bufferSize = 256;
+      this.envTex = createEmblemStudioEnvironment(renderer);
+      this.renderer = renderer;
+      return true;
+    } catch {
+      this.initFailed = true;
+      return false;
+    }
+  }
+
+  private ensureBufferCapacity(px: number): void {
+    if (!this.renderer) return;
+    const needed = Math.min(MAX_SHARED_BUFFER_PX, Math.max(256, px));
+    if (needed > this.bufferSize) {
+      this.renderer.setSize(needed, needed, false);
+      this.bufferSize = needed;
+    }
+  }
+
+  private renderAndBlit(entry: SharedRenderEntry, dt: number, now: number): void {
+    if (!this.renderer || !entry.isLoaded()) return;
+    const target = entry.getTargetCanvas();
+    if (!target) return;
+
+    const px = entry.getPixelSize();
+    this.ensureBufferCapacity(px);
+
+    entry.tick(dt);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear();
+    this.renderer.render(entry.scene, entry.camera);
+
+    if (target.width !== px || target.height !== px) {
+      target.width = px;
+      target.height = px;
+    }
+    const ctx = target.getContext("2d");
+    if (ctx) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, px, px);
+      ctx.drawImage(
+        this.renderer.domElement,
+        0,
+        0,
+        this.bufferSize,
+        this.bufferSize,
+        0,
+        0,
+        px,
+        px,
+      );
+    }
+    entry.lastRenderedAt = now;
+  }
+
+  getEnvironment(): THREE.Texture | null {
+    if (!this.ensureInitialized()) return null;
+    return this.envTex;
+  }
+
+  /** Paint one entry immediately (e.g. right after its GLB or portrait finishes loading). */
+  renderEntryNow(entry: SharedRenderEntry): void {
+    if (!this.ensureInitialized()) return;
+    entry.consumeDirty();
+    this.renderAndBlit(entry, 0.001, performance.now());
+  }
+
+  subscribe(entry: SharedRenderEntry): boolean {
+    if (!this.ensureInitialized()) return false;
+    this.entries.add(entry);
+    if (this.rafId === 0) {
+      this.lastTime = performance.now();
+      this.rafId = requestAnimationFrame(this.frame);
+    }
+    return true;
+  }
+
+  unsubscribe(entry: SharedRenderEntry): void {
+    this.entries.delete(entry);
+    if (this.entries.size === 0 && this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  private frame = (now: number): void => {
+    if (this.entries.size === 0 || !this.renderer) {
+      this.rafId = 0;
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.frame);
+    const frameDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    // Back off passive sway redraws while sibling seals are still loading/parsing GLBs
+    // so synchronous WebGL->2D blits never starve initial modal reveal.
+    let hasPendingLoads = false;
+    for (const entry of this.entries) {
+      if (!entry.isLoaded()) {
+        hasPendingLoads = true;
+        break;
+      }
+    }
+
+    for (const entry of this.entries) {
+      if (!entry.isLoaded()) continue;
+      const dirty = entry.consumeDirty();
+      const dragging = entry.isDragging();
+      const animating = entry.isAnimating();
+      if (!dirty && !dragging && !animating) continue;
+
+      if (!dirty && !dragging) {
+        const minInterval = hasPendingLoads
+          ? LOADING_BACKOFF_INTERVAL_MS
+          : PASSIVE_FRAME_INTERVAL_MS;
+        if (entry.lastRenderedAt > 0 && now - entry.lastRenderedAt < minInterval) {
+          continue;
+        }
+      }
+
+      const dt =
+        entry.lastRenderedAt > 0
+          ? Math.min(0.1, Math.max(0.001, (now - entry.lastRenderedAt) / 1000))
+          : frameDt;
+      this.renderAndBlit(entry, dt, now);
+    }
+  };
+}
+
+const sharedRenderer = new SharedSealRenderer();
+
+function addStudioLights(scene: THREE.Scene, env: THREE.Texture | null): void {
+  if (env) scene.environment = env;
+
+  const hemi = new THREE.HemisphereLight(0xe4eeff, 0x1e1b26, 0.72);
+  scene.add(hemi);
+
+  const key = new THREE.DirectionalLight(0xfff4e0, 2.15);
+  key.position.set(-2.6, 3.6, 5.2);
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0x8ec0ff, 1.1);
+  fill.position.set(4.2, 1.2, 3.6);
+  scene.add(fill);
+
+  const rim = new THREE.DirectionalLight(0xffcf94, 1.5);
+  rim.position.set(0.3, 3.2, -4.4);
+  scene.add(rim);
+}
+
+function loadSealTemplate(url: string): Promise<THREE.Group> {
+  const cached = templateCache.get(url);
+  if (cached) return cached;
+  const p = gltfLoader.loadAsync(url).then((gltf) => {
+    const root = gltf.scene;
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (m && "envMapIntensity" in m) {
+            (m as THREE.MeshStandardMaterial).envMapIntensity = 1.45;
+          }
+        }
+      }
+    });
+    return root;
+  });
+  templateCache.set(url, p);
+  p.catch(() => {
+    templateCache.delete(url);
+  });
+  return p;
+}
+
+function loadImageViaElement(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+/**
+ * Fetches portrait artwork with explicit CORS mode so Chromium's non-CORS `<img>`
+ * cache cannot taint WebGL textures, caching decoded sources across all active seals.
+ */
+function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null> {
+  const cached = portraitSourceCache.get(url);
+  if (cached) return cached;
+
+  const promise = (async (): Promise<CanvasImageSource | null> => {
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (response.ok) {
+        const blob = await response.blob();
+        if (typeof createImageBitmap === "function") {
+          return await createImageBitmap(blob);
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        try {
+          const img = await loadImageViaElement(objectUrl);
+          if (img) return img;
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      }
+    } catch {
+      // Fall back to direct CORS Image load below.
+    }
+    return loadImageViaElement(url);
+  })();
+
+  portraitSourceCache.set(url, promise);
+  void promise.then((source) => {
+    if (source === null) {
+      portraitSourceCache.delete(url);
+    }
+  });
+  return promise;
+}
+
+function imageDimensions(source: CanvasImageSource): { width: number; height: number } {
+  if ("naturalWidth" in source && typeof source.naturalWidth === "number") {
+    return {
+      width: Math.max(1, source.naturalWidth),
+      height: Math.max(1, source.naturalHeight),
+    };
+  }
+  if (
+    "width" in source &&
+    typeof source.width === "number" &&
+    "height" in source &&
+    typeof source.height === "number"
+  ) {
+    return {
+      width: Math.max(1, source.width),
+      height: Math.max(1, source.height),
+    };
+  }
+  return { width: 512, height: 512 };
+}
+
+function buildCroppedPortraitTexture(
+  source: CanvasImageSource,
+  crop: PortraitCropRect | null | undefined,
+): THREE.CanvasTexture | null {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#161b26";
+  ctx.fillRect(0, 0, size, size);
+
+  const { width: iw, height: ih } = imageDimensions(source);
+  const zoom = Math.max(1, crop?.scale ?? 1);
+  const cx = crop?.x ?? 0.5;
+  const cy = crop?.y ?? 0.5;
+
+  const baseScale = Math.max(size / iw, size / ih) * zoom;
+  const drawW = iw * baseScale;
+  const drawH = ih * baseScale;
+  const dx = size * 0.5 - cx * drawW;
+  const dy = size * 0.5 - cy * drawH;
+  const clampedX = Math.min(0, Math.max(size - drawW, dx));
+  const clampedY = Math.min(0, Math.max(size - drawH, dy));
+
+  ctx.drawImage(source, clampedX, clampedY, drawW, drawH);
+
+  const vig = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.5,
+    size * 0.36,
+    size * 0.5,
+    size * 0.5,
+    size * 0.52,
+  );
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(4,7,14,0.28)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+async function loadCroppedPortraitTexture(
+  url: string,
+  crop: PortraitCropRect | null | undefined,
+): Promise<THREE.CanvasTexture | null> {
+  const source = await loadPortraitImageSource(url);
+  if (!source) return null;
+  return buildCroppedPortraitTexture(source, crop);
+}
+
+/**
+ * Interactive 3D WebGL portrait seal powered by the locked 3D seal GLBs and 5-layer sparkling
+ * refractive gemstones. Shares one WebGL context across all mounted seals so switching frames
+ * or displaying multiple frames simultaneously never hits browser context limits.
+ */
+export function PortraitSeal3D({
+  sealId,
+  glbBaseUrl,
+  portraitUrl = null,
+  portraitCrop = null,
+  fallbackImageUrl = null,
+  size = 220,
+  fitContainer = false,
+  interactive = true,
+  sway = true,
+  className,
+  ariaLabel,
+}: PortraitSeal3DProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const pivotRef = useRef<THREE.Group | null>(null);
+  const entryRef = useRef<SharedRenderEntry | null>(null);
+  const apertureMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const ownedPortraitTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const ownedMatsRef = useRef<THREE.Material[]>([]);
+  const gemRef = useRef<DisposableGemAttachment | null>(null);
+  const loadedRef = useRef(false);
+  const dirtyRef = useRef(true);
+  const sizeRef = useRef(size);
+  if (sizeRef.current !== size) {
+    sizeRef.current = size;
+    dirtyRef.current = true;
+  }
+
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const cropX = portraitCrop?.x ?? 0.5;
+  const cropY = portraitCrop?.y ?? 0.5;
+  const cropScale = portraitCrop?.scale ?? 1;
+  const latestPortraitRef = useRef<{ url: string | null; x: number; y: number; scale: number }>({
+    url: portraitUrl,
+    x: cropX,
+    y: cropY,
+    scale: cropScale,
+  });
+  latestPortraitRef.current = {
+    url: portraitUrl,
+    x: cropX,
+    y: cropY,
+    scale: cropScale,
+  };
+
+  // Mount the per-instance scene and subscribe to the shared WebGL render loop once.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const env = sharedRenderer.getEnvironment();
+    const scene = new THREE.Scene();
+    addStudioLights(scene, env);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+    camera.position.set(0, 0, CAMERA_Z);
+    camera.lookAt(0, 0, 0);
+
+    const pivot = new THREE.Group();
+    scene.add(pivot);
+    sceneRef.current = scene;
+    pivotRef.current = pivot;
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    let rotY = 0;
+    let rotX = REST_ROT_X;
+    let dragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    let elapsed = 0;
+
+    const onDown = (e: PointerEvent) => {
+      if (!interactive) return;
+      dragging = true;
+      dirtyRef.current = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      canvas.style.cursor = "grabbing";
+      canvas.setPointerCapture(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      rotY = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + (e.clientX - prevX) * 0.01));
+      rotX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + (e.clientY - prevY) * 0.008));
+      prevX = e.clientX;
+      prevY = e.clientY;
+      dirtyRef.current = true;
+    };
+    const onUp = () => {
+      dragging = false;
+      dirtyRef.current = true;
+      if (interactive) canvas.style.cursor = "grab";
+    };
+
+    if (interactive) {
+      canvas.addEventListener("pointerdown", onDown);
+      canvas.addEventListener("pointermove", onMove);
+      canvas.addEventListener("pointerup", onUp);
+      canvas.addEventListener("pointercancel", onUp);
+    }
+
+    const entry: SharedRenderEntry = {
+      scene,
+      camera,
+      getTargetCanvas: () => canvasRef.current,
+      getPixelSize: () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, sizeRef.current <= 150 ? 1.5 : 2);
+        return Math.max(64, Math.round(sizeRef.current * dpr));
+      },
+      isLoaded: () => loadedRef.current,
+      isDragging: () => dragging,
+      isAnimating: () => {
+        if (reducedMotion) {
+          return Math.abs(rotY) > 0.001 || Math.abs(rotX - REST_ROT_X) > 0.001;
+        }
+        return (
+          sway ||
+          gemRef.current !== null ||
+          Math.abs(rotY) > 0.001 ||
+          Math.abs(rotX - REST_ROT_X) > 0.001
+        );
+      },
+      consumeDirty: () => {
+        if (!dirtyRef.current) return false;
+        dirtyRef.current = false;
+        return true;
+      },
+      tick: (dt: number) => {
+        elapsed += dt;
+        if (!dragging) {
+          const ease = 1 - Math.exp(-dt * 6);
+          rotY += (0 - rotY) * ease;
+          rotX += (REST_ROT_X - rotX) * ease;
+        }
+        const allowSway = sway && !reducedMotion && !dragging;
+        const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.2 : 0;
+        const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.04 : 0;
+        pivot.rotation.y = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + swayY));
+        pivot.rotation.x = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + swayX));
+        if (!reducedMotion) {
+          gemRef.current?.update(elapsed);
+        }
+      },
+      lastRenderedAt: 0,
+    };
+    entryRef.current = entry;
+
+    const ok = sharedRenderer.subscribe(entry);
+    if (!ok) {
+      setFailed(true);
+    }
+
+    return () => {
+      sharedRenderer.unsubscribe(entry);
+      entryRef.current = null;
+      loadedRef.current = false;
+      apertureMatRef.current = null;
+      sceneRef.current = null;
+      pivotRef.current = null;
+      if (interactive) {
+        canvas.removeEventListener("pointerdown", onDown);
+        canvas.removeEventListener("pointermove", onMove);
+        canvas.removeEventListener("pointerup", onUp);
+        canvas.removeEventListener("pointercancel", onUp);
+      }
+      gemRef.current?.dispose();
+      gemRef.current = null;
+      ownedPortraitTexRef.current?.dispose();
+      ownedPortraitTexRef.current = null;
+      for (const m of ownedMatsRef.current) m.dispose();
+      ownedMatsRef.current = [];
+    };
+  }, [interactive, sway]);
+
+  // Swap the 3D seal mesh in-place when sealId changes without dropping the WebGL context.
+  useEffect(() => {
+    const pivot = pivotRef.current;
+    if (!pivot) return;
+    let cancelled = false;
+    setFailed(false);
+
+    const normalizedBase = glbBaseUrl.replace(/\/+$/, "");
+    const glbUrl = `${normalizedBase}/${sealId}.glb`;
+    const currentPortrait = latestPortraitRef.current;
+
+    void Promise.all([
+      loadSealTemplate(glbUrl),
+      currentPortrait.url
+        ? loadCroppedPortraitTexture(currentPortrait.url, {
+            x: currentPortrait.x,
+            y: currentPortrait.y,
+            scale: currentPortrait.scale,
+          })
+        : Promise.resolve(null),
+    ])
+      .then(([template, avatarTex]) => {
+        if (cancelled || pivotRef.current !== pivot) {
+          avatarTex?.dispose();
+          return;
+        }
+
+        // Clean up the previous seal's children, gems, and aperture material atomically.
+        while (pivot.children.length > 0) {
+          const child = pivot.children[0];
+          if (child) pivot.remove(child);
+        }
+        gemRef.current?.dispose();
+        gemRef.current = null;
+        for (const m of ownedMatsRef.current) m.dispose();
+        ownedMatsRef.current = [];
+        ownedPortraitTexRef.current?.dispose();
+        ownedPortraitTexRef.current = avatarTex;
+
+        const cloned = template.clone(true);
+        let nextApertureMat: THREE.MeshBasicMaterial | null = null;
+        cloned.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            if (mesh.name === "PortraitAperture") {
+              // Render artwork unlit & un-tonemapped so the intense metallic studio rig
+              // illuminates the sculpted 3D bezel and gems without whitewashing the art.
+              const pMat = new THREE.MeshBasicMaterial({
+                color: avatarTex ? 0xffffff : 0x1b212d,
+                map: avatarTex ?? null,
+                toneMapped: false,
+                side: THREE.DoubleSide,
+              });
+              mesh.material = pMat;
+              nextApertureMat = pMat;
+              ownedMatsRef.current.push(pMat);
+            }
+          }
+        });
+        apertureMatRef.current = nextApertureMat;
+
+        const gems = buildSealGemOverlays(sealId);
+        if (gems) {
+          cloned.add(gems.group);
+          gemRef.current = gems;
+        }
+
+        pivot.add(cloned);
+        loadedRef.current = true;
+        dirtyRef.current = true;
+        if (entryRef.current) {
+          sharedRenderer.renderEntryNow(entryRef.current);
+        }
+        setReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sealId, glbBaseUrl]);
+
+  // Update the recessed portrait texture in-place when artwork or crop changes.
+  useEffect(() => {
+    const mat = apertureMatRef.current;
+    if (!mat || !ready) return;
+    let cancelled = false;
+
+    if (!portraitUrl) {
+      ownedPortraitTexRef.current?.dispose();
+      ownedPortraitTexRef.current = null;
+      mat.map = null;
+      mat.color.setHex(0x1b212d);
+      mat.needsUpdate = true;
+      dirtyRef.current = true;
+      if (entryRef.current) {
+        sharedRenderer.renderEntryNow(entryRef.current);
+      }
+      return;
+    }
+
+    void loadCroppedPortraitTexture(portraitUrl, {
+      x: cropX,
+      y: cropY,
+      scale: cropScale,
+    }).then((nextTex) => {
+      if (cancelled || apertureMatRef.current !== mat) {
+        nextTex?.dispose();
+        return;
+      }
+      ownedPortraitTexRef.current?.dispose();
+      ownedPortraitTexRef.current = nextTex;
+      mat.map = nextTex;
+      mat.color.setHex(nextTex ? 0xffffff : 0x1b212d);
+      mat.needsUpdate = true;
+      dirtyRef.current = true;
+      if (entryRef.current) {
+        sharedRenderer.renderEntryNow(entryRef.current);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portraitUrl, cropX, cropY, cropScale, ready]);
+
+  return (
+    <div
+      className={className}
+      role="img"
+      aria-label={ariaLabel}
+      style={{
+        width: fitContainer ? "100%" : size,
+        height: fitContainer ? "100%" : size,
+        position: "relative",
+        display: "inline-block",
+        pointerEvents: interactive ? "auto" : "none",
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          cursor: interactive ? "grab" : "inherit",
+          touchAction: interactive ? "none" : "auto",
+          pointerEvents: interactive ? "auto" : "none",
+          opacity: ready && !failed ? 1 : 0,
+          transition: "opacity 160ms ease-out",
+        }}
+      />
+      {failed && fallbackImageUrl ? (
+        <img
+          src={fallbackImageUrl}
+          alt=""
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

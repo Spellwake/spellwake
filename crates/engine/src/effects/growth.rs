@@ -27,19 +27,27 @@ fn referenced(
     source: ObjectId,
     causes: &TriggerCauseSet,
 ) -> Option<ObjectId> {
-    if body.instructions.iter().any(|instruction| matches!(instruction,
-        Instruction::TapEnchantedCreature | Instruction::LookTopCreatureSharingAttachedSubtype { .. }
-    ) || matches!(instruction,
-        Instruction::SearchLibrary { filter }
-            if filter.curse_host() == Some(crate::program::AuraSearchHost::EnchantedPlayerWithDifferentCurseNames)
-    )) {
+    if body.instructions.iter().any(|instruction| {
+        matches!(
+            instruction,
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, crate::toolbox::ObjectQuery::AttachedHost)
+        ) || matches!(
+            instruction,
+            Instruction::SearchLibrary { filter }
+                if filter.curse_host() == Some(crate::program::AuraSearchHost::EnchantedPlayerWithDifferentCurseNames)
+        )
+    }) {
         return Some(source);
     }
     match body.instructions.as_slice() {
-        [Instruction::ResolveGrowth(GrowthKeyword::Mentor | GrowthKeyword::Backup { .. })] => {
-            Some(source)
-        }
-        [Instruction::ResolveGrowth(GrowthKeyword::Evolve)] => entrant(causes),
+        [Instruction::MutateObject(spec)] => match &spec.op {
+            crate::toolbox::ObjectMutation::ResolveGrowth(
+                GrowthKeyword::Mentor | GrowthKeyword::Backup { .. },
+            ) => Some(source),
+            crate::toolbox::ObjectMutation::ResolveGrowth(GrowthKeyword::Evolve) => entrant(causes),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -78,9 +86,13 @@ impl EffectWindow {
                     .is_some_and(|body| {
                         matches!(
                             body.instructions.as_slice(),
-                            [Instruction::ResolvePowerAbility(
-                                crate::activated::PowerAbility::Station
-                            )]
+                            [Instruction::MutateObject(spec)]
+                                if matches!(
+                                    spec.op,
+                                    crate::toolbox::ObjectMutation::ResolvePowerAbility(
+                                        crate::activated::PowerAbility::Station
+                                    )
+                                )
                         )
                     })
             })
@@ -107,7 +119,7 @@ impl EffectWindow {
             .chain(self.window.checking_targets())
             .filter(|entry| {
                 self.stack_body(entry.id()).is_some_and(|body| {
-                    body.target == BodyTarget::OpponentOrPlaneswalkerThenCreature
+                    body.target == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE
                 })
             })
             .filter_map(
@@ -165,18 +177,13 @@ impl EffectWindow {
         source: Option<&SupportedAppearance>,
         world: &EvaluatedCharacteristics,
     ) -> bool {
-        if matches!(
-            body.instructions.as_slice(),
-            [Instruction::AffectPermanentTargets {
-                action: crate::program::PermanentTargetAction::PutPlusOneCounterOnOthers,
-                ..
-            }]
-        ) {
-            return source.is_some_and(|source| target != TargetRef::Object(source.object.id()));
-        }
         if !matches!(
             body.instructions.as_slice(),
-            [Instruction::ResolveGrowth(GrowthKeyword::Mentor)]
+            [Instruction::MutateObject(spec)]
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::ResolveGrowth(GrowthKeyword::Mentor)
+                )
         ) {
             return true;
         }
@@ -197,8 +204,13 @@ impl EffectWindow {
     }
     /// CR 702.165d fixes the granted abilities at stack placement.
     pub(super) fn capture_backup(&self, waiting: &mut WaitingInstance) -> Result<(), EffectError> {
-        let [Instruction::ResolveGrowth(GrowthKeyword::Backup { printed_below, .. })] =
-            waiting.body.instructions.as_mut_slice()
+        let [Instruction::MutateObject(spec)] = waiting.body.instructions.as_mut_slice() else {
+            return Ok(());
+        };
+        let crate::toolbox::ObjectMutation::ResolveGrowth(GrowthKeyword::Backup {
+            printed_below,
+            ..
+        }) = &mut spec.op
         else {
             return Ok(());
         };
@@ -222,7 +234,13 @@ impl EffectWindow {
                 a.id == waiting.definition
                     && matches!(
                         a.body.instructions.as_slice(),
-                        [Instruction::ResolveGrowth(GrowthKeyword::Backup { .. })]
+                        [Instruction::MutateObject(spec)]
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::ResolveGrowth(
+                                    GrowthKeyword::Backup { .. }
+                                )
+                            )
                     )
             })
         {

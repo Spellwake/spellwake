@@ -98,8 +98,12 @@ fn cmm_zada_copies_only_its_controllers_single_target_spell_for_each_other_legal
             owner,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 1.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                    false,
+                ),
             ),
         ));
     }

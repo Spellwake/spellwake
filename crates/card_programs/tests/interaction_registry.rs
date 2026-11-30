@@ -270,18 +270,32 @@ fn assert_complete_programs(registry: &Registry, vocabulary: &CreatureTypeVocabu
                     assert_eq!(spell.cost, cost);
                     let body = match card["name"].as_str().unwrap() {
                         "Unsummon" => ExecutableBody::new(
-                            BodyTarget::SingleCreature,
-                            vec![Instruction::ReturnToOwnersHand],
+                            BodyTarget::SINGLE_CREATURE,
+                            vec![spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                                    spellwake_engine::toolbox::ZoneDest::Hand,
+                                ),
+                            ))],
                         ),
                         "Cancel" | "Counterspell" => ExecutableBody::new(
-                            BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                            vec![Instruction::CounterSpell],
+                            BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                            vec![Instruction::StackOp(Box::new(
+                                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                    spellwake_engine::toolbox::CounterDestination::Graveyard,
+                                ),
+                            ))],
                         ),
                         "Divination" => ExecutableBody::new(
                             BodyTarget::None,
-                            vec![Instruction::DrawController {
-                                amount: ValueExpr::Literal(2.into()),
-                            }],
+                            vec![spellwake_engine::program::Instruction::DrawCards(Box::new(
+                                spellwake_engine::toolbox::DrawCardsSpec::simple(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller,
+                                    ),
+                                    ValueExpr::Literal(2.into()),
+                                ),
+                            ))],
                         ),
                         _ => panic!("unlisted selected spell"),
                     };

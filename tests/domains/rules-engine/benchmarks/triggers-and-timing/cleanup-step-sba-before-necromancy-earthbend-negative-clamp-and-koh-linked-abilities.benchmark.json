@@ -1,0 +1,614 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/cleanup-step-sba-before-necromancy-earthbend-negative-clamp-and-koh-linked-abilities",
+  "title": "Cleanup step SBA killing Kudo before Necromancy sacrifices Elesh Norn, negative Earthbend clamping to 0, and Koh linked-ability boundaries",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.1b",
+        "summary": "Although power/toughness can be negative during calculations, if an effect would use a negative number for counters or an action like Earthbend N, zero is used instead."
+      },
+      {
+        "rule": "514.2",
+        "summary": "During cleanup, damage removal and 'until end of turn' effects end simultaneously as a turn-based action without priority."
+      },
+      {
+        "rule": "514.3",
+        "summary": "Normally no player receives priority during the cleanup step."
+      },
+      {
+        "rule": "514.3a",
+        "summary": "If state-based actions are performed or triggered abilities wait to go on the stack during cleanup (after 514.2), SBAs are performed, triggers stack, players get priority, and another cleanup step follows."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Additional-trigger effects such as Roaming Throne cause a linked exiling triggered ability to trigger an additional time, with every resulting trigger still belonging to that same linked ability."
+      },
+      {
+        "rule": "607.1",
+        "summary": "Linked abilities are pairs of abilities printed on the same object where one directly refers to objects affected by the other."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability referencing 'cards exiled with [this object]' sees only cards exiled by its linked exiling ability, not by unlinked borrowed abilities."
+      },
+      {
+        "rule": "607.3",
+        "summary": "When a linked exiling ability exiles multiple cards (including across additional triggers), the linked referencing ability sees all cards exiled by that ability."
+      },
+      {
+        "rule": "607.4",
+        "summary": "An ability may be part of more than one pair of linked abilities (such as Koh's choice ability being linked to both its ETB exile and its dies-exile abilities)."
+      },
+      {
+        "rule": "701.66a",
+        "summary": "Earthbend N makes target land a 0/0 land creature with haste, puts N +1/+1 counters on it, and sets a delayed trigger returning it tapped if it dies or is exiled."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 107.1b, 514.2, 514.3, 514.3a, 603.2d, 607.1, 607.2a, 607.3, 607.4, 701.66a, and 704.5f via Keeping It Casual (@keepingitcasualmtg) shorts 5p6Wvp3zd0g, dVWLTtJBJH4, and ovIBtB918qw.",
+    "scope_notes": "Preemptive declarative benchmark covering cleanup step ordering between 514.2 expiration and 514.3a SBA/triggers, negative power clamping to 0 on Earthbend X causing immediate SBA death and delayed return, and linked-ability scoping on Koh with Roaming Throne vs Dark Impostor."
+  },
+  "required_capabilities": [
+    "cleanup.eot-expires-before-sba-and-cleanup-triggers-514-3a",
+    "math.negative-effect-value-clamps-to-zero-107-1b",
+    "triggers.linked-abilities-roaming-throne-vs-borrowed-607-2a"
+  ],
+  "cards": {
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "necromancy": {
+      "name": "Necromancy",
+      "oracle_id": "699b192c-f3f2-4ac5-9ca9-e35bcf08ad8a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step.\nWhen this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with Necromancy.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it."
+    },
+    "elesh_norn": {
+      "name": "Elesh Norn, Grand Cenobite",
+      "oracle_id": "958d71ff-c9f7-46f0-96ca-79e7f4d65a16",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+      "power": "4",
+      "toughness": "7"
+    },
+    "family_reunion": {
+      "name": "Family Reunion",
+      "oracle_id": "8972de18-2c49-4162-a285-264a44c0e675",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Creatures you control get +1/+1 until end of turn.\n• Creatures you control gain hexproof until end of turn. (They can't be the targets of spells or abilities your opponents control.)"
+    },
+    "bounty_hunters": {
+      "name": "Beifong's Bounty Hunters",
+      "oracle_id": "8561b088-56b3-4732-82e9-8da1e3affd55",
+      "mana_cost": "{2}{B}{G}",
+      "type_line": "Creature — Human Mercenary",
+      "oracle_text": "Whenever a nonland creature you control dies, earthbend X, where X is that creature's power. (Target land you control becomes a 0/0 creature with haste that's still a land. Put X +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "koh": {
+      "name": "Koh, the Face Stealer",
+      "oracle_id": "2bbb33e3-7d03-457c-92bb-b0c943615fa1",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Legendary Creature — Shapeshifter Spirit",
+      "oracle_text": "When Koh enters, exile up to one other target creature.\nWhenever another nontoken creature dies, you may exile it.\nPay 1 life: Choose a creature card exiled with Koh.\nKoh has all activated and triggered abilities of the last chosen card.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "roaming_throne": {
+      "name": "Roaming Throne",
+      "oracle_id": "3640c29b-1534-4952-b297-619ade948431",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "dark_impostor": {
+      "name": "Dark Impostor",
+      "oracle_id": "96e25887-e556-423a-8a69-0cd148216f6a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Vampire Assassin",
+      "oracle_text": "{4}{B}{B}: Exile target creature and put a +1/+1 counter on this creature.\nThis creature has all activated abilities of all creature cards exiled with it.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "cleanup-step-ends-eot-buff-before-necromancy-sacrifice-killing-board",
+      "name": "Family Reunion expires in CR 514.2 before Necromancy sacrifices Elesh Norn in CR 514.3a, so Kudo dies to Elesh Norn as an SBA",
+      "summary": "Player B flashed in Necromancy during Player A's end step reanimating Elesh Norn (-2/-2), and Player A cast Family Reunion (+1/+1 until end of turn) to keep Kudo (2/2) alive at 1/1. At cleanup, CR 514.2 ends Family Reunion first (dropping Kudo to 0/0 while Elesh Norn is still present); CR 514.3a then performs SBAs (killing Kudo!) and stacks Necromancy's sacrifice trigger, followed by a priority round and a second cleanup step.",
+      "rules": [
+        "514.2",
+        "514.3",
+        "514.3a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "family_reunion",
+            "card": "family_reunion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "necromancy",
+            "card": "necromancy",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "elesh_norn",
+            "card": "elesh_norn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "necromancy",
+            "description": "At Player A's end step, Player B flashes in Necromancy (creating a beginning-of-cleanup sacrifice trigger; its ETB trigger will target Elesh Norn in the graveyard)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "family_reunion",
+            "description": "Player A responds with Family Reunion giving Kudo +1/+1 until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Family Reunion buffs Kudo to 3/3, then Necromancy reanimates Elesh Norn under Player B's control leaving Kudo at 1/1."
+          },
+          "checkpoint": {
+            "id": "kudo-survives-end-step-at-1-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kudo",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "kudo",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Cleanup CR 514.2 ends Family Reunion first; CR 514.3a checks SBAs while Elesh Norn is still on board (killing Kudo at 0/0) and stacks Necromancy's sacrifice trigger."
+          },
+          "checkpoint": {
+            "id": "kudo-dies-in-cleanup-before-necromancy-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kudo",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "necromancy"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Necromancy sacrifices itself and Elesh Norn during cleanup, followed by a second cleanup step."
+          },
+          "checkpoint": {
+            "id": "elesh-norn-sacrificed-after-kudo-already-died",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "necromancy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elesh_norn",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-514-2-expiration-always-precedes-514-3a-sbas-and-triggers",
+          "rules": [
+            "514.2",
+            "514.3",
+            "514.3a",
+            "704.5f"
+          ],
+          "description": "Until-end-of-turn buffs expire in CR 514.2 before cleanup-step SBAs and cleanup triggers execute in CR 514.3a."
+        }
+      ]
+    },
+    {
+      "id": "earthbending-negative-power-clamps-to-zero-killing-and-returning-land",
+      "name": "Dismembering Beifong's Bounty Hunters (-1/-1) clamps Earthbend X to 0 under CR 107.1b, killing the 0/0 Forest and returning it tapped",
+      "summary": "Dismember (-5/-5) reduces 4/4 Beifong's Bounty Hunters to -1/-1, killing it as an SBA. Its dies trigger evaluates X as -1, which CR 107.1b clamps to 0 for Earthbend 0 (CR 701.66a): target Forest becomes a 0/0 land creature with 0 +1/+1 counters, immediately dies as an SBA (CR 704.5f), and returns to the battlefield tapped via Earthbending's delayed trigger.",
+      "rules": [
+        "107.1b",
+        "701.66a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bounty_hunters",
+            "card": "bounty_hunters",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dismember",
+            "card": "dismember",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dismember",
+            "target": "bounty_hunters",
+            "description": "Player B casts Dismember targeting Beifong's Bounty Hunters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Beifong's Bounty Hunters dies at -1/-1; Earthbend 0 turns Forest into a 0/0 creature with 0 counters, SBA kills it, and delayed trigger returns Forest tapped."
+          },
+          "checkpoint": {
+            "id": "forest-died-at-0-0-and-returned-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bounty_hunters",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "forest",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "forest",
+                "counters": {
+                  "+1/+1": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "negative-power-clamps-to-zero-for-earthbend-counters",
+          "rules": [
+            "107.1b",
+            "701.66a",
+            "704.5f"
+          ],
+          "description": "Earthbend X with negative power clamps X to 0 under CR 107.1b, causing a 0/0 land creature SBA death that still fires Earthbending's delayed return trigger."
+        }
+      ]
+    },
+    {
+      "id": "koh-linked-abilities-include-roaming-throne-but-exclude-dark-impostor",
+      "name": "Koh, the Face Stealer can choose creatures exiled by Roaming Throne's extra ETB trigger (CR 603.2d/607.3) but not by a borrowed Dark Impostor ability (CR 607.2a)",
+      "summary": "Under CR 603.2d, 607.1, 607.3, and 607.4, Roaming Throne causing Koh's ETB exiling trigger to trigger an additional time keeps both exiled creatures linked to Koh's choice ability. However, if Koh borrows Dark Impostor's activated exile ability and exiles Grizzly Bears with it, that borrowed ability is unlinked (CR 607.2a) so Koh cannot choose Grizzly Bears.",
+      "rules": [
+        "603.2d",
+        "607.1",
+        "607.2a",
+        "607.3",
+        "607.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "roaming_throne",
+            "card": "roaming_throne",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "koh",
+            "card": "koh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "impostor",
+            "card": "dark_impostor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "koh",
+            "description": "Player A casts Koh, the Face Stealer while Roaming Throne (Shapeshifter chosen) doubles its ETB trigger, targeting Dark Impostor and bear1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Koh ETB triggers resolve exiling Dark Impostor and bear1 (both linked to Koh under CR 603.2d, 607.1, 607.2a, and 607.3)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "koh",
+            "ability": "choose-exiled-creature",
+            "description": "Player A activates Koh's untargeted 'Pay 1 life: Choose a creature card exiled with Koh' ability (no target declared on activation)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Koh's choice ability resolves; Player A chooses Dark Impostor (linked via Roaming Throne's extra trigger), granting Koh Dark Impostor's {4}{B}{B} activated exile ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "koh",
+            "target": "bear2",
+            "ability": "borrowed-dark-impostor-exile",
+            "description": "Player A pays {4}{B}{B} to activate Dark Impostor's borrowed exile ability on Koh targeting bear2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "bear2 is exiled by the borrowed Dark Impostor ability (unlinked under CR 607.2a), so Koh can choose bear1 but cannot choose bear2."
+          },
+          "checkpoint": {
+            "id": "roaming-throne-exile-linked-while-borrowed-impostor-unlinked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "impostor",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "koh-can-choose-bear1"
+              },
+              {
+                "kind": "action-rejected",
+                "reason": "unlinked-exile-bear2"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "linked-abilities-preserve-extra-triggers-but-reject-borrowed-exiles",
+          "rules": [
+            "603.2d",
+            "607.1",
+            "607.2a",
+            "607.3",
+            "607.4"
+          ],
+          "description": "Roaming Throne's additional trigger stays linked to Koh under CR 603.2d and 607.3, whereas cards exiled via borrowed abilities like Dark Impostor are invisible to Koh's linked choice ability."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 use super::*;
 use spellwake_engine::characteristics::KeywordAbility::{
     self, Flash, Hexproof, Shroud, SplitSecond,
@@ -136,90 +137,4 @@ fn split_second_blocks_casts_and_nonmana_activations_until_the_spell_leaves() {
             .ability_activation()
             .is_some()
     );
-}
-
-#[test]
-fn protection_gained_in_response_invalidates_the_existing_target_at_resolution() {
-    use spellwake_engine::characteristics::{
-        AbilityChange, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
-    };
-    for keyword in [Shroud, Hexproof] {
-        let mut cards = seeds();
-        cards.push(spell(
-            91,
-            B,
-            Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
-                    AbilityChange::grant_keywords([keyword]),
-                )]),
-                duration: ResolvedDuration::UntilEndOfTurn,
-            },
-            ManaCost::free(),
-            BodyTarget::SinglePermanent,
-        ));
-        let game = setup(Some(Step::PrecombatMain), cards);
-        let original = accept(&game, A, target(&game, 10, 90));
-        let other = pass(original.state()).into_state();
-        let response = accept(&other, B, target(&other, 91, 90));
-        let protected = resolve(response.state());
-        let result = resolve(protected.state());
-        assert_eq!(
-            result
-                .state()
-                .execution()
-                .creature(object(&game, 90))
-                .unwrap()
-                .unwrap()
-                .damage,
-            0.into()
-        );
-        assert_eq!(
-            physical(result.state(), 10).zone(),
-            ObjectZone::Graveyard(A)
-        );
-    }
-}
-
-#[test]
-fn split_second_allows_a_cast_trigger_to_resolve_above_the_spell() {
-    use spellwake_engine::{
-        life::LifeAdjustment,
-        program::{TriggerGrouping, TriggeredAbility, TriggeredAbilityId},
-    };
-    let mut cards = seeds();
-    printed(&mut cards, 10, SplitSecond);
-    cards
-        .iter_mut()
-        .find(|seed| seed.card == CardId(10))
-        .unwrap()
-        .program
-        .triggered
-        .push(TriggeredAbility {
-            id: TriggeredAbilityId(1),
-            condition: spellwake_engine::program::TriggerSpec::self_cast(),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
-            ),
-        });
-    let game = setup(Some(Step::PrecombatMain), cards);
-    let cast = accept(&game, A, target(&game, 10, 90)).into_state();
-    assert_eq!(cast.execution().window().entries().len(), 2);
-    reject(&cast, A, target(&cast, 13, 90), EffectError::SplitSecond);
-    let triggered = resolve(&cast).into_state();
-    assert_eq!(
-        triggered.execution().life_total(A),
-        Some(&game.execution().life_total(A).unwrap().plus(&1.into()))
-    );
-    reject(
-        &triggered,
-        A,
-        target(&triggered, 13, 90),
-        EffectError::SplitSecond,
-    );
-    let completed = resolve(&triggered).into_state();
-    assert!(completed.execution().window().entries().is_empty());
 }

@@ -61,6 +61,30 @@ pub(crate) struct SourceSet {
     pub name: String,
     pub code: String,
 }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Determine whether a Scryfall printing JSON record belongs to Universes Beyond.
+/// Checks both `promo_types` containing `"universesbeyond"` and `security_stamp == "triangle"`.
+#[must_use]
+pub fn is_universes_beyond_json(value: &Value) -> bool {
+    let has_ub_promo = value
+        .get("promo_types")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|item| {
+                item.as_str()
+                    .is_some_and(|tag| tag.eq_ignore_ascii_case("universesbeyond"))
+            })
+        });
+    let has_triangle_stamp = value
+        .get("security_stamp")
+        .and_then(Value::as_str)
+        .is_some_and(|stamp| stamp.eq_ignore_ascii_case("triangle"));
+    has_ub_promo || has_triangle_stamp
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct MetadataRecord {
@@ -75,6 +99,10 @@ pub(crate) struct MetadataRecord {
     pub finishes: Vec<String>,
     pub layout: String,
     pub face_names: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub game_changer: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_universes_beyond: bool,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
@@ -150,6 +178,11 @@ fn project(id: Uuid, value: &Value) -> Result<MetadataRecord, &'static str> {
     let rarity = label(value, "rarity", 64)
         .filter(|text| text.bytes().all(|byte| byte.is_ascii_graphic()))
         .ok_or("invalid_metadata")?;
+    let game_changer = value
+        .get("game_changer")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let is_universes_beyond = is_universes_beyond_json(value);
     Ok(MetadataRecord {
         external_printing_ref: id,
         oracle_ref,
@@ -165,6 +198,8 @@ fn project(id: Uuid, value: &Value) -> Result<MetadataRecord, &'static str> {
         finishes: finish_names,
         layout: label(value, "layout", 64).ok_or("invalid_metadata")?,
         face_names,
+        game_changer,
+        is_universes_beyond,
     })
 }
 
@@ -296,4 +331,66 @@ pub fn stage_catalogue(
     serde_json::to_writer(&mut file, &result).map_err(SourceError::staging)?;
     file.sync_all()?;
     Ok((marker, result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detects_universes_beyond_and_game_changer_on_projected_printings() {
+        assert!(is_universes_beyond_json(&json!({
+            "promo_types": ["universesbeyond"]
+        })));
+        assert!(is_universes_beyond_json(&json!({
+            "security_stamp": "triangle"
+        })));
+        assert!(!is_universes_beyond_json(&json!({
+            "promo_types": ["boosterfun"],
+            "security_stamp": "oval"
+        })));
+
+        let id = Uuid::new_v4();
+        let oracle = Uuid::new_v4();
+        let set_id = Uuid::new_v4();
+        let raw = json!({
+            "oracle_id": oracle,
+            "set_id": set_id,
+            "set": "ltr",
+            "set_name": "The Lord of the Rings",
+            "collector_number": "246",
+            "lang": "en",
+            "rarity": "mythic",
+            "finishes": ["nonfoil", "foil"],
+            "name": "The One Ring",
+            "layout": "normal",
+            "game_changer": true,
+            "promo_types": ["universesbeyond"],
+            "security_stamp": "triangle"
+        });
+        let record = project(id, &raw).unwrap();
+        assert!(record.game_changer);
+        assert!(record.is_universes_beyond);
+
+        // Plain non-UB non-GC card omits optional boolean keys for backward compatibility.
+        let plain = json!({
+            "oracle_id": oracle,
+            "set_id": set_id,
+            "set": "m11",
+            "set_name": "Magic 2011",
+            "collector_number": "146",
+            "lang": "en",
+            "rarity": "common",
+            "finishes": ["nonfoil"],
+            "name": "Lightning Bolt",
+            "layout": "normal"
+        });
+        let plain_record = project(Uuid::new_v4(), &plain).unwrap();
+        assert!(!plain_record.game_changer);
+        assert!(!plain_record.is_universes_beyond);
+        let serialized = serde_json::to_value(&plain_record).unwrap();
+        assert!(serialized.get("gameChanger").is_none());
+        assert!(serialized.get("isUniversesBeyond").is_none());
+    }
 }

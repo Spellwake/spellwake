@@ -1,0 +1,1073 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/sequential-copy-fizzles-countered-sevinne-approach-and-no-priority-windows",
+  "title": "Radiant Performer + Chaos Warp sequential copy fizzles and token shuffles, countering Sevinne's Reclamation vs Cascade vs Approach of the Second Sun cast history, and no-priority windows on untap triggers and mid-resolution Turnabout",
+  "category": "stack-and-priority",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.2b",
+        "summary": "An effect (such as Approach of the Second Sun) may state that a player wins the game."
+      },
+      {
+        "rule": "108.2b",
+        "summary": "Tokens are not considered cards for rules purposes and can never be revealed as cards from a library."
+      },
+      {
+        "rule": "111.7",
+        "summary": "A token in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "117.1d",
+        "summary": "A player may activate a mana ability only when they have priority, while casting a spell or activating an ability requiring a mana payment, or when a rule or effect asks for a mana payment."
+      },
+      {
+        "rule": "117.2a",
+        "summary": "Triggered abilities can trigger at any time (including during the untap step) and wait until the next time a player would receive priority to be put onto the stack."
+      },
+      {
+        "rule": "117.2e",
+        "summary": "No player has priority while a spell or ability is resolving, even when making choices instructed by that spell or ability."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability resolves, allowing ETB triggers generated mid-stack to resolve before remaining stack objects."
+      },
+      {
+        "rule": "405.5",
+        "summary": "Objects on the stack resolve individually in last-in, first-out order only after all players pass priority in succession."
+      },
+      {
+        "rule": "502.3",
+        "summary": "During the untap step, the active player simultaneously untaps their permanents as a turn-based action that does not use the stack."
+      },
+      {
+        "rule": "502.4",
+        "summary": "No player receives priority during the untap step; any ability that triggers during this step waits until the upkeep step."
+      },
+      {
+        "rule": "503.1a",
+        "summary": "Abilities that triggered during the untap step are placed onto the stack at the beginning of the upkeep step before the active player receives priority."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "Once the casting steps are completed, a spell becomes cast and its cast triggers fire immediately, even if the spell is later countered."
+      },
+      {
+        "rule": "603.1",
+        "summary": "Triggered abilities use 'when,' 'whenever,' or 'at,' distinguishing cast triggers like Cascade from conditional spell-resolution effects."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "An activated mana ability may be activated only with priority or when a mana payment is requested; it cannot be activated mid-resolution when no mana payment is asked."
+      },
+      {
+        "rule": "608.2",
+        "summary": "Spell instructions (including Sevinne's Reclamation's conditional copy clause) are executed only when the spell resolves."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If a resolving spell or spell copy has only illegal targets (such as a permanent bounced off the battlefield mid-stack), it fails to resolve and none of its effects occur."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "Unannounced modal or type choices (such as Turnabout choosing 'land') are announced by the spell's controller while applying its effect on resolution."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "Countering a spell cancels it and removes it from the stack to its owner's graveyard (unless replaced, such as by Flashback) without resolving any of its effects."
+      },
+      {
+        "rule": "701.24a",
+        "summary": "To shuffle a library is to randomize the cards within it; each resolving Chaos Warp executes a distinct shuffle event."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "If a spell's flashback cost was paid, it is exiled instead of going anywhere else any time it would leave the stack, including when countered."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade is a cast-triggered ability that functions on the stack and resolves independently even if the spell with cascade is countered."
+      },
+      {
+        "rule": "704.5d",
+        "summary": "As a state-based action, a token in a zone other than the battlefield ceases to exist."
+      },
+      {
+        "rule": "707.10d",
+        "summary": "Effects that copy a spell for each other permanent it could target place separate copies onto the stack in their controller's chosen order."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 104.2b, 108.2b, 111.7, 117.1d, 117.2a, 117.2e, 117.3b, 405.5, 502.3, 502.4, 503.1a, 601.2i, 603.1, 605.3a, 608.2, 608.2b, 608.2d, 701.6a, 701.24a, 702.34a, 702.85a, 704.5d, and 707.10d via Keeping It Casual (@keepingitcasualmtg) shorts ThcVGS05LCA, UK2ub_5L028, and ztDBXDrDTSM.",
+    "scope_notes": "Preemptive declarative benchmark covering Radiant Performer + Chaos Warp sequential copy resolution with mid-stack Kederekt Leviathan fizzles and token shuffles, countering Sevinne's Reclamation vs Cascade vs Approach of the Second Sun cast history, and no-priority windows for Millennium Calendar untap-step trigger queueing and Turnabout mid-resolution mana-ability lockout."
+  },
+  "required_capabilities": [
+    "priority.no-priority-untap-queueing-and-mid-resolution-mana-lock-117-1d",
+    "stack.countered-resolution-copy-vs-cast-trigger-and-cast-history-701-6a",
+    "stack.radiant-performer-sequential-copy-fizzle-and-token-shuffle-707-10d"
+  ],
+  "cards": {
+    "radiant_performer": {
+      "name": "Radiant Performer",
+      "oracle_id": "ad16f918-5603-437b-b143-49c69ceae17d",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Flash\nWhen this creature enters, if you cast it from your hand, choose target spell or ability that targets only a single permanent or player. Copy that spell or ability for each other permanent or player the spell or ability could target. Each copy targets a different one of those permanents and players.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "chaos_warp": {
+      "name": "Chaos Warp",
+      "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield."
+    },
+    "kederekt_leviathan": {
+      "name": "Kederekt Leviathan",
+      "oracle_id": "edf459c0-53e4-47e8-8098-105656f9b49c",
+      "mana_cost": "{6}{U}{U}",
+      "type_line": "Creature — Leviathan",
+      "oracle_text": "When this creature enters, return all other nonland permanents to their owners' hands.\nUnearth {6}{U} ({6}{U}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "human_token": {
+      "name": "Human",
+      "oracle_id": null,
+      "mana_cost": "",
+      "type_line": "Token Creature — Human",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sevinnes_reclamation": {
+      "name": "Sevinne's Reclamation",
+      "oracle_id": "1b9f9f5b-8712-4f00-90cb-1b7b9970eccc",
+      "mana_cost": "{2}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target permanent card with mana value 3 or less from your graveyard to the battlefield. If this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy.\nFlashback {4}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "throes_of_chaos": {
+      "name": "Throes of Chaos",
+      "oracle_id": "e3444fcf-70ed-4d6e-aea9-030af15cad56",
+      "mana_cost": "{3}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "approach_of_the_second_sun": {
+      "name": "Approach of the Second Sun",
+      "oracle_id": "e4125377-34c0-4b54-bdf8-4e88f5d24565",
+      "mana_cost": "{6}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "If this spell was cast from your hand and you've cast another spell named Approach of the Second Sun this game, you win the game. Otherwise, put Approach of the Second Sun into its owner's library seventh from the top and you gain 7 life."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "millennium_calendar": {
+      "name": "The Millennium Calendar",
+      "oracle_id": "1f250443-8d5e-46c9-920e-8e9373780e32",
+      "mana_cost": "{1}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Whenever you untap one or more permanents during your untap step, put that many time counters on The Millennium Calendar.\n{2}, {T}: Double the number of time counters on The Millennium Calendar.\nWhen there are 1,000 or more time counters on The Millennium Calendar, sacrifice it and each opponent loses 1,000 life."
+    },
+    "turnabout": {
+      "name": "Turnabout",
+      "oracle_id": "715d0777-4d36-463b-9102-6bb6bb00b7e9",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose artifact, creature, or land. Tap all untapped permanents of the chosen type target player controls, or untap all tapped permanents of that type that player controls."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    }
+  },
+  "cases": [
+    {
+      "id": "radiant-performer-chaos-warp-sequential-leviathan-fizzle-and-token-shuffle",
+      "name": "Radiant Performer copying Chaos Warp resolves copies sequentially: token ceases to exist without being revealed, Kederekt Leviathan bounces nonland permanents mid-stack, and remaining copies fizzle",
+      "summary": "Player A casts Chaos Warp targeting Sol Ring and responds with Radiant Performer from hand, creating separate Chaos Warp copies for every other permanent (CR 707.10d). Resolving the first copy on a Human token shuffles it into the library (CR 701.24a), where it ceases to exist as an SBA (CR 111.7, 704.5d) and cannot be revealed (CR 108.2b), leaving revealed nonpermanent Counterspell on top. The second copy puts Kederekt Leviathan onto the battlefield; its ETB resolves immediately on top of the stack (CR 405.5, 117.3b), bouncing all other nonland permanents and causing all remaining Chaos Warp copies and the original to fizzle (CR 608.2b).",
+      "rules": [
+        "108.2b",
+        "111.7",
+        "117.3b",
+        "405.5",
+        "608.2b",
+        "701.24a",
+        "704.5d",
+        "707.10d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "R": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_human_token",
+            "card": "human_token",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_chaos_warp",
+            "card": "chaos_warp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_radiant_performer",
+            "card": "radiant_performer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_counterspell",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_leviathan",
+            "card": "kederekt_leviathan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_chaos_warp",
+            "target": "a_sol_ring",
+            "description": "Player A casts Chaos Warp targeting a_sol_ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_radiant_performer",
+            "description": "In response, Player A casts Radiant Performer from hand with Flash."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Radiant Performer enters the battlefield, triggering its ETB targeting a_chaos_warp."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "order": [
+              "a_human_token",
+              "a_bears",
+              "b_bears",
+              "a_radiant_performer"
+            ],
+            "description": "Radiant Performer's ETB resolves, placing four separate Chaos Warp copies onto the stack (top to bottom: a_human_token, a_bears, b_bears, a_radiant_performer) above the original targeting a_sol_ring (CR 707.10d)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Top Chaos Warp copy targeting a_human_token resolves: a_human_token moves to Player A's library (ceasing to exist as an SBA under CR 111.7 and 704.5d and never revealable under CR 108.2b), Player A shuffles (CR 701.24a), and reveals nonpermanent Counterspell which stays on top of the library."
+          },
+          "checkpoint": {
+            "id": "token-ceases-to-exist-and-counterspell-stays-in-library",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Human",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_counterspell",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Chaos Warp copy targeting a_bears resolves: Player A shuffles a_bears into their library (distinct shuffle event CR 701.24a) and reveals Kederekt Leviathan, putting it onto the battlefield; its ETB trigger goes on top of the stack above the remaining Chaos Warp spells."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kederekt Leviathan's ETB resolves mid-stack (CR 405.5, 117.3b), returning all other nonland permanents (b_bears, a_radiant_performer, and a_sol_ring) to their owners' hands."
+          },
+          "checkpoint": {
+            "id": "leviathan-bounces-remaining-targets-mid-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_leviathan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_radiant_performer",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_sol_ring",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The remaining two Chaos Warp copies (targeting b_bears and a_radiant_performer) and the original Chaos Warp (targeting a_sol_ring) all fail to resolve due to illegal targets (CR 608.2b); Player B's Plains stays untouched in library."
+          },
+          "checkpoint": {
+            "id": "remaining-chaos-warp-copies-and-original-fizzle",
+            "assertions": [
+              {
+                "kind": "stack-empty",
+                "empty": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_leviathan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_plains",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_chaos_warp",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "radiant-performer-copies-resolve-sequentially-with-mid-stack-triggers",
+          "rules": [
+            "117.3b",
+            "405.5",
+            "608.2b",
+            "707.10d"
+          ],
+          "description": "Unlike Warp World's simultaneous shuffle, Radiant Performer creates individual stack copies that allow mid-stack ETB triggers like Kederekt Leviathan to resolve and fizzle later copies."
+        },
+        {
+          "id": "tokens-shuffled-into-library-cease-to-exist-and-are-never-cards",
+          "rules": [
+            "108.2b",
+            "111.7",
+            "701.24a",
+            "704.5d"
+          ],
+          "description": "Each Chaos Warp resolution executes a distinct shuffle event, and a targeted token moves to the library, ceases to exist as an SBA, and can never be revealed as a card."
+        }
+      ]
+    },
+    {
+      "id": "countered-sevinne-no-copy-vs-cascade-trigger-and-countered-approach-cast-count",
+      "name": "Countering flashbacked Sevinne's Reclamation stops its resolution copy and exiles it, countering Throes of Chaos still resolves Cascade, and countered Approach of the Second Sun still counts as cast",
+      "summary": "Sevinne's Reclamation copies itself only during spell resolution (CR 608.2), so countering it from the graveyard stops any copy and exiles it via Flashback (CR 701.6a, 702.34a). By contrast, Cascade on Throes of Chaos is a cast trigger (CR 601.2i, 603.1, 702.85a) that resolves even when Throes of Chaos is countered. Similarly, countering Approach of the Second Sun prevents its life gain and tuck (CR 701.6a) yet still records it as cast this game (CR 601.2i), allowing a second Approach cast from hand to win the game (CR 104.2b).",
+      "rules": [
+        "104.2b",
+        "601.2i",
+        "603.1",
+        "608.2",
+        "701.6a",
+        "702.34a",
+        "702.85a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 19,
+              "R": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_sevinne",
+            "card": "sevinnes_reclamation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_gy_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_throes",
+            "card": "throes_of_chaos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_approach_1",
+            "card": "approach_of_the_second_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_approach_2",
+            "card": "approach_of_the_second_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_counter_1",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_counter_2",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_counter_3",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_sevinne",
+            "target": "a_gy_bears",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A casts Sevinne's Reclamation from their graveyard for its Flashback cost {4}{W} targeting a_gy_bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_counter_1",
+            "target": "a_sevinne",
+            "description": "Player B casts Counterspell targeting Sevinne's Reclamation."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Sevinne's Reclamation (CR 701.6a), which is exiled by Flashback (CR 702.34a); because its copy clause is a resolution effect (CR 608.2), zero copies are created and a_gy_bears remains in the graveyard."
+          },
+          "checkpoint": {
+            "id": "countered-sevinne-exiled-with-no-copy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_sevinne",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_gy_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_throes",
+            "description": "Player A casts Throes of Chaos (MV 4); its Cascade cast trigger fires immediately onto the stack (CR 601.2i, 603.1, 702.85a)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_counter_2",
+            "target": "a_throes",
+            "description": "Player B casts Counterspell targeting Throes of Chaos."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Throes of Chaos (CR 701.6a), but the Cascade trigger still resolves, exiling and casting Llanowar Elves (MV 1 < 4) without paying its mana cost onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "cascade-resolves-even-after-throes-is-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_throes",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_elves",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_approach_1",
+            "description": "Player A casts their first Approach of the Second Sun from hand (becomes cast under CR 601.2i)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_counter_3",
+            "target": "a_approach_1",
+            "description": "Player B casts Counterspell targeting the first Approach of the Second Sun."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The first Approach of the Second Sun is countered to Player A's graveyard (CR 701.6a) with 0 life gained and no tucking, yet still counts as having been cast this game."
+          },
+          "checkpoint": {
+            "id": "countered-first-approach-produces-no-effects-but-records-cast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_approach_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_approach_2",
+            "description": "Player A casts their second Approach of the Second Sun from hand."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The second Approach of the Second Sun resolves: because it was cast from hand and another spell named Approach of the Second Sun was cast this game, Player A wins the game (CR 104.2b)."
+          },
+          "checkpoint": {
+            "id": "second-approach-wins-game-counting-countered-first-cast",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "A-wins",
+                "reason": "Second Approach of the Second Sun resolved from hand after the countered first Approach still counted as cast this game"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "resolution-copy-clauses-do-not-trigger-when-countered-unlike-cast-triggers",
+          "rules": [
+            "601.2i",
+            "603.1",
+            "608.2",
+            "701.6a",
+            "702.34a",
+            "702.85a"
+          ],
+          "description": "Countering Sevinne's Reclamation prevents its resolution copy and exiles it via Flashback, whereas countering Throes of Chaos leaves its Cascade cast trigger intact on the stack."
+        },
+        {
+          "id": "countered-spell-still-counts-as-cast-for-game-history-checks",
+          "rules": [
+            "104.2b",
+            "601.2i",
+            "701.6a"
+          ],
+          "description": "A spell becomes cast once casting steps complete under CR 601.2i, so countering Approach of the Second Sun suppresses its effects without erasing it from cast history."
+        }
+      ]
+    },
+    {
+      "id": "no-priority-windows-millennium-calendar-untap-queue-and-turnabout-mana-lock",
+      "name": "No-priority windows queue The Millennium Calendar's untap trigger until upkeep and forbid floating mana mid-resolution after Turnabout chooses 'land'",
+      "summary": "During the untap step, Player A simultaneously untaps three permanents as a turn-based action (CR 502.3); The Millennium Calendar triggers (CR 117.2a), but no player receives priority in the untap step (CR 502.4), so casting Opt is rejected and the trigger waits until the upkeep step (CR 503.1a) to go onto the stack and add 3 time counters. Later, when Player B resolves Turnabout and chooses 'land' and 'tap' on resolution (CR 608.2d), no player has priority (CR 117.2e) and no mana payment is requested, so Player A cannot activate Island for mana mid-resolution under CR 117.1d and 605.3a.",
+      "rules": [
+        "117.1d",
+        "117.2a",
+        "117.2e",
+        "502.3",
+        "502.4",
+        "503.1a",
+        "605.3a",
+        "608.2d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "UNTAP",
+        "objects": [
+          {
+            "alias": "a_calendar",
+            "card": "millennium_calendar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "counters": {
+              "time": 0
+            }
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "a_opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_turnabout",
+            "card": "turnabout",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UNTAP",
+            "description": "Untap step turn-based action (CR 502.3) simultaneously untaps a_calendar, a_island_1, and a_island_2; The Millennium Calendar triggers (CR 117.2a) and waits because no player receives priority during untap (CR 502.4)."
+          },
+          "checkpoint": {
+            "id": "untap-step-untaps-permanents-while-calendar-trigger-waits",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "a_calendar",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_island_1",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_island_2",
+                "tapped": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_calendar",
+                "counters": {
+                  "time": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "a_opt",
+            "description": "Player A attempts to cast Opt during the untap step; rejected because no player receives priority in the untap step (CR 502.4)."
+          },
+          "checkpoint": {
+            "id": "untap-step-rejects-spell-cast-without-priority",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "no-priority-in-untap-step"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_opt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Game enters the upkeep step; under CR 503.1a, The Millennium Calendar's queued untap trigger is placed onto the stack before Player A receives priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The Millennium Calendar's trigger resolves in upkeep, putting 3 time counters onto a_calendar."
+          },
+          "checkpoint": {
+            "id": "upkeep-resolves-queued-millennium-calendar-trigger",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "a_calendar",
+                "counters": {
+                  "time": 3
+                }
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_turnabout",
+            "target": "A",
+            "description": "After Player A passes priority in upkeep, Player B casts Turnabout targeting Player A (without announcing 'land' yet; type is chosen on resolution under CR 608.2d)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "a_island_1",
+            "description": "All players pass and Turnabout begins resolving; Player B announces 'land' and 'tap' (CR 608.2d). Player A attempts to tap a_island_1 for {U} mid-resolution; rejected under CR 117.1d, 117.2e, and 605.3a because no player has priority and Turnabout asks for no mana payment."
+          },
+          "checkpoint": {
+            "id": "turnabout-mid-resolution-blocks-mana-ability-activation",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "no-mana-ability-mid-resolution-without-mana-payment"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Turnabout finishes resolving, tapping both a_island_1 and a_island_2 while leaving a_calendar untapped and Player A's mana pool empty."
+          },
+          "checkpoint": {
+            "id": "turnabout-taps-both-islands-with-empty-mana-pool",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "a_island_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_island_2",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_calendar",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "U": 0
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_turnabout",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "untap-step-has-no-priority-and-queues-triggers-to-upkeep",
+          "rules": [
+            "117.2a",
+            "502.3",
+            "502.4",
+            "503.1a"
+          ],
+          "description": "No player receives priority in the untap step; triggers generated by untapping permanents wait until the beginning of upkeep to go onto the stack."
+        },
+        {
+          "id": "mid-resolution-mana-abilities-forbidden-unless-mana-payment-requested",
+          "rules": [
+            "117.1d",
+            "117.2e",
+            "605.3a",
+            "608.2d"
+          ],
+          "description": "Once Turnabout begins resolving and its controller chooses 'land', the targeted player has no priority and no mana payment is requested, so mana abilities cannot be activated before the lands are tapped."
+        }
+      ]
+    }
+  ]
+}

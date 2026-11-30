@@ -184,8 +184,12 @@ fn cmm_fog_bank_can_block_flyers_and_prevents_both_directions_of_combat_damage_b
             B,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 2.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(2),
+                    false,
+                ),
             ),
         ),
     ];
@@ -245,8 +249,12 @@ fn cmm_zilortha_uses_power_only_for_lethal_damage_to_controlled_creatures_and_re
             A,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 3.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(3),
+                    false,
+                ),
             ),
         ),
         super::super::cmm_gameplay::remove_spell(7, A),

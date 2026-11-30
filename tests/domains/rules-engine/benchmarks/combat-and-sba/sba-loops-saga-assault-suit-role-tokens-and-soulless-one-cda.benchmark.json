@@ -1,0 +1,1095 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/sba-loops-saga-assault-suit-role-tokens-and-soulless-one-cda",
+  "title": "SBA Multi-Pass Loop (Platinum Angel) + Legend Rule Before ETB Targets (Sharuum), Summon: Shiva + Assault Suit Surviving CR 704.5s, Role Token Timestamp SBA Non-Sacrifice, and Soulless One Surviving Nameless Inversion via Changeling Graveyard CDA",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect directs something to happen and another effect states that it can't happen (such as Assault Suit's 'can't be sacrificed'), the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once triggered, an ability exists on the stack independently of its source; putting Sculpting Steel into the graveyard via the Legend Rule does not prevent its ETB trigger from going on the stack."
+      },
+      {
+        "rule": "117.5",
+        "summary": "Each time a player would get priority, the game performs all applicable SBAs simultaneously and repeats until none occur, then puts waiting triggered abilities on the stack and re-checks SBAs."
+      },
+      {
+        "rule": "303.7a",
+        "summary": "If a permanent has more than one Role controlled by the same player attached to it, all except the one with the most recent timestamp are put into their owner's graveyard as an SBA (not a sacrifice); Roles controlled by different players coexist."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All assigned combat damage is dealt simultaneously as a turn-based action before SBAs are checked and before players receive priority."
+      },
+      {
+        "rule": "604.3",
+        "summary": "Characteristic-defining abilities (such as Changeling and Soulless One's P/T CDA) function in all zones where relevant."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final part of an instant or sorcery spell's resolution, the spell is put into its owner's graveyard (before SBAs are checked)."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects (such as Nameless Inversion removing all creature types from Soulless One)."
+      },
+      {
+        "rule": "613.4a",
+        "summary": "Layer 7a applies characteristic-defining abilities that define power and toughness (such as Soulless One's Zombie count across battlefield and all graveyards)."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and toughness (such as Nameless Inversion's +3/-3)."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "Sacrifice is a specific keyword action moving a permanent to its owner's graveyard; putting a permanent into a graveyard via an SBA (such as Role tokens or the Legend Rule) is not a sacrifice."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling is a characteristic-defining ability making an object every creature type in all zones, including the graveyard."
+      },
+      {
+        "rule": "704.3",
+        "summary": "SBAs are checked and performed simultaneously in a loop until no SBA is performed before waiting triggers are stacked or any player gets priority; a prevented SBA is not performed and does not loop."
+      },
+      {
+        "rule": "704.4",
+        "summary": "State-based actions pay no attention to transient states during the resolution of a spell or ability (such as Soulless One momentarily having 0 toughness while Nameless Inversion is still resolving)."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "If a player has 0 or less life, that player loses the game as an SBA."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less when SBAs are checked, it is put into its owner's graveyard."
+      },
+      {
+        "rule": "704.5h",
+        "summary": "If a creature with toughness greater than 0 has been dealt damage by a source with deathtouch since the last SBA check, it is destroyed."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule, if a player controls two or more legendary permanents with the same name, that player chooses one and puts the rest into their owners' graveyards as an SBA."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "If lore counters on a Saga permanent with one or more chapter abilities are greater than or equal to its final chapter number and no chapter ability is on the stack, its controller sacrifices it as an SBA."
+      },
+      {
+        "rule": "704.5z",
+        "summary": "If a permanent has more than one Role controlled by the same player attached to it, each except the one with the most recent timestamp is put into its owner's graveyard as an SBA."
+      },
+      {
+        "rule": "714.3c",
+        "summary": "As a player's precombat main phase begins, that player puts a lore counter on each Saga they control with one or more chapter abilities as a turn-based action."
+      },
+      {
+        "rule": "714.4",
+        "summary": "The final-chapter Saga sacrifice condition is a state-based action that does not use the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 113.7a, 117.5, 303.7a, 510.2, 604.3, 608.2n, 613.1d, 613.4a/c, 701.21a, 702.73a, 704.3, 704.4, 704.5a/f/h/j/s/z, 714.3c, and 714.4 via Keeping It Casual (@keepingitcasualmtg) shorts azg0C1mchSQ, JERWh_VWllg, x3vLsSBpMHo, and bYb9-rxsvYU.",
+    "scope_notes": "Preemptive declarative benchmark covering multi-pass SBA execution (Platinum Angel deathtouch + 0-life loss and Sharuum/Sculpting Steel Legend Rule before ETB targeting), prevented Saga SBA not looping (Summon: Shiva + Assault Suit), Role token timestamp SBA non-sacrifice and multi-controller coexistence (CR 704.5z), and mid-resolution 6/0 survival via Changeling graveyard CDA (Soulless One + Nameless Inversion)."
+  },
+  "required_capabilities": [
+    "layers.cda-changeling-graveyard-before-sba-702-73a",
+    "sba.legend-rule-before-etb-trigger-targeting-704-3",
+    "sba.multi-pass-loop-no-priority-between-passes-704-3",
+    "sba.prevented-saga-sacrifice-does-not-loop-704-5s",
+    "sba.role-token-timestamp-not-sacrifice-704-5z"
+  ],
+  "cards": {
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "deadly_allure": {
+      "name": "Deadly Allure",
+      "oracle_id": "f9cdaecd-9621-4a9a-888e-748ecfe551fd",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gains deathtouch until end of turn and must be blocked this turn if able.\nFlashback {G} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "platinum_angel": {
+      "name": "Platinum Angel",
+      "oracle_id": "b148578c-c0bf-4785-b97c-4b6f83028008",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying\nYou can't lose the game and your opponents can't win the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "sharuum": {
+      "name": "Sharuum the Hegemon",
+      "oracle_id": "037e7fc9-3aa6-484c-a2c8-43009e45f1d8",
+      "mana_cost": "{3}{W}{U}{B}",
+      "type_line": "Legendary Artifact Creature — Sphinx",
+      "oracle_text": "Flying\nWhen Sharuum enters, you may return target artifact card from your graveyard to the battlefield.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "sculpting_steel": {
+      "name": "Sculpting Steel",
+      "oracle_id": "6c85271c-c711-49b0-a72e-9e576c33714d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may have this artifact enter as a copy of any artifact on the battlefield."
+    },
+    "summon_shiva": {
+      "name": "Summon: Shiva",
+      "oracle_id": "5846718c-7d31-4d2c-80a2-b1534e2aebc1",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Enchantment Creature — Saga Elemental",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II — Heavenly Strike — Tap target creature an opponent controls. Put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)\nIII — Diamond Dust — Draw a card for each tapped creature your opponents control.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "assault_suit": {
+      "name": "Assault Suit",
+      "oracle_id": "c3b6e114-7bc8-4890-97d9-edbeea1f425f",
+      "mana_cost": "{4}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +2/+2, has haste, can't attack you or planeswalkers you control, and can't be sacrificed.\nAt the beginning of each opponent's upkeep, you may have that player gain control of equipped creature until end of turn. If you do, untap it.\nEquip {3}"
+    },
+    "return_triumphant": {
+      "name": "Return Triumphant",
+      "oracle_id": "a4814615-ffa2-4692-86bc-3a1b7fc2acc8",
+      "mana_cost": "{1}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature card with mana value 3 or less from your graveyard to the battlefield. Create a Young Hero Role token attached to it. (Enchanted creature has \"Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.\" If you put another Role on the creature later, put this one into the graveyard.)"
+    },
+    "cursed_courtier": {
+      "name": "Cursed Courtier",
+      "oracle_id": "17916cf9-1e6c-41bd-96ce-2b050d828838",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Noble",
+      "oracle_text": "Lifelink\nWhen this creature enters, create a Cursed Role token attached to it. (Enchanted creature is 1/1.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "asinine_antics": {
+      "name": "Asinine Antics",
+      "oracle_id": "0a0a051c-59ed-4286-b842-a34da7ef15d5",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "You may cast this spell as though it had flash if you pay {2} more to cast it.\nFor each creature your opponents control, create a Cursed Role token attached to that creature. (If you control another Role on it, put that one into the graveyard. Enchanted creature is 1/1.)"
+    },
+    "mayhem_devil": {
+      "name": "Mayhem Devil",
+      "oracle_id": "4709f11c-aef8-45ac-b2bf-e640c568dfac",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Creature — Devil",
+      "oracle_text": "Whenever a player sacrifices a permanent, this creature deals 1 damage to any target.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "soulless_one": {
+      "name": "Soulless One",
+      "oracle_id": "27d98b94-a8a1-442b-8940-4ffab51b5164",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Zombie Avatar",
+      "oracle_text": "Soulless One's power and toughness are each equal to the number of Zombies on the battlefield plus the number of Zombie cards in all graveyards.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "noosegraf_mob": {
+      "name": "Noosegraf Mob",
+      "oracle_id": "f27fb53f-a983-410a-821b-e48cd8c01f2e",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "This creature enters with five +1/+1 counters on it.\nWhenever a player casts a spell, remove a +1/+1 counter from this creature. If you do, create a 2/2 black Zombie creature token.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "midnight_reaper": {
+      "name": "Midnight Reaper",
+      "oracle_id": "e8c7566d-7cc0-48af-a986-83223ec7e06c",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Knight",
+      "oracle_text": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "nameless_inversion": {
+      "name": "Nameless Inversion",
+      "oracle_id": "d6911456-42cb-4b23-a560-dc98784530f5",
+      "mana_cost": "{1}{B}",
+      "type_line": "Kindred Instant — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nTarget creature gets +3/-3 and loses all creature types until end of turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "platinum-angel-two-pass-sba-loop-and-sharuum-legend-rule-before-etb",
+      "name": "Legend Rule puts Sculpting Steel into graveyard before its Sharuum ETB targets it, and Platinum Angel dying to deathtouch at 0 life triggers a 2-pass SBA immediate loss",
+      "summary": "In Precombat Main, Sculpting Steel enters as a copy of Sharuum the Hegemon; SBAs run before waiting triggers (CR 704.3, 117.5), so the Legend Rule (CR 704.5j) puts Sculpting Steel into the graveyard before its ETB trigger goes on the stack (CR 113.7a) and legally targets Sculpting Steel itself. In Combat, Player A gives one Bear deathtouch via Deadly Allure and attacks Player B (at 2 life with Platinum Angel) with two Bears; combat damage marks 2 deathtouch damage on Platinum Angel and drops Player B to 0 life simultaneously (CR 510.2). SBA Pass 1 destroys Platinum Angel (CR 704.5h) while it still prevents 0-life loss; because an SBA occurred, SBA Pass 2 immediately runs before anyone gets priority and Player B loses the game (CR 704.5a).",
+      "rules": [
+        "113.7a",
+        "117.5",
+        "510.2",
+        "704.3",
+        "704.5a",
+        "704.5h",
+        "704.5j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 2
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sharuum",
+            "card": "sharuum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sculpting_steel",
+            "card": "sculpting_steel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deadly_allure",
+            "card": "deadly_allure",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "platinum_angel",
+            "card": "platinum_angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sculpting_steel",
+            "description": "Player A casts Sculpting Steel ({3}) during Precombat Main Phase."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sculpting Steel enters as a copy of Sharuum the Hegemon (triggering its ETB); before waiting triggers go on the stack, the Legend Rule SBA (CR 704.5j) puts Sculpting Steel into Player A's graveyard, and then Sculpting Steel's ETB trigger goes on the stack legally targeting Sculpting Steel in the graveyard (CR 113.7a)."
+          },
+          "checkpoint": {
+            "id": "legend-rule-victim-legally-targeted-by-own-etb",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sharuum",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sculpting_steel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "choice-accepted",
+                "source": "sculpting_steel",
+                "target": "sculpting_steel"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "sculpting_steel",
+                "ability": "sharuum-etb"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sharuum copy's ETB resolves; Player A declines the optional 'may' return so Sculpting Steel stays in the graveyard and the stack empties."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadly_allure",
+            "target": "bear_1",
+            "description": "Player A casts Deadly Allure ({B}) targeting bear_1, granting deathtouch and must-be-blocked until end of turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadly Allure resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Game advances to Declare Attackers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "bear_1",
+              "bear_2"
+            ],
+            "description": "Player A attacks Player B with bear_1 (2/2 Deathtouch, must be blocked) and bear_2 (2/2)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "platinum_angel",
+            "target": "bear_1",
+            "description": "Player B must block bear_1 with Platinum Angel (4/4), leaving bear_2 unblocked."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "bear_1",
+              "bear_2"
+            ],
+            "description": "Simultaneous combat damage (CR 510.2): bear_1 deals 2 deathtouch damage to Platinum Angel (and Platinum Angel deals 4 to bear_1), while unblocked bear_2 deals 2 damage to Player B (life 2 -> 0)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Multi-pass SBA check (CR 704.3, 117.5): Pass 1 destroys Platinum Angel (CR 704.5h) and bear_1 while Platinum Angel still prevents 0-life loss; Pass 2 immediately runs with no priority window and Player B loses at 0 life (CR 704.5a)."
+          },
+          "checkpoint": {
+            "id": "two-pass-sba-loop-kills-angel-then-loses-game-immediately",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "platinum_angel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "result": "A-wins",
+                "reason": "Player B lost on SBA pass 2 at 0 life immediately after Platinum Angel died on SBA pass 1"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sbas-loop-to-fixpoint-before-triggers-or-priority",
+          "rules": [
+            "113.7a",
+            "117.5",
+            "704.3",
+            "704.5a",
+            "704.5h",
+            "704.5j"
+          ],
+          "description": "SBAs always repeat until no SBA is performed before waiting triggers choose targets or any player receives priority, causing immediate 2-pass losses after Platinum Angel dies and allowing Legend Rule victims to be targeted by their own ETB triggers."
+        }
+      ]
+    },
+    {
+      "id": "summon-shiva-equipped-with-assault-suit-survives-saga-sba-no-loop",
+      "name": "Summon: Shiva equipped with Assault Suit survives CR 704.5s final-chapter sacrifice SBA without looping or drawing the game",
+      "summary": "Summon: Shiva (Saga creature, final chapter III) is equipped with Assault Suit (+2/+2, haste, can't be sacrificed) and has 2 lore counters. At the start of Precombat Main, CR 714.3c adds a 3rd lore counter and Chapter III resolves. When SBAs check CR 704.5s / 714.4, Assault Suit prevents the sacrifice (CR 101.2). Because a prevented SBA is not performed, CR 704.3 stops checking rather than looping into a draw, and Summon: Shiva remains on the battlefield as a 6/7 gaining further lore counters on future turns.",
+      "rules": [
+        "101.2",
+        "704.3",
+        "704.5s",
+        "714.3c",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "DRAW",
+        "objects": [
+          {
+            "alias": "shiva",
+            "card": "summon_shiva",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "lore": 2
+            }
+          },
+          {
+            "alias": "assault_suit",
+            "card": "assault_suit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "shiva"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Precombat Main Phase begins; CR 714.3c puts a 3rd lore counter on Summon: Shiva, triggering Chapter III (Diamond Dust)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chapter III (Diamond Dust) resolves and leaves the stack (0 tapped opponent creatures -> 0 cards drawn)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5s (3 >= 3 lore counters, no chapter ability on stack); Assault Suit prevents the sacrifice (CR 101.2), so no SBA is performed and CR 704.3 grants priority normally without drawing the game."
+          },
+          "checkpoint": {
+            "id": "shiva-survives-final-chapter-sba-no-draw-loop",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shiva",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "shiva"
+              },
+              {
+                "kind": "object-counters",
+                "object": "shiva",
+                "counter": "lore",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "shiva",
+                "power": 6,
+                "toughness": 7
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances through Player B's Turn 7."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player A's Turn 8 Precombat Main Phase; CR 714.3c adds a 4th lore counter with no chapter trigger, and CR 704.5s is prevented again without looping."
+          },
+          "checkpoint": {
+            "id": "shiva-accumulates-fourth-lore-counter-without-loop",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shiva",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "shiva"
+              },
+              {
+                "kind": "object-counters",
+                "object": "shiva",
+                "counter": "lore",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "shiva",
+                "power": 6,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prevented-saga-sba-never-loops-unlike-state-triggers",
+          "rules": [
+            "101.2",
+            "704.3",
+            "704.5s",
+            "714.3c",
+            "714.4"
+          ],
+          "description": "Unlike mandatory state-triggered abilities that re-trigger endlessly when prevented, a prevented CR 704.5s Saga sacrifice SBA is simply not performed, so CR 704.3 terminates cleanly and the Saga stays on the battlefield."
+        }
+      ]
+    },
+    {
+      "id": "role-token-sba-timestamp-not-sacrifice-and-multi-controller-coexistence",
+      "name": "Role token SBA (CR 704.5z) removes older same-controller Role without sacrificing (0 Mayhem Devil triggers) while allowing different-controller Roles to coexist",
+      "summary": "Player A controls Mayhem Devil and casts Return Triumphant reanimating Cursed Courtier with a Young Hero Role token (timestamp T1). Cursed Courtier's ETB attaches Player A's Cursed Role token (timestamp T2 > T1). Under CR 303.7a and CR 704.5z, the older Young Hero Role token is put into Player A's graveyard as an SBA (not a sacrifice under CR 701.21a, so Mayhem Devil triggers 0 times). On Player B's turn, Asinine Antics attaches Player B's Cursed Role token to Cursed Courtier; because the two Cursed Roles have different controllers, both coexist on Cursed Courtier with 0 Mayhem Devil triggers.",
+      "rules": [
+        "303.7a",
+        "701.21a",
+        "704.3",
+        "704.5z"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mayhem_devil",
+            "card": "mayhem_devil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cursed_courtier",
+            "card": "cursed_courtier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "return_triumphant",
+            "card": "return_triumphant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "asinine_antics",
+            "card": "asinine_antics",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "return_triumphant",
+            "target": "cursed_courtier",
+            "description": "Player A casts Return Triumphant targeting Cursed Courtier in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Return Triumphant resolves: Cursed Courtier enters the battlefield (triggering its ETB) and Player A creates a Young Hero Role token attached to it (timestamp T1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cursed Courtier's ETB resolves, creating a Cursed Role token controlled by Player A attached to Cursed Courtier (timestamp T2 > T1)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "CR 303.7a / CR 704.5z puts Player A's older Young Hero Role token into the graveyard (not a sacrifice under CR 701.21a), leaving Player A's Cursed Role attached and triggering Mayhem Devil 0 times."
+          },
+          "checkpoint": {
+            "id": "same-controller-role-sba-not-a-sacrifice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cursed_courtier",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "cursed_courtier",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Cursed Role",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Young Hero Role",
+                "count": 0
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "mayhem_devil"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player B's Precombat Main Phase."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_1",
+            "description": "Player B taps Island 1 for {U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_2",
+            "description": "Player B taps Island 2 for {U}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_3",
+            "description": "Player B taps Island 3 for {U}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_4",
+            "description": "Player B taps Island 4 for {U}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "asinine_antics",
+            "description": "Player B casts Asinine Antics ({2}{U}{U}), creating a Cursed Role token controlled by Player B attached to each creature Player A controls."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Asinine Antics resolves, attaching Player B's Cursed Role tokens to Cursed Courtier and Mayhem Devil."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5z: on Cursed Courtier, Player A's Cursed Role and Player B's Cursed Role have different controllers, so both remain attached."
+          },
+          "checkpoint": {
+            "id": "different-controller-roles-coexist-zero-mayhem-triggers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Cursed Role",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Cursed Role",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "cursed_courtier",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "mayhem_devil",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "mayhem_devil"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "role-token-sba-is-per-controller-and-never-sacrifices",
+          "rules": [
+            "303.7a",
+            "701.21a",
+            "704.5z"
+          ],
+          "description": "CR 704.5z only removes older Role tokens controlled by the same player as a newer Role on the same permanent, never counts as a sacrifice for Mayhem Devil, and allows Roles controlled by different players to coexist."
+        }
+      ]
+    },
+    {
+      "id": "soulless-one-survives-nameless-inversion-at-6-0-via-changeling-graveyard-cda",
+      "name": "Soulless One survives dropping to 6/0 mid-resolution of Nameless Inversion because Changeling makes Nameless Inversion a Zombie in the graveyard before SBAs check (7/1)",
+      "summary": "Player A controls Soulless One (3/3 with 3 Zombies on battlefield), Noosegraf Mob (five +1/+1 counters), and Midnight Reaper. Player B casts Nameless Inversion targeting Soulless One; Noosegraf Mob's cast trigger resolves first, creating a 2/2 Zombie token (4 Zombies -> Soulless One is 4/4). When Nameless Inversion resolves, Soulless One loses all creature types in Layer 4 and gets +3/-3 in Layer 7c, briefly becoming 6/0 (3 remaining Zombies on battlefield -> 3/3 base + 3/-3) while Nameless Inversion is still on the stack. SBAs are not checked mid-resolution (CR 704.4); Nameless Inversion then moves to the graveyard (CR 608.2n) where its Changeling CDA (CR 702.73a, 604.3) makes it a Zombie card, raising Soulless One to 7/1 before SBAs check (CR 704.5f) so it survives and Midnight Reaper does not trigger.",
+      "rules": [
+        "604.3",
+        "608.2n",
+        "613.1d",
+        "613.4a",
+        "613.4c",
+        "702.73a",
+        "704.3",
+        "704.4",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "soulless_one",
+            "card": "soulless_one",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "noosegraf_mob",
+            "card": "noosegraf_mob",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 5
+            }
+          },
+          {
+            "alias": "midnight_reaper",
+            "card": "midnight_reaper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "nameless_inversion",
+            "card": "nameless_inversion",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "nameless_inversion",
+            "target": "soulless_one",
+            "description": "Player B casts Nameless Inversion ({1}{B}) targeting Soulless One; Noosegraf Mob's cast trigger goes on the stack above Nameless Inversion."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Noosegraf Mob's trigger resolves first, removing one +1/+1 counter (leaving 4) and creating a 2/2 black Zombie token (4 Zombies on battlefield -> Soulless One becomes 4/4)."
+          },
+          "checkpoint": {
+            "id": "noosegraf-trigger-raises-soulless-one-to-4-4",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "noosegraf_mob",
+                "counter": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "soulless_one",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Nameless Inversion resolves: Soulless One loses all creature types (Layer 4) and gets +3/-3 (Layer 7c), briefly dropping to 6/0 while Nameless Inversion is on the stack (no SBA check under CR 704.4), then Nameless Inversion enters Player B's graveyard (CR 608.2n) as a Zombie card via Changeling (CR 702.73a), making Soulless One 7/1 (3 battlefield Zombies + 1 graveyard Zombie = 4/4 base + 3/-3)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs check CR 704.5f: Soulless One is a typeless 7/1 (toughness 1 > 0), so it survives on the battlefield and Midnight Reaper does not trigger."
+          },
+          "checkpoint": {
+            "id": "soulless-one-survives-as-typeless-7-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "nameless_inversion",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "soulless_one",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "soulless_one",
+                "power": 7,
+                "toughness": 1
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "soulless_one",
+                "subtypes": []
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "midnight_reaper"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "no-mid-resolution-sba-and-changeling-counts-in-graveyard",
+          "rules": [
+            "604.3",
+            "608.2n",
+            "613.1d",
+            "613.4a",
+            "613.4c",
+            "702.73a",
+            "704.4",
+            "704.5f"
+          ],
+          "description": "Because SBAs are never checked mid-resolution (CR 704.4) and an instant enters its owner's graveyard as the final step of resolution (CR 608.2n), a Changeling Kindred instant immediately counts as a Zombie card in the graveyard (CR 702.73a) before CR 704.5f checks 0 toughness."
+        }
+      ]
+    }
+  ]
+}

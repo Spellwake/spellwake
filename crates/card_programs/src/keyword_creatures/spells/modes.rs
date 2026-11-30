@@ -1,10 +1,6 @@
 //! Fixed-count modal spells. Each bullet must compile as its own complete body.
 use super::*;
-use spellwake_engine::{
-    characteristics::PowerToughnessCounters,
-    life::LifeAdjustment,
-    program::{ProgramKind, ResolvingPlayer, SpellModes},
-};
+use spellwake_engine::program::{ProgramKind, ResolvingPlayer, SpellModes};
 
 pub(super) fn compile(
     rules: &str,
@@ -76,9 +72,11 @@ fn mode_body(
     {
         return Some(ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdditionalCombat {
-                untap: spellwake_engine::program::CombatUntapGroup::ControlledCreatures,
-            }],
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(
+                    spellwake_engine::program::CombatUntapGroup::ControlledCreatures,
+                ),
+            ))],
         ));
     }
     if let Some(body) = ordinary_effects::body(text, name)
@@ -108,15 +106,22 @@ fn mode_body(
         .and_then(|s| s.strip_suffix('.'))
     {
         return Some(ExecutableBody::new(
-            BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
+            BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
             vec![
-                Instruction::OfferManaPayment {
-                    payer: ResolvingPlayer::TargetSpellController,
-                    cost: fixed_cost(price)?,
-                    paid_destination: 2,
-                    declined_destination: 1,
-                },
-                Instruction::CounterSpell,
+                Instruction::PromptChoice(Box::new(
+                    spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::TargetSpellController,
+                        fixed_cost(price)?,
+                        spellwake_engine::program::ValueExpr::Literal(0.into()),
+                        2,
+                        1,
+                    ),
+                )),
+                Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                )),
             ],
         ));
     }
@@ -125,25 +130,30 @@ fn mode_body(
         .and_then(|s| s.strip_suffix(" +1/+1 counters on target creature."))
     {
         return Some(ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::PutPowerToughnessCounters {
-                counters: PowerToughnessCounters {
-                    plus_one: ordinary_text::amount(count)?.into(),
-                    minus_one: 0.into(),
-                },
-            }],
+            BodyTarget::SINGLE_CREATURE,
+            vec![
+                crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::Literal(
+                        ordinary_text::amount(count)?.into(),
+                    ),
+                ),
+            ],
         ));
     }
     if text == "Target player draws a card and loses 1 life." {
         return Some(ExecutableBody::new(
-            BodyTarget::SinglePlayer,
+            BodyTarget::SINGLE_PLAYER,
             vec![
-                Instruction::DrawTargetPlayer {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
-                Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Lose(1.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::draw_target_player(
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ),
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::TargetPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ],
         ));
     }

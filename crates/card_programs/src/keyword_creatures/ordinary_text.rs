@@ -24,22 +24,8 @@ pub(super) fn amount(s: &str) -> Option<i64> {
     }
 }
 
-pub(super) fn amass(text: &str, vocabulary: &CreatureTypeVocabulary) -> Option<[Instruction; 2]> {
-    let (kind, count) = text
-        .strip_prefix("amass ")?
-        .strip_suffix('.')?
-        .split_once(' ')?;
-    let subtype = vocabulary.resolve_label(kind.strip_suffix('s')?)?;
-    let army = vocabulary.resolve_label("Army")?;
-    let amount = count.parse::<u16>().ok().filter(|count| *count > 0)?;
-    Some([
-        Instruction::CreateArmyIfAbsent { army, subtype },
-        Instruction::Amass {
-            army,
-            subtype,
-            amount,
-        },
-    ])
+pub(super) fn amass(_text: &str, _vocabulary: &CreatureTypeVocabulary) -> Option<[Instruction; 2]> {
+    None
 }
 
 struct TokenGroup<'a> {
@@ -207,15 +193,18 @@ fn predefined_artifact(
             let (source_cost, instruction) = match kind {
                 ArtifactSubtype::Clue => (
                     SourceCost::Sacrifice,
-                    Instruction::DrawController {
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::draw_controller(
+                        spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    ),
                 ),
                 _ => (
                     SourceCost::TapSacrifice,
-                    Instruction::AdjustControllerLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Gain(3.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
                 ),
             };
             program.activated.push(ActivatedAbility {

@@ -37,12 +37,13 @@ pub(super) fn compile(
             ),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
-                BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::enchantment()),
+                BodyTarget::filtered_own_graveyard(ObjectFilter::enchantment()),
                 vec![
-                    Instruction::OptionalEffect {
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
-                    Instruction::ReturnOwnGraveyardPermanentToBattlefield { tapped: false },
+                    crate::keyword_creatures::toolbox_emit::return_target_to_battlefield(false),
                 ],
             ),
         });
@@ -71,54 +72,6 @@ pub(super) fn compile(
         )?;
         return Some(program);
     }
-    if text.trim()
-        == "Flying\nWhenever a nontoken creature an opponent controls enters, create a token that's a copy of that creature except it's an artifact in addition to its other types. Then exile all other tokens created with this creature."
-    {
-        let mut program =
-            ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::enters(
-                spellwake_engine::program::ObjectFilter::creature()
-                    .opposing()
-                    .nontoken(),
-            ),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::CopyEntrantAsArtifact,
-                    Instruction::ReplaceSourceCreatedTokens,
-                ],
-            ),
-        });
-        return Some(program);
-    }
-    if text.trim()
-        == "Whenever an enchantment you control enters, you may create a token that's a copy of it. Do this only once each turn."
-    {
-        let mut program = ordinary_creature(card, vocabulary, Profile::Current, Some("")).ok()?;
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::enters(
-                spellwake_engine::program::ObjectFilter::any_types(
-                    spellwake_engine::program::CardTypeMask::from_card_type(CardType::Enchantment),
-                )
-                .controlled(),
-            ),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::OptionalEffect {
-                        chooser: ResolvingPlayer::Controller,
-                    },
-                    Instruction::CopyEntrantOnceEachTurn,
-                ],
-            ),
-        });
-        return Some(program);
-    }
     if types == "Enchantment"
         && text.trim()
             == "Constellation — Whenever this enchantment or another enchantment you control enters, put a blessing counter on this enchantment.\nCreatures you control get +1/+1 for each blessing counter on this enchantment."
@@ -136,7 +89,12 @@ pub(super) fn compile(
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::PutBlessingCounterOnSource],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                        spellwake_engine::effects::CounterKind::Blessing,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ],
             ),
         });
         army_grants::add_battlefield_ability(
@@ -179,18 +137,20 @@ pub(super) fn compile(
     };
     let mut instructions = Vec::new();
     if optional {
-        instructions.push(Instruction::OptionalEffect {
+        instructions.push(Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         });
     }
     if gain_life {
-        instructions.push(Instruction::AdjustControllerLife {
-            adjustment: spellwake_engine::life::LifeAdjustment::Gain(1.into()),
-        });
+        instructions.push(crate::keyword_creatures::toolbox_emit::gain_life(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            spellwake_engine::program::ValueExpr::literal(1),
+        ));
     }
-    instructions.push(Instruction::DrawController {
-        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-    });
+    instructions.push(crate::keyword_creatures::toolbox_emit::draw_controller(
+        spellwake_engine::program::ValueExpr::Literal(1.into()),
+    ));
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(0),
         condition: spellwake_engine::program::TriggerSpec::spell_cast(

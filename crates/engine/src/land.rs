@@ -63,6 +63,8 @@ pub enum EntryTap {
         final_chapter: u8,
     },
     Always,
+    /// Enter tapped after choosing any WUBRG color (e.g. Coldsteel Heart, Baldur's Gate Gates).
+    AlwaysChooseColor,
     /// Enter tapped after choosing a color other than the excluded color.
     AlwaysChooseColorExcept(ManaType),
     /// Choose any WUBRG color as this permanent enters, without changing its tapped status.
@@ -71,6 +73,8 @@ pub enum EntryTap {
     ChooseColorExcept(ManaType),
     /// Choose a creature type as this permanent enters, without changing its tapped status.
     ChooseCreatureType,
+    /// Choose any card name as this permanent enters, without changing its tapped status.
+    ChooseCardName,
     /// Choose a name using the source-qualified nonland card catalogue.
     ChooseNonlandCardName,
     /// Choose an opponent as this permanent enters, without changing its tapped status.
@@ -107,6 +111,11 @@ pub enum EntryTap {
     UnlessLandType(BasicLandType, BasicLandType),
     /// The entering controller may reveal a matching land card from their hand.
     UnlessRevealHandLandType(BasicLandType, BasicLandType),
+    /// The entering controller may reveal a card of `subtype` from their hand (or already control one when `or_control` is true).
+    UnlessRevealHandSubtype {
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        or_control: bool,
+    },
     UnlessTwoOpponents,
     UnlessOpponentLandsEight,
     UnlessPlayerLifeThirteenOrLess,

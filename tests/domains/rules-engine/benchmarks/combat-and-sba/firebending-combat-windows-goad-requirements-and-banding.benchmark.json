@@ -1,0 +1,1070 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/firebending-combat-windows-goad-requirements-and-banding",
+  "title": "Firebending vs Propaganda Timing, Firebending Mana Across Combat Steps, Goad + Trove of Temptation 2N Attack Math, and Banding Offense/Defense vs Trample",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.4",
+        "summary": "Added mana goes into a player's mana pool and normally empties as each step and phase ends unless an effect specifies otherwise."
+      },
+      {
+        "rule": "500.5",
+        "summary": "As a step or phase ends, effects lasting until the end of that step or phase expire and unspent mana empties as a turn-based action."
+      },
+      {
+        "rule": "506.1",
+        "summary": "The combat phase consists of five steps in order: beginning of combat, declare attackers, declare blockers, combat damage, and end of combat."
+      },
+      {
+        "rule": "508.1c",
+        "summary": "A declaration of attackers is illegal if any attacking restriction (such as an unpaid Propaganda cost) is disobeyed."
+      },
+      {
+        "rule": "508.1d",
+        "summary": "A declaration of attackers must satisfy the maximum possible number of attacking requirements without disobeying any restrictions."
+      },
+      {
+        "rule": "508.1e",
+        "summary": "During declare attackers, the active player announces which creatures with banding (and up to one without) form an attacking band."
+      },
+      {
+        "rule": "508.1h",
+        "summary": "The active player determines the total cost to attack for all chosen attackers, including taxes such as Propaganda."
+      },
+      {
+        "rule": "508.1i",
+        "summary": "If attack costs require mana, the active player has a chance to activate mana abilities to pay them."
+      },
+      {
+        "rule": "508.1j",
+        "summary": "The active player pays all attack costs in any order before attackers become attacking creatures; partial payments are not allowed."
+      },
+      {
+        "rule": "508.1k",
+        "summary": "Each chosen creature becomes an attacking creature and remains an attacking creature until removed from combat or the combat phase ends."
+      },
+      {
+        "rule": "508.1m",
+        "summary": "Abilities that trigger on attackers being declared trigger only after attack costs are paid and creatures become attacking."
+      },
+      {
+        "rule": "508.2b",
+        "summary": "Abilities that triggered on attackers being declared are put onto the stack before the active player receives priority."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature assigns combat damage among creatures blocking it as its controller chooses (except when modified by defensive banding)."
+      },
+      {
+        "rule": "510.1d",
+        "summary": "A blocking creature assigns combat damage among creatures it is blocking (except when modified by offensive banding)."
+      },
+      {
+        "rule": "511.1",
+        "summary": "The end of combat step has no turn-based actions; once it begins, the active player receives priority."
+      },
+      {
+        "rule": "511.2",
+        "summary": "Effects that last until end of combat (including Firebending mana retention) expire at the end of the combat phase."
+      },
+      {
+        "rule": "511.3",
+        "summary": "As soon as the end of combat step ends, all creatures are removed from combat and the postcombat main phase begins."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability is a mana ability only if it triggers from the activation or resolution of an activated mana ability; attack triggers like Firebending are not mana abilities."
+      },
+      {
+        "rule": "701.15a",
+        "summary": "A goaded creature remains goaded until the next turn of the controller of the spell or ability that goaded it."
+      },
+      {
+        "rule": "701.15b",
+        "summary": "A goaded creature has two requirements: it attacks each combat if able, and it attacks a player other than the goading player if able."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "A creature with trample may assign excess damage among blocking creatures rather than to the defending player; if all damage is assigned to blockers, 0 tramples through."
+      },
+      {
+        "rule": "702.22c",
+        "summary": "An attacking band may include any number of creatures with banding plus up to one creature without banding."
+      },
+      {
+        "rule": "702.22h",
+        "summary": "If any creature in an attacking band becomes blocked by a creature, every other creature in that band becomes blocked by that same creature."
+      },
+      {
+        "rule": "702.22j",
+        "summary": "If an attacking creature is blocked by a creature with banding, the defending player (rather than the active player) chooses how the attacker's combat damage is assigned."
+      },
+      {
+        "rule": "702.22k",
+        "summary": "If a blocking creature is blocking a creature with banding, the active player (rather than the defending player) chooses how the blocker's combat damage is assigned."
+      },
+      {
+        "rule": "702.189a",
+        "summary": "Firebending N is a triggered ability meaning: Whenever this creature attacks, add N {R}. Until end of combat, you don't lose this mana as steps and phases end."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player attempts an illegal action (such as attacking into Propaganda without paying), the entire action is reversed and no abilities trigger."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 106.4, 500.5, 506.1, 508.1c-m, 508.2b, 510.1c-d, 511.1-3, 605.1b, 701.15a-b, 702.19b, 702.22c/h/j/k, 702.189a, and 733.1 via Keeping It Casual (@keepingitcasualmtg) shorts F7Tb8NrKiaw, gHL916SGP7k, 4DSDQUacEGk, and JH-BeFb7l_M.",
+    "scope_notes": "Preemptive declarative benchmark covering Firebending attack-trigger timing versus Propaganda costs, persistence of until-end-of-combat mana through the End of Combat step, multiplayer Goad plus Trove of Temptation 2N requirement maximization, and offensive/defensive Banding damage-assignment control including neutralizing Trample."
+  },
+  "required_capabilities": [
+    "combat.attack-requirements-maximization-508-1d",
+    "combat.banding-offense-and-defense-damage-control-702-22",
+    "combat.declare-attackers-tax-before-triggers-508-1j",
+    "combat.end-of-combat-attacking-status-511-3",
+    "mana.firebending-persists-until-end-of-combat-702-189a"
+  ],
+  "cards": {
+    "zhao": {
+      "name": "Zhao, Ruthless Admiral",
+      "oracle_id": "d6b0198a-c1f2-4142-b5e2-8205adf14d0a",
+      "mana_cost": "{2}{B/R}{B/R}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Firebending 2 (Whenever this creature attacks, add {R}{R}. This mana lasts until end of combat.)\nWhenever you sacrifice another permanent, creatures you control get +1/+0 until end of turn.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "firebending_student": {
+      "name": "Firebending Student",
+      "oracle_id": "1ad3be51-f68b-46d6-b58e-400b50e384f1",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nFirebending X, where X is this creature's power. (Whenever this creature attacks, add X {R}. This mana lasts until end of combat.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "celestial_flare": {
+      "name": "Celestial Flare",
+      "oracle_id": "efdaa3eb-e5d1-4438-b21d-2ec0fff44721",
+      "mana_cost": "{W}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices an attacking or blocking creature of their choice."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "disrupt_decorum": {
+      "name": "Disrupt Decorum",
+      "oracle_id": "9b084cd4-cc21-4f3a-9ac5-1e1160a31aa6",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Goad all creatures you don't control. (Until your next turn, those creatures attack each combat if able and attack a player other than you if able.)"
+    },
+    "trove_of_temptation": {
+      "name": "Trove of Temptation",
+      "oracle_id": "f624c0f1-1c09-4b7a-b140-11329f27e3c7",
+      "mana_cost": "{3}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each opponent must attack you or a planeswalker you control with at least one creature each combat if able.\nAt the beginning of your end step, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "benalish_hero": {
+      "name": "Benalish Hero",
+      "oracle_id": "4c81cfb7-8765-4e28-ae33-4287fa9a86cc",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Banding (Any creatures with banding, and up to one without, can attack in a band. Bands are blocked as a group. If any creatures with banding you control are blocking or being blocked by a creature, you divide that creature's combat damage, not its controller, among any of the creatures it's being blocked by or is blocking.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "benalish_infantry": {
+      "name": "Benalish Infantry",
+      "oracle_id": "543af1f4-f93f-4c7f-a067-ad2db599a4ae",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Banding (Any creatures with banding, and up to one without, can attack in a band. Bands are blocked as a group. If any creatures with banding you control are blocking or being blocked by a creature, you divide that creature's combat damage, not its controller, among any of the creatures it's being blocked by or is blocking.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "wind_drake": {
+      "name": "Wind Drake",
+      "oracle_id": "d6ffdaf0-ac08-4de9-bbce-2eab2f86bcca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying",
+      "power": "2",
+      "toughness": "2"
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "colossal_dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    }
+  },
+  "cases": [
+    {
+      "id": "firebending-cannot-pay-propaganda-tax-on-declare-attackers",
+      "name": "Zhao's Firebending 2 cannot pay Propaganda's {2} attack tax, while paying {2} from lands stacks Firebending 2 before resolution",
+      "summary": "Under CR 605.1b, Firebending 2 (CR 702.189a) is an attack-triggered ability, not a mana ability. In Declare Attackers, Propaganda's {2} tax must be paid in CR 508.1j before attack triggers even trigger in CR 508.1m or resolve via the stack in CR 508.2b. Attacking with 0 mana available is reversed under CR 733.1; paying {2} from Mountains legally declares Zhao attacking and puts Firebending 2 on the stack to add {R}{R} on resolution.",
+      "rules": [
+        "508.1c",
+        "508.1h",
+        "508.1i",
+        "508.1j",
+        "508.1m",
+        "508.2b",
+        "605.1b",
+        "702.189a",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "zhao",
+            "card": "zhao",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "propaganda",
+            "card": "propaganda",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "zhao",
+            "description": "Player A attempts to declare Zhao, Ruthless Admiral attacking Player B without tapping lands, intending to pay Propaganda's {2} with Firebending 2."
+          },
+          "checkpoint": {
+            "id": "attack-without-prepaid-mana-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Propaganda's {2} attack tax must be paid in CR 508.1j; Firebending 2 is not a mana ability (CR 605.1b) and cannot trigger until CR 508.1m"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "zhao",
+                "tapped": false
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "zhao",
+                "ability": "firebending-2"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_1",
+            "description": "Player A taps Mountain 1 for {R} during CR 508.1i."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_2",
+            "description": "Player A taps Mountain 2 for {R} during CR 508.1i."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "zhao",
+            "description": "Player A pays {R}{R} for Propaganda's {2} cost in CR 508.1j and declares Zhao attacking Player B; Firebending 2 triggers in CR 508.1m and goes on the stack in CR 508.2b."
+          },
+          "checkpoint": {
+            "id": "firebending-trigger-uses-stack-before-mana-added",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "zhao",
+                "tapped": true
+              },
+              {
+                "kind": "stack-contains",
+                "source": "zhao",
+                "ability": "firebending-2"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Zhao's Firebending 2 triggered ability resolves, adding {R}{R} that lasts until end of combat."
+          },
+          "checkpoint": {
+            "id": "firebending-adds-two-red-on-resolution",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "attack-triggered-mana-is-not-a-mana-ability",
+          "rules": [
+            "508.1j",
+            "508.1m",
+            "605.1b",
+            "702.189a",
+            "733.1"
+          ],
+          "description": "Firebending is a normal triggered ability that cannot be used to pay Declare Attackers costs like Propaganda, and once legally triggered it uses the stack where players receive priority before mana is added."
+        }
+      ]
+    },
+    {
+      "id": "firebending-mana-persists-through-end-of-combat-before-emptying",
+      "name": "Firebending mana persists across combat steps into End of Combat while creatures stay attacking, then empties on Postcombat Main",
+      "summary": "Firebending Student adds {R} that lasts until end of combat (CR 702.189a). Unlike normal unspent mana (CR 500.5), this {R} does not empty across Declare Attackers, Declare Blockers, Combat Damage, or the start of End of Combat. During End of Combat (CR 511.1), the {R} remains available and Firebending Student is still an attacking creature (CR 508.1k, legal for Celestial Flare). When End of Combat ends (CR 511.2, 511.3), unspent Firebending mana empties and combat ends.",
+      "rules": [
+        "106.4",
+        "500.5",
+        "506.1",
+        "508.1k",
+        "511.1",
+        "511.2",
+        "511.3",
+        "702.189a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "student",
+            "card": "firebending_student",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "celestial_flare",
+            "card": "celestial_flare",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "student",
+            "description": "Player A attacks Player B with Firebending Student (1/2, Firebending X where X=1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Firebending Student's Firebending 1 trigger resolves, adding {R} that lasts until end of combat."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Game moves to Declare Blockers; Player B declares no blockers. Firebending {R} does not empty across the step transition."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "student",
+            "description": "Unblocked Firebending Student deals 1 combat damage to Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_END",
+            "description": "Game enters the End of Combat step (CR 511.1)."
+          },
+          "checkpoint": {
+            "id": "firebending-mana-persists-into-end-of-combat",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "student",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "plains_1",
+            "description": "During End of Combat, Player B taps Plains 1 for {W}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "plains_2",
+            "description": "During End of Combat, Player B taps Plains 2 for {W}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "celestial_flare",
+            "target": "A",
+            "description": "Player B casts Celestial Flare targeting Player A during End of Combat while Firebending Student is still an attacking creature."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Celestial Flare resolves; Player A must sacrifice Firebending Student because it is still an attacking creature until End of Combat finishes."
+          },
+          "checkpoint": {
+            "id": "attacking-status-valid-for-celestial-flare-in-end-of-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "student",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "End of Combat step ends (CR 511.2, 511.3) and Postcombat Main Phase begins; unspent Firebending {R} empties under CR 500.5."
+          },
+          "checkpoint": {
+            "id": "firebending-mana-empties-on-postcombat-main",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "until-end-of-combat-mana-survives-all-combat-steps",
+          "rules": [
+            "500.5",
+            "508.1k",
+            "511.2",
+            "511.3",
+            "702.189a"
+          ],
+          "description": "Firebending mana persists through Declare Attackers, Declare Blockers, Combat Damage, and the End of Combat step while creatures remain attacking, and empties only when transitioning from End of Combat to Postcombat Main Phase."
+        }
+      ]
+    },
+    {
+      "id": "disrupt-decorum-goad-plus-trove-of-temptation-2n-attack-math",
+      "name": "Goad (Disrupt Decorum) plus Trove of Temptation enforces maximum 2N requirements in 3-player combat",
+      "summary": "Player A controls Trove of Temptation and resolves Disrupt Decorum, goading Player B's two Grizzly Bears (N=2) in a 3-player game. Under CR 508.1d and CR 701.15b, Player B must satisfy the maximum 2N=4 requirements: either send both Bears at Player C (2 attack + 2 other-player = 4) or send exactly 1 Bear at Player A and 1 Bear at Player C (2 attack + 1 other-player + 1 Trove = 4). Sending both Bears at Player A satisfies only 3 requirements and is illegal.",
+      "rules": [
+        "508.1d",
+        "701.15a",
+        "701.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "R": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "trove",
+            "card": "trove_of_temptation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "disrupt_decorum",
+            "card": "disrupt_decorum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "disrupt_decorum",
+            "description": "Player A casts Disrupt Decorum to goad all creatures controlled by opponents."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Disrupt Decorum resolves, goading Player B's bear_1 and bear_2 until Player A's next turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Game advances to Player B's turn, Declare Attackers step (N=2 goaded creatures, max satisfiable requirements = 2N = 4)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "targets": [
+              "bear_1",
+              "bear_2"
+            ],
+            "description": "Player B attempts to attack Player A with both bear_1 and bear_2 (satisfies 2 attack + 0 other-player + 1 Trove = 3 < 4 requirements)."
+          },
+          "checkpoint": {
+            "id": "sending-two-goaded-creatures-at-goad-controller-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Attacking Player A with 2 goaded creatures satisfies only 2N-1 (3) requirements, violating CR 508.1d when 2N (4) requirements can be satisfied"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "targets": [
+              "bear_1"
+            ],
+            "description": "Player B attempts to attack Player C with only bear_1 while holding bear_2 back (satisfies 1 attack + 1 other-player + 0 Trove = 2 < 4 requirements)."
+          },
+          "checkpoint": {
+            "id": "holding-back-goaded-creature-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Holding back a goaded creature satisfies fewer than 4 requirements under CR 508.1d"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "targets": [
+              "bear_1",
+              "bear_2"
+            ],
+            "description": "Player B legally declares bear_1 attacking Player A and bear_2 attacking Player C (satisfies 2 attack + 1 other-player + 1 Trove = 4 = 2N requirements; sending both at Player C is the other legal 2N option)."
+          },
+          "checkpoint": {
+            "id": "one-at-trove-controller-and-rest-at-other-opponent-accepted",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "B"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear_2",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "goad-plus-trove-maximizes-at-2n-requirements",
+          "rules": [
+            "508.1d",
+            "701.15a",
+            "701.15b"
+          ],
+          "description": "With N goaded creatures and Trove of Temptation in a 3+ player game, the active opponent must attack with all N able creatures and may send either 0 or 1 creature at the Trove/Goad controller (sending 2+ yields at most 2N-1 requirements and is illegal)."
+        }
+      ]
+    },
+    {
+      "id": "banding-offense-flyer-block-nonlethal-split-and-defense-vs-trample",
+      "name": "Banding: ground blocker blocks flying band member with non-lethal offensive split, and defensive Banding neutralizes Trample",
+      "summary": "On offense, Benalish Hero (1/1 Banding), Benalish Infantry (1/3 Banding), and Wind Drake (2/2 Flying) attack in a band (CR 702.22c). Ground Centaur Courser (3/3) blocks Benalish Hero, which blocks the entire band including Wind Drake (CR 702.22h), and Player A assigns Courser's 3 damage as 2 to Benalish Infantry and 1 to Wind Drake (CR 702.22k) so zero attackers die while Courser dies. On defense next turn, Player A blocks Colossal Dreadmaw (6/6 Trample) with Benalish Hero (1/1 Banding) and assigns all 6 damage to Benalish Hero (CR 702.22j, 702.19b), taking 0 trample damage.",
+      "rules": [
+        "508.1e",
+        "510.1c",
+        "510.1d",
+        "702.19b",
+        "702.22c",
+        "702.22h",
+        "702.22j",
+        "702.22k"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "hero_1",
+            "card": "benalish_hero",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hero_2",
+            "card": "benalish_hero",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "infantry",
+            "card": "benalish_infantry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wind_drake",
+            "card": "wind_drake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "courser",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "colossal_dreadmaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "hero_1",
+              "infantry",
+              "wind_drake"
+            ],
+            "description": "Player A attacks Player B with Benalish Hero (1/1 Banding), Benalish Infantry (1/3 Banding), and Wind Drake (2/2 Flying) grouped as one attacking band (CR 508.1e, 702.22c), leaving hero_2 untapped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "courser",
+            "target": "hero_1",
+            "description": "Player B blocks Benalish Hero with Centaur Courser (3/3, no flying/reach); under CR 702.22h, Courser becomes blocking the entire band including flying Wind Drake."
+          },
+          "checkpoint": {
+            "id": "ground-blocker-blocks-flying-band-member",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "object": "wind_drake",
+                "blocked": true
+              },
+              {
+                "kind": "combat-blocked-status",
+                "object": "infantry",
+                "blocked": true
+              },
+              {
+                "kind": "combat-blocked-status",
+                "object": "hero_1",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "courser",
+            "description": "Under CR 702.22k, Player A (not Player B) divides Centaur Courser's 3 damage as 2 to Benalish Infantry (1/3) and 1 to Wind Drake (2/2); the band deals 4 total damage to Courser."
+          },
+          "checkpoint": {
+            "id": "offensive-banding-saves-all-three-attackers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "courser",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hero_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "infantry",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wind_drake",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "infantry",
+                "damage": 2
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "wind_drake",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "hero_1",
+                "damage": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Game advances to Player B's turn, Declare Attackers step."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "dreadmaw",
+            "description": "Player B attacks Player A with Colossal Dreadmaw (6/6 Trample)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "source": "hero_2",
+            "target": "dreadmaw",
+            "description": "Player A blocks Colossal Dreadmaw with untapped Benalish Hero (hero_2, 1/1 Banding)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Under CR 702.22j and CR 702.19b, defending Player A chooses how Colossal Dreadmaw assigns damage and dumps all 6 damage onto Benalish Hero (hero_2), assigning 0 trample damage to Player A."
+          },
+          "checkpoint": {
+            "id": "defensive-banding-neutralizes-trample",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hero_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw",
+                "damage": 1
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "hero_2",
+                "amount": 6
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "banding-transfers-combat-damage-division-on-offense-and-defense",
+          "rules": [
+            "702.19b",
+            "702.22c",
+            "702.22h",
+            "702.22j",
+            "702.22k"
+          ],
+          "description": "Blocking one member of an attacking band blocks all members (even flyers) while letting the attacker split blocker damage non-lethally; on defense, having a blocking creature with Banding at combat damage time lets the defender dump all of a Trample attacker's damage onto a 1/1 blocker."
+        }
+      ]
+    }
+  ]
+}
