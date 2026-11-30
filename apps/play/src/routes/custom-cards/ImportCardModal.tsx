@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
-import { ScanLine, Upload, X } from "lucide-react";
+import { ScanLine, Upload } from "lucide-react";
+import { ActionButton, Dialog } from "@spellwake/ui";
 import type {
   CustomCardCompileResult,
   CustomCardFileV1,
@@ -99,8 +100,12 @@ export function ImportCardModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staged, setStaged] = useState<ImportedStudioCardPayload | null>(null);
 
+  const importSeq = useRef(0);
+  const isBusy = phase === "reading-vision";
+
   useEffect(() => {
     if (!open) {
+      importSeq.current += 1;
       setPhase("idle");
       setModeKind(null);
       setFileName(null);
@@ -126,18 +131,9 @@ export function ImportCardModal({
     };
   }, [previewThumb]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   async function processFile(file: File): Promise<void> {
+    if (phase === "reading-vision") return;
+    const token = ++importSeq.current;
     setErrorMsg(null);
     setStaged(null);
     setFileName(file.name);
@@ -151,6 +147,7 @@ export function ImportCardModal({
     if (isJson) {
       setModeKind("lossless");
       const text = await file.text();
+      if (importSeq.current !== token) return;
       const decoded = decodeSwcardJson(text);
       if (!decoded.ok) {
         setPhase("error");
@@ -179,6 +176,7 @@ export function ImportCardModal({
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (importSeq.current !== token) return;
     const localThumb = URL.createObjectURL(file);
     setPreviewThumb(localThumb);
 
@@ -207,6 +205,7 @@ export function ImportCardModal({
     setProgress(24);
     try {
       const prepared = await prepareVisionOcrUpload(file);
+      if (importSeq.current !== token) return;
       setProgress(52);
       const result = await onRunVisionOcr({
         sourceKind:
@@ -216,6 +215,7 @@ export function ImportCardModal({
         imageDataUrl: `data:${prepared.mimeType};base64,${prepared.base64}`,
         fileName: file.name,
       });
+      if (importSeq.current !== token) return;
       setProgress(86);
       const extracted = result?.cards[0];
       if (!extracted) {
@@ -231,6 +231,7 @@ export function ImportCardModal({
       } catch {
         croppedArt = null;
       }
+      if (importSeq.current !== token) return;
       setProgress(100);
       const faces: StudioDraftFace[] = extracted.faces.map((face, idx) => ({
         name: face.name,
@@ -264,12 +265,14 @@ export function ImportCardModal({
       });
       setPhase("ready");
     } catch (err) {
+      if (importSeq.current !== token) return;
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : "Vision OCR import failed.");
     }
   }
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (isBusy) return;
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file) void processFile(file);
@@ -278,40 +281,40 @@ export function ImportCardModal({
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
+    if (isBusy) return;
     const file = event.dataTransfer.files?.[0];
     if (file) void processFile(file);
   };
 
   return (
-    <div
-      className={s.modalBackdrop}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="import-card-modal-title"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className={s.modalCard}>
-        <div className={s.modalHeader}>
-          <div>
-            <h2 id="import-card-modal-title" className={s.modalTitle}>
-              Import Custom Card
-            </h2>
-            <p className={s.modalSubtitle}>
-              Drop a Spellwake PNG, .swcard.json, or any custom card image.
-            </p>
-          </div>
-          <button
-            type="button"
-            className={s.iconCloseBtn}
-            aria-label="Close Import Custom Card"
-            onClick={onClose}
+    <Dialog
+      open={open}
+      title="Import Custom Card"
+      subtitle="Drop a Spellwake PNG, .swcard.json, or any custom card image."
+      size="standard"
+      busy={isBusy}
+      onClose={onClose}
+      actions={
+        <>
+          <ActionButton disabled={isBusy} onClick={onClose}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            emphasis="primary"
+            disabled={!staged || phase !== "ready"}
+            onClick={() => {
+              if (staged) {
+                onImport(staged);
+                onClose();
+              }
+            }}
           >
-            <X size={18} />
-          </button>
-        </div>
-
+            Import to Studio
+          </ActionButton>
+        </>
+      }
+    >
+      <div className={s.importModalStack}>
         <input
           ref={inputRef}
           type="file"
@@ -321,12 +324,24 @@ export function ImportCardModal({
         />
 
         <div
+          role="button"
+          tabIndex={isBusy ? -1 : 0}
+          aria-disabled={isBusy || undefined}
+          aria-label="Drop a card file here or press Enter to browse"
           className={s.dropzone}
           data-drag={dragging ? "true" : "false"}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => {
+            if (!isBusy) inputRef.current?.click();
+          }}
+          onKeyDown={(event) => {
+            if (!isBusy && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault();
+              inputRef.current?.click();
+            }
+          }}
           onDragOver={(event) => {
             event.preventDefault();
-            setDragging(true);
+            if (!isBusy) setDragging(true);
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
@@ -503,26 +518,7 @@ export function ImportCardModal({
             External PNG / JPG / WebP &rarr; Vision OCR
           </div>
         </div>
-
-        <div className={s.modalFooter}>
-          <button type="button" className={s.dockActionBtn} onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={s.goldCtaBtn}
-            disabled={!staged || phase !== "ready"}
-            onClick={() => {
-              if (staged) {
-                onImport(staged);
-                onClose();
-              }
-            }}
-          >
-            Import to Studio
-          </button>
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

@@ -7,7 +7,7 @@ import {
   questText,
   shownQuests,
   swapFailure,
-  swappableQuest,
+  swappableQuestIds,
   winsToday,
 } from "./quests";
 
@@ -135,38 +135,48 @@ describe("the quests shown today", () => {
   });
 });
 
-describe("the quest today's swap may be spent on", () => {
-  test("is the one given today while the swap is unused", () => {
-    expect(
-      swappableQuest(
+describe("quests today's swap may be spent on", () => {
+  test("includes every incomplete active quest while the daily swap is unused", () => {
+    expect([
+      ...swappableQuestIds(
         page([quest(1), quest(2)], {
           generatedAssignmentId: id(2),
           rerollsUsed: "0",
         }),
       ),
-    ).toBe(id(2));
+    ]).toEqual([id(1), id(2)]);
+    expect([
+      ...swappableQuestIds(
+        page([quest(1), quest(2)], {
+          generatedAssignmentId: null,
+          rerollsUsed: "0",
+        }),
+      ),
+    ]).toEqual([id(1), id(2)]);
+    expect([...swappableQuestIds(page([quest(2)], null))]).toEqual([id(2)]);
   });
 
-  test("is none once the swap is used, the quest is done, or none was given", () => {
-    expect(
-      swappableQuest(
-        page([quest(2)], { generatedAssignmentId: id(2), rerollsUsed: "1" }),
+  test("excludes completed or replaced quests and returns empty once the swap is used", () => {
+    expect([
+      ...swappableQuestIds(
+        page([quest(1), quest(2)], {
+          generatedAssignmentId: id(2),
+          rerollsUsed: "1",
+        }),
       ),
-    ).toBeNull();
-    expect(
-      swappableQuest(
+    ]).toEqual([]);
+    expect([
+      ...swappableQuestIds(
         page(
-          [quest(2, { progress: "20", completedAt: "2026-11-24T09:00:00Z" })],
+          [
+            quest(1),
+            quest(2, { progress: "20", completedAt: "2026-11-24T09:00:00Z" }),
+            quest(3, { replacedById: id(1) }),
+          ],
           { generatedAssignmentId: id(2), rerollsUsed: "0" },
         ),
       ),
-    ).toBeNull();
-    expect(
-      swappableQuest(
-        page([quest(2)], { generatedAssignmentId: null, rerollsUsed: "0" }),
-      ),
-    ).toBeNull();
-    expect(swappableQuest(page([quest(2)], null))).toBeNull();
+    ]).toEqual([id(1)]);
   });
 });
 

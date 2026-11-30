@@ -42,7 +42,7 @@ export const page = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: "48px 5% 40px 70px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 40px`,
   selectors: { [phone]: { padding: "18px 16px 150px" } },
 });
 export const head = style({

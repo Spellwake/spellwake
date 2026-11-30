@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { atom, useAtomValue, useStore } from "jotai";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../auth/AccountProvider";
@@ -6,6 +6,7 @@ import {
   createSocialJournal,
   socialIntentSchema,
   socialIntentSlot,
+  type SocialIntent,
   type SocialSlot,
 } from "./social-journal";
 import { recoverSocialIntent, type SocialJournal } from "./social-recovery";
@@ -13,6 +14,41 @@ import type { DurableState } from "./durable-cell";
 import { intentMutationFeedback } from "./intent-feedback";
 
 const emptyJournalAtom = atom<DurableState<SocialJournal>>({ status: "empty" });
+
+async function refreshSocialQueries(
+  queries: ReturnType<typeof useQueryClient>,
+  owner: { accountId: string; sessionId: string },
+  origin: string,
+  intent: SocialIntent,
+): Promise<void> {
+  // Read acknowledgments change counts, never history. Canceling a concurrent
+  // history page load here would discard the user's Earlier messages action.
+  const families =
+    intent.kind === "read"
+      ? ["social-directory", "social-threads", "social-status"]
+      : [
+          "social-directory",
+          "social-threads",
+          "direct-messages",
+          "social-status",
+        ];
+  const invalidations = families.map((family) =>
+    queries.invalidateQueries({
+      queryKey: [family, owner.accountId, origin],
+    }),
+  );
+  if (
+    intent.kind === "read" ||
+    (intent.kind === "social" && intent.input.kind === "friendship")
+  ) {
+    invalidations.push(
+      queries.invalidateQueries({
+        queryKey: ["updates", owner.accountId, owner.sessionId],
+      }),
+    );
+  }
+  await Promise.all(invalidations);
+}
 
 /** Mutation observations belong to one slot and immutable attempt, never the next selected peer. */
 export function socialMutationFeedback(
@@ -30,6 +66,65 @@ export function socialMutationFeedback(
     error,
     socialIntentSchema,
     socialIntentSlot,
+  );
+}
+
+/** Runs one social intent against an explicit slot created mid-action (such as a first DM). */
+export function useSocialSlotCommand() {
+  const { state, services, isCurrentSession } = useAccount();
+  const owner =
+    state.status === "ready" && state.session.state !== "needs_registration"
+      ? state.session
+      : null;
+  const atoms = useStore();
+  const queries = useQueryClient();
+  return useCallback(
+    async (
+      slot: SocialSlot,
+      intent: SocialIntent,
+    ): Promise<SocialJournal | null> => {
+      if (!owner || !services) return null;
+      try {
+        const cell = createSocialJournal(
+          services.api.origin,
+          owner.accountId,
+          owner.subjectId,
+          slot,
+          () => window.localStorage,
+        );
+        const current = atoms.get(cell.stateAtom);
+        if (current.status === "unavailable") return null;
+        let expected = current.status === "saved" ? current.value : null;
+        const options = {
+          journal: cell,
+          owner,
+          services,
+          act: (
+            action: Parameters<
+              Parameters<typeof recoverSocialIntent>[1]["act"]
+            >[0],
+          ) => atoms.set(cell.actionAtom, action),
+          isCurrent: () => isCurrentSession(owner),
+          refresh: () =>
+            refreshSocialQueries(queries, owner, services.api.origin, intent),
+        };
+        if (expected?.state === "unresolved") {
+          expected = await recoverSocialIntent(
+            { type: "recover", expected },
+            options,
+          );
+          if (expected.state === "unresolved") return expected;
+        }
+        return await recoverSocialIntent(
+          { type: "submit", expected, draft: intent },
+          options,
+        );
+      } catch {
+        console.warn("social_command code=outcome_unconfirmed");
+        return null;
+      }
+    },
+    [owner, services, atoms, queries, isCurrentSession],
   );
 }
 
@@ -73,23 +168,11 @@ export function useSocialCommand(slot: SocialSlot | null) {
             input.type === "submit"
               ? input.draft
               : input.expected.command.intent;
-          // Read acknowledgments change counts, never history. Canceling a concurrent
-          // history page load here would discard the user's Earlier messages action.
-          const families =
-            intent.kind === "read"
-              ? ["social-directory", "social-threads", "social-status"]
-              : [
-                  "social-directory",
-                  "social-threads",
-                  "direct-messages",
-                  "social-status",
-                ];
-          await Promise.all(
-            families.map((family) =>
-              queries.invalidateQueries({
-                queryKey: [family, owner.accountId, services.api.origin],
-              }),
-            ),
+          await refreshSocialQueries(
+            queries,
+            owner,
+            services.api.origin,
+            intent,
           );
         },
       });

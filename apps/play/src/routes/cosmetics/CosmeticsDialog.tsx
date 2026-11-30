@@ -173,6 +173,9 @@ export function CosmeticsDialog({
             <ItemPreview item={selected} kind={kind} />
             {selected && (
               <div className={s.details}>
+                {selected.badge && (
+                  <span className={s.itemBadge}>{selected.badge}</span>
+                )}
                 <h3 className={s.itemName}>{selected.name}</h3>
                 <p className={s.itemKind}>{KIND_NOUN[selected.kind]}</p>
                 <WearSeedControls item={selected} />
@@ -181,7 +184,7 @@ export function CosmeticsDialog({
                 )}
                 {selected.isOwned ? (
                   <span className={s.owned}>Owned</span>
-                ) : (
+                ) : selected.isSold ? (
                   view === "shop" &&
                   checkout && (
                     <ActionButton
@@ -192,6 +195,10 @@ export function CosmeticsDialog({
                     >
                       Buy
                     </ActionButton>
+                  )
+                ) : (
+                  selected.badge && (
+                    <span className={s.owned}>{selected.badge}</span>
                   )
                 )}
               </div>

@@ -6,7 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens": "./src/controls.css.ts",
-    "./motion": "./src/control-motion.ts"
+    "./motion": "./src/control-motion.ts",
+    "./obsidian": "./src/obsidian/index.ts",
+    "./obsidian/tokens": "./src/obsidian/tokens.css.ts"
   },
   "dependencies": {
     "@floating-ui/react-dom": "2.1.9",

@@ -258,10 +258,20 @@ export function useDemoListings(): ListingsSource {
     () => (catalogue ? assetsOf(collection, find, holds) : null),
     [catalogue, collection, find, holds],
   );
+  const [partialBought, setPartialBought] = useState<Record<string, number>>(
+    {},
+  );
   const listings = useMemo((): Listing[] => {
     if (!catalogue) return [];
     const others = SEED.flatMap((seed, index): Listing[] => {
       if (market.sold.includes(seed.id)) return [];
+      const boughtSoFar = partialBought[seed.id] ?? 0;
+      const remainingQty = seed.quantity - boughtSoFar;
+      if (remainingQty < 1) return [];
+      const remainingTotal = Math.max(
+        remainingQty,
+        Math.round((seed.total * remainingQty) / seed.quantity),
+      );
       const item =
         "card" in seed
           ? (() => {
@@ -273,12 +283,16 @@ export function useDemoListings(): ListingsSource {
       return [
         {
           id: `preview-listing-${seed.id}`,
+          assetId:
+            "card" in seed
+              ? cardAssetId(seed.card, seed.foil ?? false)
+              : `pack:${seed.code.toLowerCase()}`,
           revision: "1",
           item,
-          quantity: seed.quantity,
-          total: seed.total,
-          totalText: String(seed.total),
-          seller: { id: seed.seller, name: SELLERS[seed.seller] },
+          quantity: remainingQty,
+          total: remainingTotal,
+          totalText: String(remainingTotal),
+          seller: { id: "anonymous", name: "Marketplace Seller" },
           isMine: false,
           listedAt: SEED.length - index,
         },
@@ -292,6 +306,7 @@ export function useDemoListings(): ListingsSource {
       return [
         {
           id: mine.id,
+          assetId: mine.assetId,
           revision: "1",
           item: asset.item,
           quantity: mine.quantity,
@@ -304,7 +319,7 @@ export function useDemoListings(): ListingsSource {
       ];
     });
     return [...own, ...others];
-  }, [catalogue, find, market, collection]);
+  }, [catalogue, find, market, collection, partialBought]);
 
   const isBusy = operation !== null && operation.stage.kind !== "rejected";
   if (!catalogue && !hasFailed) return { status: "loading" };
@@ -360,6 +375,61 @@ export function useDemoListings(): ListingsSource {
         setOperation(null);
         setCompleted({ kind: "bought", listing });
       });
+    },
+    buyPartial: (listingId, quantity) => {
+      const listing = listings.find((entry) => entry.id === listingId);
+      if (
+        !listing ||
+        listing.isMine ||
+        isBusy ||
+        quantity < 1 ||
+        quantity >= listing.quantity
+      )
+        return;
+      const proportionalTotal = Math.max(
+        quantity,
+        Math.ceil(((listing.total ?? quantity) * quantity) / listing.quantity),
+      );
+      const boughtListing: Listing = {
+        ...listing,
+        quantity,
+        total: proportionalTotal,
+        totalText: String(proportionalTotal),
+      };
+      setOperation({
+        kind: "buy",
+        listing: boughtListing,
+        stage: { kind: "pending" },
+      });
+      later(() => {
+        const seed = SEED.find((s) => `preview-listing-${s.id}` === listingId);
+        if (!seed || proportionalTotal > coinsOf(collection)) {
+          setOperation({
+            kind: "buy",
+            listing: boughtListing,
+            stage: { kind: "rejected", message: NO_LONGER },
+          });
+          return;
+        }
+        updateCollection((current) => receive(current, boughtListing));
+        setPartialBought((prev) => ({
+          ...prev,
+          [seed.id]: (prev[seed.id] ?? 0) + quantity,
+        }));
+        setOperation(null);
+        setCompleted({ kind: "bought", listing: boughtListing });
+      });
+    },
+    placeBuyOrder: async ({ quantity, unitPriceCoins }) => {
+      const escrow = quantity * unitPriceCoins;
+      if (escrow > coinsOf(collection)) {
+        return { ok: false, message: "Not enough available coins." };
+      }
+      updateCollection((current) => ({
+        ...current,
+        coins: coinsOf(current) - escrow,
+      }));
+      return { ok: true, orderId: `preview-order-${crypto.randomUUID()}` };
     },
     create: (assetId, quantity, total) => {
       const asset = assets?.find((entry) => entry.id === assetId);

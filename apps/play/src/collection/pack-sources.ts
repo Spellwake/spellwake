@@ -21,6 +21,12 @@ export type OwnedPack = {
   available: number;
 };
 
+import type {
+  CardBorderColor,
+  NeonInkColor,
+  PatternFoilKind,
+} from "../cosmetics/card-foils";
+
 /** A card an opening gave. Duplicates arrive as separate cards. */
 export type PackCard = {
   key: string;
@@ -28,6 +34,12 @@ export type PackCard = {
   /** The printed face, or null where no artwork is available. */
   faceUrl: string | null;
   finish: string;
+  promoTypes?: readonly string[] | null;
+  neonColor?: NeonInkColor;
+  patternKind?: PatternFoilKind;
+  serialNumber?: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
 };
 
 /**

@@ -1057,71 +1057,23 @@ export const playPopover = style({
 
 /* Modals (S1-06 Import & S1-09 Patreon) ------------------------------------ */
 
-export const modalBackdrop = style({
-  position: "fixed",
-  inset: 0,
-  zIndex: 60,
-  background: "rgba(5, 8, 13, 0.66)",
-  backdropFilter: "blur(2px)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "24px",
-});
-
-export const modalCard = style({
-  width: "100%",
-  maxWidth: "630px",
-  background:
-    "linear-gradient(180deg, rgba(20, 25, 34, 0.99) 0%, rgba(13, 17, 24, 0.99) 100%)",
-  border: "1px solid rgba(212, 181, 124, 0.42)",
-  borderRadius: "16px",
-  boxShadow: "0 30px 80px rgba(0, 0, 0, 0.80)",
-  padding: "26px 28px 24px",
+export const importModalStack = style({
   display: "flex",
   flexDirection: "column",
-  gap: "18px",
-  color: "#f4eee4",
+  gap: "16px",
 });
 
-export const patreonModalCard = style({
-  width: "100%",
-  maxWidth: "780px",
-  background:
-    "linear-gradient(180deg, rgba(20, 25, 34, 0.99) 0%, rgba(13, 17, 24, 0.99) 100%)",
-  border: "1px solid rgba(212, 181, 124, 0.46)",
-  borderRadius: "16px",
-  boxShadow: "0 30px 80px rgba(0, 0, 0, 0.82)",
-  padding: "30px 32px",
+export const patreonModalBody = style({
   display: "grid",
-  gridTemplateColumns: "268px minmax(0, 1fr)",
-  gap: "30px",
+  gridTemplateColumns: "minmax(200px, 268px) minmax(0, 1fr)",
+  gap: "28px",
   alignItems: "center",
-  color: "#f4eee4",
-  position: "relative",
-});
-
-export const modalHeader = style({
-  display: "flex",
-  alignItems: "flex-start",
-  justifyContent: "space-between",
-  gap: "12px",
-});
-
-export const modalTitle = style({
-  margin: 0,
-  fontFamily: serif,
-  fontSize: "26px",
-  fontWeight: 500,
-  color: "#f8eed9",
-  lineHeight: 1.15,
-});
-
-export const modalSubtitle = style({
-  margin: "8px 0 0",
-  fontSize: "14.5px",
-  color: "#c2b9a8",
-  lineHeight: 1.48,
+  "@media": {
+    "(max-width: 640px)": {
+      gridTemplateColumns: "1fr",
+      justifyItems: "center",
+    },
+  },
 });
 
 export const iconCloseBtn = style({
@@ -1140,6 +1092,10 @@ export const iconCloseBtn = style({
     "&:hover": {
       background: "rgba(255, 255, 255, 0.08)",
       color: "#f8eed9",
+    },
+    "&:focus-visible": {
+      outline: "2px solid #5ec7c4",
+      outlineOffset: "2px",
     },
   },
 });
@@ -1162,6 +1118,10 @@ export const dropzone = style({
     "&:hover, &[data-drag='true']": {
       borderColor: "rgba(230, 200, 138, 0.78)",
       background: "rgba(26, 33, 45, 0.72)",
+    },
+    "&:focus-visible": {
+      outline: "2px solid #5ec7c4",
+      outlineOffset: "3px",
     },
   },
 });

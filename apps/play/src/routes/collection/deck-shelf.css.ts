@@ -1,13 +1,12 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
-import { cssEase, motionLanguage as m } from "../../lib/motion";
+import { shellTokens } from "../../components/shell/shell.css";
 
 const phone = ':root[data-device="phone"] &';
 /** A phone on its side has the width for one toolbar row and more columns. */
 const phoneLandscape =
   ':root[data-device="phone"][data-orientation="landscape"] &';
-const arrive = cssEase(m.ease.arrive);
 
 /** Toolbar breakpoints, in design pixels as rem so they follow display density. */
 const TOOLBAR_TWO_ROWS = "shelf (inline-size < 61rem)";
@@ -21,7 +20,7 @@ export const page = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "30px 3.3% 0",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
   selectors: {
     [phone]: { padding: "22px 22px 0" },
   },
@@ -31,20 +30,20 @@ export const toolbar = style({
   position: "relative",
   zIndex: 2,
   flexShrink: 0,
-  minHeight: "58px",
+  minHeight: "54px",
   display: "grid",
   gridTemplateColumns:
-    "minmax(0,432fr) minmax(0,268fr) minmax(max-content,219fr) minmax(max-content,239fr)",
+    "minmax(0, 440fr) minmax(0, 260fr) minmax(max-content, 200fr) minmax(max-content, 220fr)",
   alignItems: "center",
-  gap: "36px",
+  gap: "18px",
   "@container": {
     [TOOLBAR_TWO_ROWS]: {
       gridTemplateColumns: "minmax(0,1fr) max-content max-content",
-      gap: "14px 18px",
+      gap: "14px 16px",
     },
     [TOOLBAR_THREE_ROWS]: {
       gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-      gap: "14px",
+      gap: "12px",
     },
   },
 });
@@ -67,8 +66,8 @@ export const scroll = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  marginInline: "-3.3%",
-  paddingInline: "3.3%",
+  marginInline: `calc(-1 * ${shellTokens.stagePadInline})`,
+  paddingInline: shellTokens.stagePadInline,
   // The fade lets tiles dissolve under the toolbar instead of clipping on a hard edge.
   WebkitMaskImage:
     "linear-gradient(180deg,transparent 0,#000 34px,#000 calc(100% - 28px),transparent 100%)",
@@ -87,22 +86,22 @@ export const scroll = style({
     },
   },
 });
-/** Fixed tiles on a centred shelf: wider windows gain columns instead of stretching the gaps. */
+/** Generous collector showcase tiles so the 3D leather deck boxes command the shelf. */
 export const grid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, 324px)",
+  gridTemplateColumns: "repeat(auto-fill, minmax(360px, 410px))",
   justifyContent: "center",
-  gap: "20px 74px",
-  padding: "38px 0 56px",
+  gap: "24px 52px",
+  padding: "24px 0 52px",
   selectors: {
     [phone]: {
       gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gap: "26px 18px",
-      padding: "30px 0 150px",
+      gap: "24px 16px",
+      padding: "24px 0 150px",
     },
     [phoneLandscape]: {
-      gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
-      padding: "24px 0 40px",
+      gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+      padding: "20px 0 40px",
     },
   },
 });
@@ -110,42 +109,8 @@ export const grid = style({
 export const deck = style({
   position: "relative",
   width: "100%",
-  maxWidth: "324px",
+  maxWidth: "410px",
   margin: "0 auto",
-});
-const pool = keyframes({
-  "0%, 100%": { opacity: 0.55 },
-  "50%": { opacity: 0.8 },
-});
-/** Warm light pooled on the stone under each box. It answers hover instead of the whole tile lifting. */
-export const floor = style({
-  position: "absolute",
-  left: "50%",
-  top: "214px",
-  width: "270px",
-  height: "74px",
-  transform: "translateX(-50%)",
-  borderRadius: "50%",
-  background:
-    "radial-gradient(ellipse at center,#ffb86636 0%,#ff9a3c1c 38%,transparent 70%)",
-  opacity: 0.55,
-  pointerEvents: "none",
-  selectors: {
-    [`${deck}:hover &, ${deck}:focus-within &`]: {
-      opacity: 1,
-      transform: "translateX(-50%) scale(1.14)",
-    },
-    [phone]: { top: "168px", width: "210px", height: "58px" },
-  },
-  "@media": {
-    [standardMotion]: {
-      animation: `${pool} 6.4s ease-in-out infinite`,
-      transition: `opacity ${m.duration.scene}s ${arrive}, transform ${m.duration.scene}s ${arrive}`,
-      selectors: {
-        [`${deck}:hover &, ${deck}:focus-within &`]: { animation: "none" },
-      },
-    },
-  },
 });
 export const open = style({
   appearance: "none",
@@ -167,27 +132,20 @@ export const open = style({
     },
   },
 });
-/** The renderer frames the box by stage width, so the stage overhangs the tile to reach the approved box size. */
+/** The renderer frames the box by stage width, so widening the stage scales the 3D box up cleanly.
+ * The box itself stays planted on hover; only the 3D leather lid opens and the floor light warms. */
 export const boxStage = style({
   display: "block",
   position: "relative",
-  width: "calc(100% + 32px)",
-  marginInline: "-16px",
-  height: "268px",
+  width: "calc(100% + 56px)",
+  marginInline: "-28px",
+  height: "366px",
   pointerEvents: "none",
   selectors: {
-    [`${deck}:hover &, ${deck}:focus-within &`]: {
-      transform: "translateY(-6px)",
-    },
     [phone]: {
-      width: "calc(100% + 20px)",
-      marginInline: "-10px",
-      height: "206px",
-    },
-  },
-  "@media": {
-    [standardMotion]: {
-      transition: `transform ${m.duration.scene}s ${arrive}`,
+      width: "calc(100% + 24px)",
+      marginInline: "-12px",
+      height: "220px",
     },
   },
 });
@@ -204,17 +162,17 @@ const shimmer = keyframes({
 export const boxStatus = style({
   position: "absolute",
   left: "50%",
-  top: "16px",
-  width: "176px",
-  height: "224px",
+  top: "24px",
+  width: "224px",
+  height: "286px",
   transform: "translateX(-50%)",
-  borderRadius: "14px 14px 18px 18px",
+  borderRadius: "16px 16px 20px 20px",
   background: "linear-gradient(160deg,#f6e9d31c,#f6e9d308 60%)",
   border: "1px solid #f6e9d31f",
   color: "transparent",
   overflow: "hidden",
   userSelect: "none",
-  selectors: { [phone]: { width: "136px", height: "174px" } },
+  selectors: { [phone]: { width: "144px", height: "184px" } },
   "@media": {
     [standardMotion]: { animation: `${shimmer} 1.8s ease-in-out infinite` },
   },
@@ -223,17 +181,17 @@ export const caption = style({
   display: "flex",
   alignItems: "flex-end",
   justifyContent: "space-between",
-  gap: "12px",
+  gap: "14px",
   minHeight: "64px",
-  marginTop: "-10px",
-  // Inset towards the box, so the name and Play sit with it, not at the tile's edges.
-  padding: "0 28px",
+  marginTop: "-14px",
+  padding: "0 36px",
   selectors: { [phone]: { padding: "0 6px", minHeight: "58px" } },
 });
 export const title = style({ minWidth: 0, flex: 1 });
 export const name = style({
   margin: 0,
-  font: "inherit",
+  fontFamily: t.font.display,
+  fontWeight: 500,
   fontSize: "27px",
   lineHeight: 1.18,
   color: "#f6e9cf",
@@ -244,11 +202,12 @@ export const name = style({
   selectors: { [phone]: { fontSize: "24px" } },
 });
 export const formatLine = style({
-  margin: "3px 0 0",
-  fontSize: "21px",
+  margin: "4px 0 0",
+  fontFamily: t.font.face,
+  fontSize: "18.5px",
   color: t.color.muted,
   textShadow: "0 1px 6px #000",
-  selectors: { [phone]: { fontSize: "19px" } },
+  selectors: { [phone]: { fontSize: "17px" } },
 });
 export const play = style({
   flexShrink: 0,
@@ -256,9 +215,9 @@ export const play = style({
 });
 globalStyle(`${play} > button`, {
   minHeight: 0,
-  height: "38px",
-  padding: "0 14px",
-  fontSize: "19px",
+  height: "42px",
+  padding: "0 18px",
+  fontSize: "17.5px",
 });
 globalStyle(`${play} > button svg`, { width: "1em", height: "1em" });
 // Touch screens get a fingertip-sized Play target at any density.

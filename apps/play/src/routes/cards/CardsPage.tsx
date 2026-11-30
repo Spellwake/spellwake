@@ -377,7 +377,15 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     }}
                   >
                     <span className={s.tileFace}>
-                      <CardFace url={shown.faceUrl} name={card.name} />
+                      <CardFace
+                        url={shown.faceUrl}
+                        name={card.name}
+                        finish={shown.finish}
+                        promoTypes={shown.promoTypes}
+                        serialNumber={shown.serialNumber}
+                        borderColor={shown.borderColor}
+                        squareCorners={shown.squareCorners}
+                      />
                       <span className={s.count} aria-hidden="true">
                         ×{card.copies}
                       </span>

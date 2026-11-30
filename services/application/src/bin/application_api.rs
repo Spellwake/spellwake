@@ -17,6 +17,7 @@ fn main() -> Result<(), &'static str> {
     let ai_runtime = config
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;
+    let matchmaking_supervisor = config.build_matchmaking_supervisor();
     let bind: SocketAddr = std::env::var("SPELLWAKE_API_BIND")
         .unwrap_or_else(|_| "127.0.0.1:58080".into())
         .parse()
@@ -39,8 +40,9 @@ fn main() -> Result<(), &'static str> {
         let listener = tokio::net::TcpListener::bind(bind)
             .await
             .map_err(|_| "application API bind failed")?;
-        let (ai_shutdown_tx, ai_shutdown_rx) = watch::channel(false);
-        let ai_handle = ai_runtime.map(|svc| tokio::spawn(svc.run_supervisor(ai_shutdown_rx)));
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let ai_handle = ai_runtime.map(|svc| tokio::spawn(svc.run_supervisor(shutdown_rx.clone())));
+        let matchmaking_handle = tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx));
         tracing::info!(bind = %bind, code = "ready", "application_api listening");
         let serve_result = axum::serve(
             listener,
@@ -55,12 +57,13 @@ fn main() -> Result<(), &'static str> {
             }
             #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
-            let _ = ai_shutdown_tx.send(true);
+            let _ = shutdown_tx.send(true);
         })
         .await;
         if let Some(handle) = ai_handle {
             let _ = handle.await;
         }
+        let _ = matchmaking_handle.await;
         serve_result.map_err(|_| "application API server failed")
     })
 }

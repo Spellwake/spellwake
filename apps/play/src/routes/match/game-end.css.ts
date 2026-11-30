@@ -93,12 +93,28 @@ export const bandSurface = style({
   position: "absolute",
   inset: 0,
   zIndex: -1,
-  borderBlock: `1px solid ${t.color.goldEdge}`,
-  background: "linear-gradient(180deg, #171a20fa, #101319fc)",
-  boxShadow: "0 18px 46px #000a",
+  borderBlock: "1px solid rgba(215, 183, 124, 0.48)",
+  background: "rgba(12, 16, 23, 0.86)",
+  backdropFilter: "blur(14px)",
+  boxShadow: "0 20px 52px rgba(0, 0, 0, 0.65)",
   selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      top: "-5px",
+      left: "50%",
+      width: "9px",
+      height: "9px",
+      background: "#e7cf9f",
+      boxShadow: "0 0 10px rgba(215, 183, 124, 0.75)",
+      transform: "translateX(-50%) rotate(45deg)",
+      pointerEvents: "none",
+    },
     [`${band}:not([data-outcome="won"]) &`]: {
       borderBlockColor: t.color.fieldEdge,
+    },
+    [`${band}:not([data-outcome="won"]) &::before`]: {
+      display: "none",
     },
   },
 });
@@ -132,4 +148,27 @@ export const bandActions = style({
   justifyContent: "center",
   gap: "12px",
   marginTop: "8px",
+});
+export const inspectLink = style({
+  appearance: "none",
+  marginTop: "4px",
+  padding: "4px 10px",
+  border: 0,
+  borderBottom: "1px solid rgba(189, 181, 167, 0.45)",
+  background: "transparent",
+  color: "#bdb5a7",
+  font: `400 14px/1.2 "Inter", system-ui, -apple-system, sans-serif`,
+  letterSpacing: "0.02em",
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      color: "#eee7db",
+      borderBottomColor: "#d7b77c",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "3px",
+      borderRadius: "4px",
+    },
+  },
 });

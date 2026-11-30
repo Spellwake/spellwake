@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { finishLabel } from "./card-sources";
+import type { SealedRevealTree } from "@spellwake/application-contracts";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { usePackOutcome, usePackProducts } from "../data/economy-queries";
@@ -42,9 +44,10 @@ function hasUnresolvedOpening(owner: Owner, assetId: string): boolean {
   }
 }
 
-/** Card names for an opening's printings: the printings first, then their cards. */
+/** Card names, real Scryfall art, and exact 11-shader foil/serial metadata for an opening's printings. */
 function useOpeningCards(
   contents: readonly { printingId: string; quantity: string }[] | null,
+  revealTree: SealedRevealTree | null | undefined,
 ) {
   const { state, services } = useAccount();
   const owner =
@@ -58,6 +61,7 @@ function useOpeningCards(
       owner?.accountId,
       owner?.sessionId,
       printingIds,
+      revealTree?.containerSkuKey ?? null,
     ],
     enabled: !!owner && !!services && printingIds.length > 0,
     staleTime: Infinity,
@@ -77,12 +81,22 @@ function useOpeningCards(
       };
       const printings = new Map<
         string,
-        { definitionId: string; finish: string }
+        {
+          definitionId: string;
+          finish: string;
+          externalPrintingRef: string | null;
+          setCode: string | null;
+        }
       >();
       for (let at = 0; at < printingIds.length; at += 100)
         for (const printing of (await look([], printingIds.slice(at, at + 100)))
           .printings)
-          printings.set(printing.id, printing);
+          printings.set(printing.id, {
+            definitionId: printing.definitionId,
+            finish: printing.finish,
+            externalPrintingRef: printing.externalPrintingRef,
+            setCode: printing.set.code?.toUpperCase() ?? null,
+          });
       const definitionIds = [
         ...new Set([...printings.values()].map((p) => p.definitionId)),
       ];
@@ -91,15 +105,53 @@ function useOpeningCards(
         for (const card of (await look(definitionIds.slice(at, at + 100), []))
           .cards)
           names.set(card.id, card.name);
+
+      // Prefer exact pack-ordered revealTree (carrying per-slot finishKind & serialNumber) when present.
+      if (revealTree && revealTree.packs.length > 0) {
+        const ordered: PackCard[] = [];
+        for (const [packIdx, pack] of revealTree.packs.entries()) {
+          for (const [cardIdx, slot] of pack.cards.entries()) {
+            const printing = printings.get(slot.printingId);
+            const name = printing
+              ? names.get(printing.definitionId)
+              : undefined;
+            const setCode = printing?.setCode ?? pack.setCode.toUpperCase();
+            const squareCorners = setCode === "CED" || setCode === "CEI";
+            ordered.push({
+              key: `${pack.packCode}-${packIdx}-${cardIdx}-${slot.printingId}`,
+              name: name ?? "Unknown card",
+              faceUrl: printing?.externalPrintingRef
+                ? scryfallImage(printing.externalPrintingRef, "normal")
+                : null,
+              finish: finishLabel(
+                slot.finishKind ?? printing?.finish ?? "nonfoil",
+              ),
+              ...(slot.serialNumber ? { serialNumber: slot.serialNumber } : {}),
+              ...(squareCorners
+                ? { squareCorners: true, borderColor: "gold" as const }
+                : {}),
+            });
+          }
+        }
+        return ordered;
+      }
+
       // Duplicates arrive as separate cards, never as a count.
       return contents.flatMap((card) => {
         const printing = printings.get(card.printingId);
         const name = printing ? names.get(printing.definitionId) : undefined;
+        const squareCorners =
+          printing?.setCode === "CED" || printing?.setCode === "CEI";
         return Array.from({ length: Number(card.quantity) }, (_, copy) => ({
           key: `${card.printingId}-${copy}`,
           name: name ?? "Unknown card",
-          faceUrl: null,
+          faceUrl: printing?.externalPrintingRef
+            ? scryfallImage(printing.externalPrintingRef, "normal")
+            : null,
           finish: finishLabel(printing?.finish ?? "nonfoil"),
+          ...(squareCorners
+            ? { squareCorners: true, borderColor: "gold" as const }
+            : {}),
         }));
       });
     },
@@ -150,7 +202,8 @@ export function useConnectedPacks(): PacksSource {
   );
   const outcome = usePackOutcome(outcomeId, outcomeId !== null);
   const contents = outcome.data?.outcome.contents ?? null;
-  const opened = useOpeningCards(contents);
+  const revealTree = outcome.data?.outcome.revealTree ?? null;
+  const opened = useOpeningCards(contents, revealTree);
 
   const packs = useMemo((): OwnedPack[] => {
     const named = new Map(

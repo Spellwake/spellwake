@@ -32,13 +32,14 @@ export const page = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "36px 3.3% 0 52px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
   selectors: { [phone]: { padding: "22px 22px 0" } },
 });
 export const toolbar = style({
   flexShrink: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(0,432px) minmax(0,268px)",
+  gridTemplateColumns: "minmax(0,432px) minmax(0,268px) auto",
+  alignItems: "center",
   gap: "36px",
   "@container": {
     [TOOLBAR_STACKED]: {
@@ -101,6 +102,7 @@ export const tile = style({
   textAlign: "center",
 });
 export const wrapperSlot = style({
+  position: "relative",
   width: "238px",
   maxWidth: "86%",
   selectors: { [phone]: { maxWidth: "92%" } },

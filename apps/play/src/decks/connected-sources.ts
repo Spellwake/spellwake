@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import {
   identifierSchema,
+  type CardMetadata,
   type DeckDetail,
 } from "@spellwake/application-contracts";
 import { accountLastFormatAtoms } from "../atoms/deck-shelf";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../data/account";
+import { cardKey, type BuilderCard } from "../data/builder-catalogue";
+import {
+  builderCardFromMetadata,
+  lookupFormatLegality,
+  matchesBuilderColorFilter,
+  matchesBuilderTypeFilter,
+} from "../data/card-metadata-adapter";
+import { isCommanderFormatLabel } from "../data/commander-brackets";
 import { useDeckImportCommand } from "../data/deck-import-command";
 import { importEntries } from "../data/deck-import-flow";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
@@ -274,6 +283,8 @@ export function useConnectedDeckBuilder(
   const labels = useDeckLabels(opened?.revision?.entries ?? []);
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState("");
+  const [colorFilter, setColorFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
   useEffect(() => {
     const timer = window.setTimeout(
       () => setSent(query.trim()),
@@ -287,6 +298,85 @@ export function useConnectedDeckBuilder(
     accountState.status === "ready" && accountState.session.accountId
       ? accountState.session
       : null;
+
+  // Fetch rich metadata (faces, mana costs, types, rules, legalities) for the opened deck's cards.
+  const deckDefIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          (opened?.revision?.entries ?? []).map((entry) => entry.definitionId),
+        ),
+      ].sort(),
+    [opened?.revision?.entries],
+  );
+  const deckMetadata = useQuery({
+    queryKey: [
+      "deck-builder-metadata",
+      owner?.accountId,
+      owner?.sessionId,
+      deckDefIds,
+    ],
+    enabled: Boolean(owner && services && deckDefIds.length > 0),
+    staleTime: 5 * 60_000,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<CardMetadata[]> => {
+      if (!owner || !services) return [];
+      const bearer = await ownerBearer(services, owner);
+      const out: CardMetadata[] = [];
+      for (let at = 0; at < deckDefIds.length; at += 100) {
+        const res = await services.api.cardMetadata(
+          bearer,
+          { definitionIds: deckDefIds.slice(at, at + 100) },
+          signal,
+        );
+        if (res.status !== "success") {
+          throw new Error("Couldn’t load card metadata.");
+        }
+        out.push(...res.data.definitions, ...res.data.printings);
+      }
+      return out;
+    },
+  });
+
+  // Rich search results provide full BuilderCard facts and format legality alongside catalogue search.
+  const richSearch = useQuery({
+    queryKey: [
+      "deck-builder-rich-search",
+      owner?.accountId,
+      owner?.sessionId,
+      sent,
+    ],
+    enabled: Boolean(owner && services && sent.length > 0),
+    staleTime: 60_000,
+    retry: 1,
+    queryFn: async ({ signal }): Promise<CardMetadata[]> => {
+      if (!owner || !services) return [];
+      const res = await services.api.searchCardsRich(
+        await ownerBearer(services, owner),
+        { query: sent, limit: 60 },
+        signal,
+      );
+      if (res.status !== "success") {
+        throw new Error("Couldn’t search card metadata.");
+      }
+      return res.data.items;
+    },
+  });
+
+  // Accumulate seen card metadata across searches so cards added to the deck retain art/cost/legality.
+  const seenFactsRef = useRef<Map<string, BuilderCard>>(new Map());
+  const richFactsByName = useMemo(() => {
+    const map = new Map(seenFactsRef.current);
+    for (const meta of deckMetadata.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
+    }
+    for (const meta of richSearch.data ?? []) {
+      map.set(cardKey(meta.name), builderCardFromMetadata(meta));
+    }
+    seenFactsRef.current = map;
+    return map;
+  }, [deckMetadata.data, richSearch.data]);
+
   const customVault = useQuery({
     queryKey: ["open-play-builder-custom-cards", owner?.accountId, owner?.sessionId],
     enabled: Boolean(isOpenPlayDeck && owner && services),
@@ -310,6 +400,10 @@ export function useConnectedDeckBuilder(
       ),
     [customVault.data],
   );
+  const customNameKeys = useMemo(
+    () => new Set([...customNames.values()].map(cardKey)),
+    [customNames],
+  );
   const results = useMemo(() => {
     const q = sent.toLowerCase();
     const customMatches = isOpenPlayDeck
@@ -324,14 +418,60 @@ export function useConnectedDeckBuilder(
             customCardRevisionId: card.currentRevision.revisionId,
           }))
       : [];
-    const officialMatches = (found.data?.pages ?? []).flatMap((page) =>
-      page.items.map((card) => ({
-        name: card.name,
-        card: { definitionId: card.id, printingId: null },
-      })),
-    );
+    const richItems = richSearch.data ?? [];
+    const seenDefinitions = new Set<string>();
+    const officialMatches =
+      richItems.length > 0
+        ? richItems
+            .filter((meta) => {
+              if (seenDefinitions.has(meta.definitionId)) return false;
+              seenDefinitions.add(meta.definitionId);
+              return true;
+            })
+            .map((meta) => {
+              const facts = builderCardFromMetadata(meta);
+              return {
+                name: meta.name,
+                card: {
+                  definitionId: meta.definitionId,
+                  printingId: meta.printingId,
+                },
+                facts,
+              };
+            })
+            .filter(
+              (entry) =>
+                matchesBuilderColorFilter(entry.facts, colorFilter) &&
+                matchesBuilderTypeFilter(entry.facts, typeFilter),
+            )
+        : (found.data?.pages ?? [])
+            .flatMap((page) =>
+              page.items.map((card) => {
+                const facts = richFactsByName.get(cardKey(card.name));
+                return {
+                  name: card.name,
+                  card: { definitionId: card.id, printingId: null },
+                  ...(facts ? { facts } : {}),
+                };
+              }),
+            )
+            .filter(
+              (entry) =>
+                !entry.facts ||
+                (matchesBuilderColorFilter(entry.facts, colorFilter) &&
+                  matchesBuilderTypeFilter(entry.facts, typeFilter)),
+            );
     return [...customMatches, ...officialMatches];
-  }, [found.data, isOpenPlayDeck, customVault.data, sent]);
+  }, [
+    found.data,
+    richSearch.data,
+    richFactsByName,
+    colorFilter,
+    typeFilter,
+    isOpenPlayDeck,
+    customVault.data,
+    sent,
+  ]);
   const lines = useMemo(
     () =>
       opened && labels.data
@@ -339,6 +479,43 @@ export function useConnectedDeckBuilder(
         : null,
     [opened, labels.data, customNames],
   );
+  const activeRevisionId = basis?.revision?.id ?? null;
+  const isCommanderDeck = isCommanderFormatLabel(basis?.deck.format.name ?? "");
+  const serverBracket = useQuery({
+    queryKey: [
+      "deck-bracket-badge",
+      accountState.status === "ready" ? accountState.session.accountId : null,
+      activeRevisionId,
+    ],
+    enabled:
+      accountState.status === "ready" &&
+      !!accountState.session.accountId &&
+      !!services &&
+      !!activeRevisionId &&
+      isCommanderDeck,
+    staleTime: 60_000,
+    retry: 0,
+    queryFn: async ({ signal }) => {
+      if (
+        accountState.status !== "ready" ||
+        !accountState.session.accountId ||
+        !services ||
+        !activeRevisionId
+      ) {
+        return null;
+      }
+      const bearer = await ownerBearer(services, {
+        ...accountState.session,
+        accountId: accountState.session.accountId,
+      });
+      const res = await services.api.deckBracketBadge(
+        bearer,
+        activeRevisionId,
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
+    },
+  });
 
   if (accountGap) return { status: accountGap };
   if (!isValidId) return { status: "missing" };
@@ -376,25 +553,46 @@ export function useConnectedDeckBuilder(
     canChooseFaceCard: true,
     // Every published printing carries its official art.
     showsOnBox: () => true,
-    // The catalogue names cards. It does not yet supply faces, costs, types or legality.
-    facts: () => undefined,
-    legality: null,
+    facts: (name) => richFactsByName.get(cardKey(name)),
+    legality:
+      richFactsByName.size > 0
+        ? (name, format) => {
+            const key = cardKey(name);
+            if (isOpenPlayDeck && customNameKeys.has(key)) return "legal";
+            const card = richFactsByName.get(key);
+            const verdict = lookupFormatLegality(card?.legality, format.name);
+            // Only explicitly ineligible cards are blocked; unindexed cards are verified server-side.
+            return verdict === "not-legal" ? "not-legal" : "legal";
+          }
+        : null,
     printingOf: (line) => printingLabel(line, names),
     search: {
       query,
       setQuery,
-      filters: null,
+      filters: {
+        color: colorFilter,
+        setColor: setColorFilter,
+        type: typeFilter,
+        setType: setTypeFilter,
+      },
       state:
-        query.trim() === "" && !isOpenPlayDeck
-          ? "idle"
-          : found.isError
+        query.trim() === ""
+          ? isOpenPlayDeck
+            ? "ready"
+            : "idle"
+          : found.isError && richSearch.isError
             ? "failed"
-            : found.isPending || sent !== query.trim()
+            : sent !== query.trim() ||
+                (richSearch.isPending && found.isPending) ||
+                (!richSearch.data?.length && found.isPending)
               ? "loading"
-              : "ready",
+              : !richSearch.data?.length && found.isError
+                ? "failed"
+                : "ready",
       results,
     },
     hasCardsFailed: found.isError,
+    serverBracketBadge: serverBracket.data ?? null,
     save: async (draft) => {
       // Entries in a section the builder does not show are saved back as the server holds them.
       const mapped = linesFrom(basis, names, customNames);

@@ -57,19 +57,40 @@ describe("the unread dot", () => {
 
 describe("stored settings", () => {
   test("come back as they were kept", () => {
-    const kept = { master: 60, music: 0, effects: 40, autoTap: false };
+    const kept = {
+      master: 60,
+      music: 0,
+      effects: 40,
+      autoTap: false,
+      graphicsQuality: "medium" as const,
+      cameraAngle: "room" as const,
+      roomId: "cozy-attic",
+      spikeFastMode: true,
+    };
     expect(readPreferences(kept)).toEqual(kept);
   });
   test("fall back for anything missing, damaged or out of range", () => {
     expect(readPreferences(null)).toEqual(DEFAULT_PREFERENCES);
     expect(readPreferences("loud")).toEqual(DEFAULT_PREFERENCES);
     expect(
-      readPreferences({ master: 250, music: -3, effects: "x", autoTap: 1 }),
+      readPreferences({
+        master: 250,
+        music: -3,
+        effects: "x",
+        autoTap: 1,
+        graphicsQuality: "invalid",
+        cameraAngle: 42,
+        roomId: "   ",
+      }),
     ).toEqual({
       master: 100,
       music: 0,
       effects: DEFAULT_PREFERENCES.effects,
       autoTap: DEFAULT_PREFERENCES.autoTap,
+      graphicsQuality: DEFAULT_PREFERENCES.graphicsQuality,
+      cameraAngle: DEFAULT_PREFERENCES.cameraAngle,
+      roomId: DEFAULT_PREFERENCES.roomId,
+      spikeFastMode: DEFAULT_PREFERENCES.spikeFastMode,
     });
   });
 });

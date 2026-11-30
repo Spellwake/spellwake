@@ -30,6 +30,7 @@ export const rangeWrap = style({
     [trackColor]: p.rail,
   },
 });
+
 export const adjusted = style({
   vars: {
     [thickness]: p.cropHeight,
@@ -37,10 +38,12 @@ export const adjusted = style({
     [trackColor]: p.cropRail,
   },
 });
+
 const focus = {
   outline: `${t.ring.line} solid ${t.color.focus}`,
   outlineOffset: t.ring.offset,
 };
+
 export const range = style({
   appearance: "none",
   WebkitAppearance: "none",
@@ -57,13 +60,12 @@ export const range = style({
     "&:focus": {
       outline: "none",
       vars: {
-        [halo]: `0 0 0 ${p.focusGap} #2c2923, 0 0 0 calc(${p.focusGap} + ${t.ring.line}) ${t.color.goldEdge}`,
+        [halo]: `0 0 0 ${p.focusGap} rgba(12, 16, 24, 0.85), 0 0 0 calc(${p.focusGap} + ${t.ring.line}) ${t.color.gold}`,
       },
     },
-    "&:disabled": { opacity: 0.5, cursor: "default" },
+    "&:disabled": { opacity: 0.48, cursor: "default" },
   },
   "@media": {
-    // The rail stays as drawn. The band that takes a touch grows around it.
     "(pointer: coarse)": { height: "44PX" },
     "(forced-colors: active)": {
       appearance: "auto",
@@ -72,23 +74,31 @@ export const range = style({
     },
   },
 });
+
 const track = {
   height: thickness,
   borderRadius: p.pill,
-  background: `linear-gradient(to right, ${p.fill} ${progress}, ${trackColor} ${progress})`,
+  backgroundColor: trackColor,
+  backgroundImage: p.fill,
+  backgroundRepeat: "no-repeat",
+  backgroundSize: `${progress} 100%`,
+  boxShadow: "inset 0 1px 2px rgba(0, 0, 0, 0.45)",
 };
+
 const thumb = {
   boxSizing: "border-box",
   width: diameter,
   height: diameter,
   borderRadius: "50%",
-  background: p.thumb,
-  border: `${p.thin} solid ${p.thumbEdge}`,
-  boxShadow: fallbackVar(halo, p.thumbHalo),
+  background:
+    "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 65%, #b59254 100%)",
+  border: `${p.thin} solid rgba(255, 248, 228, 0.72)`,
+  boxShadow: fallbackVar(halo, "0 2px 8px rgba(0, 0, 0, 0.55), 0 0 8px rgba(215, 183, 124, 0.32)"),
   "@media": {
     [standardMotion]: { transition: `transform ${feedbackTransition}` },
   },
 } as const;
+
 globalStyle(`${range}::-webkit-slider-runnable-track`, track);
 globalStyle(`${range}::-moz-range-track`, track);
 globalStyle(`${range}::-webkit-slider-thumb`, {
@@ -97,11 +107,13 @@ globalStyle(`${range}::-webkit-slider-thumb`, {
   marginTop: `calc((${thickness} - ${diameter}) / 2)`,
 });
 globalStyle(`${range}::-moz-range-thumb`, thumb);
+
 for (const thumbSelector of ["::-webkit-slider-thumb", "::-moz-range-thumb"]) {
   globalStyle(`${range}:enabled:active${thumbSelector}`, {
     "@media": { [standardMotion]: { transform: "scale(1.1)" } },
   });
 }
+
 export const stepButton = style({
   display: "grid",
   placeItems: "center",
@@ -109,30 +121,32 @@ export const stepButton = style({
   padding: 0,
   width: p.adjustButton,
   height: p.adjustButton,
-  border: `${p.thin} solid ${p.cropEdge}`,
-  borderRadius: p.adjustRadius,
-  background: p.cropSurface,
-  color: p.optionInk,
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: p.pill,
+  background: "rgba(13, 17, 25, 0.52)",
+  backdropFilter: "blur(14px) saturate(160%)",
+  WebkitBackdropFilter: "blur(14px) saturate(160%)",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.1)",
+  color: t.color.ink,
   cursor: "pointer",
   "@media": {
     [standardMotion]: {
-      transition: `transform ${feedbackTransition}, background-color ${feedbackTransition}`,
+      transition: `transform ${feedbackTransition}, background-color ${feedbackTransition}, border-color ${feedbackTransition}`,
       selectors: { "&:enabled:active": { transform: "scale(.96)" } },
     },
-    // A fingertip needs the whole button, not the designed 27 pixels.
     "(pointer: coarse)": { width: "44PX", height: "44PX" },
   },
   selectors: {
-    "&:enabled:hover": { background: t.color.hover },
+    "&:enabled:hover": {
+      background: t.color.hover,
+      borderColor: t.color.goldEdge,
+      color: t.color.gold,
+    },
     "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.5, cursor: "default" },
+    "&:disabled": { opacity: 0.45, cursor: "default" },
   },
 });
-/**
- * The switch's pressable area. It is a label, so the whole of it toggles: the
- * drawn switch keeps its size while the area meets the minimum target, which
- * is larger for a fingertip.
- */
+
 export const switchBox = style({
   position: "relative",
   display: "inline-flex",
@@ -146,6 +160,7 @@ export const switchBox = style({
     "(pointer: coarse)": { minWidth: "44PX", minHeight: "44PX" },
   },
 });
+
 export const toggle = style({
   appearance: "none",
   WebkitAppearance: "none",
@@ -154,17 +169,25 @@ export const toggle = style({
   height: p.switchHeight,
   margin: 0,
   borderRadius: p.pill,
-  border: `${p.thin} solid ${p.offEdge}`,
-  backgroundColor: p.off,
+  border: `1px solid ${p.offEdge}`,
+  backgroundColor: "rgba(13, 17, 25, 0.58)",
+  backdropFilter: "blur(12px) saturate(150%)",
+  WebkitBackdropFilter: "blur(12px) saturate(150%)",
+  boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.45)",
   cursor: "pointer",
   selectors: {
-    "&:checked": { backgroundColor: p.on, borderColor: p.thumbEdge },
+    "&:checked": {
+      backgroundColor: "rgba(215, 183, 124, 0.24)",
+      borderColor: t.color.gold,
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 244, 214, 0.2), 0 0 12px rgba(215, 183, 124, 0.22)",
+    },
     "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.5, cursor: "default" },
+    "&:disabled": { opacity: 0.48, cursor: "default" },
   },
   "@media": {
     [standardMotion]: {
-      transition: `background-color ${settleTransition}, border-color ${settleTransition}`,
+      transition: `background-color ${settleTransition}, border-color ${settleTransition}, box-shadow ${settleTransition}`,
     },
     "(forced-colors: active)": {
       appearance: "auto",
@@ -172,8 +195,9 @@ export const toggle = style({
     },
   },
 });
+
 const inset = `calc(${p.switchInset} + ${p.thin})`;
-// One carrier width is exactly the thumb's travel, including at the spectator review scale.
+
 export const thumbTravel = style({
   position: "absolute",
   top: 0,
@@ -191,8 +215,13 @@ export const thumbTravel = style({
       height: p.switchThumb,
       borderRadius: "50%",
       backgroundColor: p.offThumb,
+      boxShadow: "0 1px 4px rgba(0, 0, 0, 0.5)",
     },
-    [`${toggle}:checked + &::before`]: { backgroundColor: p.fill },
+    [`${toggle}:checked + &::before`]: {
+      background:
+        "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 68%, #b99658 100%)",
+      boxShadow: "0 1px 6px rgba(215, 183, 124, 0.48)",
+    },
     [`${toggle}:disabled + &`]: { opacity: 0.5 },
   },
   "@media": {
@@ -201,7 +230,6 @@ export const thumbTravel = style({
         "&::before": { transition: `background-color ${settleTransition}` },
       },
     },
-    // Keep the native state visible immediately, including when the OS preference changes during travel.
     "(prefers-reduced-motion: reduce)": {
       transform: "none !important",
       selectors: {
@@ -211,6 +239,7 @@ export const thumbTravel = style({
     "(forced-colors: active)": { display: "none" },
   },
 });
+
 export const options = style({
   display: "grid",
   gap: p.optionGap,
@@ -219,23 +248,24 @@ export const options = style({
   border: 0,
   minWidth: 0,
 });
+
 export const optionLabel = style({
   display: "flex",
   alignItems: "center",
   gap: p.radioGap,
   width: "fit-content",
   fontFamily: t.font.face,
-  fontSize: t.font.size,
-  lineHeight: 1.1,
+  fontSize: t.font.small,
+  fontWeight: 500,
+  lineHeight: 1.2,
   color: p.optionInk,
   cursor: "pointer",
   WebkitFontSmoothing: "antialiased",
-  // A pointer target never drops below 24 real pixels, however small the display scale.
   minHeight: "24PX",
-  selectors: { "&:has(input:disabled)": { opacity: 0.5, cursor: "default" } },
-  // The whole row is the target, so a fingertip does not have to find the ring.
+  selectors: { "&:has(input:disabled)": { opacity: 0.48, cursor: "default" } },
   "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });
+
 export const radio = style({
   appearance: "none",
   WebkitAppearance: "none",
@@ -246,19 +276,26 @@ export const radio = style({
   margin: 0,
   width: p.radioSize,
   height: p.radioSize,
-  border: `${t.ring.line} solid ${t.color.goldEdge}`,
+  border: `1.5px solid ${t.color.goldEdge}`,
   borderRadius: "50%",
   cursor: "inherit",
-  background: p.cropSurface,
+  background: "rgba(13, 17, 25, 0.54)",
+  backdropFilter: "blur(10px)",
+  WebkitBackdropFilter: "blur(10px)",
   selectors: {
     "&::before": {
       opacity: 0,
-      transform: "scale(.65)",
+      transform: "scale(.55)",
       content: '""',
       width: p.radioDot,
       height: p.radioDot,
       borderRadius: "50%",
-      background: p.fill,
+      background:
+        "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 70%, #b59254 100%)",
+    },
+    "&:checked": {
+      borderColor: t.color.gold,
+      boxShadow: "0 0 8px rgba(215, 183, 124, 0.28)",
     },
     "&:checked::before": { opacity: 1, transform: "scale(1)" },
     "&:focus-visible": focus,
@@ -284,9 +321,10 @@ export const chips = style([
   {
     display: "flex",
     flexWrap: "wrap",
-    gap: 10,
+    gap: 8,
   },
 ]);
+
 export const chipLabel = style({
   position: "relative",
   flex: "1 1 max-content",
@@ -294,6 +332,7 @@ export const chipLabel = style({
   maxWidth: "100%",
   cursor: "pointer",
 });
+
 export const chip = style({
   position: "relative",
   isolation: "isolate",
@@ -302,13 +341,16 @@ export const chip = style({
   justifyContent: "center",
   gap: 8,
   boxSizing: "border-box",
-  minHeight: 37,
-  padding: "3px 11px",
-  borderRadius: 22,
-  border: "1px solid #aa936e",
-  background: "linear-gradient(115deg,#232a22ef,#272c23ed)",
-  color: "#f4e8cd",
-  font: '400 .96rem/1.14 "Albert Sans",system-ui,sans-serif',
+  minHeight: 44,
+  padding: "5px 18px",
+  borderRadius: 999,
+  border: `1px solid ${t.color.edge}`,
+  background: t.color.surface,
+  backdropFilter: t.effect.backdrop,
+  WebkitBackdropFilter: t.effect.backdrop,
+  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.18)",
+  color: t.color.ink,
+  font: `500 17.5px/1.15 ${t.font.face}`,
   WebkitFontSmoothing: "antialiased",
   selectors: {
     "&::before": {
@@ -318,20 +360,26 @@ export const chip = style({
       zIndex: -1,
       borderRadius: "inherit",
       opacity: 0,
-      background: "linear-gradient(110deg,#f3dba7,#ffecc4 48%,#eace96)",
+      background:
+        "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
     },
     "input:checked + &": {
-      color: "#282015",
-      borderColor: "#f5dba4",
-      boxShadow: "0 0 6px #eccb8840",
+      color: "#15120c",
+      fontWeight: 600,
+      borderColor: t.color.gold,
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 250, 232, 0.52), 0 0 12px rgba(215, 183, 124, 0.3)",
     },
     "input:checked + &::before": { opacity: 1 },
     "input:focus-visible + &": {
-      outline: "2px solid #fff1c9",
+      outline: `2px solid ${t.color.focus}`,
       outlineOffset: 2,
     },
-    "input:enabled:not(:checked) + &:hover": { borderColor: "#e9d4aa" },
-    "input:disabled + &": { opacity: 0.6, cursor: "default" },
+    "input:enabled:not(:checked) + &:hover": {
+      borderColor: t.color.goldEdge,
+      background: "rgba(24, 31, 44, 0.68)",
+    },
+    "input:disabled + &": { opacity: 0.48, cursor: "default" },
   },
   "@media": {
     [standardMotion]: {

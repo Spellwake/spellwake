@@ -57,13 +57,18 @@ export function OpeningStage({
   // One stage per opening: the props it starts from are read once, after
   // the set's symbol is known, so the wrapper is printed only once.
   const symbol = useSetSymbol(setCode, setName);
-  const start = useRef({ setName, product, from, cardBackUrl });
+  const start = useRef({ setName, setCode, product, from, cardBackUrl });
   useEffect(() => {
     const element = host.current;
     const area = areaRef.current;
     if (!element || !symbol.isSettled) return;
     const controller = new AbortController();
-    const { setName: name, product: title, from: origin } = start.current;
+    const {
+      setName: name,
+      setCode: code,
+      product: title,
+      from: origin,
+    } = start.current;
     let observer: ResizeObserver | undefined;
     const frame = (mounted: PackStage): void => {
       if (!area) return;
@@ -78,7 +83,7 @@ export function OpeningStage({
       );
     };
     mountPackStage(element, {
-      print: packPrint(name, title, symbol.url),
+      print: packPrint(name, title, symbol.url, code),
       curves: {
         arrive: m.ease.arrive,
         depart: m.ease.depart,

@@ -86,8 +86,8 @@ export function MessagesPanel({
   onClose: () => void;
   /** Opens the trade room with the person a trade card came from. */
   onTrade: (personId: string) => void;
-  /** Opens the shared lobby for a game card. */
-  onJoin: () => void;
+  /** Opens the shared lobby for a game card, targeting its exact room when supplied. */
+  onJoin: (roomId?: string) => void;
   presentation: "panel" | "sheet";
 }): ReactElement {
   const ready = source.status === "ready" ? source : null;
@@ -481,7 +481,7 @@ function Thread({
   source: Extract<MessagingSource, { status: "ready" }>;
   close: ReactElement;
   onTrade: (personId: string) => void;
-  onJoin: () => void;
+  onJoin: (roomId?: string) => void;
 }): ReactElement {
   const thread = source.thread;
   const history = useRef<HTMLDivElement>(null);
@@ -723,7 +723,7 @@ function Event({
   person: MessagingPerson;
   respond: Extract<MessagingSource, { status: "ready" }>["respond"];
   onTrade: (personId: string) => void;
-  onJoin: () => void;
+  onJoin: (roomId?: string) => void;
 }): ReactElement {
   const command = useCommand();
   if (event.kind === "message")
@@ -764,7 +764,11 @@ function Event({
             treatment="compact-form"
             emphasis="primary"
             disabled={!isOpen}
-            onClick={event.kind === "trade" ? () => onTrade(person.id) : onJoin}
+            onClick={
+              event.kind === "trade"
+                ? () => onTrade(person.id)
+                : () => onJoin(event.roomId)
+            }
           >
             {event.kind === "trade" ? "Trade" : "Join"}
           </ActionButton>

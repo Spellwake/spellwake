@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { Box } from "lucide-react";
 import {
   ActionButton,
   CoinAmount,
@@ -24,6 +33,12 @@ import { BuyPacksDialog } from "./BuyPacksDialog";
 import { VoteDialog } from "./VoteDialog";
 import { useArrival } from "../../lib/arrival";
 import * as s from "./supply.css";
+
+const SealedVaultModal = lazy(() =>
+  import("../packs/SealedVaultModal").then((mod) => ({
+    default: mod.SealedVaultModal,
+  })),
+);
 
 const AVAILABILITIES = Object.keys(AVAILABILITY_LABELS) as Availability[];
 const GAP_COPY = {
@@ -86,11 +101,22 @@ function Tile({
           </p>
         ) : availability === "available" && tile.quote ? (
           <>
-            <p className={s.remaining}>{tile.quote.remaining} remaining</p>
+            <p className={s.remaining}>
+              {tile.quote.availableNow !== undefined &&
+              tile.quote.availableNow < tile.quote.remaining
+                ? `${tile.quote.availableNow} in wave · ${tile.quote.remaining} quarter total`
+                : `${tile.quote.remaining} remaining`}
+            </p>
             <p className={s.price}>
               <CoinAmount amount={tile.quote.total} iconSrc={COIN} />
             </p>
           </>
+        ) : tile.quote &&
+          tile.quote.availableNow === 0 &&
+          tile.quote.remaining > 0 ? (
+          <p className={s.checking}>
+            Next monthly wave soon ({tile.quote.remaining} remaining)
+          </p>
         ) : null}
         <ActionButton
           className={s.tileAction}
@@ -101,7 +127,13 @@ function Tile({
           }
           onClick={(event) => onBuy(event.currentTarget)}
         >
-          {availability === "sold-out" ? "Sold out" : "Buy"}
+          {availability === "sold-out"
+            ? tile.quote &&
+              tile.quote.availableNow === 0 &&
+              tile.quote.remaining > 0
+              ? "Wave sold out"
+              : "Sold out"
+            : "Buy"}
         </ActionButton>
       </div>
     </li>
@@ -119,12 +151,22 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [isVoting, setIsVoting] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(60);
+  const vaultTriggerRef = useRef<HTMLButtonElement>(null);
   const buyTrigger = useRef<HTMLElement | null>(null);
   const voteButton = useRef<HTMLButtonElement>(null);
   const ready = source.status === "ready" ? source : null;
   const shown = useMemo(
     () => (ready ? matchTiles(ready.tiles, params.q, params.availability) : []),
     [ready, params.q, params.availability],
+  );
+  useEffect(() => {
+    setVisibleLimit(60);
+  }, [params.q, params.availability]);
+  const pagedShown = useMemo(
+    () => shown.slice(0, visibleLimit),
+    [shown, visibleLimit],
   );
 
   const arrival = useArrival(shown.length > 0);
@@ -174,7 +216,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         <div className={s.banner}>
           <SupplyIcon className={s.bannerIcon} aria-hidden="true" />
           <div className={s.bannerCopy}>
-            <h2 className={s.bannerTitle}>Choose the next supply drop</h2>
+            <h2 className={s.bannerTitle}>
+              Quarterly Archive Supply Ballot (3 + 2 + 2)
+            </h2>
             {ballot.status === "ready" && (
               <p className={s.bannerDetail}>
                 {ballot.isOpen
@@ -229,12 +273,21 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           }
           disabled={!ready}
         />
+        <ActionButton
+          ref={vaultTriggerRef}
+          treatment="compact-form"
+          icon={<Box />}
+          aria-haspopup="dialog"
+          onClick={() => setVaultOpen(true)}
+        >
+          3D Sealed Vault
+        </ActionButton>
       </div>
 
       {shown.length > 0 ? (
         <>
           <ul className={s.gallery} aria-label="Sets" {...arrival.group}>
-            {shown.map((tile) => (
+            {pagedShown.map((tile) => (
               <Tile
                 key={tile.id}
                 tile={tile}
@@ -245,6 +298,17 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               />
             ))}
           </ul>
+          {shown.length > pagedShown.length && (
+            <p className={s.appending}>
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => setVisibleLimit((limit) => limit + 60)}
+              >
+                Show more ({pagedShown.length.toLocaleString()} of{" "}
+                {shown.length.toLocaleString()} products)
+              </ActionButton>
+            </p>
+          )}
           {ready?.isAppending && (
             <p className={s.appending} role="status">
               <span className={s.spinner} aria-hidden="true" />
@@ -316,6 +380,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         presentation="toast"
         items={messages}
       />
+      {vaultOpen && (
+        <Suspense fallback={null}>
+          <SealedVaultModal
+            open={vaultOpen}
+            onClose={() => setVaultOpen(false)}
+            returnFocusRef={vaultTriggerRef}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

@@ -1,9 +1,16 @@
 import { scryfallImage } from "../data/scryfall-images";
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import type { CatalogueLabels } from "@spellwake/application-contracts";
+import type {
+  CardMetadata,
+  CatalogueLabels,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
+import {
+  formatDisplayNameFromSlug,
+  parseCardCharacteristics,
+} from "../data/card-metadata-adapter";
 import {
   finishLabel,
   orderPrintings,
@@ -84,12 +91,55 @@ export function usePageLabels(pages: readonly (readonly string[])[]) {
   });
 }
 
+/** Rich metadata (type, rules, mana value, colors, legality) for owned printing pages. */
+function usePageCardMetadata(pages: readonly (readonly string[])[]) {
+  const { state, services } = useAccount();
+  const owner =
+    state.status === "ready" && state.session.state !== "needs_registration"
+      ? state.session
+      : null;
+  return useQueries({
+    queries: pages.map((printingIds) => ({
+      queryKey: [
+        "collection-card-metadata",
+        owner?.accountId,
+        owner?.sessionId,
+        printingIds,
+      ],
+      enabled: !!owner && !!services && printingIds.length > 0,
+      staleTime: 5 * 60_000,
+      retry: 1,
+      queryFn: async ({
+        signal,
+      }: {
+        signal: AbortSignal;
+      }): Promise<CardMetadata[]> => {
+        if (!owner || !services) return [];
+        const bearer = await ownerBearer(services, owner);
+        const out: CardMetadata[] = [];
+        for (let at = 0; at < printingIds.length; at += LOOKUP_SIZE) {
+          const res = await services.api.cardMetadata(
+            bearer,
+            { printingIds: printingIds.slice(at, at + LOOKUP_SIZE) },
+            signal,
+          );
+          if (res.status !== "success") {
+            throw new Error("Card metadata could not be loaded.");
+          }
+          out.push(...res.data.printings, ...res.data.definitions);
+        }
+        return out;
+      },
+    })),
+    combine: (results) =>
+      results.flatMap((result) => result.data ?? []),
+  });
+}
+
 /**
- * The account's owned cards. The catalogue names each printing's card, set,
- * collector number, finish and rarity, and its Scryfall card ID, which gives
- * the official card image. It has no type, colour, mana value or legality,
- * so the screen offers only the set and rarity filters and the name, set and
- * owned sorts.
+ * The account's owned cards, combining catalogue printing labels with rich
+ * metadata (type, rules, mana value, colors, and format legality) whenever the
+ * metadata endpoint returns them.
  */
 export function useConnectedCards(): CardsSource {
   const gap = useInventoryGap();
@@ -104,16 +154,24 @@ export function useConnectedCards(): CardsSource {
     [inventory.pages],
   );
   const labels = usePageLabels(printingPages);
+  const metadataList = usePageCardMetadata(printingPages);
   const labelsFailed = labels.isError;
   const labelsPending = labels.isPending;
   const labelData = labels.pages;
-  const cards = useMemo(() => {
+  const { cards, formats, hasRichTypes, hasRichColors, hasRichMana } = useMemo(() => {
     const owned = new Map<string, number>();
     for (const items of inventory.pages)
       for (const item of items)
         if (item.asset.kind === "card")
           // Only copies usable now: those held by trades or listings are left out.
           owned.set(item.asset.printingId, Number(item.available));
+    const metaByDef = new Map<string, CardMetadata>();
+    const metaByPrinting = new Map<string, CardMetadata>();
+    for (const meta of metadataList) {
+      metaByDef.set(meta.definitionId, meta);
+      metaByPrinting.set(meta.printingId, meta);
+    }
+    const formatNames = new Set<string>();
     const cardMeta = new Map<
       string,
       NonNullable<CatalogueLabels["cards"][number]>
@@ -125,6 +183,9 @@ export function useConnectedCards(): CardsSource {
         const copies = owned.get(printing.id);
         if (!copies) continue;
         const list = printingsByCard.get(printing.definitionId) ?? [];
+        const setCode = printing.set.code?.toUpperCase() ?? null;
+        const squareCorners = setCode === "CED" || setCode === "CEI";
+        const meta = metaByPrinting.get(printing.id);
         const normalizedLayout = printing.layout?.trim().toLowerCase() ?? "";
         const hasBackFace =
           Boolean(printing.backImageRef) ||
@@ -147,14 +208,19 @@ export function useConnectedCards(): CardsSource {
         };
         list.push({
           id: printing.id,
-          setCode: printing.set.code?.toUpperCase() ?? null,
+          setCode,
           setName: printing.set.name,
           number: printing.collectorNumber,
           finish: finishLabel(printing.finish),
           rarity: rarityOf(printing.rarity),
           copies,
-          faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+          faceUrl:
+            meta?.imageUrl ??
+            scryfallImage(printing.externalPrintingRef, "normal"),
           backUrl: resolveBackUrl(),
+          ...(squareCorners
+            ? { squareCorners: true, borderColor: "gold" as const }
+            : {}),
           ...(printing.isUniversesBeyond != null
             ? { isUniversesBeyond: printing.isUniversesBeyond }
             : {}),
@@ -162,32 +228,65 @@ export function useConnectedCards(): CardsSource {
         printingsByCard.set(printing.definitionId, list);
       }
     }
+    let anyTypes = false;
+    let anyColors = false;
+    let anyMana = false;
     // A card whose name is not yet known is left out until it is.
-    return [...printingsByCard].flatMap(([id, printings]): OwnedCard[] => {
-      const meta = cardMeta.get(id);
-      if (!meta) return [];
+    const built = [...printingsByCard].flatMap(([id, printings]): OwnedCard[] => {
+      const catMeta = cardMeta.get(id);
+      if (!catMeta) return [];
       const ordered = orderPrintings(printings);
       const anyUb = ordered.some((p) => p.isUniversesBeyond === true);
+      const richMeta = metaByDef.get(id);
+      const parsed = richMeta ? parseCardCharacteristics(richMeta) : null;
+      const type = catMeta.typeLine ?? parsed?.typeLine ?? null;
+      const colors = catMeta.colors ?? parsed?.colors ?? null;
+      const manaValue = catMeta.manaValue ?? parsed?.manaValue ?? null;
+      if (type) anyTypes = true;
+      if (colors) anyColors = true;
+      if (manaValue !== null && manaValue !== undefined) {
+        anyMana = true;
+      }
+      let legality: Record<string, string> | null = catMeta.legalities ?? null;
+      if (richMeta && Object.keys(richMeta.legalities).length > 0) {
+        legality = { ...(legality ?? {}) };
+        for (const [k, v] of Object.entries(richMeta.legalities)) {
+          const display = formatDisplayNameFromSlug(k);
+          formatNames.add(display);
+          legality[display.toLowerCase()] = v.toLowerCase();
+          legality[k.toLowerCase()] = v.toLowerCase();
+        }
+      }
       return [
         {
           id,
-          name: meta.name,
+          name: catMeta.name,
           copies: ordered.reduce((sum, printing) => sum + printing.copies, 0),
           printings: ordered,
-          type: meta.typeLine ?? null,
-          rules: null,
-          manaValue: meta.manaValue ?? null,
-          colors: meta.colors ?? null,
-          identity: meta.colorIdentity ?? null,
-          legality: meta.legalities ?? null,
-          ...(meta.isGameChanger != null
-            ? { isGameChanger: meta.isGameChanger }
+          type,
+          rules: parsed?.rulesText ?? null,
+          manaValue,
+          colors,
+          identity: catMeta.colorIdentity ?? parsed?.colorIdentity ?? null,
+          legality,
+          ...(catMeta.isGameChanger != null
+            ? { isGameChanger: catMeta.isGameChanger }
             : {}),
           ...(anyUb ? { isUniversesBeyond: true } : {}),
         },
       ];
     });
-  }, [inventory.pages, labelData]);
+    return {
+      cards: built,
+      formats:
+        formatNames.size > 0
+          ? [...formatNames].sort((a, b) => a.localeCompare(b))
+          : null,
+      hasRichTypes: anyTypes,
+      hasRichColors: anyColors,
+      hasRichMana: anyMana,
+    };
+  }, [inventory.pages, labelData, metadataList]);
 
   const facets = useMemo(() => {
     const formatSet = new Set<string>();
@@ -218,7 +317,13 @@ export function useConnectedCards(): CardsSource {
   return {
     status: "ready",
     cards,
-    facets,
+    facets: {
+      formats: formats ?? facets.formats,
+      color: hasRichColors || facets.color,
+      type: hasRichTypes || facets.type,
+      rarity: true,
+      manaValue: hasRichMana || facets.manaValue,
+    },
     isAppending: inventory.isAppending || labelsPending,
     failure:
       inventory.isExhausted || labelsFailed

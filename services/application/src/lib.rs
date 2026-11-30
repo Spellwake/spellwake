@@ -47,6 +47,7 @@ pub mod inventory;
 pub mod limited;
 pub mod match_history;
 pub mod matchmaking;
+pub mod matchmaking_supervisor;
 #[cfg(test)]
 #[path = "../build_support/native_identity.rs"]
 mod native_build_identity_tests;

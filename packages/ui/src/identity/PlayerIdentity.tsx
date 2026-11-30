@@ -83,7 +83,7 @@ export function PlayerIdentity({
               exit={{ opacity: 0 }}
               transition={transition}
             >
-              Viewing {name}
+              Viewing
             </motion.span>
           )}
         </AnimatePresence>

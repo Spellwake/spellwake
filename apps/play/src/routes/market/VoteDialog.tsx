@@ -14,18 +14,25 @@ import {
   SupplyIcon,
   TextField,
 } from "@spellwake/ui";
-import { BALLOT_LIMIT, type Ballot } from "../../market/supply-sources";
+import {
+  BALLOT_BUCKET_META,
+  BALLOT_BUCKET_ORDER,
+  BALLOT_BUCKET_QUOTAS,
+  BALLOT_LIMIT,
+  type Ballot,
+  type BallotBucket,
+  type BallotCandidate,
+} from "../../market/supply-sources";
 import * as s from "./supply.css";
 
 const sameChoices = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
 
 /**
- * The supply vote, as approved: up to ten of the frozen candidate sets,
- * searched without losing choices made elsewhere in the list. X, Escape or a
- * press outside before saving discards the draft. Save vote replaces the
- * saved choices whole, and holds the dialog until the outcome is known. A
- * closed vote is read-only; published results list the winners.
+ * Quarterly Historical Archive Supply Ballot (Macro v5):
+ * New releases enter automatically on Pre-Prerelease Thursday (-8d 00:00 UTC).
+ * Players vote across up to 7 archive slots:
+ *   3 Premier + 2 Supplemental / Commander / Masters + 2 Deep-Cut (5+ yrs, 6-qtr cooldown).
  */
 export function VoteDialog({
   open,
@@ -61,6 +68,32 @@ export function VoteDialog({
   const isUnconfirmed = save?.kind === "unconfirmed";
   const isFrozen = save?.kind === "pending" || isUnconfirmed;
   const needle = query.trim().toLowerCase();
+
+  const candidateById = useMemo(
+    () =>
+      new Map(
+        (ready?.candidates ?? []).map((c) => [c.setId, c] as const),
+      ),
+    [ready?.candidates],
+  );
+  const hasBuckets = useMemo(
+    () => (ready?.candidates ?? []).some((c) => c.bucket !== undefined),
+    [ready?.candidates],
+  );
+
+  const bucketCounts = useMemo(() => {
+    const counts: Record<BallotBucket, number> = {
+      premier: 0,
+      supplemental: 0,
+      deep_cut: 0,
+    };
+    for (const id of choices) {
+      const bucket = candidateById.get(id)?.bucket;
+      if (bucket) counts[bucket] += 1;
+    }
+    return counts;
+  }, [choices, candidateById]);
+
   const shown = useMemo(
     () =>
       (ready?.candidates ?? []).filter((candidate) =>
@@ -70,15 +103,39 @@ export function VoteDialog({
       ),
     [ready?.candidates, needle],
   );
+
+  const grouped = useMemo(() => {
+    if (!hasBuckets) {
+      return [{ bucket: null as BallotBucket | null, items: shown }];
+    }
+    return BALLOT_BUCKET_ORDER.map((bucket) => ({
+      bucket,
+      items: shown.filter((c) => (c.bucket ?? "premier") === bucket),
+    })).filter((g) => g.items.length > 0);
+  }, [hasBuckets, shown]);
+
   const isResults = ready?.results != null;
   const canEdit = !!ready?.canVote && !ready.readFailed && !isFrozen;
-  const atLimit = choices.length >= BALLOT_LIMIT;
+  const atTotalLimit = choices.length >= BALLOT_LIMIT;
+
+  const isCandidateDisabled = (
+    candidate: BallotCandidate,
+    checked: boolean,
+  ): boolean => {
+    if (!canEdit) return true;
+    if (checked) return false;
+    if (atTotalLimit) return true;
+    if (hasBuckets && candidate.bucket) {
+      return bucketCounts[candidate.bucket] >= BALLOT_BUCKET_QUOTAS[candidate.bucket];
+    }
+    return false;
+  };
 
   const body =
     ballot.status === "loading" ? (
       <>
         <div className={s.voteHead}>
-          <span>Choose up to {BALLOT_LIMIT} sets</span>
+          <span>Choose up to {BALLOT_LIMIT} archive sets (3 + 2 + 2)</span>
         </div>
         <TextField
           type="search"
@@ -157,56 +214,116 @@ export function VoteDialog({
         <div className={s.voteHead}>
           <span>
             {ready.isOpen
-              ? `Choose up to ${BALLOT_LIMIT} sets`
+              ? "3 Premier · 2 Supplemental · 2 Deep-Cut (7 max)"
               : "Voting closed"}
           </span>
           <span>
             {ready.isOpen ? `Closes ${ready.closes}` : `Closed ${ready.closes}`}
           </span>
         </div>
+        <p className={s.voteFootNote}>
+          New Magic releases enter Collection Play automatically on
+          Pre-Prerelease Thursday. This ballot allocates the 7 quarterly
+          historical archive slots (3-quarter cooldown; 6-quarter cooldown &
+          5+ years old for Deep-Cut).
+        </p>
+        {hasBuckets && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              fontSize: "12.5px",
+              color: "#e7cf9f",
+            }}
+          >
+            {BALLOT_BUCKET_ORDER.map((bucket) => (
+              <span
+                key={bucket}
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: "999px",
+                  border: "1px solid rgba(215, 183, 124, 0.35)",
+                  background: "rgba(18, 22, 32, 0.72)",
+                }}
+              >
+                {BALLOT_BUCKET_META[bucket].shortLabel}: {bucketCounts[bucket]} /{" "}
+                {BALLOT_BUCKET_QUOTAS[bucket]}
+              </span>
+            ))}
+          </div>
+        )}
         <TextField
           type="search"
           label="Search sets"
-          placeholder="Search sets…"
+          placeholder="Search archive sets…"
           hideLabel
           treatment="compact-form"
           value={query}
           onValueChange={setQuery}
           disabled={ready.readFailed}
         />
-        {shown.length > 0 ? (
-          <ul className={s.candidates} aria-label="Candidate sets">
-            {shown.map((candidate) => {
-              const checked = choices.includes(candidate.setId);
-              const disabled = !canEdit || (!checked && atLimit);
-              return (
-                <li key={candidate.setId}>
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    disabled={disabled}
-                    className={s.candidate}
-                    onClick={() =>
-                      setChoices((current) =>
-                        checked
-                          ? current.filter((id) => id !== candidate.setId)
-                          : [...current, candidate.setId],
-                      )
-                    }
+        {grouped.length > 0 && shown.length > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {grouped.map((group) => (
+              <div key={group.bucket ?? "all"}>
+                {group.bucket && (
+                  <p
+                    style={{
+                      margin: "0 0 6px",
+                      fontSize: "12px",
+                      letterSpacing: "0.06em",
+                      textTransform: "uppercase",
+                      color: "#c8b38a",
+                    }}
                   >
-                    <span className={s.box} aria-hidden="true">
-                      {checked && <Check />}
-                    </span>
-                    {candidate.code && (
-                      <span className={s.candidateCode}>{candidate.code}</span>
-                    )}
-                    <span className={s.candidateName}>{candidate.name}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    {BALLOT_BUCKET_META[group.bucket].label} (
+                    {bucketCounts[group.bucket]}/
+                    {BALLOT_BUCKET_QUOTAS[group.bucket]}) ·{" "}
+                    {BALLOT_BUCKET_META[group.bucket].rule}
+                  </p>
+                )}
+                <ul className={s.candidates} aria-label="Candidate sets">
+                  {group.items.map((candidate) => {
+                    const checked = choices.includes(candidate.setId);
+                    const disabled = isCandidateDisabled(candidate, checked);
+                    return (
+                      <li key={candidate.setId}>
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          disabled={disabled}
+                          className={s.candidate}
+                          onClick={() =>
+                            setChoices((current) =>
+                              checked
+                                ? current.filter(
+                                    (id) => id !== candidate.setId,
+                                  )
+                                : [...current, candidate.setId],
+                            )
+                          }
+                        >
+                          <span className={s.box} aria-hidden="true">
+                            {checked && <Check />}
+                          </span>
+                          {candidate.code && (
+                            <span className={s.candidateCode}>
+                              {candidate.code}
+                            </span>
+                          )}
+                          <span className={s.candidateName}>
+                            {candidate.name}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         ) : (
           <p className={s.voteNoMatch} role="status">
             No matching sets
@@ -225,20 +342,25 @@ export function VoteDialog({
         <div className={s.voteFoot}>
           {ready.isOpen && !ready.qualifies ? (
             <>
-              <span>Complete a qualifying game to vote.</span>
+              <span>
+                Requires a mature account (7d + 25 PvP) and 5+ human Collection
+                Play games this quarter.
+              </span>
               <ActionButton
                 className={s.saveVote}
                 onClick={() => {
                   onClose();
-                  void navigate("/open-play/decks");
+                  void navigate("/collection/decks");
                 }}
               >
-                Open Play
+                Collection Play
               </ActionButton>
             </>
           ) : (
             <>
-              <span role="status">{choices.length} selected</span>
+              <span role="status">
+                {choices.length} / {BALLOT_LIMIT} selected
+              </span>
               {ready.isOpen ? (
                 <ActionButton
                   className={s.saveVote}
@@ -266,7 +388,7 @@ export function VoteDialog({
   return (
     <Dialog
       open={open}
-      title={isResults ? "Supply results" : "Supply vote"}
+      title={isResults ? "Supply results" : "Quarterly Archive Ballot"}
       size="wide"
       busy={isFrozen}
       returnFocusRef={returnFocusRef}

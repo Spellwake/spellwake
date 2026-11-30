@@ -24,7 +24,7 @@ export function PackWrapper({
   keyArtUrl?: string | null;
 }): ReactElement {
   const symbol = useSetSymbol(setCode ?? null, setName);
-  const still = usePackStill(setName, product, symbol, keyArtUrl ?? null);
+  const still = usePackStill(setName, product, symbol, keyArtUrl ?? null, setCode);
   return (
     <span className={s.packArt} aria-hidden="true" data-pack-wrapper="">
       {still ? (

@@ -12,6 +12,7 @@ import { AccountProvider } from "../auth/AccountProvider";
 import { CardsRoute, PacksRoute } from "../collection/CollectionRoutes";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
 import {
+  EventsRoute,
   HistoryRoute,
   ReplayRoute,
   SeasonRoute,
@@ -24,6 +25,7 @@ import {
   SupplyRoute,
 } from "../market/MarketRoutes";
 import { MatchRoute } from "../match/MatchRoutes";
+import { SpectatorRoute } from "./match/SpectatorRoute";
 import { TradeRoute } from "../trade/TradeRoutes";
 import {
   AccountGate,
@@ -59,6 +61,30 @@ const probes: RouteObject[] = import.meta.env.DEV
         handle: immersive,
         lazy: async () => ({
           Component: (await import("./probes/MatchTableProbe")).MatchTableProbe,
+        }),
+      },
+      {
+        path: "probe/scene",
+        handle: immersive,
+        lazy: async () => ({
+          Component: (await import("./probes/SceneHarnessProbe"))
+            .SceneHarnessProbe,
+        }),
+      },
+      {
+        path: "probe/obsidian-ui",
+        handle: immersive,
+        lazy: async () => ({
+          Component: (await import("./probes/ObsidianGalleryProbe"))
+            .ObsidianGalleryProbe,
+        }),
+      },
+      {
+        path: "probe/cosmetics-showcase",
+        handle: immersive,
+        lazy: async () => ({
+          Component: (await import("./probes/CosmeticsShowcaseProbe"))
+            .CosmeticsShowcaseProbe,
         }),
       },
       {
@@ -164,6 +190,7 @@ const router = createBrowserRouter(
         { path: "market/predictions", element: gated(<PredictionsRoute />) },
         { path: "market/supply", element: gated(<SupplyRoute />) },
         { path: "league/season", element: gated(<SeasonRoute />) },
+        { path: "league/events", element: gated(<EventsRoute />) },
         { path: "league/standings", element: gated(<StandingsRoute />) },
         { path: "league/history", element: gated(<HistoryRoute />) },
         {
@@ -208,6 +235,16 @@ const router = createBrowserRouter(
           path: "match/:gameId",
           handle: immersive,
           element: gated(<MatchRoute />),
+        },
+        {
+          path: "spectate",
+          handle: immersive,
+          element: gated(<SpectatorRoute />),
+        },
+        {
+          path: "spectate/:matchId",
+          handle: immersive,
+          element: gated(<SpectatorRoute />),
         },
         // View profile and Account settings are one dialog, opened over a screen.
         {

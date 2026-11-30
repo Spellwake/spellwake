@@ -9,7 +9,7 @@
   color: var(--ink);
   background: var(--ground);
   font:
-    500 12px/1.5 "Albert Sans",
+    500 12px/1.5 "Inter",
     sans-serif;
   text-underline-offset: 0.2em;
 }

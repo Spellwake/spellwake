@@ -68,6 +68,18 @@ export function historyMatch(
     else if (tally.you !== tally.them)
       outcome = tally.you > tally.them ? "won" : "lost";
   }
+  const game1 = games[0] as
+    | (GameRow & {
+        startingSeatId?: string | null;
+        firstSeatId?: string | null;
+      })
+    | undefined;
+  const starterId = game1?.startingSeatId ?? game1?.firstSeatId ?? null;
+  const wentFirst =
+    typeof starterId === "string" && starterId.length > 0
+      ? starterId === ownSeatId
+      : null;
+
   return {
     matchId: match.id,
     outcome,
@@ -76,5 +88,6 @@ export function historyMatch(
     ranked: match.competitive,
     games: match.structure === "bo3" && others.length === 1 ? tally : null,
     startedAt: match.startedAt,
+    ...(wentFirst !== null ? { wentFirst } : {}),
   };
 }

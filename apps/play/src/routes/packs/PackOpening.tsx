@@ -304,11 +304,16 @@ export function PackOpening({
                           <CardFace
                             url={card.faceUrl}
                             name={card.name}
+                            finish={card.finish}
+                            promoTypes={card.promoTypes}
+                            neonColor={card.neonColor}
+                            patternKind={card.patternKind}
+                            serialNumber={card.serialNumber}
+                            borderColor={card.borderColor}
+                            squareCorners={card.squareCorners}
+                            interactiveFoil={isUp}
                             loading="eager"
                           />
-                          {card.finish === "Foil" && (
-                            <span className={s.foil} />
-                          )}
                         </span>
                       </motion.button>
                     </motion.li>

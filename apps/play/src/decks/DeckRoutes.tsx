@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import { parseAsString, useQueryState } from "nuqs";
 import { useNavigate, useParams } from "react-router-dom";
+import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { useConnectedIdentity } from "../account/connected-account";
+import { useDemoIdentity } from "../account/demo-account";
 import { useAccount } from "../auth/AccountProvider";
 import { lobbyPath } from "../lobby/LobbyRoutes";
 import { useConnectedFindMatch } from "../play/connected-find-match";
@@ -36,6 +39,7 @@ function AccountPlay({
   onClose,
 }: PlayProps & { mode: PlayMode }): ReactElement {
   const navigate = useNavigate();
+  const identity = useConnectedIdentity();
   const find = useConnectedFindMatch(
     mode,
     deck,
@@ -52,6 +56,13 @@ function AccountPlay({
       deck={deck}
       mode={mode}
       find={find}
+      player={{
+        portrait: identity.portrait,
+        equippedSealId: identity.sealId,
+        formatRankSealId:
+          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          DEFAULT_UNBADGED_SEAL_ID,
+      }}
       onFriends={onFriends}
       onClose={onClose}
     />
@@ -65,6 +76,7 @@ function PreviewPlay({
   onClose,
 }: PlayProps & { mode: PlayMode }): ReactElement {
   const navigate = useNavigate();
+  const identity = useDemoIdentity();
   // `?search=` chooses how the preview's search behaves; it finds a match otherwise.
   const [param] = useQueryState("search", parseAsString);
   const behaviour = DEMO_SEARCHES.find((name) => name === param) ?? "finds";
@@ -74,35 +86,76 @@ function PreviewPlay({
       deck={deck}
       mode={mode}
       find={find}
+      player={{
+        portrait: identity.portrait,
+        equippedSealId: identity.sealId,
+        formatRankSealId:
+          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          DEFAULT_UNBADGED_SEAL_ID,
+      }}
       onFriends={onFriends}
       onClose={onClose}
     />
   );
 }
 
-function AccountShelf({ mode }: { mode: PlayMode }): ReactElement {
+function AccountCollectionShelf(): ReactElement {
+  const collectionQuests = useConnectedQuests();
   return (
     <DeckShelfPage
-      mode={mode}
-      source={useConnectedDeckShelf(mode)}
-      play={(props) => <AccountPlay mode={mode} {...props} />}
-      quests={useConnectedQuests()}
+      mode="collection"
+      source={useConnectedDeckShelf("collection")}
+      play={(props) => <AccountPlay mode="collection" {...props} />}
+      quests={collectionQuests}
     />
   );
 }
-const DEMO_QUESTS = ["one", "none", "refused"] as const;
-function PreviewShelf({ mode }: { mode: PlayMode }): ReactElement {
-  // `?quests=` chooses how the preview's daily quests behave.
-  const [questsParam] = useQueryState("quests", parseAsString);
+function AccountOpenShelf(): ReactElement {
   return (
     <DeckShelfPage
-      mode={mode}
-      source={useDemoDeckShelf(mode)}
-      play={(props) => <PreviewPlay mode={mode} {...props} />}
-      quests={useDemoQuests(
-        DEMO_QUESTS.find((name) => name === questsParam) ?? "three",
-      )}
+      mode="open"
+      source={useConnectedDeckShelf("open")}
+      play={(props) => <AccountPlay mode="open" {...props} />}
     />
+  );
+}
+function AccountShelf({ mode }: { mode: PlayMode }): ReactElement {
+  return mode === "collection" ? (
+    <AccountCollectionShelf />
+  ) : (
+    <AccountOpenShelf />
+  );
+}
+const DEMO_QUESTS = ["one", "three", "none", "refused"] as const;
+function PreviewCollectionShelf(): ReactElement {
+  // `?quests=` chooses how the preview's daily quests behave (Collection Play only).
+  const [questsParam] = useQueryState("quests", parseAsString);
+  const collectionQuests = useDemoQuests(
+    DEMO_QUESTS.find((name) => name === questsParam) ?? "five",
+  );
+  return (
+    <DeckShelfPage
+      mode="collection"
+      source={useDemoDeckShelf("collection")}
+      play={(props) => <PreviewPlay mode="collection" {...props} />}
+      quests={collectionQuests}
+    />
+  );
+}
+function PreviewOpenShelf(): ReactElement {
+  return (
+    <DeckShelfPage
+      mode="open"
+      source={useDemoDeckShelf("open")}
+      play={(props) => <PreviewPlay mode="open" {...props} />}
+    />
+  );
+}
+function PreviewShelf({ mode }: { mode: PlayMode }): ReactElement {
+  return mode === "collection" ? (
+    <PreviewCollectionShelf />
+  ) : (
+    <PreviewOpenShelf />
   );
 }
 export function DeckShelfRoute({ mode }: { mode: PlayMode }): ReactElement {

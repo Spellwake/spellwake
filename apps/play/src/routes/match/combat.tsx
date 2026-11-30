@@ -379,25 +379,38 @@ export function CombatLines({
 }): ReactElement {
   const root = useRef<SVGSVGElement>(null);
   const reduced = useReducedMotion();
-  const { rects } = useAnchors(
-    root,
-    [...new Set(lines.flatMap((line) => [line.from, line.to]))],
-    follow,
-  );
-  const point = (name: string, end: "from" | "to") => {
+  const anchorNames = [
+    ...new Set(
+      lines.flatMap((line) => [
+        line.from,
+        line.to,
+        ...(line.to.startsWith("seat:") ? [`seat-board:${line.to.slice(5)}`] : []),
+      ]),
+    ),
+  ];
+  const { rects, width, height } = useAnchors(root, anchorNames, follow);
+  const point = (name: string) => {
+    if (name.startsWith("seat:")) {
+      const boardRect = rects.get(`seat-board:${name.slice(5)}`);
+      if (!boardRect) return null;
+      const cx = boardRect.left + boardRect.width / 2;
+      const cy = boardRect.top + boardRect.height / 2;
+      return {
+        x: Math.max(-1400, Math.min(width + 1400, cx)),
+        y: Math.max(-1400, Math.min(height + 1400, cy)),
+      };
+    }
     const rect = rects.get(name);
     if (!rect) return null;
-    // A portrait is met at the foot of its picture; a card at its near edge.
-    if (name.startsWith("seat:"))
-      return { x: rect.left + rect.height / 2, y: rect.bottom + 2 };
+    // Always originate from and land on the exact center of each card.
     return {
       x: rect.left + rect.width / 2,
-      y: end === "from" ? rect.top + 6 : rect.bottom - 6,
+      y: rect.top + rect.height / 2,
     };
   };
   const drawn: Drawn[] = lines.flatMap((line) => {
-    const from = point(line.from, "from");
-    const to = point(line.to, "to");
+    const from = point(line.from);
+    const to = point(line.to);
     if (!from || !to) return [];
     const reach = Math.max(40, Math.abs(from.y - to.y) * 0.5);
     return [

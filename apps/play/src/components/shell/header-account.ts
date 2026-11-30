@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useAccount } from "../../auth/AccountProvider";
 import { endCurrentSession } from "../../auth/services";
 import type { OwnIdentity } from "../../account/account-sources";
@@ -22,6 +23,7 @@ export type HeaderAccount = {
  * no sign out.
  */
 export function useHeaderAccount(): HeaderAccount {
+  const navigate = useNavigate();
   const { state, services } = useAccount();
   const summary = useAccountSummary();
   const preview = useDemoIdentity();
@@ -32,7 +34,10 @@ export function useHeaderAccount(): HeaderAccount {
       coins: coinsOf(collection),
       username: DEMO_USERNAME,
       identity: preview,
-      signOut: null,
+      signOut: async () => {
+        void navigate("/sign-in");
+        return true;
+      },
     };
   const available = Number(summary.data?.wallet.available);
   return {

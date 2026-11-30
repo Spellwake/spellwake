@@ -8,7 +8,12 @@ import { useAccount } from "../auth/AccountProvider";
 import { useInventoryGap } from "../collection/connected-inventory";
 import { ownerBearer } from "../data/account";
 import type { QuestsSource } from "./quest-sources";
-import { shownQuests, swapFailure, swappableQuest, winsToday } from "./quests";
+import {
+  shownQuests,
+  swapFailure,
+  swappableQuestIds,
+  winsToday,
+} from "./quests";
 
 /** The most pages of daily wins read to find today's: a day's wins are one row. */
 const MOST_WIN_PAGES = 8;
@@ -27,7 +32,7 @@ export function useConnectedQuests(): QuestsSource {
       session?.accountId ? { ...session, accountId: session.accountId } : null,
     [session],
   );
-  const [swapping, setSwapping] = useState(false);
+  const [swappingId, setSwappingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const quests = useQuery({
@@ -67,28 +72,36 @@ export function useConnectedQuests(): QuestsSource {
     },
   });
 
-  const swappable = quests.data ? swappableQuest(quests.data) : null;
+  const swappableIds = useMemo(
+    () =>
+      quests.data ? swappableQuestIds(quests.data) : new Set<string>(),
+    [quests.data],
+  );
   const refetch = quests.refetch;
-  const swap = useCallback(() => {
-    if (!owner || !services || !swappable || swapping) return;
-    setSwapping(true);
-    setNotice(null);
-    void (async () => {
-      try {
-        const sent = await services.api.rerollQuest(
-          await ownerBearer(services, owner),
-          { requestId: crypto.randomUUID(), assignmentId: swappable },
-        );
-        if (sent.status === "fail") setNotice(swapFailure(sent.data));
-        else if (sent.status !== "success")
+  const swap = useCallback(
+    (questId: string) => {
+      if (!owner || !services || !swappableIds.has(questId) || swappingId !== null)
+        return;
+      setSwappingId(questId);
+      setNotice(null);
+      void (async () => {
+        try {
+          const sent = await services.api.rerollQuest(
+            await ownerBearer(services, owner),
+            { requestId: crypto.randomUUID(), assignmentId: questId },
+          );
+          if (sent.status === "fail") setNotice(swapFailure(sent.data));
+          else if (sent.status !== "success")
+            setNotice("Couldn’t swap the quest.");
+        } catch {
           setNotice("Couldn’t swap the quest.");
-      } catch {
-        setNotice("Couldn’t swap the quest.");
-      }
-      await refetch();
-      setSwapping(false);
-    })();
-  }, [owner, services, swappable, swapping, refetch]);
+        }
+        await refetch();
+        setSwappingId(null);
+      })();
+    },
+    [owner, services, swappableIds, swappingId, refetch],
+  );
 
   const shown = useMemo(
     () => (quests.data ? shownQuests(quests.data) : []),
@@ -100,8 +113,8 @@ export function useConnectedQuests(): QuestsSource {
   return {
     status: "ready",
     quests: shown,
-    swappable,
-    swapping,
+    swappableIds,
+    swappingId,
     swap,
     notice,
     wins: wins.data ?? null,

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -7,7 +8,6 @@ import {
   type ReactElement,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { PlayerObject } from "@spellwake/application-contracts";
 import {
   ActionButton,
   ManaCost,
@@ -51,9 +51,14 @@ import type {
   PrintedModes,
 } from "../../match/printed-modes";
 import { useAnchors } from "./anchors";
+import {
+  buildCurvedArrow,
+  resolveAnchorTargetPoint,
+  type CurvedArrowGeom,
+} from "./arrows";
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
-import { usePilePlace } from "./stack";
+import { useFrontPilePlace, usePilePlace } from "./stack";
 import * as s from "./match-table.css";
 
 export interface Casting {
@@ -63,18 +68,23 @@ export interface Casting {
   playable: ReadonlySet<string>;
   /** Start casting a card. False when the game does not offer it. */
   begin: (handle: string) => boolean;
+  /** Cancel the active cast draft and return to normal play. */
+  cancel: () => void;
   /** Players the waiting spell may be given, or has been given, chosen by their portrait. */
   targetSeats: ReadonlySet<string>;
   chooseSeat: (seatId: string) => void;
   /** Spells on the stack the waiting spell may target, chosen on the pile. */
   stackTargets: ReadonlySet<string>;
   chooseStack: (handle: string) => void;
-  /** The spell being cast, shown in the pile until the game accepts it. */
-  pending: { source: string; target: CastTarget | null } | null;
+  /** The card handle currently lifted out of hand into an active cast draft, if any. */
+  activeSource: string | null;
+  /** Targets already locked in during targeting or divided damage assignment. */
+  lockedTargets: readonly CastTarget[];
+  /** True while the player still needs to select a target or assign remaining divided damage. */
+  showCursorArrow: boolean;
   /**
-   * The spell being cast on its own complete face, with the sentences it is
-   * following outlined. Shown instead of the pile's copy where the face and
-   * its printed regions are known.
+   * The spell being cast on its own complete face, unified across every cast
+   * mechanic (single-target, multi-target, modal, divided, or payment pause).
    */
   sourceFace: CastSourceView | null;
   prompt:
@@ -94,6 +104,13 @@ export interface Casting {
   dividing: boolean;
 }
 
+/** Any spell's card face for center-stage casting, with optional printed mode/slot regions. */
+export interface CastFace {
+  name: string;
+  src?: string | undefined;
+  rulesText?: string | undefined;
+  printed?: PrintedModes | null | undefined;
+}
 /** The original face of a card and where its modes or instructions are printed. */
 export interface ModalFace {
   name: string;
@@ -116,7 +133,8 @@ export interface ModeChoiceView {
   onPeek: () => void;
 }
 export interface CastSourceView {
-  face: ModalFace;
+  source: string;
+  face: CastFace;
   highlights: readonly {
     id: string;
     region: PrintedModeRegion;
@@ -154,10 +172,10 @@ const anchorOf = (target: CastTarget): string =>
 /** The printed region a step's target belongs to, where the face is known. */
 function regionOf(
   offer: CastOffer,
-  face: ModalFace,
+  face: CastFace,
   of: ReturnType<typeof castSteps>[number]["of"],
 ): PrintedModeRegion | undefined {
-  if (!of) return undefined;
+  if (!of || !face.printed) return undefined;
   const index =
     of.kind === "slot"
       ? of.slot
@@ -177,16 +195,19 @@ export function useCasting(
   source: ReadyMatch,
   /** Nothing else is being declared, and the player may act. */
   free: boolean,
-  /** A card's original face and printed regions, where they are known. */
-  modalFace: (handle: string) => ModalFace | null,
+  /** A card's face artwork, text, and optional printed mode/slot regions. */
+  castFace: (handle: string) => CastFace | null,
   /** What a target is called, for the names of its controls. */
   describe: (target: CastTarget) => string,
+  /** True when a higher-priority modal (settings, inspect, pile browser, etc.) owns Escape. */
+  escapeBlocked = false,
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
   // A modal spell is offered here only when its modes can be shown on its face.
   const offers = (free ? (castOffers ?? []) : []).filter((entry) => {
-    const printed = entry.modes ? modalFace(entry.source)?.printed : null;
+    const faceInfo = entry.modes ? castFace(entry.source) : null;
+    const printed = faceInfo?.src ? faceInfo.printed : null;
     return !entry.modes || (printed?.regions.length ?? 0) >= entry.modes.length;
   });
   const offered = offers.map((entry) => entry.source).join("|");
@@ -283,8 +304,38 @@ export function useCasting(
   const unseen = sent !== null && sent.origin === null;
   const choosingMode = draft?.stage === "mode" && !sending;
   const shown = draft && offer && !unseen && !choosingMode;
-  const cancelDraft = () => setDraft(null);
-  const face = draft ? modalFace(draft.source) : null;
+  const draftRef = useRef<CastDraft | null>(draft);
+  draftRef.current = draft;
+  const sendingRef = useRef(sending);
+  sendingRef.current = sending;
+  const escapeBlockedRef = useRef(escapeBlocked);
+  escapeBlockedRef.current = escapeBlocked;
+
+  const cancelDraft = useCallback(() => {
+    if (sendingRef.current) return;
+    setPeeking(false);
+    setDraft(null);
+    setOwed(null);
+  }, []);
+
+  // Universal Escape-to-cancel across EVERY cast mechanic and stage (mode choice,
+  // single-target, multi-target, divided damage, payment pause).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" && event.code !== "Escape") return;
+      if (!draftRef.current || sendingRef.current || escapeBlockedRef.current) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      cancelDraft();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [cancelDraft]);
+
+  const face = draft ? castFace(draft.source) : null;
   const steps = draft && offer ? castSteps(offer, draft.modes) : [];
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
   if (choosingMode && peeking) {
@@ -303,9 +354,13 @@ export function useCasting(
       status: null,
     };
   }
-  // What a divided spell may still be given, and what it has.
+  // Only highlight additional unselected targets and show the live cursor arrow
+  // while divided damage still has points left to assign.
+  const needsMoreShares = Boolean(
+    dividing && offer?.divide && sharedOut(draft) < offer.divide.total,
+  );
   const addable =
-    dividing && offer?.divide
+    needsMoreShares && offer?.divide
       ? offer.divide.targets.filter((target) =>
           canAddShare(offers, draft, target),
         )
@@ -353,15 +408,19 @@ export function useCasting(
             secondary: cancel,
           }
         : draft.stage === "divide"
-          ? {
-              primary: {
-                label: "Confirm",
-                disabled: !canConfirmShares(offers, draft),
-                pending: sending,
-                onActivate: () => apply(confirmShares(offers, draft), draft),
-              },
-              secondary: cancel,
-            }
+          ? canConfirmShares(offers, draft)
+            ? {
+                primary: {
+                  label: "Confirm",
+                  pending: sending,
+                  onActivate: () => apply(confirmShares(offers, draft), draft),
+                },
+                secondary: null,
+              }
+            : {
+                primary: cancel,
+                secondary: null,
+              }
           : {
               primary: cancel,
               // The first target has none before it: Cancel is the way out.
@@ -383,15 +442,15 @@ export function useCasting(
   }
 
   const sourceFace = useMemo((): CastSourceView | null => {
-    if (!draft || !offer || !shown || !face) return null;
-    if (!offer.modes && !offer.slots && !offer.divide) return null;
+    if (!draft || !offer || !shown) return null;
+    const resolvedFace: CastFace = face ?? { name: "Spell" };
     const paying = draft.stage === "payment";
     const several = steps.length > 1;
     const highlights: CastSourceView["highlights"][number][] = [];
     const links: CastSourceView["links"][number][] = [];
     const stepOf = new Map<number, number>();
     steps.forEach((entry, index) => {
-      const region = regionOf(offer, face, entry.of);
+      const region = regionOf(offer, resolvedFace, entry.of);
       if (!region) return;
       const target = draft.targets[index];
       const done = paying || index < draft.step;
@@ -408,7 +467,7 @@ export function useCasting(
         links.push({ id: `link:${index}`, region, to: anchorOf(target) });
     });
     offer.modes?.forEach((mode, index) => {
-      const region = face.printed.regions[index];
+      const region = resolvedFace.printed?.regions[index];
       if (!region || !draft.modes.includes(mode.mode)) return;
       const at = stepOf.get(mode.mode);
       const tone =
@@ -421,9 +480,9 @@ export function useCasting(
               : "selected";
       highlights.push({ id: `mode:${mode.mode}`, region, tone });
     });
-    return { face, highlights, links };
+    return { source: draft.source, face: resolvedFace, highlights, links };
     // The draft and offer carry everything the face shows.
-  }, [draft, offer, shown, face?.src]);
+  }, [draft, offer, shown, face?.name, face?.src, face?.rulesText, face?.printed]);
 
   const pills = useMemo((): readonly DamagePill[] => {
     if (!draft || !shown || draft.stage !== "divide" || !offer?.divide)
@@ -460,6 +519,7 @@ export function useCasting(
     ),
     begin: (handle) =>
       !draft && !sent && apply(beginCast(offers, handle), null),
+    cancel: cancelDraft,
     targetSeats: useMemo(
       () =>
         new Set(
@@ -483,10 +543,19 @@ export function useCasting(
       [castOffers, offered, draft, sending],
     ),
     chooseStack: (handle) => void press({ kind: "stack", handle }),
-    pending:
-      draft && shown && !sourceFace
-        ? { source: draft.source, target: draft.targets[0] ?? null }
-        : null,
+    activeSource: draft ? draft.source : null,
+    lockedTargets: useMemo((): readonly CastTarget[] => {
+      if (!draft || !shown) return [];
+      if (draft.stage === "divide") {
+        return draft.shares.map((share) => share.target);
+      }
+      return draft.targets.filter(
+        (target): target is CastTarget => target !== null,
+      );
+    }, [draft, shown]),
+    showCursorArrow: Boolean(
+      draft && shown && (draft.stage === "target" || needsMoreShares),
+    ),
     sourceFace,
     prompt:
       !draft || !shown
@@ -507,13 +576,13 @@ export function useCasting(
                     : (step?.ask ?? "Choose a target"),
               },
     modeChoice:
-      choosingMode && !peeking && draft && offer?.modes && face
+      choosingMode && !peeking && draft && offer?.modes && face?.src && face.printed
         ? {
-            face,
+            face: { name: face.name, src: face.src, printed: face.printed },
             modes: offer.modes.map((mode, index) => ({
               id: String(mode.mode),
               label: mode.label,
-              region: face.printed.regions[index]!,
+              region: face.printed!.regions[index]!,
               ...(mode.unavailableReason
                 ? { unavailableReason: mode.unavailableReason }
                 : {}),
@@ -614,20 +683,22 @@ export function ModeChoice({
       ref={dialog}
       className={s.modeDialog}
       aria-label={heading}
-      // Escape is not a way out of a cast: only Cancel is.
-      onCancel={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (event.target === dialog.current) choice?.onCancel();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        choice?.onCancel();
+      }}
     >
       {choice && (
-        <div className={s.modeScreen} data-mode-count={choice.count}>
-          <div className={s.modeTop}>
-            <button
-              type="button"
-              className={s.modePeek}
-              onClick={choice.onPeek}
-            >
-              View Battlefield
-            </button>
-          </div>
+        <div
+          className={s.modeScreen}
+          data-mode-count={choice.count}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) choice.onCancel();
+          }}
+        >
           <h1 className={s.modeHeading}>{heading}</h1>
           <div className={s.modeFaces}>
             <PrintedModePicker
@@ -660,15 +731,15 @@ export function ModeChoice({
             />
           </div>
           <div className={s.modeFooter}>
-            <ActionButton onClick={choice.onCancel}>Cancel</ActionButton>
-            {choice.next && (
+            {choice.next?.enabled ? (
               <ActionButton
                 className={s.modeNext}
-                disabled={!choice.next.enabled}
                 onClick={choice.next.onActivate}
               >
-                Next
+                Confirm
               </ActionButton>
+            ) : (
+              <ActionButton onClick={choice.onCancel}>Cancel</ActionButton>
             )}
           </div>
         </div>
@@ -681,27 +752,41 @@ export function ModeChoice({
 const FACE = { width: 230, height: (230 * 680) / 488 };
 
 /**
- * The spell being cast, as approved (MM-06, MT-01 to MT-05, DC-01): its
- * complete original face beside the table, the sentence being followed in
- * cyan, a chosen mode in gold, and a choice already made in ivory with one
- * quiet line to the card, player or spell chosen for it. It shows what was
- * chosen and is not itself pressed.
+ * The spell being cast on its complete face, gliding smoothly from where it
+ * was dragged into center stage with live luminous blue cursor and locked-in
+ * target arrows that track every 3D camera frame.
  */
 export function CastSource({
   view,
   stackCount,
+  frontStackCount = 0,
+  isViewerTurn = false,
+  showCursorArrow = false,
+  lockedTargets = [],
+  castOrigin = null,
   follow,
   clearBottom = 0,
 }: {
   view: CastSourceView | null;
-  /** How many items the pile holds: the face stands to its left. */
+  /** How many items the side pile holds: on an opponent's turn, the face stands to its left. */
   stackCount: number;
+  /** How many spell cards sit in the front-center pile on the viewer's turn. */
+  frontStackCount?: number;
+  /** True on the viewer's turn: the spell stays centered in front of you instead of jumping to the side. */
+  isViewerTurn?: boolean;
+  /** Show the live luminous blue arrow pointing straight to the player's cursor while targeting/dividing. */
+  showCursorArrow?: boolean;
+  /** Locked-in targets (for divided damage or multi-target spells) to connect with luminous blue arrows. */
+  lockedTargets?: readonly CastTarget[];
+  /** Screen coordinates relative to the match stage where the player released a dragged spell. */
+  castOrigin?: { x: number; y: number } | null;
   /** Changes whenever the cards may have moved. */
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const alone = usePilePlace(
     root,
     1,
@@ -710,13 +795,72 @@ export function CastSource({
     stackCount > 0 ? "left-upper" : "left",
   );
   const pile = usePilePlace(root, Math.max(stackCount, 1), clearBottom);
-  const { rects, width } = useAnchors(
+  const frontAlone = useFrontPilePlace(root, 1, clearBottom, FACE);
+  const frontPile = useFrontPilePlace(
     root,
-    view?.links.map((link) => link.to) ?? [],
-    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${stackCount}`,
+    Math.max(frontStackCount, 1),
+    clearBottom,
   );
-  let place = alone;
-  if (alone && pile && stackCount > 0 && !alone.apart) {
+  const allAnchorNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const link of view?.links ?? []) {
+      set.add(link.to);
+      if (link.to.startsWith("seat:")) set.add(`seat-board:${link.to.slice(5)}`);
+    }
+    for (const target of lockedTargets) {
+      const a = anchorOf(target);
+      set.add(a);
+      if (a.startsWith("seat:")) set.add(`seat-board:${a.slice(5)}`);
+    }
+    return [...set];
+  }, [view?.links, lockedTargets]);
+  const { rects, width, height } = useAnchors(
+    root,
+    allAnchorNames,
+    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${frontAlone?.x}:${frontAlone?.y}:${frontAlone?.scale}:${stackCount}:${frontStackCount}:${isViewerTurn}`,
+  );
+
+  useEffect(() => {
+    if (!view || !showCursorArrow) {
+      setCursor(null);
+      return;
+    }
+    const syncInitial = () => {
+      const layer = root.current?.getBoundingClientRect();
+      if (!layer || !lastClientPointer.ready) return;
+      setCursor({
+        x: lastClientPointer.x - layer.left,
+        y: lastClientPointer.y - layer.top,
+      });
+    };
+    syncInitial();
+    const onMove = (event: PointerEvent) => {
+      const layer = root.current?.getBoundingClientRect();
+      if (!layer) return;
+      setCursor({
+        x: event.clientX - layer.left,
+        y: event.clientY - layer.top,
+      });
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [view, showCursorArrow]);
+
+  let place = isViewerTurn ? frontAlone : alone;
+  if (isViewerTurn && frontAlone && frontPile && frontStackCount > 0) {
+    // Keep the spell being cast in front of you, just left of any existing front spells.
+    const peeks = Math.min(frontStackCount - 1, 5);
+    const edge = frontPile.x - peeks * 21 * frontPile.scale - 16;
+    const scale = Math.max(
+      0.42,
+      Math.min(frontAlone.scale, (edge - 12) / FACE.width),
+    );
+    place = {
+      scale,
+      x: Math.max(12, edge - FACE.width * scale),
+      y: frontAlone.y,
+    };
+  } else if (!isViewerTurn && alone && pile && stackCount > 0 && !alone.apart) {
     // Beside the pile, whose older cards peek out to its left.
     const peeks = Math.min(stackCount - 1, 5);
     const edge = pile.x - peeks * 21 * pile.scale - 16;
@@ -733,93 +877,135 @@ export function CastSource({
     place = { scale, x: Math.max(8, edge - FACE.width * scale), y: alone.y };
   }
   const shown = view && place && width > 0 ? { view, place } : null;
-  const lines = shown
-    ? shown.view.links.flatMap((link) => {
-        const rect = rects.get(link.to);
-        if (!rect) return [];
-        const { x, y, scale } = shown.place;
-        const unit = (FACE.width * scale) / shown.view.face.printed.width;
-        const top = y + (link.region.y + link.region.height / 2) * unit;
-        const centre = rect.left + rect.width / 2;
-        // The line leaves the sentence on the side its target is on.
-        const leftward = centre < x + (FACE.width * scale) / 2;
-        const from = {
-          x: x + (link.region.x + (leftward ? 0 : link.region.width)) * unit,
-          y: top,
-        };
-        const to = link.to.startsWith("seat:")
-          ? // The portrait is the round picture at the head of the seat's chip.
-            { x: rect.left + rect.height / 2, y: rect.bottom - 2 }
-          : {
-              x: Math.min(Math.max(from.x, rect.left + 5), rect.right - 5),
-              y: Math.min(Math.max(from.y, rect.top + 5), rect.bottom - 5),
-            };
-        const dx = to.x - from.x;
-        const dy = to.y - from.y;
-        const length = Math.hypot(dx, dy);
-        if (length < 2) return [];
-        const bend = Math.min(150, length * 0.22) * (leftward ? 1 : -1);
-        const cx = (from.x + to.x) / 2 - (dy / length) * bend;
-        const cy = (from.y + to.y) / 2 + (dx / length) * bend;
-        return [
-          {
-            id: link.id,
-            path: `M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}`,
-            from,
-            to,
-          },
-        ];
-      })
-    : [];
+  const cardCenterOrigin = shown
+    ? {
+        x: shown.place.x + (FACE.width * shown.place.scale) / 2,
+        y: shown.place.y + (FACE.height * shown.place.scale) / 2,
+      }
+    : null;
+
+  // Build locked-in blue arrows for both printed-slot links and divided-damage targets,
+  // originating from the exact center of the cast card and landing at the center of each target.
+  const lockedArrows: { id: string; geom: CurvedArrowGeom }[] = [];
+  if (shown && cardCenterOrigin) {
+    const linkedAnchors = new Set<string>();
+    for (const link of shown.view.links) {
+      linkedAnchors.add(link.to);
+      const to = resolveAnchorTargetPoint(rects, width, height, link.to);
+      if (!to) continue;
+      const geom = buildCurvedArrow(cardCenterOrigin, to);
+      if (geom) lockedArrows.push({ id: link.id, geom });
+    }
+    for (const target of lockedTargets) {
+      const a = anchorOf(target);
+      if (linkedAnchors.has(a)) continue;
+      linkedAnchors.add(a);
+      const to = resolveAnchorTargetPoint(rects, width, height, a);
+      if (!to) continue;
+      const geom = buildCurvedArrow(cardCenterOrigin, to);
+      if (geom) lockedArrows.push({ id: `locked:${a}`, geom });
+    }
+  }
+  const liveArrow =
+    shown && showCursorArrow && cardCenterOrigin && cursor
+      ? buildCurvedArrow(cardCenterOrigin, cursor)
+      : null;
+
+  const faceW = shown ? FACE.width * shown.place.scale : FACE.width;
+  const faceH = shown ? FACE.height * shown.place.scale : FACE.height;
+  const startX =
+    shown && castOrigin ? castOrigin.x - faceW / 2 : shown?.place.x ?? 0;
+  const startY =
+    shown && castOrigin ? castOrigin.y - faceH / 2 : (shown?.place.y ?? 0) + 56;
+
   return (
     <div ref={root} className={s.sourceLayer} aria-hidden="true">
+      {(lockedArrows.length > 0 || liveArrow) && (
+        <svg className={s.pendingCastArrowSvg} focusable="false">
+          {lockedArrows.map(({ id, geom }) => (
+            <g key={id} data-cast-link={id}>
+              <path d={geom.path} className={s.pendingCastArrowGlow} />
+              <path d={geom.path} className={s.pendingCastArrowPath} />
+              <polygon points={geom.head} className={s.pendingCastArrowHead} />
+            </g>
+          ))}
+          {liveArrow && (
+            <g data-cast-cursor-arrow="true">
+              <path d={liveArrow.path} className={s.pendingCastArrowGlow} />
+              <path d={liveArrow.path} className={s.pendingCastArrowPath} />
+              <polygon
+                points={liveArrow.head}
+                className={s.pendingCastArrowHead}
+              />
+              <circle
+                cx={liveArrow.tip.x}
+                cy={liveArrow.tip.y}
+                r={11}
+                className={s.pendingCastReticle}
+              />
+            </g>
+          )}
+        </svg>
+      )}
       <AnimatePresence>
         {shown && (
           <motion.div
-            key="face"
+            key={shown.view.source}
             className={s.sourceFace}
             data-cast-source={shown.view.face.name}
-            style={{
+            style={{ width: faceW }}
+            initial={
+              reduced
+                ? false
+                : {
+                    opacity: castOrigin ? 0.94 : 0,
+                    x: startX,
+                    y: startY,
+                    scale: castOrigin ? 0.72 : 0.88,
+                  }
+            }
+            animate={{
+              opacity: 1,
               x: shown.place.x,
               y: shown.place.y,
-              width: FACE.width * shown.place.scale,
+              scale: 1,
             }}
-            initial={reduced ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{
-              duration: reduced ? 0 : 0.24,
-              ease: [0.22, 1, 0.36, 1],
-            }}
+            exit={{ opacity: 0, scale: 0.92 }}
+            transition={
+              reduced
+                ? { duration: 0 }
+                : {
+                    type: "spring",
+                    stiffness: 230,
+                    damping: 25,
+                    mass: 0.95,
+                  }
+            }
           >
-            <OriginalCardFace
-              image={{
-                src: shown.view.face.src,
-                name: shown.view.face.name,
-                width: shown.view.face.printed.width,
-                height: shown.view.face.printed.height,
-              }}
-              highlights={shown.view.highlights}
-            />
+            {shown.view.face.src ? (
+              <OriginalCardFace
+                image={{
+                  src: shown.view.face.src,
+                  name: shown.view.face.name,
+                  width: shown.view.face.printed?.width ?? 488,
+                  height: shown.view.face.printed?.height ?? 680,
+                }}
+                highlights={shown.view.highlights}
+              />
+            ) : (
+              <div
+                className={s.pendingCastFallback}
+                style={{ width: faceW, height: faceH, borderRadius: 11 }}
+              >
+                <strong>{shown.view.face.name}</strong>
+                {shown.view.face.rulesText && (
+                  <span>{shown.view.face.rulesText}</span>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
-      {lines.length > 0 && (
-        <svg className={s.sourceLines} focusable="false">
-          {lines.map((line) => (
-            <g key={line.id} data-cast-link={line.id}>
-              <path d={line.path} />
-              <circle cx={line.from.x} cy={line.from.y} r={2.5} />
-              <circle
-                className={s.sourceLineEnd}
-                cx={line.to.x}
-                cy={line.to.y}
-                r={5}
-              />
-            </g>
-          ))}
-        </svg>
-      )}
     </div>
   );
 }
@@ -850,14 +1036,16 @@ export function CastPrompt({
   prompt: Casting["prompt"];
 }): ReactElement {
   const reduced = useReducedMotion();
+  // Target choices communicate directly through the hovering spell card, live cursor arrow,
+  // and teal rims with zero text banner clutter. Only explicit mana payments show symbols.
+  const paymentPrompt = prompt?.kind === "payment" ? prompt : null;
   return (
     <AnimatePresence mode="wait">
-      {prompt && (
+      {paymentPrompt && (
         <motion.div
-          key={prompt.kind}
+          key="payment"
           className={s.castPrompt}
-          data-cast-prompt={prompt.kind}
-          data-raised={(prompt.kind === "target" && prompt.raised) || undefined}
+          data-cast-prompt="payment"
           initial={reduced ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
@@ -866,29 +1054,29 @@ export function CastPrompt({
             ease: [0.22, 1, 0.36, 1],
           }}
         >
-          {prompt.kind === "target" ? (
-            <p role="status">{prompt.text}</p>
-          ) : (
-            <ManaCost
-              label="Pay"
-              size="payment"
-              symbols={costSymbols(prompt.cost).map((symbol) => ({
-                name: symbolName(symbol),
-                src: manaSymbolUrl(symbol),
-              }))}
-            />
-          )}
+          <ManaCost
+            label="Pay"
+            size="payment"
+            symbols={costSymbols(paymentPrompt.cost).map((symbol) => ({
+              name: symbolName(symbol),
+              src: manaSymbolUrl(symbol),
+            }))}
+          />
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
 
-/** The card a pending cast shows beside the table. */
-export const pendingObject = (
-  objects: ReadonlyMap<string, PlayerObject>,
-  pending: Casting["pending"],
-): { object: PlayerObject; target: CastTarget | null } | null => {
-  const object = pending ? objects.get(pending.source) : undefined;
-  return object && pending ? { object, target: pending.target } : null;
-};
+const lastClientPointer = { x: 0, y: 0, ready: false };
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      lastClientPointer.x = event.clientX;
+      lastClientPointer.y = event.clientY;
+      lastClientPointer.ready = true;
+    },
+    { passive: true },
+  );
+}

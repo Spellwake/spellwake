@@ -102,7 +102,15 @@ export function BuyPacksDialog({
   }, [tileId]);
 
   if (!product) return null;
-  const remaining = terms?.remaining ?? product.quote?.remaining ?? null;
+  const quarterRemaining = terms?.remaining ?? product.quote?.remaining ?? null;
+  const remaining =
+    terms?.availableNow ??
+    product.quote?.availableNow ??
+    quarterRemaining;
+  const isWaveGated =
+    remaining !== null &&
+    quarterRemaining !== null &&
+    remaining < quarterRemaining;
   const ceiling = Math.min(MAX_QUANTITY, remaining ?? MAX_QUANTITY);
   const stage = purchase?.stage ?? null;
   const isUnconfirmed = stage?.kind === "unconfirmed";
@@ -125,11 +133,13 @@ export function BuyPacksDialog({
       ? stage.message
       : failed
         ? "Couldn’t load price."
-        : shortOfCoins
-          ? "Not enough available coins."
-          : !source.canBuy
-            ? "Buying is unavailable."
-            : null;
+        : soldOut && isWaveGated
+          ? "This monthly wave is sold out; next wave unlocks soon."
+          : shortOfCoins
+            ? "Not enough available coins."
+            : !source.canBuy
+              ? "Buying is unavailable."
+              : null;
   const step = quantity ?? (Number.isFinite(Number(text)) ? Number(text) : 1);
 
   return (
@@ -139,7 +149,13 @@ export function BuyPacksDialog({
       title="Buy packs"
       cancelLabel="Cancel"
       confirmLabel={
-        isUnconfirmed ? "Check status" : soldOut ? "Sold out" : "Buy"
+        isUnconfirmed
+          ? "Check status"
+          : soldOut
+            ? isWaveGated
+              ? "Wave sold out"
+              : "Sold out"
+            : "Buy"
       }
       divider
       dismissOnBackdrop
@@ -181,7 +197,9 @@ export function BuyPacksDialog({
           <p>
             {remaining === null
               ? "Checking availability…"
-              : `${remaining} available`}
+              : isWaveGated
+                ? `${remaining} available this wave (${quarterRemaining} left in quarter)`
+                : `${remaining} available`}
           </p>
         </div>
       </div>

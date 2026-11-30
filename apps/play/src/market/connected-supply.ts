@@ -50,6 +50,7 @@ const exact = (amount: string | null): number | null => {
 type WireQuote = {
   quantity: string;
   remaining: string;
+  availableNow?: string | undefined;
   total: string | null;
   policyId: string;
   revision: string;
@@ -58,9 +59,12 @@ const termsOf = (quote: WireQuote): QuoteTerms | null => {
   const remaining = exact(quote.remaining);
   const quantity = exact(quote.quantity);
   if (remaining === null || quantity === null) return null;
+  const availableNow =
+    quote.availableNow !== undefined ? exact(quote.availableNow) : null;
   return {
     quantity,
     remaining,
+    ...(availableNow !== null ? { availableNow } : {}),
     total: exact(quote.total),
     policyId: quote.policyId,
     revision: quote.revision,

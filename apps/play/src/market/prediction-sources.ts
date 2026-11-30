@@ -213,11 +213,20 @@ export interface Schedule {
   latest: string;
 }
 export const BETTING_DAYS = 7;
+/** Mandatory 24-hour anti-front-running cutoff between trading close and price observation start. */
+export const OBSERVATION_CUTOFF_MS = 86_400_000;
 export function scheduleFrom(now: Date): Schedule {
   const closes = new Date(
     Math.floor(now.getTime() / 1000) * 1000 + BETTING_DAYS * 86_400_000,
   );
-  const earliest = addDays(utcDay(closes), 1);
+  const obsStart = new Date(closes.getTime() + OBSERVATION_CUTOFF_MS);
+  const obsDay = utcDay(obsStart);
+  // Daily price evidence slots run at 12:00-13:00 UTC; if observation starts
+  // strictly after 12:00:00Z, the first complete daily slot is the next UTC day.
+  const earliest =
+    obsStart.getTime() > Date.parse(`${obsDay}T12:00:00Z`)
+      ? addDays(obsDay, 1)
+      : obsDay;
   return {
     closesAt: closes.toISOString().replace(".000Z", "Z"),
     earliest,
@@ -236,7 +245,9 @@ export function dateProblem(ymd: string | null, schedule: Schedule) {
 export function publicationTimes(ymd: string, schedule: Schedule) {
   return {
     tradingClosesAt: schedule.closesAt,
-    observationStartsAt: new Date(Date.parse(schedule.closesAt) + 1000)
+    observationStartsAt: new Date(
+      Date.parse(schedule.closesAt) + OBSERVATION_CUTOFF_MS,
+    )
       .toISOString()
       .replace(".000Z", "Z"),
     deadline: `${ymd}T23:59:59Z`,

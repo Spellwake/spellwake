@@ -38,7 +38,7 @@ export interface CompactSpellStackProps {
   offeredIds?: readonly string[];
 }
 const width = 178,
-  height = 224;
+  height = 249;
 const title = (item: StackEntry) =>
   item.kind === "spell" ? item.image.name : item.name;
 
@@ -249,8 +249,18 @@ export function CompactSpellStack({
             data-offered={offeredIds?.includes(item.id) || undefined}
             className={s.card}
             style={{ zIndex: z }}
-            initial={false}
-            animate={position}
+            initial={
+              animate
+                ? {
+                    opacity: 0,
+                    x: position.x + 28,
+                    y: position.y + 34,
+                    scale: 0.86,
+                    rotate: position.rotate + 4,
+                  }
+                : false
+            }
+            animate={{ ...position, opacity: 1, scale: 1 }}
             transition={{
               duration: animate ? controlMotion.settle : 0,
               ease: controlMotion.ease,
@@ -262,23 +272,14 @@ export function CompactSpellStack({
           >
             <div className={s.surface} aria-hidden>
               {item.kind === "spell" ? (
-                <div
-                  style={{
-                    transform: `scaleY(${(height * item.image.width) / (width * item.image.height)})`,
-                    transformOrigin: "top left",
-                  }}
-                >
-                  <OriginalCardFace image={item.image} />
-                </div>
+                <OriginalCardFace image={item.image} />
               ) : (
                 <TriggeredAbilityFace {...item} />
               )}
             </div>
-            {active && (
-              <span className={s.caster} aria-hidden>
-                <PlayerAvatar diameter={31}>{item.portrait}</PlayerAvatar>
-              </span>
-            )}
+            <span className={s.caster} aria-hidden>
+              <PlayerAvatar diameter={28}>{item.portrait}</PlayerAvatar>
+            </span>
           </motion.div>
         );
       })}

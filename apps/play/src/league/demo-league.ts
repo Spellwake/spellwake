@@ -26,12 +26,18 @@ const CENTRED = { x: 0.5, y: 0.5, scale: 1 };
 export const PREVIEW_FORMATS: LeagueFormat[] = [
   "Modern",
   "Standard",
+  "Pauper",
   "Commander",
   "Legacy",
+  "Vintage",
   "Pioneer",
   "Premodern",
-].map((name) => ({ id: `preview-format-${name.toLowerCase()}`, name }));
-const formatId = (name: string) => `preview-format-${name.toLowerCase()}`;
+  "Pre-FIRE Modern",
+  "Canadian Highlander",
+  "Limited",
+].map((name) => ({ id: `preview-format-${name.toLowerCase().replace(/\s+/g, "-")}`, name }));
+const formatId = (name: string) =>
+  `preview-format-${name.toLowerCase().replace(/\s+/g, "-")}`;
 
 const record = (wins: number, losses: number, draws = 0): MatchRecord => ({
   wins,
@@ -42,9 +48,14 @@ const record = (wins: number, losses: number, draws = 0): MatchRecord => ({
 const OWN: Record<string, { rating: number; record: MatchRecord }> = {
   Modern: { rating: 1240, record: record(12, 8) },
   Standard: { rating: 1420, record: record(18, 12) },
+  Pauper: { rating: 1320, record: record(9, 4) },
   Commander: { rating: 1040, record: record(4, 6) },
   Legacy: { rating: 1820, record: record(24, 16) },
+  Vintage: { rating: STARTING_RATING, record: record(0, 0) },
   Premodern: { rating: STARTING_RATING, record: record(0, 0) },
+  "Pre-FIRE Modern": { rating: STARTING_RATING, record: record(0, 0) },
+  "Canadian Highlander": { rating: 1180, record: record(5, 3) },
+  Limited: { rating: 1480, record: record(11, 5) },
   // A rating carried over from last season, before any match this season.
   Pioneer: { rating: 1120, record: record(0, 0) },
 };
@@ -107,10 +118,15 @@ const FILLER = [
 const SHAPE: Record<string, { players: number; top: number; step: number }> = {
   Modern: { players: 140, top: 2190, step: 11 },
   Standard: { players: 60, top: 2240, step: 14 },
+  Pauper: { players: 52, top: 1960, step: 13 },
   Commander: { players: 96, top: 1990, step: 10 },
   Legacy: { players: 40, top: 2300, step: 12 },
+  Vintage: { players: 18, top: 2120, step: 22 },
   Pioneer: { players: 24, top: 1810, step: 25 },
   Premodern: { players: 0, top: 0, step: 0 },
+  "Pre-FIRE Modern": { players: 22, top: 1940, step: 18 },
+  "Canadian Highlander": { players: 28, top: 2010, step: 16 },
+  Limited: { players: 74, top: 2080, step: 12 },
 };
 
 type Entry = Omit<StandingRow, "place" | "portrait"> & { art: string | null };

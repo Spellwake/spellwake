@@ -17,6 +17,7 @@ import {
 } from "@spellwake/ui";
 import {
   listingName,
+  marketplaceFeeCoins,
   readWhole,
   termsProblems,
   type ListableAsset,
@@ -271,6 +272,41 @@ export function CreateListingDialog({
             </span>
           </div>
         </div>
+        {(() => {
+          const parsedTotal = readWhole(shownTotal);
+          if (
+            typeof count !== "number" ||
+            count < 1 ||
+            typeof parsedTotal !== "number" ||
+            parsedTotal < count
+          ) {
+            return (
+              <div className={s.feeSummary}>
+                <div className={s.feeMuted}>
+                  Marketplace sales charge a 3% seller-deducted fee burn
+                  (exempt under 25 coins/unit). Direct Trades are 0% free.
+                </div>
+              </div>
+            );
+          }
+          const fee = marketplaceFeeCoins(count, parsedTotal);
+          const net = parsedTotal - fee;
+          return (
+            <div className={s.feeSummary}>
+              <div>
+                <strong>Seller net proceeds:</strong>{" "}
+                {net.toLocaleString("en-US")} coins{" "}
+                <span className={s.feeMuted}>
+                  (3% marketplace fee burn: {fee.toLocaleString("en-US")} coins
+                  {fee === 0 ? " · exempt under 25 coins/unit" : ""})
+                </span>
+              </div>
+              <div className={s.feeMuted}>
+                Paid by seller on fill · Direct Trades remain 0% free.
+              </div>
+            </div>
+          );
+        })()}
         {(stageKind === "unconfirmed" || stageKind === "rejected") && (
           <p
             className={s.stageLine}

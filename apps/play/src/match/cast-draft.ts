@@ -472,10 +472,9 @@ export function canAddShare(
 }
 
 /**
- * Press a target of a divided spell (DC-01 to DC-08). A new target takes
- * everything not yet given out, or one from a target that can spare it, so
- * the other amounts stay as they were wherever they can. Pressing a chosen
- * target removes it and returns all it had.
+ * Press a target of a divided spell (DC-01 to DC-08). Each newly selected target
+ * starts with the minimum share (1) so you can keep clicking additional targets
+ * or use + to allocate remaining damage. Pressing a chosen target removes it.
  */
 export function toggleShare(
   offers: readonly CastOffer[],
@@ -496,11 +495,16 @@ export function toggleShare(
     };
   if (!canAddShare(offers, draft, target)) return IGNORED;
   const left = division.total - sharedOut(draft);
-  if (left > 0)
+  if (left > 0) {
+    const initial = Math.min(left, division.minimum);
     return {
       kind: "draft",
-      draft: { ...draft, shares: [...draft.shares, { target, amount: left }] },
+      draft: {
+        ...draft,
+        shares: [...draft.shares, { target, amount: initial }],
+      },
     };
+  }
   const from = donor(division, draft.shares, target)!;
   return {
     kind: "draft",
@@ -516,7 +520,7 @@ export function toggleShare(
   };
 }
 
-/** Whether a chosen target can give one back. At the least it may hold, it is removed instead. */
+/** Whether a chosen target can give one back. At the minimum (1), decrementing removes the target cleanly. */
 export function canShareMinus(
   offers: readonly CastOffer[],
   draft: CastDraft | null,
@@ -524,7 +528,7 @@ export function canShareMinus(
 ): boolean {
   const division = divisionOf(offers, draft);
   const share = draft ? shareOf(draft, target) : undefined;
-  return Boolean(division && share && share.amount > division.minimum);
+  return Boolean(division && share && share.amount > 0);
 }
 
 /** Whether a chosen target can take one more. */
@@ -541,7 +545,7 @@ export function canSharePlus(
   );
 }
 
-/** Take one from, or give one to, a chosen target (DC-04). */
+/** Take one from, or give one to, a chosen target (DC-04). Dropping below minimum removes the target. */
 export function adjustShare(
   offers: readonly CastOffer[],
   draft: CastDraft,
@@ -554,6 +558,18 @@ export function adjustShare(
       ? canSharePlus(offers, draft, target)
       : canShareMinus(offers, draft, target);
   if (!division || !allowed) return IGNORED;
+  const current = shareOf(draft, target);
+  if (change === -1 && current && current.amount - 1 < division.minimum) {
+    return {
+      kind: "draft",
+      draft: {
+        ...draft,
+        shares: draft.shares.filter(
+          (share) => castTargetKey(share.target) !== castTargetKey(target),
+        ),
+      },
+    };
+  }
   // One more comes from what is left before it is taken from another target.
   const from =
     change === 1 && sharedOut(draft) >= division.total

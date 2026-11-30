@@ -41,7 +41,7 @@ export const main = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "36px 32px 0 37px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
   selectors: { [phone]: { padding: "22px 22px 0" } },
 });
 
@@ -254,12 +254,171 @@ export const face = style({
   overflow: "hidden",
   background: "#10151c",
   boxShadow: "0 10px 26px #000a",
+  selectors: {
+    '&[data-square-corners="true"]': {
+      borderRadius: "0px",
+    },
+    '&[data-border="white"]': {
+      boxShadow: "inset 0 0 0 3px #ede9de, 0 10px 26px #000a",
+    },
+    '&[data-border="silver"]': {
+      boxShadow: "inset 0 0 0 3px #b8bec8, 0 10px 26px #000a",
+    },
+    '&[data-border="gold"]': {
+      boxShadow: "inset 0 0 0 3px #c9a24b, 0 10px 26px #000a",
+    },
+  },
 });
 export const faceImage = style({
   display: "block",
   width: "100%",
   height: "100%",
   objectFit: "cover",
+});
+
+const foilSweep = keyframes({
+  "0%": { backgroundPosition: "0% 50%" },
+  "50%": { backgroundPosition: "100% 50%" },
+  "100%": { backgroundPosition: "0% 50%" },
+});
+
+/**
+ * Calibrated CSS optical foil overlays for grid tiles & pack reveals across
+ * the 7 approved foil finishes (distinct per treatment, zero WebGL overhead).
+ */
+export const foilOverlay = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: "inherit",
+  pointerEvents: "none",
+  mixBlendMode: "color-dodge",
+  opacity: 0.56,
+  selectors: {
+    '&[data-foil="traditional"]': {
+      background:
+        "linear-gradient(122deg, transparent 16%, rgba(18, 214, 146, 0.42) 32%, rgba(36, 186, 252, 0.48) 46%, rgba(164, 62, 244, 0.44) 60%, rgba(250, 184, 48, 0.42) 74%, transparent 88%)",
+      backgroundSize: "220% 220%",
+    },
+    '&[data-foil="etched"]': {
+      mixBlendMode: "overlay",
+      opacity: 0.72,
+      background:
+        "repeating-linear-gradient(45deg, rgba(242, 184, 96, 0.08) 0 2px, transparent 2px 5px), linear-gradient(128deg, rgba(40, 26, 12, 0.28) 0%, rgba(235, 174, 88, 0.52) 48%, rgba(154, 172, 198, 0.22) 72%, rgba(28, 18, 10, 0.34) 100%)",
+      boxShadow: "inset 0 0 0 2px rgba(218, 166, 92, 0.55)",
+    },
+    '&[data-foil="galaxy"]': {
+      opacity: 0.74,
+      background:
+        "radial-gradient(circle at 26% 30%, rgba(114, 224, 255, 0.62) 0%, transparent 18%), radial-gradient(circle at 72% 46%, rgba(210, 108, 255, 0.58) 0%, transparent 22%), radial-gradient(circle at 46% 74%, rgba(255, 198, 92, 0.42) 0%, transparent 20%), linear-gradient(135deg, rgba(24, 96, 232, 0.38), rgba(140, 32, 224, 0.34), rgba(18, 196, 168, 0.36))",
+      backgroundSize: "170% 170%",
+    },
+    '&[data-foil="surge"]': {
+      opacity: 0.72,
+      background:
+        "repeating-linear-gradient(-38deg, transparent 0 10px, rgba(168, 236, 255, 0.44) 10px 16px, rgba(144, 118, 255, 0.32) 16px 21px, transparent 21px 34px), linear-gradient(115deg, rgba(220, 240, 255, 0.22), rgba(74, 206, 248, 0.40), rgba(196, 134, 255, 0.28))",
+      backgroundSize: "200% 200%",
+    },
+    '&[data-foil="fractured"]': {
+      opacity: 0.68,
+      background:
+        "conic-gradient(from 42deg at 36% 38%, rgba(30, 228, 190, 0.48), transparent 14%, rgba(164, 92, 255, 0.48) 28%, transparent 42%, rgba(255, 198, 66, 0.48) 58%, transparent 72%, rgba(56, 192, 255, 0.46) 86%, transparent 100%), conic-gradient(from 195deg at 68% 62%, rgba(255, 106, 174, 0.42), transparent 18%, rgba(80, 224, 255, 0.46) 44%, transparent 66%)",
+    },
+    '&[data-foil="halo"]': {
+      opacity: 0.7,
+      background:
+        "repeating-radial-gradient(ellipse at 50% 38%, rgba(24, 212, 148, 0.42) 0 8px, rgba(36, 118, 242, 0.36) 8px 16px, rgba(154, 48, 228, 0.34) 16px 24px, rgba(246, 168, 36, 0.32) 24px 32px)",
+    },
+    '&[data-foil="gilded"]': {
+      mixBlendMode: "screen",
+      opacity: 0.64,
+      background:
+        "linear-gradient(132deg, rgba(255, 224, 130, 0.08) 12%, rgba(255, 204, 78, 0.46) 46%, rgba(255, 244, 196, 0.56) 52%, rgba(212, 142, 32, 0.34) 64%, rgba(255, 214, 112, 0.12) 88%)",
+      boxShadow:
+        "inset 0 0 0 3px rgba(242, 188, 68, 0.78), inset 0 0 18px rgba(242, 188, 68, 0.34)",
+      backgroundSize: "210% 210%",
+    },
+    '&[data-foil="neon_ink"]': {
+      mixBlendMode: "screen",
+      opacity: 0.76,
+      background:
+        "linear-gradient(128deg, rgba(8, 6, 16, 0.25) 0%, rgba(255, 36, 174, 0.46) 36%, rgba(20, 224, 255, 0.42) 64%, rgba(8, 6, 16, 0.28) 100%)",
+      boxShadow:
+        "inset 0 0 0 2px rgba(255, 76, 196, 0.78), inset 0 0 20px rgba(255, 42, 178, 0.36)",
+      backgroundSize: "200% 200%",
+    },
+    '&[data-foil="pattern_foil"]': {
+      mixBlendMode: "color-dodge",
+      opacity: 0.7,
+      background:
+        "repeating-linear-gradient(60deg, rgba(110, 226, 255, 0.28) 0 3px, transparent 3px 12px), repeating-linear-gradient(-60deg, rgba(245, 200, 92, 0.28) 0 3px, transparent 3px 12px), linear-gradient(130deg, rgba(36, 152, 232, 0.3), rgba(226, 178, 68, 0.32))",
+      backgroundSize: "190% 190%",
+    },
+    '&[data-foil="double_rainbow"]': {
+      mixBlendMode: "color-dodge",
+      opacity: 0.78,
+      background:
+        "linear-gradient(118deg, transparent 10%, rgba(255, 72, 134, 0.5) 26%, rgba(255, 208, 62, 0.52) 40%, rgba(44, 232, 168, 0.52) 54%, rgba(62, 174, 255, 0.52) 68%, rgba(196, 86, 255, 0.5) 82%, transparent 94%), linear-gradient(242deg, transparent 18%, rgba(255, 228, 128, 0.38) 50%, transparent 82%)",
+      boxShadow: "inset 0 0 0 2px rgba(255, 214, 108, 0.72)",
+      backgroundSize: "240% 240%",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      animation: `${foilSweep} 7.5s ease-in-out infinite`,
+    },
+  },
+});
+
+export const foilCanvasHost = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: "inherit",
+  overflow: "hidden",
+  background: "#0a0c10",
+  opacity: 0,
+  cursor: "grab",
+  transition: `opacity ${m.duration.feedback}s ${arrive}`,
+  selectors: {
+    "&[data-ready]": { opacity: 1 },
+  },
+});
+
+export const foilCanvas = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+});
+
+export const foilTag = style({
+  position: "absolute",
+  top: "8px",
+  left: "8px",
+  zIndex: 2,
+  padding: "2px 8px 3px",
+  borderRadius: "999px",
+  border: "1px solid rgba(242, 222, 176, 0.45)",
+  background: "rgba(9, 13, 20, 0.78)",
+  backdropFilter: "blur(6px)",
+  color: "#f2e7d0",
+  font: `600 11px/1.2 ${shellTokens.sans}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  pointerEvents: "none",
+});
+export const serialBadge = style({
+  position: "absolute",
+  bottom: "10px",
+  left: "10px",
+  zIndex: 2,
+  padding: "3px 8px",
+  borderRadius: "4px",
+  border: "1px solid rgba(246, 206, 110, 0.85)",
+  background: "linear-gradient(180deg, #1b1710ee, #0d0b08f2)",
+  color: "#f7d98b",
+  font: `700 11px/1.1 ${shellTokens.sans}`,
+  letterSpacing: "0.08em",
+  boxShadow: "0 2px 10px rgba(0, 0, 0, 0.72)",
+  pointerEvents: "none",
 });
 /** Where artwork is missing, loading or unavailable: a quiet card-sized frame. */
 export const placeholder = style({
@@ -312,14 +471,27 @@ export const inspectorFace = style({
   width: "268px",
   maxWidth: "100%",
   flexShrink: 0,
+  transition: `transform ${m.duration.settle}s ${arrive}`,
   selectors: {
     [`${inspectorBody}[data-in-dialog] &`]: {
       width: "min(62%, 300px)",
       margin: "0 auto",
     },
+    '&[data-rotation="90"]': {
+      transform: "rotate(90deg) scale(0.76)",
+    },
+    '&[data-rotation="180"]': {
+      transform: "rotate(180deg)",
+    },
   },
 });
-export const flip = style({ marginTop: "16px", alignSelf: "flex-start" });
+export const flip = style({
+  marginTop: "16px",
+  alignSelf: "flex-start",
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "10px",
+});
 export const inspectorName = style({
   margin: "30px 0 0",
   font: `40px/1.12 ${shellTokens.serif}`,
@@ -421,7 +593,8 @@ export const rowText = style({
   flexDirection: "column",
   gap: "2px",
   minWidth: 0,
-  font: `21px/1.15 ${shellTokens.serif}`,
+  overflow: "hidden",
+  font: `18px/1.2 ${shellTokens.serif}`,
   whiteSpace: "nowrap",
 });
 export const rowCopies = style({

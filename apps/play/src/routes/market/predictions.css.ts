@@ -37,7 +37,7 @@ export const root = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "26px 3% 0 32px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
   selectors: { [phone]: { padding: "14px 16px 0" } },
 });
 

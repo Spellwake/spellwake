@@ -347,9 +347,93 @@ export const playmatCanvas = style({
   height: "100%",
 });
 
+/** Studio 3D cosmetic render frame (sleeves, card backs, polyhedral dice sets, featured playmats). */
+export const renderFrame = style({
+  display: "block",
+  width: "100%",
+  aspectRatio: "4 / 3",
+  borderRadius: "9px",
+  overflow: "hidden",
+  border: "1px solid rgba(255, 255, 255, 0.16)",
+  background: "radial-gradient(circle at 50% 42%, #151d2a, #090d14 86%)",
+  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.55)",
+  selectors: {
+    '&[data-kind="playmat"]': {
+      aspectRatio: "16 / 10",
+    },
+    '&[data-size="preview"]': {
+      width: "100%",
+      height: "auto",
+      maxHeight: "268px",
+      borderRadius: "12px",
+      borderColor: "rgba(242, 222, 176, 0.28)",
+      boxShadow: "0 14px 36px rgba(0, 0, 0, 0.68)",
+    },
+  },
+});
+
+export const renderImage = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+});
+
+export const renderStage = style({
+  width: "92%",
+  height: "272px",
+  display: "grid",
+  placeItems: "center",
+});
+
+export const sleeve3dStage = style({
+  width: "100%",
+  height: "300px",
+  display: "grid",
+  placeItems: "center",
+  "@container": { [STACKED]: { height: "132px" } },
+});
+
+export const sleeveTileFrame = style({
+  display: "grid",
+  placeItems: "center",
+  width: "100%",
+  aspectRatio: "5 / 7",
+  borderRadius: "7% / 5%",
+  overflow: "hidden",
+  boxShadow: "0 6px 18px #00000080",
+});
+
+export const sleeveTileCanvas = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+});
+
+export const itemBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "4px 12px",
+  borderRadius: "999px",
+  border: "1px solid rgba(242, 222, 176, 0.36)",
+  background: "rgba(38, 33, 24, 0.72)",
+  color: "#f2deb0",
+  font: `600 12px/1.2 ${shellTokens.sans}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+});
+
+export const itemSubtitle = style({
+  margin: "4px 0 2px",
+  maxWidth: "34ch",
+  font: `400 15px/1.45 ${shellTokens.sans}`,
+  color: "#cfc6b4",
+});
+
 // A gallery tile is a little squarer than a card, as in the approved walkthrough.
 globalStyle(
-  `${tileArt} > ${card}, ${tileArt} > ${blank}, ${tileArt} > ${wearFrame}`,
+  `${tileArt} > ${card}, ${tileArt} > ${blank}, ${tileArt} > ${wearFrame}, ${tileArt} > ${sleeveTileFrame}`,
   {
     aspectRatio: "8 / 9",
     borderRadius: "9px",

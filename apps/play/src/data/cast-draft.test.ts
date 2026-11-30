@@ -757,13 +757,16 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     expect(confirmShares(offers, zero)).toEqual({ kind: "ignored" });
   });
 
-  test("the first target takes everything; each further one takes one from a target that can spare it (DC-02 to DC-06)", () => {
+  test("each newly pressed target takes 1 point up to the total (DC-02 to DC-06)", () => {
     const one = press(zero, elf);
-    expect(amounts(one)).toEqual([3]);
+    expect(amounts(one)).toEqual([1]);
+    expect(canConfirmShares(offers, one)).toBe(false);
     const two = press(one, grizzly);
-    expect(amounts(two)).toEqual([2, 1]);
+    expect(amounts(two)).toEqual([1, 1]);
+    expect(canConfirmShares(offers, two)).toBe(false);
     const three = press(two, angel);
     expect(amounts(three)).toEqual([1, 1, 1]);
+    expect(canConfirmShares(offers, three)).toBe(true);
     // A fourth target is not offered.
     expect(canAddShare(offers, three, alex)).toBe(false);
     expect(toggleShare(offers, three, alex)).toEqual({ kind: "ignored" });
@@ -775,20 +778,25 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     expect(amounts(removed)).toEqual([1, 1]);
     expect(sharedOut(removed)).toBe(2);
     expect(canConfirmShares(offers, removed)).toBe(false);
-    const two = press(zero, elf, grizzly);
+    const two = draftOf(adjustShare(offers, press(zero, elf, grizzly), elf, 1));
+    expect(amounts(two)).toEqual([2, 1]);
     const alone = press(two, elf);
     expect(alone.shares).toEqual([{ target: grizzly, amount: 1 }]);
-    // Chosen again, it takes what was left over.
+    // Chosen again, it starts with 1 so additional targets or + can assign the rest.
     expect(press(alone, elf).shares).toEqual([
       { target: grizzly, amount: 1 },
-      { target: elf, amount: 2 },
+      { target: elf, amount: 1 },
     ]);
     expect(press(press(zero, elf), elf).shares).toEqual([]);
   });
 
-  test("minus returns one; plus takes what is left before it takes from another (DC-04)", () => {
-    const two = press(zero, elf, grizzly);
-    expect(canShareMinus(offers, two, grizzly)).toBe(false);
+  test("minus returns one or removes a target at 1; plus takes what is left before it takes from another (DC-04)", () => {
+    const two = draftOf(adjustShare(offers, press(zero, elf, grizzly), elf, 1));
+    expect(amounts(two)).toEqual([2, 1]);
+    expect(canShareMinus(offers, two, grizzly)).toBe(true);
+    expect(draftOf(adjustShare(offers, two, grizzly, -1)).shares).toEqual([
+      { target: elf, amount: 2 },
+    ]);
     expect(canSharePlus(offers, two, elf)).toBe(false);
     expect(adjustShare(offers, two, elf, 1)).toEqual({ kind: "ignored" });
     expect(amounts(draftOf(adjustShare(offers, two, grizzly, 1)))).toEqual([
@@ -802,13 +810,20 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     ]);
     const three = press(zero, elf, grizzly, angel);
     for (const target of [elf, grizzly, angel]) {
-      expect(canShareMinus(offers, three, target)).toBe(false);
+      expect(canShareMinus(offers, three, target)).toBe(true);
       expect(canSharePlus(offers, three, target)).toBe(false);
     }
+    expect(draftOf(adjustShare(offers, three, angel, -1)).shares).toEqual([
+      { target: elf, amount: 1 },
+      { target: grizzly, amount: 1 },
+    ]);
   });
 
   test("Confirm casts at the chosen targets and carries the shares for the game's question (DC-10)", () => {
-    const step = confirmShares(offers, press(zero, grizzly, alex));
+    const assigned = draftOf(
+      adjustShare(offers, press(zero, grizzly, alex), grizzly, 1),
+    );
+    const step = confirmShares(offers, assigned);
     expect(step).toMatchObject({
       kind: "submit",
       // In the game's own order of targets, not the order pressed.
@@ -939,9 +954,10 @@ describe("the preview's two-mode, two-target and divided spells", () => {
     const zero = draftOf(beginCast([offer], offer.source));
     const guide = offer.divide!.targets[0]!;
     const one = draftOf(toggleShare([offer], zero, guide));
+    const two = draftOf(toggleShare([offer], one, alex));
     const step = confirmShares(
       [offer],
-      draftOf(toggleShare([offer], one, alex)),
+      draftOf(adjustShare([offer], two, guide, 1)),
     );
     if (step.kind !== "submit" || !step.division) throw new Error("Not sent.");
     if (step.action.kind !== "cast-with-resources") throw new Error("Wrong.");

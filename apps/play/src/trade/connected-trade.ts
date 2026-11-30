@@ -4,10 +4,12 @@ import {
   identifierSchema,
   type TradeSession,
 } from "@spellwake/application-contracts";
+import { usePublicPlayerIdentity } from "../account/player-portrait";
 import { useAccount } from "../auth/AccountProvider";
 import { usePageLabels } from "../collection/connected-cards";
 import { useWholeInventory } from "../collection/connected-inventory";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import { usePackProducts } from "../data/economy-queries";
 import { scryfallImage } from "../data/scryfall-images";
 import {
   capQuantity,
@@ -38,9 +40,24 @@ function readinessOf(ready: boolean, confirmed: boolean): Readiness {
   return "editing";
 }
 
+type ResolvedPrintingMeta = {
+  name: string;
+  setCode: string | null;
+  setName: string;
+  finish: string;
+  externalPrintingRef: string;
+};
+
+type ResolvedPackMeta = {
+  name: string;
+  setName: string;
+};
+
 function assetFromSessionItem(
   item: TradeSession["initiatorItems"][number],
   knownHoldings: ReadonlyMap<string, TradeHolding>,
+  resolvedPrintings: ReadonlyMap<string, ResolvedPrintingMeta>,
+  packNames: ReadonlyMap<string, ResolvedPackMeta>,
 ): OfferLine {
   const existing = knownHoldings.get(item.assetId);
   if (existing) {
@@ -57,29 +74,57 @@ function assetFromSessionItem(
   const raw = item.asset;
   const kindRaw = typeof raw["kind"] === "string" ? raw["kind"] : "card";
   const kind = kindRaw === "pack" ? "pack" : "card";
+  if (kind === "pack") {
+    const recipeId =
+      typeof raw["recipeId"] === "string" ? raw["recipeId"] : null;
+    const product = recipeId ? packNames.get(recipeId) : undefined;
+    return {
+      id: item.assetId,
+      kind: "pack",
+      name:
+        product?.name ??
+        (typeof raw["name"] === "string" && raw["name"].trim()
+          ? raw["name"]
+          : "Booster pack"),
+      detail: product?.setName ?? null,
+      artUrl: null,
+      setName:
+        product?.setName ??
+        (typeof raw["setName"] === "string" ? raw["setName"] : null),
+      quantity: Number(item.quantity) || 0,
+    };
+  }
+  const printingId =
+    typeof raw["printingId"] === "string" ? raw["printingId"] : null;
+  const resolved = printingId ? resolvedPrintings.get(printingId) : undefined;
   const name =
-    typeof raw["name"] === "string" && raw["name"].trim()
+    resolved?.name ??
+    (typeof raw["name"] === "string" && raw["name"].trim()
       ? raw["name"]
-      : kind === "pack"
-        ? "Booster pack"
-        : "Card";
+      : "Card");
   const setCode =
-    typeof raw["setCode"] === "string" ? raw["setCode"].toUpperCase() : null;
-  const finish = typeof raw["finish"] === "string" ? raw["finish"] : null;
+    resolved?.setCode ??
+    (typeof raw["setCode"] === "string" ? raw["setCode"].toUpperCase() : null);
+  const finish =
+    resolved?.finish === "foil"
+      ? "Foil"
+      : typeof raw["finish"] === "string"
+        ? raw["finish"]
+        : null;
   const extRef =
-    typeof raw["externalPrintingRef"] === "string"
+    resolved?.externalPrintingRef ??
+    (typeof raw["externalPrintingRef"] === "string"
       ? raw["externalPrintingRef"]
-      : null;
+      : null);
   return {
     id: item.assetId,
-    kind,
+    kind: "card",
     name,
-    detail:
-      kind === "card"
-        ? [setCode, finish].filter(Boolean).join(" · ") || null
-        : null,
+    detail: [setCode, finish].filter(Boolean).join(" · ") || null,
     artUrl: extRef ? scryfallImage(extRef, "art_crop") : null,
-    setName: typeof raw["setName"] === "string" ? raw["setName"] : null,
+    setName:
+      resolved?.setName ??
+      (typeof raw["setName"] === "string" ? raw["setName"] : null),
     quantity: Number(item.quantity) || 0,
   };
 }
@@ -88,9 +133,13 @@ function linesFromSide(
   items: TradeSession["initiatorItems"],
   coinsRaw: string,
   holdingsMap: ReadonlyMap<string, TradeHolding>,
+  resolvedPrintings: ReadonlyMap<string, ResolvedPrintingMeta>,
+  packNames: ReadonlyMap<string, ResolvedPackMeta>,
 ): OfferLine[] {
   const lines = items
-    .map((item) => assetFromSessionItem(item, holdingsMap))
+    .map((item) =>
+      assetFromSessionItem(item, holdingsMap, resolvedPrintings, packNames),
+    )
     .filter((line) => line.quantity > 0);
   const coins = Number(coinsRaw) || 0;
   if (coins > 0) {
@@ -205,19 +254,56 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     }
   }, [detailQuery.data]);
 
-  // Resolve inventory labels for Add items picker.
-  const printingPages = useMemo(
+  // Resolve inventory labels, pack product names, and partner portrait.
+  const products = usePackProducts(Boolean(owner && services));
+  const {
+    hasNextPage: hasMoreProducts,
+    isFetchingNextPage: isFetchingProducts,
+    isError: productsError,
+    fetchNextPage: fetchMoreProducts,
+  } = products;
+  useEffect(() => {
+    if (hasMoreProducts && !isFetchingProducts && !productsError) {
+      void fetchMoreProducts();
+    }
+  }, [hasMoreProducts, isFetchingProducts, productsError, fetchMoreProducts]);
+  const partnerIdentity = usePublicPlayerIdentity(
+    isValidPartner ? partnerId : null,
+  );
+  const packNames = useMemo(
     () =>
-      inventory.pages.map((items) =>
-        items.flatMap((item) =>
-          item.asset.kind === "card" ? [item.asset.printingId] : [],
+      new Map(
+        (products.data?.pages ?? []).flatMap((page) =>
+          page.items.map((product) => [product.id, product] as const),
         ),
       ),
-    [inventory.pages],
+    [products.data],
   );
+  const printingPages = useMemo(() => {
+    const ownedPages = inventory.pages.map((items) =>
+      items.flatMap((item) =>
+        item.asset.kind === "card" ? [item.asset.printingId] : [],
+      ),
+    );
+    const seen = new Set(ownedPages.flat());
+    const sessionPrintings: string[] = [];
+    for (const item of [
+      ...(session?.initiatorItems ?? []),
+      ...(session?.counterpartyItems ?? []),
+    ]) {
+      const pid = item.asset["printingId"];
+      if (typeof pid === "string" && !seen.has(pid)) {
+        seen.add(pid);
+        sessionPrintings.push(pid);
+      }
+    }
+    return sessionPrintings.length > 0
+      ? [...ownedPages, sessionPrintings]
+      : ownedPages;
+  }, [inventory.pages, session?.initiatorItems, session?.counterpartyItems]);
   const labels = usePageLabels(printingPages);
 
-  const holdings = useMemo((): TradeHolding[] => {
+  const { holdings, resolvedPrintings } = useMemo(() => {
     const cardNames = new Map<string, string>();
     const printings = new Map<
       string,
@@ -241,19 +327,31 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         });
       }
     }
+    const resolved = new Map<string, ResolvedPrintingMeta>();
+    for (const [id, p] of printings) {
+      const name = cardNames.get(p.definitionId);
+      if (name) {
+        resolved.set(id, {
+          name,
+          setCode: p.setCode,
+          setName: p.setName,
+          finish: p.finish,
+          externalPrintingRef: p.externalPrintingRef,
+        });
+      }
+    }
     const list: TradeHolding[] = [];
     for (const items of inventory.pages) {
       for (const item of items) {
         const owned = Number(item.available) || 0;
         if (owned <= 0) continue;
         if (item.asset.kind === "card") {
-          const p = printings.get(item.asset.printingId);
-          const name = p ? cardNames.get(p.definitionId) : undefined;
-          if (!p || !name) continue;
+          const p = resolved.get(item.asset.printingId);
+          if (!p) continue;
           list.push({
             id: item.assetId,
             kind: "card",
-            name,
+            name: p.name,
             detail:
               [p.setCode, p.finish === "foil" ? "Foil" : null]
                 .filter(Boolean)
@@ -263,13 +361,14 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             owned,
           });
         } else if (item.asset.kind === "pack") {
+          const product = packNames.get(item.asset.recipeId);
           list.push({
             id: item.assetId,
             kind: "pack",
-            name: "Booster pack",
-            detail: null,
+            name: product?.name ?? "Booster pack",
+            detail: product?.setName ?? null,
             artUrl: null,
-            setName: null,
+            setName: product?.setName ?? null,
             owned,
           });
         }
@@ -279,8 +378,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     if (Number.isSafeInteger(coins) && coins > 0) {
       list.push({ ...COIN_ASSET, owned: coins });
     }
-    return list;
-  }, [inventory.pages, labels.pages, summary.data?.wallet.available]);
+    return { holdings: list, resolvedPrintings: resolved };
+  }, [inventory.pages, labels.pages, packNames, summary.data?.wallet.available]);
 
   const holdingsMap = useMemo(
     () => new Map(holdings.map((h) => [h.id, h] as const)),
@@ -297,9 +396,11 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             isInitiator ? session.initiatorItems : session.counterpartyItems,
             isInitiator ? session.initiatorCoins : session.counterpartyCoins,
             holdingsMap,
+            resolvedPrintings,
+            packNames,
           )
         : [],
-    [session, isInitiator, holdingsMap],
+    [session, isInitiator, holdingsMap, resolvedPrintings, packNames],
   );
 
   const otherLines = useMemo(
@@ -309,9 +410,11 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             isInitiator ? session.counterpartyItems : session.initiatorItems,
             isInitiator ? session.counterpartyCoins : session.initiatorCoins,
             holdingsMap,
+            resolvedPrintings,
+            packNames,
           )
         : [],
-    [session, isInitiator, holdingsMap],
+    [session, isInitiator, holdingsMap, resolvedPrintings, packNames],
   );
 
   const pushOffer = useCallback(
@@ -505,7 +608,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     partner: {
       id: partner.id,
       name: partner.username,
-      portrait: null,
+      portrait: partnerIdentity.portrait,
     },
     own: { status: ownStatus, lines: ownLines },
     other: { status: otherStatus, lines: otherLines },

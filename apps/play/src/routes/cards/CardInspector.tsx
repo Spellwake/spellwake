@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Check, RefreshCw } from "lucide-react";
+import { Check, RefreshCw, RotateCw } from "lucide-react";
 import { ActionButton } from "@spellwake/ui";
 import {
   copiesLabel,
@@ -8,13 +8,15 @@ import {
   type OwnedCard,
   type OwnedPrinting,
 } from "../../collection/card-sources";
+import { layoutRotationStep } from "../../cosmetics/card-foils";
 import { CardFace, type ArtState } from "./CardFace";
 import * as s from "./cards.css";
 
 /**
  * The chosen card, read-only: its face large, its name and total copies, and
  * every owned printing with its own count. Choosing a printing changes the
- * face, never a count. A two-faced printing can be flipped.
+ * face, never a count. Two-faced printings can be flipped; landscape/split/flip
+ * layouts can be rotated 90 or 180 degrees.
  */
 export function CardInspector({
   card,
@@ -31,29 +33,57 @@ export function CardInspector({
   onArtState?: (state: ArtState) => void;
 }): ReactElement {
   const [isBack, setIsBack] = useState(false);
-  useEffect(() => setIsBack(false), [printing.id]);
+  const [rotated, setRotated] = useState(false);
+  useEffect(() => {
+    setIsBack(false);
+    setRotated(false);
+  }, [printing.id]);
   const shown =
     isBack && printing.backUrl ? printing.backUrl : printing.faceUrl;
+  const rotationStep = layoutRotationStep(printing.layout, card.type);
+  const activeRotation = rotated && rotationStep ? rotationStep : 0;
+
   return (
     <div className={s.inspectorBody} data-in-dialog={inDialog || undefined}>
-      <div className={s.inspectorFace} data-card-landing="">
+      <div
+        className={s.inspectorFace}
+        data-card-landing=""
+        data-rotation={activeRotation || undefined}
+      >
         <CardFace
           url={shown}
           name={card.name}
+          finish={printing.finish}
+          promoTypes={printing.promoTypes}
+          serialNumber={printing.serialNumber}
+          borderColor={printing.borderColor}
+          squareCorners={printing.squareCorners}
+          interactiveFoil
           reportStatus
           loading="eager"
           {...(onArtState ? { onStateChange: onArtState } : {})}
         />
       </div>
-      {printing.backUrl && (
+      {(printing.backUrl || rotationStep) && (
         <span className={s.flip}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<RefreshCw />}
-            onClick={() => setIsBack((back) => !back)}
-          >
-            Flip card
-          </ActionButton>
+          {printing.backUrl && (
+            <ActionButton
+              treatment="compact-form"
+              icon={<RefreshCw />}
+              onClick={() => setIsBack((back) => !back)}
+            >
+              Flip card
+            </ActionButton>
+          )}
+          {rotationStep && (
+            <ActionButton
+              treatment="compact-form"
+              icon={<RotateCw />}
+              onClick={() => setRotated((value) => !value)}
+            >
+              {rotated ? "Reset orientation" : `Rotate ${rotationStep}°`}
+            </ActionButton>
+          )}
         </span>
       )}
       <h2 className={s.inspectorName}>{card.name}</h2>
@@ -96,6 +126,16 @@ export function CardInspector({
       >
         {card.printings.map((owned) => {
           const isChosen = owned.id === printing.id;
+          const finishMeta = [
+            owned.finish,
+            owned.serialNumber ? `#${owned.serialNumber}` : null,
+            owned.squareCorners ? "Square Corners" : null,
+            owned.borderColor && owned.borderColor !== "black"
+              ? `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <button
               key={owned.id}
@@ -119,7 +159,7 @@ export function CardInspector({
               )}
               <span className={s.rowText}>
                 <span>{printingLabel(owned)}</span>
-                <span>{owned.finish}</span>
+                <span>{finishMeta}</span>
               </span>
               <span className={s.rowCopies}>{copiesLabel(owned.copies)}</span>
             </button>

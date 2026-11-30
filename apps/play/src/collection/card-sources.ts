@@ -1,3 +1,8 @@
+import {
+  FOIL_FINISH_SPECS,
+  parseCardTreatment,
+  type CardBorderColor,
+} from "../cosmetics/card-foils";
 import { matchesScryfallQuery, parseScryfallQuery } from "./scryfall-query";
 
 /**
@@ -61,6 +66,16 @@ export type OwnedPrinting = {
   faceUrl: string | null;
   /** The other face of a two-faced printing. */
   backUrl: string | null;
+  /** Optional Scryfall / MTGJSON promoTypes (e.g. "neoninkpink", "manafoil", "serialized"). */
+  promoTypes?: readonly string[] | null;
+  /** Optional serialized stamp plaque (e.g. "042 / 500"). */
+  serialNumber?: string | null;
+  /** Optional frame border color ("black", "white", "silver", "gold", "borderless"). */
+  borderColor?: CardBorderColor | null;
+  /** True for square-corner printings such as Collector's Edition (CED/CEI). */
+  squareCorners?: boolean;
+  /** Optional MTG card layout ("normal", "flip", "split", "aftermath", "planar", "battle", etc.). */
+  layout?: string | null;
   /** True when this printing belongs to Universes Beyond. */
   isUniversesBeyond?: boolean;
 };
@@ -176,9 +191,16 @@ export const printingLabel = (printing: OwnedPrinting): string =>
   [printing.setCode ?? printing.setName, printing.number]
     .filter(Boolean)
     .join(" · ");
-/** A catalogue finish as written for people: "nonfoil" is "Nonfoil", "foil" is "Foil". */
-export const finishLabel = (finish: string): string =>
-  finish.charAt(0).toUpperCase() + finish.slice(1);
+/** A catalogue finish as written for people across all 11 WebGL2 foil treatments. */
+export const finishLabel = (finish: string): string => {
+  const norm = finish.trim().toLowerCase();
+  if (!norm) return "Nonfoil";
+  if (norm === "nonfoil" || norm === "non-foil") return "Nonfoil";
+  if (norm === "foil" || norm === "traditional") return "Traditional Foil";
+  const parsed = parseCardTreatment(norm);
+  if (parsed.finish !== "nonfoil") return FOIL_FINISH_SPECS[parsed.finish].label;
+  return finish.charAt(0).toUpperCase() + finish.slice(1);
+};
 export const copiesLabel = (copies: number): string =>
   `${copies} ${copies === 1 ? "copy" : "copies"}`;
 

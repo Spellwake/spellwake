@@ -302,9 +302,17 @@ export function GameEndBand({
             {...rise}
             transition={settle(0.58)}
           >
-            <ActionButton onClick={onView}>View table</ActionButton>
             <EndAction series={series} onLeave={onLeave} />
           </motion.div>
+          <motion.button
+            type="button"
+            className={s.inspectLink}
+            {...rise}
+            transition={settle(0.62)}
+            onClick={onView}
+          >
+            Inspect board
+          </motion.button>
         </motion.section>
       )}
     </AnimatePresence>

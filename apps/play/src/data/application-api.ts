@@ -187,6 +187,24 @@ import {
   playerReplayRequestSchema,
   playerHistoryQuerySchema,
   playerReceiptSchema,
+  sealedProductCatalogResponseSchema,
+  deckBracketBadgeSchema,
+  gameEntropyCommitmentSchema,
+  matchEntropyRevealSchema,
+  collectionEventCalendarResponseSchema,
+  limitedPodRosterSchema,
+  limitedEnrollAckSchema,
+  eventResourceAckSchema,
+  accountTrophiesResponseSchema,
+  spectatorStreamWindowSchema,
+  marketFillAckSchema,
+  marketBuyOrderAckSchema,
+  buyListingPartialRequestSchema,
+  placeBuyOrderRequestSchema,
+  fillBuyOrderRequestSchema,
+  type BuyListingPartialRequest,
+  type PlaceBuyOrderRequest,
+  type FillBuyOrderRequest,
   type PlayerCommand,
   type PlayerCursor,
   type PlayerHistoryQuery,
@@ -2270,7 +2288,7 @@ export class ApplicationApi {
     before?: MessageCursor | null,
     signal?: AbortSignal,
   ) {
-    const q = new URLSearchParams({ limit: "50" });
+    const q = new URLSearchParams({ limit: "16" });
     if (before) {
       q.set("beforeAt", before.sentAt);
       q.set("beforeId", before.id);
@@ -3386,6 +3404,319 @@ export class ApplicationApi {
           status: "fail",
           data: { request: "invalid" },
         });
+  }
+
+  /** Read server-published sealed product catalog rows, optionally filtered by set or line. */
+  sealedProductCatalog(
+    bearer: string,
+    query?: { setCode?: string; productLine?: string },
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams();
+    if (query?.setCode) params.set("setCode", query.setCode);
+    if (query?.productLine) params.set("productLine", query.productLine);
+    const qs = params.size > 0 ? `?${params}` : "";
+    return this.request(
+      `/v1/sealed/catalog${qs}`,
+      bearer,
+      sealedProductCatalogResponseSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Read spoiler-free Commander Bracket badge for a deck revision. */
+  deckBracketBadge(
+    bearer: string,
+    revisionId: string,
+    signal?: AbortSignal,
+  ) {
+    if (!identifierSchema.safeParse(revisionId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof deckBracketBadgeSchema>>
+      >({ status: "fail", data: { revision: "invalid" } });
+    }
+    return this.request(
+      `/v1/decks/revisions/${encodeURIComponent(revisionId)}/bracket`,
+      bearer,
+      deckBracketBadgeSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Read pre-game SHA-256 entropy commitment for a match participant. */
+  gameEntropyCommitment(
+    bearer: string,
+    gameId: string,
+    signal?: AbortSignal,
+  ) {
+    if (!identifierSchema.safeParse(gameId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof gameEntropyCommitmentSchema>>
+      >({ status: "fail", data: { game: "invalid" } });
+    }
+    return this.request(
+      `/v1/games/${encodeURIComponent(gameId)}/entropy/commitment`,
+      bearer,
+      gameEntropyCommitmentSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Reveal post-match master seed and Game 1 opening d20 rounds for fair-game verification. */
+  gameEntropyReveal(bearer: string, gameId: string, signal?: AbortSignal) {
+    if (!identifierSchema.safeParse(gameId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof matchEntropyRevealSchema>>
+      >({ status: "fail", data: { game: "invalid" } });
+    }
+    return this.request(
+      `/v1/games/${encodeURIComponent(gameId)}/entropy/reveal`,
+      bearer,
+      matchEntropyRevealSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Read upcoming scheduled Collection Play events (Limited & Swiss). */
+  collectionEventCalendar(
+    bearer: string,
+    query?: { from?: string; until?: string },
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams();
+    if (query?.from) params.set("from", query.from);
+    if (query?.until) params.set("until", query.until);
+    const qs = params.size > 0 ? `?${params}` : "";
+    return this.request(
+      `/v1/events/calendar${qs}`,
+      bearer,
+      collectionEventCalendarResponseSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Read anonymized Limited pod roster for a scheduled Limited event. */
+  limitedPodRoster(bearer: string, eventId: string, signal?: AbortSignal) {
+    if (!identifierSchema.safeParse(eventId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof limitedPodRosterSchema>>
+      >({ status: "fail", data: { event: "invalid" } });
+    }
+    return this.request(
+      `/v1/events/limited/${encodeURIComponent(eventId)}/roster`,
+      bearer,
+      limitedPodRosterSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Enroll the signed-in account in a Limited pod event. */
+  enrollLimitedEvent(
+    bearer: string,
+    eventId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ) {
+    if (
+      !identifierSchema.safeParse(eventId).success ||
+      !identifierSchema.safeParse(requestId).success
+    ) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof limitedEnrollAckSchema>>
+      >({ status: "fail", data: { request: "invalid" } });
+    }
+    return this.request(
+      `/v1/events/limited/${encodeURIComponent(eventId)}/enroll`,
+      bearer,
+      limitedEnrollAckSchema,
+      { requestId },
+      signal,
+    );
+  }
+
+  /** Register an owned format-matching deck revision in a Swiss tournament. */
+  registerSwissTournament(
+    bearer: string,
+    tournamentId: string,
+    input: { deckRevisionId: string; requestId: string },
+    signal?: AbortSignal,
+  ) {
+    if (
+      !identifierSchema.safeParse(tournamentId).success ||
+      !identifierSchema.safeParse(input.deckRevisionId).success ||
+      !identifierSchema.safeParse(input.requestId).success
+    ) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof eventResourceAckSchema>>
+      >({ status: "fail", data: { request: "invalid" } });
+    }
+    return this.request(
+      `/v1/events/swiss/${encodeURIComponent(tournamentId)}/register`,
+      bearer,
+      eventResourceAckSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Release a pre-start Limited or Swiss event entry hold. */
+  cancelEventEntryHold(
+    bearer: string,
+    input: {
+      kind: "limited_enrollment" | "swiss_registration";
+      targetId: string;
+      requestId: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    if (
+      !identifierSchema.safeParse(input.targetId).success ||
+      !identifierSchema.safeParse(input.requestId).success
+    ) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof eventResourceAckSchema>>
+      >({ status: "fail", data: { request: "invalid" } });
+    }
+    return this.request(
+      "/v1/events/holds/cancel",
+      bearer,
+      eventResourceAckSchema,
+      input,
+      signal,
+    );
+  }
+
+  /** Read authoritative anti-snipe delayed spectator window for a match. */
+  spectatorStreamWindow(
+    bearer: string,
+    matchId: string,
+    signal?: AbortSignal,
+  ) {
+    if (!identifierSchema.safeParse(matchId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof spectatorStreamWindowSchema>>
+      >({ status: "fail", data: { match: "invalid" } });
+    }
+    return this.request(
+      `/v1/matches/${encodeURIComponent(matchId)}/spectator-window`,
+      bearer,
+      spectatorStreamWindowSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Read earned Limited and Swiss event trophies for a player account. */
+  accountTrophies(bearer: string, playerId: string, signal?: AbortSignal) {
+    if (!identifierSchema.safeParse(playerId).success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof accountTrophiesResponseSchema>>
+      >({ status: "fail", data: { player: "invalid" } });
+    }
+    return this.request(
+      `/v1/players/${encodeURIComponent(playerId)}/trophies`,
+      bearer,
+      accountTrophiesResponseSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Purchase a partial lot from a multi-copy marketplace listing. */
+  buyListingPartial(
+    bearer: string,
+    listingId: string,
+    input: BuyListingPartialRequest,
+    signal?: AbortSignal,
+  ) {
+    const parsed = buyListingPartialRequestSchema.safeParse(input);
+    if (!identifierSchema.safeParse(listingId).success || !parsed.success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof marketFillAckSchema>>>({
+        status: "fail",
+        data: { order: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/market/listings/${encodeURIComponent(listingId)}/buy-partial`,
+      bearer,
+      marketFillAckSchema,
+      parsed.data,
+      signal,
+    );
+  }
+
+  /** Place a coin-escrowed marketplace buy order for a card or pack asset. */
+  placeBuyOrder(
+    bearer: string,
+    input: PlaceBuyOrderRequest,
+    signal?: AbortSignal,
+  ) {
+    const parsed = placeBuyOrderRequestSchema.safeParse(input);
+    if (!parsed.success) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof marketBuyOrderAckSchema>>
+      >({ status: "fail", data: { order: "invalid" } });
+    }
+    return this.request(
+      "/v1/market/buy-orders",
+      bearer,
+      marketBuyOrderAckSchema,
+      parsed.data,
+      signal,
+    );
+  }
+
+  /** Cancel an open marketplace buy order and release its escrowed coins. */
+  cancelBuyOrder(
+    bearer: string,
+    orderId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ) {
+    if (
+      !identifierSchema.safeParse(orderId).success ||
+      !identifierSchema.safeParse(requestId).success
+    ) {
+      return Promise.resolve<
+        ApiResponse<z.infer<typeof marketBuyOrderAckSchema>>
+      >({ status: "fail", data: { order: "invalid" } });
+    }
+    return this.request(
+      `/v1/market/buy-orders/${encodeURIComponent(orderId)}/cancel`,
+      bearer,
+      marketBuyOrderAckSchema,
+      { requestId },
+      signal,
+    );
+  }
+
+  /** Fill all or part of another player's open marketplace buy order. */
+  fillBuyOrder(
+    bearer: string,
+    orderId: string,
+    input: FillBuyOrderRequest,
+    signal?: AbortSignal,
+  ) {
+    const parsed = fillBuyOrderRequestSchema.safeParse(input);
+    if (!identifierSchema.safeParse(orderId).success || !parsed.success) {
+      return Promise.resolve<ApiResponse<z.infer<typeof marketFillAckSchema>>>({
+        status: "fail",
+        data: { order: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/market/buy-orders/${encodeURIComponent(orderId)}/fill`,
+      bearer,
+      marketFillAckSchema,
+      parsed.data,
+      signal,
+    );
   }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { previewEntriesOf } from "../league/demo-league";
 import {
   competitionPlaces,
+  highestSeasonPayout,
   progressOf,
   recordLong,
   recordShort,
@@ -16,10 +17,10 @@ const record = (wins: number, losses: number, draws = 0) => ({
   draws,
 });
 
-describe("ranks", () => {
-  test("tiers follow the numeric bounds", () => {
+describe("ranks (hybrid-ladder-v1)", () => {
+  test("tiers follow hybrid-ladder-v1 bounds", () => {
     expect(
-      [0, 1099, 1100, 1300, 1500, 1700, 1899, 1900, 2400].map(
+      [0, 1149, 1150, 1300, 1450, 1600, 1699, 1700, 2400].map(
         (rating) => tierOf(rating).name,
       ),
     ).toEqual([
@@ -35,23 +36,54 @@ describe("ranks", () => {
     ]);
   });
 
-  test("progress spans the tier, so a starting rating is not empty", () => {
+  test("progress spans the hybrid tier, so a starting rating is not empty", () => {
     expect(progressOf(1000)).toEqual({
       highest: false,
       lowerBound: 0,
-      nextBound: 1100,
-      label: "100 to Silver",
+      nextBound: 1150,
+      label: "150 to Silver",
     });
     expect(progressOf(1240).label).toBe("60 to Gold");
-    expect(progressOf(1820).label).toBe("80 to Mythic");
-    expect(progressOf(2040)).toEqual({ highest: true, label: "Highest rank" });
+    expect(progressOf(1620).label).toBe("80 to Mythic");
+    expect(progressOf(2040)).toEqual({
+      highest: true,
+      label: "Mythic Elo Leaderboard",
+    });
   });
 
-  test("a season reward is the current tier's, and none before playing", () => {
-    expect(rewardOf(1040, record(4, 6))).toBe(0);
-    expect(rewardOf(1240, record(12, 8))).toBe(250);
-    expect(rewardOf(2040, record(12, 7, 1))).toBe(1500);
+  test("season rewards match hybrid-ladder-v1 peak payouts and match minimums", () => {
+    // Bronze-Gold require >= 5 matches
+    expect(rewardOf(1040, record(2, 2))).toBeNull();
+    expect(rewardOf(1040, record(3, 2))).toBe(500);
+    expect(rewardOf(1240, record(3, 2))).toBe(1500);
+    expect(rewardOf(1320, record(4, 1))).toBe(3000);
+    // Platinum-Mythic require >= 15 matches (5-14 matches qualify at Gold floor = 3,000)
+    expect(rewardOf(1480, record(10, 4))).toBe(3000);
+    expect(rewardOf(1480, record(10, 5))).toBe(5000);
+    expect(rewardOf(1650, record(10, 5))).toBe(7500);
+    expect(rewardOf(2040, record(12, 7, 1))).toBe(12000);
     expect(rewardOf(1120, record(0, 0))).toBeNull();
+  });
+
+  test("highestSeasonPayout selects single peak format and splits 40% instant / 60% close", () => {
+    const peak = highestSeasonPayout([
+      {
+        format: { id: "modern", name: "Modern" },
+        rating: 1240,
+        record: record(12, 8),
+      },
+      {
+        format: { id: "legacy", name: "Legacy" },
+        rating: 1820,
+        record: record(24, 16),
+      },
+    ]);
+    expect(peak).toMatchObject({
+      formatName: "Legacy",
+      totalCoins: 12000,
+      instantCoins: 4800,
+      seasonCloseCoins: 7200,
+    });
   });
 
   test("records read in words and in short, with draws only when there are any", () => {

@@ -30,7 +30,7 @@ export const page = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: "30px 3% 40px 32px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 40px`,
   selectors: {
     [compact]: { paddingBottom: "130px" },
     [phone]: { padding: "16px 16px 150px" },
@@ -86,7 +86,8 @@ export const bannerAction = style({
 
 export const toolbar = style({
   display: "grid",
-  gridTemplateColumns: "minmax(0,458px) minmax(0,260px)",
+  gridTemplateColumns: "minmax(0,458px) minmax(0,260px) auto",
+  alignItems: "center",
   gap: "30px",
   margin: "24px 0 28px",
   "@container": {

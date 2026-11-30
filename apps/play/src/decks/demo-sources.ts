@@ -46,6 +46,22 @@ const COLOR_CODE: Record<string, string> = {
   Red: "R",
   Green: "G",
 };
+/** Official Scryfall art crops for the 6 seeded preview deck boxes. */
+const PREVIEW_PRESET_ART: Record<string, string> = {
+  Goblins:
+    "https://cards.scryfall.io/art_crop/front/8/2/824b2d73-2151-4e5e-9f05-8f63e2bdcaa9.jpg?1783909065",
+  "Blue Control":
+    "https://cards.scryfall.io/art_crop/front/9/2/92879924-7e74-4811-9c1b-e9e176ecf9bc.jpg?1793111872",
+  Elves:
+    "https://cards.scryfall.io/art_crop/front/0/0/006ff5a3-355b-4a7d-b402-bb3c8d32a585.jpg?1785497593",
+  Angels:
+    "https://cards.scryfall.io/art_crop/front/b/8/b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d.jpg?1787563091",
+  Graveyard:
+    "https://cards.scryfall.io/art_crop/front/3/b/3b4faa6e-5013-4c59-80f5-662a386672eb.jpg?1783904558",
+  Dragons:
+    "https://cards.scryfall.io/art_crop/front/9/0/904ff94a-4db4-44a6-8593-89c32905b3fc.jpg?1783911813",
+};
+
 /**
  * The box a preview deck shows: its colours, and the official art of its
  * face card, which is the chosen one or else the first card added.
@@ -62,7 +78,7 @@ function boxOf(
   );
   return {
     colors: deck.appearance.colors,
-    faceArt: (face && art(face)) ?? null,
+    faceArt: (face && art(face)) ?? PREVIEW_PRESET_ART[deck.name] ?? null,
   };
 }
 const outcome = <Value>(

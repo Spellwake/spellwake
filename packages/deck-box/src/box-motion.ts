@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { createBoxSurface } from "./box-renderer";
-import { createBoxTextures, type BoxTextures } from "./box-textures";
+import {
+  createBoxTextures,
+  preloadSharedBoxInputs,
+  type BoxTextures,
+} from "./box-textures";
 import type { BoxAppearance } from "./box-appearance";
 import { DEFAULT_BOX_VIEW, type BoxView } from "./box-view";
 import { createLeatherBend, type LeatherBend } from "./leather-bend";
@@ -334,8 +338,12 @@ export async function mountBoxMotion(
   reset();
   options.signal?.addEventListener("abort", dispose, { once: true });
   try {
-    // Each box is a copy of one prepared model that shares its geometry.
-    const model = cloneSkinned(await preparedModel(url));
+    // Load the shared GLB model and shared leather PBR maps/glyphs in parallel.
+    const [baseModel] = await Promise.all([
+      preparedModel(url),
+      preloadSharedBoxInputs(options.artworkUrl),
+    ]);
+    const model = cloneSkinned(baseModel);
     if (disposed) {
       disposeObject(model);
       options.signal?.throwIfAborted();
@@ -356,9 +364,9 @@ export async function mountBoxMotion(
       options.artworkUrl,
       options.signal,
       draw,
+      options.appearance,
     );
     options.signal?.throwIfAborted();
-    if (options.appearance) textures.repaint(options.appearance);
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
@@ -433,6 +441,17 @@ function preparedModel(url: string): Promise<THREE.Object3D> {
     models.set(url, model);
   }
   return model;
+}
+
+/** Warms the shared GLB model and leather PBR inputs before boxes mount. */
+export async function preloadDeckBoxAssets(
+  modelUrl: string,
+  artworkUrl: string,
+): Promise<void> {
+  await Promise.all([
+    preparedModel(modelUrl),
+    preloadSharedBoxInputs(artworkUrl),
+  ]);
 }
 
 /** Release a box's scene. Geometry shared with other copies of its model stays. */

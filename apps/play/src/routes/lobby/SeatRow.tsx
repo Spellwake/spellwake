@@ -74,7 +74,11 @@ export function SeatRow({
             <UserRound strokeWidth={1.4} />
           </span>
         ) : (
-          <Portrait portrait={seat.portrait} diameter={isPhone ? 56 : 76} />
+          <Portrait
+            portrait={seat.portrait}
+            sealId={seat.sealId}
+            diameter={isPhone ? 56 : 76}
+          />
         )}
       </span>
       <p className={s.name}>

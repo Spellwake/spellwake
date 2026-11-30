@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import { Dialog } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
+import { useSocialPeople, useSocialStatus } from "../data/social";
 import { useDeviceClass } from "../lib/display-scale";
 import {
   MessagesPanel,
@@ -75,7 +76,7 @@ function Host({
         !panel.current?.contains(target) &&
         !trigger.current?.contains(target) &&
         !target.closest(
-          "[role=dialog], [role=menu], [data-radix-popper-content-wrapper]",
+          "[data-messages-trigger=true], [role=dialog], [role=menu], [data-radix-popper-content-wrapper]",
         )
       )
         close();
@@ -98,7 +99,13 @@ function Host({
           state: { from: `${location.pathname}?messages=${personId}` },
         })
       }
-      onJoin={() => void navigate("/open-play/lobby")}
+      onJoin={(roomId) =>
+        void navigate(
+          roomId
+            ? `/open-play/lobby?room=${encodeURIComponent(roomId)}`
+            : "/open-play/lobby",
+        )
+      }
       presentation={isPhone ? "sheet" : "panel"}
     />
   );
@@ -168,4 +175,35 @@ export function useUpdates(): UpdatesSource {
   const preview = useDemoUpdates(param === "none" ? "none" : "some");
   const account = useConnectedUpdates();
   return isPreview ? preview : account;
+}
+
+/**
+ * Total unread badge count for the header utility cluster:
+ * preview uses preview updates only; connected mode combines non-DM updates,
+ * unread direct messages, and incoming friend requests.
+ */
+export function useMessagingUnreadCount(updates: UpdatesSource): number {
+  const { state } = useAccount();
+  const isPreview = state.status === "unconfigured";
+  const isConnectedReady =
+    !isPreview &&
+    state.status === "ready" &&
+    state.session.state !== "needs_registration";
+  const status = useSocialStatus(null, isConnectedReady);
+  const threads = useSocialPeople("threads", "", isConnectedReady);
+  const updatesUnread = updates.status === "ready" ? updates.unread : 0;
+  if (isPreview) return updatesUnread;
+  const unreadDms = Number(status.data?.unreadMessages ?? 0);
+  const seenPeople = new Set<string>();
+  let incomingRequests = 0;
+  for (const page of threads.data?.pages ?? []) {
+    for (const person of page.items) {
+      if (seenPeople.has(person.id)) continue;
+      seenPeople.add(person.id);
+      if (person.relationship === "incoming_request") {
+        incomingRequests += 1;
+      }
+    }
+  }
+  return updatesUnread + unreadDms + incomingRequests;
 }

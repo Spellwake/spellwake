@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  CircleUserRound,
   Pause,
   Play,
   ShieldCheck,
   SkipBack,
   SkipForward,
 } from "lucide-react";
+import type { PlayerObject } from "@spellwake/application-contracts";
 import {
   designPixels,
   EmptyState,
@@ -17,6 +17,7 @@ import {
   LoadingState,
   PlayerIdentity,
   RadioGroup,
+  RangeSlider,
   SettingSwitch,
   TurnPhaseDisplay,
   type MatchPhase,
@@ -28,9 +29,14 @@ import {
   verifyShuffleProof,
   type ShuffleVerificationReport,
 } from "../../match/shuffle-verifier";
-import type { TableView } from "../../match/table-model";
+import { seatBoard, type TableView } from "../../match/table-model";
+import { useMatchTableSettings } from "../../match/use-match-table-settings";
+import { CardInspectOverlay } from "./CardInspectOverlay";
+import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchTable } from "./MatchTable";
+import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { PHASE_MAP, useLowerDock } from "./MatchPage";
+import { SeatPortrait } from "./SeatPortrait";
 import * as s from "./replay.css";
 
 const ICON = designPixels(26);
@@ -115,20 +121,21 @@ function Controls({ source }: { source: Ready }): ReactElement {
           phaseLabel={phase.label}
         />
       )}
-      <input
-        className={s.scrubber}
-        type="range"
-        min={0}
-        max={last}
-        value={step}
-        disabled={reading}
-        aria-label="Step"
-        aria-valuetext={`Step ${step + 1} of ${steps}`}
-        onChange={(event) => {
-          setPlaying(false);
-          go(Number(event.currentTarget.value));
-        }}
-      />
+      <div className={s.scrubber}>
+        <RangeSlider
+          label="Step"
+          min={0}
+          max={last}
+          step={1}
+          value={step}
+          disabled={reading}
+          valueText={`Step ${step + 1} of ${steps}`}
+          onValueChange={(next) => {
+            setPlaying(false);
+            go(Math.round(next));
+          }}
+        />
+      </div>
       <div className={s.buttons}>
         <button
           type="button"
@@ -254,8 +261,14 @@ function ReadyReplay({
   onBack: () => void;
 }): ReactElement {
   const dock = useLowerDock();
+  const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
   const [view, setView] = useState<TableView | null>(null);
+  const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
+  const [browsedPile, setBrowsedPile] = useState<{
+    seatId: string;
+    zone: "library" | "graveyard";
+  } | null>(null);
   const viewer = snapshot?.viewerSeatId ?? null;
   const shownView: TableView | null = snapshot
     ? view &&
@@ -264,71 +277,132 @@ function ReadyReplay({
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId }
     : null;
+
+  useEffect(() => {
+    setInspectedCard(null);
+    setBrowsedPile(null);
+  }, [source.gameIndex, source.step, source.everyHand]);
+
+  const pileCards = useMemo((): {
+    title: string;
+    cards: StackBrowserCard[];
+  } | null => {
+    if (!browsedPile || !snapshot) return null;
+    const board = seatBoard(snapshot, browsedPile.seatId);
+    const seatName = source.seatNames.get(browsedPile.seatId) ?? "Player";
+    if (browsedPile.zone === "library") {
+      const count = board.libraryCount;
+      return {
+        title: `${seatName} · Library (${count})`,
+        cards: Array.from({ length: count }, (_, idx) => ({
+          id: `lib-${browsedPile.seatId}-${idx}`,
+          object: null,
+          faceUp: false,
+        })),
+      };
+    }
+    return {
+      title: `${seatName} · Graveyard (${board.graveyard.length})`,
+      cards: board.graveyard.map((obj) => ({
+        id: obj.handle,
+        object: obj,
+        faceUp: obj.identity.kind === "known",
+      })),
+    };
+  }, [browsedPile, snapshot, source.seatNames]);
+
   return (
-    <ImmersiveFrame
-      playersLabel="Players"
-      trayHeight={dock.trayHeight}
-      leading={
-        <button
-          type="button"
-          className={frame.hudButton}
-          aria-label="Back to history"
-          onClick={onBack}
-        >
-          <ArrowLeft size={ICON} aria-hidden="true" />
-        </button>
-      }
-      players={snapshot?.players.map((player) => {
-        const name = source.seatNames.get(player.seatId) ?? "Player";
-        return (
-          <PlayerIdentity
-            key={player.seatId}
-            presentation="seat"
-            name={name}
-            {...(player.eliminated ? {} : { life: Number(player.life) || 0 })}
-            actionLabel={
-              player.seatId === viewer
-                ? "View your board"
-                : `View ${name}’s board`
-            }
-            onActivate={() => setView({ kind: "seat", seatId: player.seatId })}
-            takingTurn={
-              snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false
-            }
-            viewingOpponent={
-              shownView?.kind === "seat" &&
-              shownView.seatId === player.seatId &&
-              player.seatId !== viewer
-            }
-            portrait={<CircleUserRound aria-hidden="true" />}
+    <>
+      <ImmersiveFrame
+        playersLabel="Players"
+        trayHeight={dock.trayHeight}
+        leading={
+          <button
+            type="button"
+            className={frame.hudButton}
+            aria-label="Back to history"
+            onClick={onBack}
+          >
+            <ArrowLeft size={ICON} aria-hidden="true" />
+          </button>
+        }
+        trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
+        players={snapshot?.players.map((player, index) => {
+          const name = source.seatNames.get(player.seatId) ?? "Player";
+          return (
+            <PlayerIdentity
+              key={player.seatId}
+              presentation="seat"
+              name={name}
+              {...(player.eliminated ? {} : { life: Number(player.life) || 0 })}
+              actionLabel={
+                player.seatId === viewer
+                  ? "View your board"
+                  : `View ${name}’s board`
+              }
+              onActivate={() => setView({ kind: "seat", seatId: player.seatId })}
+              takingTurn={
+                snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false
+              }
+              viewingOpponent={
+                shownView?.kind === "seat" &&
+                shownView.seatId === player.seatId &&
+                player.seatId !== viewer
+              }
+              portrait={<SeatPortrait name={name} index={index} />}
+            />
+          );
+        })}
+        side={<Controls source={source} />}
+      >
+        {snapshot && shownView ? (
+          <MatchTable
+            // Nothing on a replayed table can be played.
+            snapshot={{
+              ...snapshot,
+              decisions: [],
+              turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
+            }}
+            view={shownView}
+            seatNames={source.seatNames}
+            faceOf={source.faceOf}
+            clearBottom={dock.clearBottom}
+            graphicsQuality={preferences.graphicsQuality}
+            cameraAngle={preferences.cameraAngle}
+            fastMode={preferences.spikeFastMode}
+            roomRequest={roomRequest}
+            onCard={(obj) => setInspectedCard(obj)}
+            onCardInspect={(obj) => setInspectedCard(obj)}
+            onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
           />
-        );
-      })}
-      side={<Controls source={source} />}
-    >
-      {snapshot && shownView ? (
-        <MatchTable
-          // Nothing on a replayed table can be played.
-          snapshot={{
-            ...snapshot,
-            decisions: [],
-            turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
-          }}
-          view={shownView}
-          seatNames={source.seatNames}
-          faceOf={source.faceOf}
-          clearBottom={dock.clearBottom}
-          onCard={noop}
-          onPile={noop}
-        />
-      ) : (
-        <div className={s.reading}>
-          <LoadingState label="Reading the game…">
-            <LoadingShape width={260} height={36} />
-          </LoadingState>
-        </div>
-      )}
-    </ImmersiveFrame>
+        ) : (
+          <div className={s.reading}>
+            <LoadingState label="Reading the game…">
+              <LoadingShape width={260} height={36} />
+            </LoadingState>
+          </div>
+        )}
+      </ImmersiveFrame>
+      <CardInspectOverlay
+        object={inspectedCard}
+        artUrl={inspectedCard ? source.faceOf(inspectedCard) : undefined}
+        hasPriority={false}
+        commandPending={false}
+        onActivateAbility={noop}
+        onClose={() => setInspectedCard(null)}
+      />
+      <FoldedStackBrowser
+        open={pileCards !== null}
+        title={pileCards?.title ?? ""}
+        cards={pileCards?.cards ?? []}
+        faceOf={source.faceOf}
+        onSelectCard={(obj) => {
+          setBrowsedPile(null);
+          setInspectedCard(obj);
+        }}
+        onClose={() => setBrowsedPile(null)}
+      />
+    </>
   );
 }
 

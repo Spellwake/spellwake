@@ -23,7 +23,7 @@ const fdnItem = {
   product: "Play Booster",
   stock: 420,
   base: 1000,
-  step: 3,
+  packEquivalentUnits: 1,
   packId: "preview-pack-fdn",
 };
 const tile = (

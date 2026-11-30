@@ -1,3 +1,4 @@
+import type { DeckBracketBadge } from "@spellwake/application-contracts";
 import type { BoxAppearance } from "@spellwake/deck-box";
 import type {
   AppearanceOptions,
@@ -133,6 +134,8 @@ export type DeckBuilderSource =
       search: CardSearch;
       hasCardsFailed: boolean;
       save: (draft: DeckDraft) => Promise<Outcome>;
+      /** Optional server-verified Commander Bracket badge for the saved revision. */
+      serverBracketBadge?: DeckBracketBadge | null;
       /** Null where the source has no such command. */
       duplicate: ((draft: DeckDraft) => Promise<Outcome>) | null;
       /** Null where the source has no such command. */

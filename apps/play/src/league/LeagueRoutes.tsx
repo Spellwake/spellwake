@@ -7,6 +7,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useConnectedReplay } from "../match/connected-replay";
 import { useDemoReplay } from "../match/demo-replay";
 import { ReplayPage } from "../routes/match/ReplayPage";
+import { EventsPage } from "../routes/league/EventsPage";
 import { HistoryPage } from "../routes/league/HistoryPage";
 import { SeasonPage } from "../routes/league/SeasonPage";
 import { StandingsPage } from "../routes/league/StandingsPage";
@@ -27,6 +28,11 @@ function AccountSeason(): ReactElement {
 /** League · This season, from the account where an application API is named, else the preview. */
 export function SeasonRoute(): ReactElement {
   return useIsPreview() ? <PreviewSeason /> : <AccountSeason />;
+}
+
+/** League · Scheduled Collection Play Events & Trophies. */
+export function EventsRoute(): ReactElement {
+  return <EventsPage />;
 }
 
 /** The Standings format last viewed, kept for the next visit. */

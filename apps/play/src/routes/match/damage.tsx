@@ -231,48 +231,145 @@ export function DamagePills({
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const { rects, width, height } = useAnchors(
-    root,
-    [...pills.map((pill) => pill.anchor), SIDE, PLAYERS],
-    follow,
-  );
+  const anchorNames = [
+    ...pills.flatMap((pill) =>
+      pill.anchor.startsWith("seat:")
+        ? [pill.anchor, `seat-board:${pill.anchor.slice(5)}`]
+        : [pill.anchor],
+    ),
+    SIDE,
+    PLAYERS,
+  ];
+  const { rects, width, height } = useAnchors(root, anchorNames, follow);
   const coarse = coarsePointer();
   const pillWidth = coarse ? 136 : 112;
   const pillHeight = coarse ? 47 : 38;
-  const drop = 24;
+  const drop = 18;
   const floor = height - clearBottom - 8;
 
-  // Cards' pills stay under the players along the top.
+  // Cards' pills stay directly centered on top of their cards and track every camera frame;
+  // seat pills attach neatly to an in-view on-board seat plate or under the top-bar seat chip.
   const ceiling = (rects.get(PLAYERS)?.bottom ?? 0) + 6;
-  const hung = pills.flatMap((pill) => {
-    const rect = rects.get(pill.anchor);
-    if (!rect) return [];
+  const cardPlaced: {
+    pill: DamagePill;
+    centre: number;
+    from: number;
+    x: number;
+    top: number;
+    below: boolean;
+    onCard: boolean;
+  }[] = [];
+  const seatHung: {
+    pill: DamagePill;
+    centre: number;
+    top: number;
+    from: number;
+    below: boolean;
+    onCard: boolean;
+  }[] = [];
+  for (const pill of pills) {
+    if (pill.anchor.startsWith("card:")) {
+      const rect = rects.get(pill.anchor);
+      if (!rect) continue;
+      const centre = rect.left + rect.width / 2;
+      const midY = rect.top + rect.height / 2;
+      // Hide pills for cards currently panned off-screen.
+      if (
+        centre < -pillWidth * 0.5 ||
+        centre > width + pillWidth * 0.5 ||
+        midY < -pillHeight ||
+        midY > height + pillHeight
+      ) {
+        continue;
+      }
+      const x = Math.min(
+        Math.max(8 + pillWidth / 2, centre),
+        Math.max(8 + pillWidth / 2, width - 8 - pillWidth / 2),
+      );
+      const top = Math.min(
+        Math.max(ceiling, midY - pillHeight / 2),
+        Math.max(ceiling, floor - pillHeight),
+      );
+      cardPlaced.push({
+        pill,
+        centre,
+        from: midY,
+        x,
+        top,
+        below: false,
+        onCard: true,
+      });
+      continue;
+    }
+    const boardRect = pill.anchor.startsWith("seat:")
+      ? rects.get(`seat-board:${pill.anchor.slice(5)}`)
+      : undefined;
+    const boardVisible =
+      boardRect &&
+      boardRect.left > 24 &&
+      boardRect.right < width - 24 &&
+      boardRect.top > 36 &&
+      boardRect.bottom < height - 18;
+    // Keep seat pills strictly anchored to their 3D board seat plate (never jumping
+    // up to the top HUD bar chip when that opponent's board is off-screen).
+    if (pill.anchor.startsWith("seat:") && !boardVisible) continue;
+    const rect = boardVisible ? boardRect : rects.get(pill.anchor);
+    if (!rect) continue;
     const centre = rect.left + rect.width / 2;
-    const under = rect.bottom + drop + (pill.caption ? 16 : 0);
-    const over = rect.top - drop - pillHeight;
+    const under = rect.bottom + (boardVisible ? 10 : drop) + (pill.caption ? 16 : 0);
+    const over = rect.top - (boardVisible ? 10 : drop) - pillHeight;
     const fitsUnder = under + pillHeight <= floor;
-    if (pill.caption || (fitsUnder && (prefer === "under" || over < ceiling)))
-      return [{ pill, centre, top: under, from: rect.bottom, below: true }];
-    // With no room on the side it prefers, a pill takes the other.
-    if (over >= ceiling)
-      return [{ pill, centre, top: over, from: rect.top, below: false }];
-    // With no room either way, it sits as low as the table allows.
-    const top = Math.max(ceiling, floor - pillHeight);
-    return [
-      { pill, centre, top, from: Math.min(rect.bottom, top), below: true },
-    ];
-  });
-  // Pills that would touch one another's height share a row, and a row is
-  // spread as one group.
-  const rows: (typeof hung)[] = [];
-  for (const entry of [...hung].sort((a, b) => a.top - b.top)) {
+    if (boardVisible) {
+      seatHung.push({
+        pill,
+        centre,
+        top: fitsUnder ? under : Math.max(ceiling, over),
+        from: fitsUnder ? rect.bottom : rect.top,
+        below: fitsUnder,
+        onCard: true,
+      });
+    } else if (
+      pill.caption ||
+      (fitsUnder && (prefer === "under" || over < ceiling))
+    ) {
+      seatHung.push({
+        pill,
+        centre,
+        top: under,
+        from: rect.bottom,
+        below: true,
+        onCard: Boolean(boardVisible),
+      });
+    } else if (over >= ceiling) {
+      seatHung.push({
+        pill,
+        centre,
+        top: over,
+        from: rect.top,
+        below: false,
+        onCard: false,
+      });
+    } else {
+      const top = Math.max(ceiling, floor - pillHeight);
+      seatHung.push({
+        pill,
+        centre,
+        top,
+        from: Math.min(rect.bottom, top),
+        below: true,
+        onCard: false,
+      });
+    }
+  }
+  // Spread only seat pills that share the top bar so they never collide.
+  const rows: (typeof seatHung)[] = [];
+  for (const entry of [...seatHung].sort((a, b) => a.top - b.top)) {
     const row = rows.at(-1);
     if (row && entry.top - row[0]!.top < pillHeight + 8) row.push(entry);
     else rows.push([entry]);
   }
-  // A row level with the turn panel stops short of it.
   const side = rects.get(SIDE);
-  const placed = rows.flatMap((row) => {
+  const seatPlaced = rows.flatMap((row) => {
     const ordered = [...row].sort((a, b) => a.centre - b.centre);
     const top = ordered[0]!.top;
     const bottom = Math.max(...ordered.map((entry) => entry.top)) + pillHeight;
@@ -287,20 +384,23 @@ export function DamagePills({
     );
     return ordered.map((entry, index) => ({ ...entry, x: centres[index]! }));
   });
+  const placed = [...cardPlaced, ...seatPlaced];
 
   return (
     <div ref={root} className={s.pillLayer}>
       <svg className={s.lines} aria-hidden="true" focusable="false">
-        {placed.map(({ pill, centre, from, x, top, below }) => (
-          <path
-            key={pill.key}
-            className={s.leader}
-            d={`M ${centre.toFixed(1)} ${from.toFixed(1)} L ${x.toFixed(1)} ${(below
-              ? top - (pill.caption ? 18 : 0)
-              : top + pillHeight
-            ).toFixed(1)}`}
-          />
-        ))}
+        {placed
+          .filter((entry) => !entry.onCard)
+          .map(({ pill, centre, from, x, top, below }) => (
+            <path
+              key={pill.key}
+              className={s.leader}
+              d={`M ${centre.toFixed(1)} ${from.toFixed(1)} L ${x.toFixed(1)} ${(below
+                ? top - (pill.caption ? 18 : 0)
+                : top + pillHeight
+              ).toFixed(1)}`}
+            />
+          ))}
       </svg>
       {placed.map(({ pill, x, top }) => (
         <motion.div

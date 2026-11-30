@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SocialPersonSummary } from "@spellwake/application-contracts";
+import { usePublicPlayerIdentity } from "../account/player-portrait";
 import { useAccount } from "../auth/AccountProvider";
 import { failed, succeeded, type Outcome } from "../decks/deck-sources";
 import {
@@ -7,7 +8,10 @@ import {
   useSocialPeople,
   useSocialStatus,
 } from "../data/social";
-import { useSocialCommand } from "../data/social-commands";
+import {
+  useSocialCommand,
+  useSocialSlotCommand,
+} from "../data/social-commands";
 import { useSocialDraft } from "../data/social-draft";
 import type { SocialIntent } from "../data/social-journal";
 import type { SocialJournal } from "../data/social-recovery";
@@ -98,7 +102,10 @@ export function useConnectedMessaging(
     [threads.data],
   );
   const selected = status.data?.person ?? null;
-  const person = selected ? personFrom(selected) : null;
+  const activeIdentity = usePublicPlayerIdentity(selected?.id ?? null);
+  const person = selected
+    ? { ...personFrom(selected), portrait: activeIdentity.portrait }
+    : null;
   const conversationId = selected?.conversationId ?? null;
   const messages = useDirectMessages(conversationId, conversationId !== null);
   const draft = useSocialDraft(conversationId);
@@ -118,6 +125,7 @@ export function useConnectedMessaging(
   const readDm = useSocialCommand(
     conversationId ? { kind: "read_dm", targetId: conversationId } : null,
   );
+  const runSlot = useSocialSlotCommand();
 
   const events = useMemo((): ThreadEvent[] => {
     const all = (messages.data?.pages ?? []).flatMap((page) => page.items);
@@ -135,54 +143,109 @@ export function useConnectedMessaging(
       }));
   }, [messages.data, owner?.accountId]);
 
-  // Seeing unread messages acknowledges exactly those, once.
+  // Seeing unread messages acknowledges exactly those, once settled.
   const acknowledged = useRef("");
+  const acknowledging = useRef("");
+  const readDmRef = useRef(readDm);
+  readDmRef.current = readDm;
+  const unseen = useMemo(
+    () =>
+      events
+        .filter((event) => event.kind === "message" && !event.isMine)
+        .slice(-16)
+        .map((event) => event.id),
+    [events],
+  );
+  const readKey =
+    conversationId && unseen.length > 0
+      ? `${conversationId}:${unseen.join(",")}`
+      : "";
   useEffect(() => {
-    if (!conversationId || !person || person.unread === 0) return;
-    const unseen = events
-      .filter((event) => event.kind === "message" && !event.isMine)
-      .slice(-16)
-      .map((event) => event.id);
-    const key = `${conversationId}:${unseen.join(",")}`;
-    if (unseen.length === 0 || acknowledged.current === key) return;
-    if (readDm.journal.status === "unavailable") return;
-    acknowledged.current = key;
-    const prior =
-      readDm.journal.status === "saved" ? readDm.journal.value : null;
-    if (prior?.state === "unresolved") return;
-    readDm.run.mutate({
-      type: "submit",
-      expected: prior,
-      draft: {
-        kind: "read",
-        input: {
-          requestId: crypto.randomUUID(),
-          conversationId,
-          messageIds: unseen,
-        },
-      },
-    });
-  }, [conversationId, person, events, readDm]);
+    if (!conversationId || !person || person.unread === 0 || !readKey) return;
+    if (acknowledged.current === readKey || acknowledging.current === readKey)
+      return;
+    const command = readDmRef.current;
+    if (command.journal.status === "unavailable") return;
+    acknowledging.current = readKey;
+    void (async () => {
+      try {
+        let prior =
+          command.journal.status === "saved" ? command.journal.value : null;
+        if (prior?.state === "unresolved") {
+          prior = await settleWith(command, {
+            type: "recover",
+            expected: prior,
+          });
+          if (!prior || prior.state === "unresolved") {
+            if (acknowledged.current === readKey) acknowledged.current = "";
+            return;
+          }
+        }
+        const result = await settleWith(command, {
+          type: "submit",
+          expected: prior,
+          draft: {
+            kind: "read",
+            input: {
+              requestId: crypto.randomUUID(),
+              conversationId,
+              messageIds: unseen,
+            },
+          },
+        });
+        if (result?.state === "accepted") {
+          acknowledged.current = readKey;
+        } else if (acknowledged.current === readKey) {
+          acknowledged.current = "";
+        }
+      } finally {
+        if (acknowledging.current === readKey) acknowledging.current = "";
+      }
+    })();
+  }, [
+    conversationId,
+    person?.unread,
+    readKey,
+    unseen,
+    readDm.journal.status,
+    status.dataUpdatedAt,
+  ]);
 
   /** Sends one social intent through its slot, settling an earlier unanswered one first. */
-  const run = async (
+  const execute = async (
     command: ReturnType<typeof useSocialCommand>,
     intent: SocialIntent,
-  ): Promise<Outcome> => {
-    if (command.journal.status === "unavailable") return failed(COULDNT);
+  ): Promise<
+    | { status: "settled"; journal: SocialJournal }
+    | { status: "failed"; outcome: Outcome }
+  > => {
+    if (command.journal.status === "unavailable")
+      return { status: "failed", outcome: failed(COULDNT) };
     let prior =
       command.journal.status === "saved" ? command.journal.value : null;
     if (prior?.state === "unresolved") {
       prior = await settleWith(command, { type: "recover", expected: prior });
-      if (!prior || prior.state === "unresolved") return failed(UNCONFIRMED);
+      if (!prior || prior.state === "unresolved")
+        return { status: "failed", outcome: failed(UNCONFIRMED) };
     }
     const result = await settleWith(command, {
       type: "submit",
       expected: prior,
       draft: intent,
     });
-    if (!result || result.state === "unresolved") return failed(UNCONFIRMED);
-    return result.state === "accepted" ? succeeded(undefined) : failed(COULDNT);
+    if (!result || result.state === "unresolved")
+      return { status: "failed", outcome: failed(UNCONFIRMED) };
+    return { status: "settled", journal: result };
+  };
+  const run = async (
+    command: ReturnType<typeof useSocialCommand>,
+    intent: SocialIntent,
+  ): Promise<Outcome> => {
+    const result = await execute(command, intent);
+    if (result.status === "failed") return result.outcome;
+    return result.journal.state === "accepted"
+      ? succeeded(undefined)
+      : failed(COULDNT);
   };
   const act = async (id: string, action: PersonAction): Promise<Outcome> => {
     if (id !== personId) return failed(COULDNT);
@@ -228,9 +291,10 @@ export function useConnectedMessaging(
     setDelivery({ state: "sending" });
     void (async () => {
       let target = conversationId;
+      const openedFresh = target === null;
       if (!target) {
         // A first message opens the conversation, then is sent into it.
-        const opened = await run(openDm, {
+        const opened = await execute(openDm, {
           kind: "social",
           input: {
             kind: "open_dm",
@@ -240,31 +304,41 @@ export function useConnectedMessaging(
             },
           },
         });
-        const journal =
-          openDm.journal.status === "saved" ? openDm.journal.value : null;
-        target = journal?.state === "accepted" ? journal.ack.resourceId : null;
-        if (opened.status !== "success" || !target)
+        target =
+          opened.status === "settled" && opened.journal.state === "accepted"
+            ? opened.journal.ack.resourceId
+            : null;
+        if (!target)
           return setDelivery({ state: "rejected", message: SEND_REFUSED });
         await status.refetch();
       }
       const body = text;
-      const prior =
-        sendDm.journal.status === "saved" ? sendDm.journal.value : null;
-      const result = await settleWith(sendDm, {
-        type: "submit",
-        expected: prior?.state === "unresolved" ? null : prior,
-        draft: {
-          kind: "social",
-          input: {
-            kind: "send_dm",
-            command: {
-              requestId: crypto.randomUUID(),
-              conversationId: target,
-              body,
-            },
+      const sendIntent: SocialIntent = {
+        kind: "social",
+        input: {
+          kind: "send_dm",
+          command: {
+            requestId: crypto.randomUUID(),
+            conversationId: target,
+            body,
           },
         },
-      });
+      };
+      let result: SocialJournal | null;
+      if (openedFresh) {
+        result = await runSlot(
+          { kind: "send_dm", targetId: target },
+          sendIntent,
+        );
+      } else {
+        const prior =
+          sendDm.journal.status === "saved" ? sendDm.journal.value : null;
+        result = await settleWith(sendDm, {
+          type: "submit",
+          expected: prior?.state === "unresolved" ? null : prior,
+          draft: sendIntent,
+        });
+      }
       if (result?.state === "accepted") {
         // Only the exact text that was sent is cleared; a newer edit stays.
         draft.clearSent(body);
@@ -287,8 +361,17 @@ export function useConnectedMessaging(
       (result) => {
         if (result?.state === "accepted") {
           const sent = prior.command.intent;
-          if (sent.kind === "social" && sent.input.kind === "send_dm")
-            draft.clearSent(sent.input.command.body);
+          if (sent.kind === "social" && sent.input.kind === "send_dm") {
+            const sentBody = sent.input.command.body;
+            draft.clearSent(sentBody);
+            if (personId) {
+              setLocalDrafts((current) =>
+                current[personId] === sentBody
+                  ? { ...current, [personId]: "" }
+                  : current,
+              );
+            }
+          }
           setDelivery({ state: "idle" });
         } else if (result?.state === "rejected")
           setDelivery({ state: "rejected", message: SEND_REFUSED });
@@ -297,8 +380,14 @@ export function useConnectedMessaging(
     );
   };
 
-  if (!owner)
-    return { status: state.status === "signed_out" ? "signed-out" : "loading" };
+  if (!owner) {
+    if (state.status === "signed_out") return { status: "signed-out" };
+    if (state.status === "ready" && state.session.state === "needs_registration")
+      return { status: "unregistered" };
+    if (state.status === "unavailable" || state.status === "rejected")
+      return { status: "unavailable" };
+    return { status: "loading" };
+  }
   if (threads.isPending) return { status: "loading" };
   if (threads.isError && people.length === 0) return { status: "unavailable" };
   const friends = people.filter((p) => p.relationship === "friend");

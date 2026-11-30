@@ -150,7 +150,7 @@ function PrivacyPolicy(): ReactElement {
             or stores your card number, only the transaction and entitlement
             records needed to grant or reverse items. If you link Patreon, we
             store only minimal membership and entitlement identifiers to apply
-            your badge, cosmetics and AI bot allowance, never your Patreon name or
+            your frame, cosmetics and AI bot allowance, never your Patreon name or
             email.
           </li>
           <li className={s.promise}>
@@ -290,7 +290,7 @@ function TermsAndConditions(): ReactElement {
           </li>
           <li className={s.promise}>
             Cosmetics unlocked through a supporter tier stay in your account
-            after normal cancellation. Your supporter badge, Discord role and
+            after normal cancellation. Your supporter frame, Discord role and
             higher AI bot allowance require an active membership.
           </li>
           <li className={s.promise}>

@@ -19,11 +19,8 @@ import {
   type SourceGap,
 } from "../decks/deck-sources";
 import { openNativeCheckout } from "../lib/checkout";
-import {
-  MAGIC_CARD_BACK_ID,
-  MAGIC_CARD_BACK_URL,
-  SPELLWAKE_CARD_BACK_URL,
-} from "./card-backs";
+import { MAGIC_CARD_BACK_ID } from "./card-backs";
+import { resolveSleeve3DSpec } from "./sleeve-catalog";
 import {
   PLAYMAT_EFFECT_CANONICAL_IDS,
   connectedPlaymatEffectDefaultAtom,
@@ -80,7 +77,7 @@ const SAVE_ATTEMPTS = 3;
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, ms));
 
-/** Attach art to the two built-in backs in the existing catalogue. */
+/** Attach live 3D looks to the two built-in backs in the existing catalogue. */
 function builtInBacks(
   items: readonly CosmeticSummary[],
 ): ReadonlyMap<string, CosmeticItem> {
@@ -93,14 +90,14 @@ function builtInBacks(
     backs.set(starter.id, {
       id: starter.id,
       kind: "back",
-      name: "Spellwake",
-      look: { imageUrl: SPELLWAKE_CARD_BACK_URL },
+      name: "Spellwake Midnight Back",
+      look: { sleeve3d: { id: "preview-back-classic" } },
     });
   backs.set(MAGIC_CARD_BACK_ID, {
     id: MAGIC_CARD_BACK_ID,
     kind: "back",
-    name: "Magic",
-    look: { imageUrl: MAGIC_CARD_BACK_URL },
+    name: "Classic Magic Back",
+    look: { sleeve3d: { id: "preview-back-magic" } },
   });
   return backs;
 }
@@ -113,6 +110,17 @@ function ownedAppearances(items: readonly CosmeticSummary[]): CosmeticItem[] {
     .map(({ id, name, kind }) => {
       const back = backs.get(id);
       if (back) return back;
+      if (kind === "sleeve" || kind === "back") {
+        const sleeveSpec = resolveSleeve3DSpec(id);
+        if (sleeveSpec) {
+          return {
+            id,
+            name: sleeveSpec.name,
+            kind,
+            look: { sleeve3d: { id: sleeveSpec.id } },
+          };
+        }
+      }
       const wear = resolveWearEffect(id);
       if (wear) {
         return {
@@ -564,6 +572,10 @@ export function useConnectedCosmetics(): CosmeticsSource {
       ({ id, name, kind, isOwned, isFree }): ShopItem => {
         const rich = richById.get(id);
         const back = backs.get(id);
+        const sleeveSpec =
+          kind === "sleeve" || kind === "back"
+            ? (resolveSleeve3DSpec(id) ?? resolveSleeve3DSpec(rich?.assetRef))
+            : null;
         const wear = resolveWearEffect(id) ?? resolveWearEffect(rich?.assetRef);
         const playmat =
           kind === "playmat"
@@ -577,21 +589,24 @@ export function useConnectedCosmetics(): CosmeticsSource {
           id,
           name:
             back?.name ??
+            sleeveSpec?.name ??
             playmat?.name ??
             playmatEffect?.name ??
             (rich?.name || name),
           kind,
           look:
             back?.look ??
-            (wear
-              ? { wear: { target: wear.target, tier: wear.tier } }
-              : playmat
-                ? { playmat: { id: playmat.slug } }
-                : playmatEffect
-                  ? { playmatEffect: { id: playmatEffect.id } }
-                  : rich?.previewUrl
-                    ? { imageUrl: rich.previewUrl }
-                    : null),
+            (sleeveSpec
+              ? { sleeve3d: { id: sleeveSpec.id } }
+              : wear
+                ? { wear: { target: wear.target, tier: wear.tier } }
+                : playmat
+                  ? { playmat: { id: playmat.slug } }
+                  : playmatEffect
+                    ? { playmatEffect: { id: playmatEffect.id } }
+                    : rich?.previewUrl
+                      ? { imageUrl: rich.previewUrl }
+                      : null),
           isOwned: rich ? rich.owned : isOwned,
           isSold: rich
             ? rich.priceCents !== null && rich.priceCents > 0
@@ -603,6 +618,10 @@ export function useConnectedCosmetics(): CosmeticsSource {
     const seen = new Set(base.map((i) => i.id));
     for (const rich of richQuery.data ?? []) {
       if (seen.has(rich.id)) continue;
+      const sleeveSpec =
+        rich.kind === "sleeve" || rich.kind === "back"
+          ? (resolveSleeve3DSpec(rich.id) ?? resolveSleeve3DSpec(rich.assetRef))
+          : null;
       const wear =
         resolveWearEffect(rich.id) ?? resolveWearEffect(rich.assetRef);
       const playmat =
@@ -616,17 +635,23 @@ export function useConnectedCosmetics(): CosmeticsSource {
           : null;
       base.push({
         id: rich.id,
-        name: playmat?.name ?? playmatEffect?.name ?? rich.name,
+        name:
+          sleeveSpec?.name ??
+          playmat?.name ??
+          playmatEffect?.name ??
+          rich.name,
         kind: rich.kind,
-        look: wear
-          ? { wear: { target: wear.target, tier: wear.tier } }
-          : playmat
-            ? { playmat: { id: playmat.slug } }
-            : playmatEffect
-              ? { playmatEffect: { id: playmatEffect.id } }
-              : rich.previewUrl
-                ? { imageUrl: rich.previewUrl }
-                : null,
+        look: sleeveSpec
+          ? { sleeve3d: { id: sleeveSpec.id } }
+          : wear
+            ? { wear: { target: wear.target, tier: wear.tier } }
+            : playmat
+              ? { playmat: { id: playmat.slug } }
+              : playmatEffect
+                ? { playmatEffect: { id: playmatEffect.id } }
+                : rich.previewUrl
+                  ? { imageUrl: rich.previewUrl }
+                  : null,
         isOwned: rich.owned,
         isSold: rich.priceCents !== null && rich.priceCents > 0,
         price: formatUsdCents(rich.priceCents),

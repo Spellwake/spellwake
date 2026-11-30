@@ -12,6 +12,8 @@ import {
   ratingText,
   recordLong,
   recordShort,
+  standingSealId,
+  tierLabelOf,
   tierOf,
   type LeagueSource,
   type Standings,
@@ -39,6 +41,7 @@ function Row({
   hidden?: boolean;
 }): ReactElement {
   const tier = tierOf(row.rating);
+  const sealId = standingSealId(row.rating);
   return (
     <div
       ref={rowRef}
@@ -60,15 +63,15 @@ function Row({
           aria-haspopup="dialog"
           onClick={() => onProfile(row.playerId)}
         >
-          <Portrait portrait={row.portrait} diameter={64} />
+          <Portrait portrait={row.portrait} sealId={sealId} diameter={64} />
           <span className={s.playerName}>{row.name}</span>
         </button>
       </span>
       <span className={s.rankStanding} role="cell">
         <RankIdentity
           presentation="standings"
-          tier={tier.name}
-          emblemSrc={emblemUrl(tier.name)}
+          tier={tierLabelOf(row.rating)}
+          emblemSrc={emblemUrl(tier.name, row.rating)}
         />
       </span>
       <span className={s.center} role="cell">

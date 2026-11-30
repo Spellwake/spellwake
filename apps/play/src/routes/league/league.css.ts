@@ -38,7 +38,7 @@ export const root = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  padding: "26px 3% 28px 32px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 28px`,
   selectors: {
     [compact]: { paddingBottom: "120px" },
     [phone]: { padding: "14px 16px 140px" },
@@ -68,6 +68,28 @@ export const seasonLine = style({
   "@container": { [NARROW]: { fontSize: "19px" } },
 });
 export const seasonName = style({ color: champagne });
+export const peakSummary = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px 20px",
+  marginTop: "16px",
+  padding: "10px 18px",
+  border: `1px solid ${rule}`,
+  borderRadius: "12px",
+  background: "linear-gradient(180deg,#1a1610cc,#100e0be0)",
+  font: `14px/1.45 ${t.font.face}`,
+  color: shellTokens.ink,
+});
+export const peakHighlight = style({
+  color: champagne,
+  fontWeight: 600,
+});
+export const peakMeta = style({
+  color: muted,
+  fontSize: "13px",
+});
 
 /** The panel holding a table; its body scrolls under fixed headings. */
 export const panel = style({

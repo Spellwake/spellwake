@@ -1,8 +1,9 @@
-import { useRef, type ReactElement, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   CoinAmount,
   ConfirmationDialog,
   ListingItemSummary,
+  RangeSlider,
   type ListingItem as SummaryItem,
 } from "@spellwake/ui";
 import {
@@ -20,7 +21,7 @@ export const COIN = `${import.meta.env.BASE_URL}coin.svg`;
 /** A listed item's picture: the printed card face, or the drawn pack wrapper. */
 export function ListingArt({ item }: { item: ListingItem }): ReactElement {
   return item.kind === "card" ? (
-    <CardFace url={item.faceUrl} name={item.name} />
+    <CardFace url={item.faceUrl} name={item.name} finish={item.finish} />
   ) : (
     <span className={s.packArt}>
       <PackWrapper
@@ -91,6 +92,7 @@ export function BuyDialog({
   balance,
   canTrade,
   onBuy,
+  onBuyPartial,
   onCheck,
   onClose,
   returnFocusRef,
@@ -101,6 +103,7 @@ export function BuyDialog({
   balance: number | null;
   canTrade: boolean;
   onBuy: () => void;
+  onBuyPartial?: (quantity: number) => void;
   onCheck: () => void;
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -110,11 +113,30 @@ export function BuyDialog({
   const current = operation?.kind === "buy" ? operation.listing : listing;
   if (current) last.current = current;
   const shown = current ?? last.current;
+  const [chosenQty, setChosenQty] = useState<number>(shown?.quantity ?? 1);
+  useEffect(() => {
+    if (shown) setChosenQty(shown.quantity);
+  }, [shown?.id, shown?.quantity]);
   if (!shown) return null;
   const stage = operation?.kind === "buy" ? operation.stage : null;
   const isUnconfirmed = stage?.kind === "unconfirmed";
+  const canPartial =
+    Boolean(onBuyPartial) &&
+    shown.quantity > 1 &&
+    shown.total !== null &&
+    shown.total % shown.quantity === 0 &&
+    stage === null;
+  const activeQty = canPartial
+    ? Math.max(1, Math.min(shown.quantity, chosenQty))
+    : shown.quantity;
+  const activeTotal =
+    shown.total !== null
+      ? canPartial
+        ? (shown.total / shown.quantity) * activeQty
+        : shown.total
+      : null;
   const shortOfCoins =
-    balance !== null && shown.total !== null && shown.total > balance;
+    balance !== null && activeTotal !== null && activeTotal > balance;
   return (
     <ConfirmationDialog
       open={open}
@@ -131,22 +153,42 @@ export function BuyDialog({
         !isUnconfirmed &&
         (shortOfCoins ||
           !canTrade ||
-          shown.total === null ||
+          activeTotal === null ||
           stage?.kind === "rejected")
       }
       onCancel={onClose}
-      onConfirm={isUnconfirmed ? onCheck : onBuy}
+      onConfirm={
+        isUnconfirmed
+          ? onCheck
+          : () => {
+              if (canPartial && onBuyPartial && activeQty < shown.quantity) {
+                onBuyPartial(activeQty);
+              } else {
+                onBuy();
+              }
+            }
+      }
     >
       <div className={s.dialogItem}>
         <ListingItemSummary
-          item={summaryItem(shown.item, shown.quantity)}
+          item={summaryItem(shown.item, activeQty)}
           seller={shown.seller.name}
           layout="detail"
         />
       </div>
+      {canPartial && (
+        <RangeSlider
+          label={`Quantity (${activeQty} of ${shown.quantity})`}
+          value={activeQty}
+          min={1}
+          max={shown.quantity}
+          step={1}
+          onValueChange={(next) => setChosenQty(Math.round(next))}
+        />
+      )}
       <div className={s.total}>
         Total
-        <CoinAmount amount={shown.total} iconSrc={COIN} />
+        <CoinAmount amount={activeTotal} iconSrc={COIN} />
       </div>
       <StageLine
         operation={operation?.kind === "buy" ? operation : null}

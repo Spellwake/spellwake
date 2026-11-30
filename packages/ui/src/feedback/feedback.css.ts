@@ -14,44 +14,47 @@ const f = createThemeContract({
 });
 export const theme = style({
   vars: assignVars(f, {
-    secondaryInk: "#e5e0d6",
-    panelFill:
-      "radial-gradient(ellipse at 33% 0%, #171e26, transparent 75%), linear-gradient(120deg, #10151b, #0d1117)",
-    panelEdge: "#716350",
-    titleSize: "2.4em",
-    copySize: "1.52em",
-    noticeSize: "1.15em",
-    surface: "linear-gradient(174deg, #1b232b, #11181e 35%, #0e151b)",
-    rim: "linear-gradient(165deg, #79766c, #4a4e4e 75%, #62615a)",
+    secondaryInk: t.color.muted,
+    panelFill: t.color.surface,
+    panelEdge: t.color.edge,
+    titleSize: "24px",
+    copySize: "18px",
+    noticeSize: "17.5px",
+    surface: t.color.menu,
+    rim: t.color.headerEdge,
     symbol: t.color.ink,
   }),
   fontFamily: t.font.face,
   color: t.color.ink,
 });
 export const empty = style({
-  fontFamily: '"Source Serif 4", Georgia, serif',
+  fontFamily: t.font.face,
   textAlign: "center",
   display: "grid",
   placeItems: "center",
-  gap: ".87em",
+  gap: "10px",
   maxWidth: "100%",
   overflowWrap: "anywhere",
 });
 export const panel = style({
   width: "100%",
-  minHeight: "14.6em",
-  padding: "1.25em",
+  minHeight: "160px",
+  padding: "24px",
   border: `1px solid ${f.panelEdge}`,
-  borderRadius: t.size.radius,
+  borderRadius: "14px",
   background: f.panelFill,
-  boxShadow: "inset 0 1px 1px #ffffff09, 0 2px 5px #0005",
+  backdropFilter: t.effect.backdrop,
+  WebkitBackdropFilter: t.effect.backdrop,
+  boxShadow:
+    "inset 0 1px 0 rgba(250, 238, 214, 0.16), 0 12px 32px rgba(0, 0, 0, 0.36)",
   alignContent: "center",
 });
 export const title = style({
   margin: 0,
+  fontFamily: '"Lora", Georgia, serif',
   fontSize: f.titleSize,
-  fontWeight: 400,
-  lineHeight: 1.15,
+  fontWeight: 500,
+  lineHeight: 1.2,
 });
 export const description = style({
   color: f.secondaryInk,
@@ -61,16 +64,16 @@ export const description = style({
 });
 export const quiet = style({
   color: f.secondaryInk,
-  fontFamily: '"Source Serif 4", Georgia, serif',
+  fontFamily: t.font.display,
   fontStyle: "italic",
-  fontSize: "1.65em",
-  lineHeight: 1.25,
+  fontSize: "18.5px",
+  lineHeight: 1.35,
   margin: 0,
 });
 export const contained = style({
   margin: 0,
   color: "#e8deca",
-  font: "italic 28px/1.22 Georgia,serif",
+  font: `italic 22px/1.25 ${t.font.display}`,
 });
 export const emptyAction = style({ marginTop: ".95em" });
 export const host = style({ width: "100%", minWidth: 0, position: "relative" });

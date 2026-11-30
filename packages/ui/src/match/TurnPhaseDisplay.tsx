@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { motion } from "motion/react";
 import { Moon, Swords } from "lucide-react";
-import { Tooltip } from "../overlays/Tooltip";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./match.css";
@@ -64,13 +63,10 @@ export function TurnPhaseDisplay({
       <ol className={s.phases}>
         {phases.map(({ id, name, icon: Icon }) => (
           <li key={id} className={s.phase}>
-            <Tooltip
-              text={name}
+            <span
+              role="img"
               aria-label={name}
               aria-current={phase === id ? "step" : undefined}
-              placement="top"
-              clearance={36}
-              alignOffset={54}
               className={s.phaseButton}
             >
               {phase === id && (
@@ -86,7 +82,7 @@ export function TurnPhaseDisplay({
                 />
               )}
               <Icon aria-hidden strokeWidth={1.45} />
-            </Tooltip>
+            </span>
           </li>
         ))}
       </ol>

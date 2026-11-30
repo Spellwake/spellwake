@@ -45,6 +45,8 @@ export type ListingItem = ListingCard | ListingPack;
 
 export type Listing = {
   id: string;
+  /** Asset definition id, used when placing marketplace buy orders. */
+  assetId?: string;
   /** The revision a purchase must name, as the service writes it. */
   revision: string;
   item: ListingItem;
@@ -169,6 +171,16 @@ export type ListingsSource =
       completed: Completed | null;
       dismissCompleted: () => void;
       buy: (listingId: string) => void;
+      /** Optional partial-lot purchase for multi-copy listings (`1 <= quantity < listing.quantity`). */
+      buyPartial?: (listingId: string, quantity: number) => void;
+      /** Optional coin-escrowed marketplace buy order (`quantity * unitPriceCoins`). */
+      placeBuyOrder?: (input: {
+        assetId: string;
+        quantity: number;
+        unitPriceCoins: number;
+      }) => Promise<
+        { ok: true; orderId: string } | { ok: false; message: string }
+      >;
       create: (assetId: string, quantity: number, total: number) => void;
       cancel: (listingId: string) => void;
       /** Asks again about an unconfirmed command, never sending a new one. */
@@ -357,6 +369,17 @@ export function readWhole(text: string): number | null | "invalid" {
   return /^\d{1,15}$/.test(trimmed) ? Number(trimmed) : "invalid";
 }
 
+/**
+ * Macro v5 Marketplace seller-deducted 3% coin burn:
+ * exempt when unit price < 25 coins or total < 34 coins; Direct Trades are 0%.
+ */
+export function marketplaceFeeCoins(quantity: number, total: number): number {
+  if (quantity <= 0 || total <= 0) return 0;
+  const unitPrice = Math.floor(total / quantity);
+  if (unitPrice < 25 || total < 34) return 0;
+  return Math.floor((total * 3) / 100);
+}
+
 /** What is wrong with a listing's terms, field by field, or nulls when they can be sent. */
 export function termsProblems(
   quantity: string,
@@ -365,6 +388,14 @@ export function termsProblems(
 ): { quantity: string | null; total: string | null } {
   const count = readWhole(quantity);
   const price = readWhole(total);
+  const minTotalProblem =
+    typeof count === "number" &&
+    count >= 1 &&
+    typeof price === "number" &&
+    price >= 1 &&
+    price < count
+      ? "Total must be at least 1 coin per unit."
+      : null;
   return {
     quantity:
       count === "invalid" || count === null || count < 1
@@ -375,6 +406,6 @@ export function termsProblems(
     total:
       price === "invalid" || price === null || price < 1
         ? "Enter a whole number above 0."
-        : null,
+        : minTotalProblem,
   };
 }

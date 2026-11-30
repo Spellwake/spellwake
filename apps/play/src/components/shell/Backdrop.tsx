@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { motion, useMotionValue, useSpring } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { BackdropArt } from "../../lib/backdrop-art";
 import * as s from "./backdrop.css";
@@ -143,28 +142,14 @@ function Motes(): ReactElement {
 /**
  * The surroundings behind every screen. It accepts any artwork: the image is
  * cropped around its own focal point, and a scrim sized to its brightness keeps
- * controls legible. Ambient motion is limited to drifting dust and a few pixels
- * of lean toward the pointer. Screens own all primary motion.
+ * controls legible. Ambient motion is limited to slow drifting dust. Screens own
+ * all primary motion.
  */
 export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
   const animate = useAllowsControlMotion();
   const [ready, setReady] = useState<{ url: string; scrim: number } | null>(
     null,
   );
-  const x = useMotionValue(0);
-  const y = useMotionValue(0);
-  const leanX = useSpring(x, { stiffness: 40, damping: 18, mass: 1.2 });
-  const leanY = useSpring(y, { stiffness: 40, damping: 18, mass: 1.2 });
-  useEffect(() => {
-    if (!animate || !art || !window.matchMedia("(pointer: fine)").matches)
-      return;
-    const follow = (event: PointerEvent): void => {
-      x.set((0.5 - event.clientX / window.innerWidth) * 22);
-      y.set((0.5 - event.clientY / window.innerHeight) * 12);
-    };
-    window.addEventListener("pointermove", follow, { passive: true });
-    return () => window.removeEventListener("pointermove", follow);
-  }, [animate, art, x, y]);
   const isReady = art !== null && ready?.url === art.url;
   return (
     <div
@@ -177,14 +162,13 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       })}
     >
       {art && (
-        <motion.img
+        <img
           key={art.url}
           className={s.art}
           src={art.url}
           alt=""
           draggable={false}
           data-ready={isReady}
-          style={{ x: leanX, y: leanY }}
           onLoad={(event) =>
             setReady({ url: art.url, scrim: scrimFor(event.currentTarget) })
           }

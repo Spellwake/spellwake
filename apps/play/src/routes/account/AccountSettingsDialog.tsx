@@ -1,6 +1,6 @@
 import {
+  useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   type ReactElement,
@@ -8,7 +8,23 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check } from "lucide-react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  ReceiptText,
+  ShieldAlert,
+} from "lucide-react";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  PATREON_TIER_PALETTES,
+  getUnlockedPatreonTiers,
+  rankToSealId,
+  resolvePortraitSealId,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import {
   ActionButton,
   Dialog,
@@ -18,16 +34,16 @@ import {
 } from "@spellwake/ui";
 import type {
   AccountSettingsSource,
-  PurchaseHistory,
+  BadgeChoice,
+  Portrait as PortraitData,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
-import { purchaseDate } from "../../account/purchase-rows";
 import { motionLanguage as m } from "../../lib/motion";
-import { BadgeEditor } from "./BadgeEditor";
+import { ArtworkPane } from "./ArtworkPane";
+import { DangerPane } from "./DangerPane";
 import { useCommand, useNotice } from "./operation";
-import { PictureEditor } from "./PictureEditor";
-import { SectionTabs } from "./SectionTabs";
-import * as s from "./account.css";
+import { PurchasesPane } from "./PurchasesPane";
+import * as s from "./account-modal.css";
 
 export const ACCOUNT_SECTIONS = [
   "profile",
@@ -36,372 +52,420 @@ export const ACCOUNT_SECTIONS = [
   "account",
 ] as const;
 export type AccountSection = (typeof ACCOUNT_SECTIONS)[number];
-const SECTION_LABEL: Record<AccountSection, string> = {
-  profile: "Profile",
-  patreon: "Patreon",
-  billing: "Billing & purchases",
-  account: "Account",
-};
-type Ready = Extract<AccountSettingsSource, { status: "ready" }>;
 
-/** The mark Patreon supplies, drawn in the page's ink from the supplied file. */
+type Ready = Extract<AccountSettingsSource, { status: "ready" }>;
+type RightView = "overview" | "artwork" | "purchases" | "danger" | "requested";
+
+type FrameOption = {
+  readonly value: BadgeChoice;
+  readonly label: string;
+  readonly sealId: PortraitSealId;
+};
+
+/** The approved Patreon mark supplied by the asset package, tinted in the page's warm ink. */
 function PatreonMark(): ReactElement {
   const url = `url("${import.meta.env.BASE_URL}account/patreon.svg")`;
   return (
-    <span
-      aria-hidden="true"
-      className={s.providerMark}
-      style={{
-        background: "currentColor",
-        maskImage: url,
-        WebkitMaskImage: url,
-        maskSize: "contain",
-        WebkitMaskSize: "contain",
-        maskRepeat: "no-repeat",
-        WebkitMaskRepeat: "no-repeat",
-      }}
-    />
+    <span className={s.rowIcon} aria-hidden="true">
+      <span
+        className={s.patreonMark}
+        style={{
+          background: "currentColor",
+          maskImage: url,
+          WebkitMaskImage: url,
+          maskSize: "contain",
+          WebkitMaskSize: "contain",
+          maskRepeat: "no-repeat",
+          WebkitMaskRepeat: "no-repeat",
+          maskPosition: "center",
+          WebkitMaskPosition: "center",
+        }}
+      />
+    </span>
   );
 }
 
-function ProfileSection({
-  source,
-  onChangePicture,
-  onChangeBadge,
+/** Concise one-line Patreon connection status. */
+function patreonStatusText(patreon: Ready["patreon"]): string {
+  const tierLabel = patreon.tier
+    ? PATREON_TIER_PALETTES[patreon.tier].label
+    : null;
+  switch (patreon.link) {
+    case "active":
+      return tierLabel ? `Connected · ${tierLabel}` : "Connected";
+    case "linked":
+      return "Connected";
+    case "inactive":
+      return "Inactive";
+    case "unlinked":
+      return "Not linked";
+    case "unknown":
+      return "Unavailable";
+  }
+}
+
+function DeletionRequestedPane({
+  onClose,
 }: {
-  source: Ready;
-  onChangePicture: () => void;
-  onChangeBadge: () => void;
+  onClose: () => void;
 }): ReactElement {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+
   return (
-    <div className={s.person}>
-      <Portrait
-        portrait={source.portrait}
-        badge={source.badge}
-        diameter={196}
-        label={
-          source.badge === "supporter"
-            ? "Your picture, with the Supporter badge"
-            : "Your picture"
-        }
-      />
-      <div className={s.personCopy}>
-        <h3 className={s.username}>{source.username}</h3>
-        <div className={s.personActions}>
-          <ActionButton
-            className={s.action}
-            disabled={source.picture === null}
-            onClick={onChangePicture}
-          >
-            Change picture
-          </ActionButton>
-          <ActionButton
-            className={s.action}
-            disabled={source.badges === null}
-            onClick={onChangeBadge}
-          >
-            Change badge
-          </ActionButton>
-        </div>
+    <>
+      <header className={s.viewHeader}>
+        <h3 className={s.viewTitle}>Deletion requested</h3>
+      </header>
+      <div className={s.requestedCard}>
+        <p className={s.bodyText}>
+          Your deletion request has been received. Waiting for any active
+          matches or pending orders to finish.
+        </p>
       </div>
+      <div className={s.subViewFooter}>
+        <ActionButton
+          ref={closeRef}
+          treatment="compact-form"
+          data-autofocus=""
+          onClick={onClose}
+        >
+          Close
+        </ActionButton>
+      </div>
+    </>
+  );
+}
+
+/** Single-row horizontal carousel of live 3D avatar frames with quiet scroll arrows. */
+function AvatarFrameCarousel({
+  options,
+  effectiveBadge,
+  displayPortrait,
+  canEditBadges,
+  onSelectBadge,
+}: {
+  options: readonly FrameOption[];
+  effectiveBadge: BadgeChoice;
+  displayPortrait: PortraitData | null;
+  canEditBadges: boolean;
+  onSelectBadge: (next: BadgeChoice) => void;
+}): ReactElement {
+  const railRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScroll = useCallback((): void => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const maxScroll = rail.scrollWidth - rail.clientWidth;
+    setCanScrollLeft(rail.scrollLeft > 4);
+    setCanScrollRight(maxScroll - rail.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    updateScroll();
+    const observer = new ResizeObserver(updateScroll);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [options.length, updateScroll]);
+
+  const scrollByStep = (direction: -1 | 1): void => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const step = Math.max(180, Math.round(rail.clientWidth * 0.72));
+    rail.scrollBy({ left: direction * step, behavior: "smooth" });
+  };
+
+  const hasOverflow = canScrollLeft || canScrollRight;
+
+  return (
+    <div className={s.carouselWrap}>
+      {hasOverflow && (
+        <button
+          type="button"
+          className={s.carouselNav}
+          aria-label="Previous frames"
+          disabled={!canScrollLeft}
+          onClick={() => scrollByStep(-1)}
+        >
+          <ChevronLeft
+            aria-hidden="true"
+            size={22}
+            strokeWidth={2}
+            className={s.carouselNavIconPrev}
+          />
+        </button>
+      )}
+
+      <div
+        ref={railRef}
+        className={s.frameCarousel}
+        role="radiogroup"
+        aria-labelledby="account-frame-label"
+        onScroll={updateScroll}
+      >
+        {options.map((option) => {
+          const isSelected = effectiveBadge === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              className={s.frameOption}
+              disabled={!canEditBadges}
+              onClick={(event) => {
+                const rail = railRef.current;
+                if (rail) {
+                  const button = event.currentTarget;
+                  const targetLeft =
+                    button.offsetLeft -
+                    (rail.clientWidth - button.offsetWidth) / 2;
+                  const maxLeft = Math.max(
+                    0,
+                    rail.scrollWidth - rail.clientWidth,
+                  );
+                  rail.scrollTo({
+                    left: Math.max(0, Math.min(maxLeft, targetLeft)),
+                    behavior: "smooth",
+                  });
+                }
+                onSelectBadge(option.value);
+              }}
+            >
+              <span className={s.framePreviewWrap}>
+                <Portrait
+                  portrait={displayPortrait}
+                  sealId={option.sealId}
+                  diameter={144}
+                  interactive3D="preview"
+                />
+                {isSelected && (
+                  <span className={s.frameCheck} aria-hidden="true">
+                    <Check size={14} strokeWidth={2.8} />
+                  </span>
+                )}
+              </span>
+              <span className={s.frameLabel}>{option.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {hasOverflow && (
+        <button
+          type="button"
+          className={s.carouselNav}
+          aria-label="More frames"
+          disabled={!canScrollRight}
+          onClick={() => scrollByStep(1)}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            size={22}
+            strokeWidth={2}
+            className={s.carouselNavIconNext}
+          />
+        </button>
+      )}
     </div>
   );
 }
 
-function PatreonSection({
-  patreon,
+function OverviewPane({
+  source,
+  displayPortrait,
+  effectiveBadge,
+  isSavingBadge,
+  onSelectBadge,
+  onOpenPurchases,
+  onOpenDanger,
   say,
   clear,
 }: {
-  patreon: Ready["patreon"];
+  source: Ready;
+  displayPortrait: PortraitData | null;
+  effectiveBadge: BadgeChoice;
+  isSavingBadge: boolean;
+  onSelectBadge: (next: BadgeChoice) => void;
+  onOpenPurchases: () => void;
+  onOpenDanger: () => void;
   say: ReturnType<typeof useNotice>["say"];
   clear: () => void;
 }): ReactElement {
-  const command = useCommand();
-  const isLinked =
-    patreon.link === "active" ||
-    patreon.link === "inactive" ||
-    patreon.link === "linked";
-  // A link that failed on the way back from Patreon is said once.
+  const patreonCommand = useCommand();
+  const billingCommand = useCommand();
+
+  const { patreon, billing, badges } = source;
   const { problem, dismissProblem } = patreon;
   useEffect(() => {
     if (problem === null) return;
     say(problem);
     dismissProblem();
   }, [problem, dismissProblem, say]);
-  const open = isLinked ? patreon.manage : patreon.connect;
-  const act = (): void => {
-    if (!open) return;
+
+  const unlockedPatreon = getUnlockedPatreonTiers(
+    badges?.activePatreonTier ?? null,
+  );
+  const rankSealId = rankToSealId(badges?.highestRank ?? null);
+
+  const frameOptions: readonly FrameOption[] = [
+    { value: "none", label: "None", sealId: DEFAULT_UNBADGED_SEAL_ID },
+    { value: "rank", label: "Rank", sealId: rankSealId },
+    ...unlockedPatreon.map((tier) => ({
+      value: `patreon:${tier}` as const,
+      label: PATREON_TIER_PALETTES[tier].label,
+      sealId: `patreon-${tier}` as PortraitSealId,
+    })),
+  ];
+
+  const canEditBadges = badges !== null && !isSavingBadge;
+
+  const isPatreonLinked =
+    patreon.link === "active" ||
+    patreon.link === "inactive" ||
+    patreon.link === "linked";
+  const patreonAction = isPatreonLinked ? patreon.manage : patreon.connect;
+
+  const runPatreon = (): void => {
+    if (!patreonAction) return;
     say("Opening Patreon…", "working");
-    void command.run(open).then((outcome) => {
+    void patreonCommand.run(patreonAction).then((outcome) => {
       if (outcome?.status === "fail") say(outcome.message);
       else clear();
     });
   };
+
+  const runBilling = (): void => {
+    if (!billing.manage) return;
+    say("Opening Stripe billing…", "working");
+    void billingCommand.run(billing.manage).then((outcome) => {
+      if (outcome?.status === "fail") say(outcome.message);
+      else clear();
+    });
+  };
+
   return (
     <>
-      <div className={s.provider}>
-        <PatreonMark />
-        <h3 className={s.heading}>Patreon</h3>
-      </div>
-      {patreon.link === "unlinked" && <p className={s.quiet}>Not linked.</p>}
-      {isLinked && (
-        <>
-          <p className={s.linkState}>Linked</p>
-          {/* Membership is stated only when it is known, either way. */}
-          {patreon.link !== "linked" && (
-            <p className={s.linkDetail}>
-              {patreon.link === "active" ? (
-                <>
-                  <Check aria-hidden="true" size="1em" strokeWidth={1.6} />
-                  Active supporter
-                </>
-              ) : (
-                "No active membership"
-              )}
-            </p>
-          )}
-        </>
-      )}
-      <div className={s.providerAction}>
-        <ActionButton
-          className={s.action}
-          disabled={open === null}
-          pending={command.isBusy || patreon.isLinking}
-          onClick={act}
-        >
-          {isLinked ? "Manage on Patreon" : "Connect Patreon"}
-        </ActionButton>
-      </div>
-    </>
-  );
-}
+      <header className={s.viewHeader}>
+        <h3 className={s.viewTitle}>Account</h3>
+      </header>
 
-/** The purchase history: passive rows, with the next page asked for as it nears view. */
-function Ledger({ purchases }: { purchases: PurchaseHistory }): ReactElement {
-  const scroller = useRef<HTMLDivElement>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { loadMore } = purchases;
-  useEffect(() => {
-    const root = scroller.current;
-    const target = sentinel.current;
-    if (!root || !target || !loadMore) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMore();
-      },
-      { root, rootMargin: "120px" },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [loadMore, purchases.rows.length]);
-  if (purchases.rows.length === 0)
-    return (
-      <div className={s.ledger}>
-        {purchases.state === "loading" ? (
-          <LoadingState label="Loading purchases">
-            <div className={s.skeletonRows}>
-              {[0, 1, 2].map((row) => (
-                <LoadingShape key={row} width="100%" height="1.1em" />
-              ))}
+      <div className={s.overviewScroll}>
+        <section
+          className={s.frameSection}
+          aria-labelledby="account-frame-label"
+        >
+          <h4 id="account-frame-label" className={s.sectionLabel}>
+            Framing
+          </h4>
+          <AvatarFrameCarousel
+            options={frameOptions}
+            effectiveBadge={effectiveBadge}
+            displayPortrait={displayPortrait}
+            canEditBadges={canEditBadges}
+            onSelectBadge={onSelectBadge}
+          />
+        </section>
+
+        <div className={s.rowList}>
+          <div className={s.staticRow}>
+            <div className={s.rowLeft}>
+              <PatreonMark />
+              <div className={s.rowCopy}>
+                <span className={s.rowTitle}>Patreon</span>
+                <span className={s.rowStatus}>
+                  {patreonStatusText(patreon)}
+                </span>
+              </div>
             </div>
-          </LoadingState>
-        ) : (
-          <p className={s.ledgerNote}>
-            {/* A list that could not be read is left blank. It is never called empty. */}
-            {purchases.state === "ready" ? "No purchases yet" : ""}
-          </p>
-        )}
-      </div>
-    );
-  return (
-    <div
-      ref={scroller}
-      className={s.ledger}
-      role="region"
-      aria-label="Purchases"
-      tabIndex={0}
-    >
-      <table className={s.table} role="table">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">
-              Item
-            </th>
-            <th scope="col" role="columnheader">
-              Date
-            </th>
-            <th scope="col" role="columnheader">
-              Amount
-            </th>
-            <th scope="col" role="columnheader">
-              Status
-            </th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {purchases.rows.map((row) => (
-            <tr role="row" key={row.id}>
-              <td role="cell">{row.item}</td>
-              <td role="cell">{purchaseDate(row.date)}</td>
-              <td role="cell">{row.amount}</td>
-              <td role="cell">{row.status}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div ref={sentinel} className={s.more} />
-    </div>
-  );
-}
+            <ActionButton
+              className={s.rowActionButton}
+              disabled={patreonAction === null}
+              pending={patreonCommand.isBusy || patreon.isLinking}
+              onClick={runPatreon}
+            >
+              {isPatreonLinked ? "Manage" : "Connect"}
+            </ActionButton>
+          </div>
 
-function BillingSection({
-  billing,
-  say,
-  clear,
-}: {
-  billing: Ready["billing"];
-  say: ReturnType<typeof useNotice>["say"];
-  clear: () => void;
-}): ReactElement {
-  const command = useCommand();
-  const { manage } = billing;
-  const hasFailed = billing.purchases.state === "failed";
-  useEffect(() => {
-    if (hasFailed) say("Couldn’t load purchases.");
-  }, [hasFailed, say]);
-  return (
-    <>
-      <div className={s.headingRow}>
-        <h3 className={s.heading}>Billing &amp; purchases</h3>
-        <ActionButton
-          className={s.action}
-          disabled={manage === null}
-          pending={command.isBusy}
-          onClick={() => {
-            if (!manage) return;
-            say("Opening billing…", "working");
-            void command.run(manage).then((outcome) => {
-              if (outcome?.status === "fail") say(outcome.message);
-              else clear();
-            });
-          }}
-        >
-          Manage billing
-        </ActionButton>
-      </div>
-      <h4 className={s.subheading}>Purchases</h4>
-      <Ledger purchases={billing.purchases} />
-    </>
-  );
-}
+          <div className={s.staticRow}>
+            <div className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <CreditCard size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Billing</span>
+            </div>
+            <button
+              type="button"
+              className={s.linkAction}
+              disabled={billing.manage === null || billingCommand.isBusy}
+              aria-busy={billingCommand.isBusy || undefined}
+              onClick={runBilling}
+            >
+              Manage billing
+              <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.9} />
+            </button>
+          </div>
 
-function AccountSectionPanel({
-  deletion,
-  onDelete,
-  onClose,
-}: {
-  deletion: Ready["deletion"];
-  onDelete: () => void;
-  onClose: () => void;
-}): ReactElement {
-  const close = useRef<HTMLButtonElement>(null);
-  const isRequested = deletion.state === "requested";
-  // The confirmation that led here has closed, so focus moves to the one action left.
-  useEffect(() => {
-    if (isRequested) close.current?.focus({ preventScroll: true });
-  }, [isRequested]);
-  if (isRequested)
-    return (
-      <>
-        <h3 className={`${s.heading} ${s.requested}`}>Deletion requested</h3>
-        <p className={s.quiet}>Waiting for committed activity to finish.</p>
-        <div className={s.footer}>
-          <ActionButton
-            ref={close}
-            className={s.action}
-            data-autofocus=""
-            onClick={onClose}
+          <button
+            type="button"
+            className={s.interactiveRow}
+            onClick={onOpenPurchases}
           >
-            Close
-          </ActionButton>
+            <span className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <ReceiptText size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Purchase history</span>
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              size={18}
+              strokeWidth={1.8}
+              className={s.chevronIcon}
+            />
+          </button>
+
+          <button
+            type="button"
+            className={`${s.interactiveRow} ${s.dangerRow}`}
+            onClick={onOpenDanger}
+          >
+            <span className={s.rowLeft}>
+              <span
+                className={`${s.rowIcon} ${s.dangerIcon}`}
+                aria-hidden="true"
+              >
+                <ShieldAlert size={20} strokeWidth={1.7} />
+              </span>
+              <span className={`${s.rowTitle} ${s.dangerRowTitle}`}>
+                Danger zone
+              </span>
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              size={18}
+              strokeWidth={1.8}
+              className={s.chevronIcon}
+            />
+          </button>
         </div>
-      </>
-    );
-  return (
-    <>
-      <div className={s.headingRow}>
-        <h3 className={s.heading}>Account</h3>
-      </div>
-      <div className={s.settingRow}>
-        <p className={s.text}>Delete account</p>
-        <ActionButton className={s.dangerAction} onClick={onDelete}>
-          Delete account
-        </ActionButton>
       </div>
     </>
-  );
-}
-
-/** Confirms deletion. Closing it any other way does nothing. */
-function DeleteConfirmation({
-  request,
-  onClose,
-}: {
-  request: Ready["deletion"]["request"];
-  onClose: () => void;
-}): ReactElement {
-  const command = useCommand();
-  const notice = useNotice();
-  return (
-    <Dialog
-      open
-      title="Delete your account?"
-      busy={command.isBusy}
-      onClose={onClose}
-      actions={
-        <>
-          <ActionButton
-            className={s.action}
-            data-autofocus=""
-            disabled={command.isBusy}
-            onClick={onClose}
-          >
-            Cancel
-          </ActionButton>
-          <ActionButton
-            className={`${s.action} ${s.dangerConfirm}`}
-            pending={command.isBusy}
-            onClick={() =>
-              void command.run(request).then((outcome) => {
-                if (outcome?.status === "success") onClose();
-                else if (outcome) notice.say(outcome.message);
-              })
-            }
-          >
-            Delete account
-          </ActionButton>
-        </>
-      }
-    >
-      <p className={s.text}>
-        This cannot be undone. Your cards, packs, and coins will be removed.
-      </p>
-      <div className={s.childNotice}>
-        <FeedbackMessages
-          label="Deletion messages"
-          presentation="toast"
-          items={notice.items}
-        />
-      </div>
-    </Dialog>
   );
 }
 
 /**
- * Account settings: Profile, Patreon, Billing & purchases and Account. Each
- * change saves by itself from its own small dialog, so there is no Save here.
- * Closing returns to where the person was.
+ * Account modal: atmospheric split player card on the left, live 3D avatar
+ * frame carousel (None, Rank, plus each unlocked Patreon tier) and in-place
+ * right-pane sub-views for artwork, purchases, and danger zone. Never stacks
+ * child popups.
  */
 export function AccountSettingsDialog({
   source,
@@ -417,142 +481,287 @@ export function AccountSettingsDialog({
   /** The control to return focus to on closing, when the opener is gone. */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
-  const id = useId();
   const notice = useNotice();
-  const [child, setChild] = useState<"picture" | "badge" | "delete" | null>(
+  const badgeCommand = useCommand();
+  const [isArtworkOpen, setIsArtworkOpen] = useState(false);
+  const [previewPortrait, setPreviewPortrait] = useState<PortraitData | null>(
     null,
   );
+  const [pendingBadge, setPendingBadge] = useState<BadgeChoice | null>(null);
+  const [isSubViewBusy, setIsSubViewBusy] = useState(false);
+
   const ready = source.status === "ready" ? source : null;
   const isDeleting = ready?.deletion.state === "requested";
-  const current = isDeleting ? "account" : section;
   const isUnavailable =
     source.status !== "ready" && source.status !== "loading";
   const { say, clear } = notice;
+
   useEffect(() => {
     if (isUnavailable) say("Couldn’t load account.");
   }, [isUnavailable, say]);
 
-  let panel: ReactNode;
-  if (!ready)
-    panel =
+  useEffect(() => {
+    if (section === "billing" || section === "account" || isDeleting) {
+      setIsArtworkOpen(false);
+    }
+  }, [section, isDeleting]);
+
+  const activeView: RightView = isDeleting
+    ? "requested"
+    : isArtworkOpen && ready?.picture
+      ? "artwork"
+      : section === "billing"
+        ? "purchases"
+        : section === "account"
+          ? "danger"
+          : "overview";
+
+  const effectiveBadge: BadgeChoice =
+    pendingBadge ?? ready?.badge ?? "none";
+
+  const displayPortrait: PortraitData | null =
+    previewPortrait ?? ready?.portrait ?? null;
+
+  const displaySealId: PortraitSealId = ready
+    ? pendingBadge !== null
+      ? resolvePortraitSealId({
+          context: "profile",
+          selectedBadge: pendingBadge,
+          activePatreonTier: ready.badges?.activePatreonTier ?? null,
+          highestRank: ready.badges?.highestRank ?? null,
+        })
+      : ready.sealId
+    : DEFAULT_UNBADGED_SEAL_ID;
+
+  const canEditPicture = Boolean(ready?.picture && !isDeleting);
+
+  const openArtwork = useCallback((): void => {
+    if (!canEditPicture) return;
+    if (section !== "profile") onSectionChange("profile");
+    setIsArtworkOpen(true);
+  }, [canEditPicture, section, onSectionChange]);
+
+  const closeArtwork = useCallback((): void => {
+    setIsArtworkOpen(false);
+    setPreviewPortrait(null);
+  }, []);
+
+  const handleSelectBadge = useCallback(
+    (next: BadgeChoice): void => {
+      if (!ready?.badges || next === effectiveBadge) return;
+      setPendingBadge(next);
+      void badgeCommand
+        .run(() => ready.badges!.save(next))
+        .then((outcome) => {
+          setPendingBadge(null);
+          if (outcome?.status === "fail") {
+            say(outcome.message);
+          } else {
+            clear();
+          }
+        });
+    },
+    [ready, effectiveBadge, badgeCommand, say, clear],
+  );
+
+  const isDialogBusy = isSubViewBusy || badgeCommand.isBusy;
+
+  let rightContent: ReactNode;
+  if (!ready) {
+    rightContent =
       source.status === "loading" ? (
-        <LoadingState label="Loading account">
-          <div className={s.person}>
-            <LoadingShape shape="portrait" width="196px" height="196px" />
-            <LoadingShape width="320px" height="44px" />
+        <>
+          <header className={s.viewHeader}>
+            <h3 className={s.viewTitle}>Account</h3>
+          </header>
+          <LoadingState label="Loading account">
+            <div className={s.loadingStack}>
+              <div className={s.loadingCircles}>
+                {[0, 1].map((item) => (
+                  <LoadingShape
+                    key={item}
+                    shape="portrait"
+                    width="104px"
+                    height="104px"
+                  />
+                ))}
+              </div>
+              <div className={s.loadingRows}>
+                <LoadingShape width="100%" height="26px" />
+                <LoadingShape width="100%" height="26px" />
+                <LoadingShape width="82%" height="26px" />
+              </div>
+            </div>
+          </LoadingState>
+        </>
+      ) : (
+        <>
+          <header className={s.viewHeader}>
+            <h3 className={s.viewTitle}>Account</h3>
+          </header>
+          <div className={s.emptyBox}>
+            <p className={s.emptySub}>Account unavailable.</p>
           </div>
-        </LoadingState>
-      ) : null;
-  else if (current === "profile")
-    panel = (
-      <ProfileSection
-        source={ready}
-        onChangePicture={() => setChild("picture")}
-        onChangeBadge={() => setChild("badge")}
+        </>
+      );
+  } else if (activeView === "requested") {
+    rightContent = <DeletionRequestedPane onClose={onClose} />;
+  } else if (activeView === "artwork" && ready.picture) {
+    rightContent = (
+      <ArtworkPane
+        picture={ready.picture}
+        onPreviewChange={setPreviewPortrait}
+        onBusyChange={setIsSubViewBusy}
+        onDone={closeArtwork}
+        onBack={closeArtwork}
+        say={say}
+        clear={clear}
       />
     );
-  else if (current === "patreon")
-    panel = <PatreonSection patreon={ready.patreon} say={say} clear={clear} />;
-  else if (current === "billing")
-    panel = <BillingSection billing={ready.billing} say={say} clear={clear} />;
-  else
-    panel = (
-      <AccountSectionPanel
+  } else if (activeView === "purchases") {
+    rightContent = (
+      <PurchasesPane
+        purchases={ready.billing.purchases}
+        onBack={() => onSectionChange("profile")}
+        say={say}
+      />
+    );
+  } else if (activeView === "danger") {
+    rightContent = (
+      <DangerPane
         deletion={ready.deletion}
-        onDelete={() => setChild("delete")}
-        onClose={onClose}
+        onBusyChange={setIsSubViewBusy}
+        onBack={() => onSectionChange("profile")}
+        say={say}
+        clear={clear}
       />
     );
+  } else {
+    rightContent = (
+      <OverviewPane
+        source={ready}
+        displayPortrait={displayPortrait}
+        effectiveBadge={effectiveBadge}
+        isSavingBadge={badgeCommand.isBusy}
+        onSelectBadge={handleSelectBadge}
+        onOpenPurchases={() => {
+          setIsArtworkOpen(false);
+          onSectionChange("billing");
+        }}
+        onOpenDanger={() => {
+          setIsArtworkOpen(false);
+          onSectionChange("account");
+        }}
+        say={say}
+        clear={clear}
+      />
+    );
+  }
 
   return (
     <Dialog
       open
-      title="Account settings"
+      title="Account"
+      chrome="bare"
       size="wide"
+      className={s.modalShell}
+      busy={isDialogBusy}
       onClose={onClose}
       {...(returnFocusRef ? { returnFocusRef } : {})}
-      stacked={
-        <>
-          {ready?.picture && child === "picture" && (
-            <PictureEditor
-              picture={ready.picture}
-              onClose={() => setChild(null)}
-            />
-          )}
-          {ready?.badges && child === "badge" && (
-            <BadgeEditor
-              portrait={ready.portrait}
-              badge={ready.badge}
-              badges={ready.badges}
-              onClose={() => setChild(null)}
-            />
-          )}
-          {ready && child === "delete" && !isDeleting && (
-            <DeleteConfirmation
-              request={ready.deletion.request}
-              onClose={() => setChild(null)}
-            />
-          )}
-        </>
-      }
     >
-      <div className={s.layout} data-account-settings={current}>
-        <div className={s.columns}>
-          <SectionTabs
-            id={id}
-            label="Account settings"
-            sections={ACCOUNT_SECTIONS}
-            labels={SECTION_LABEL}
-            current={current}
-            // Once deletion is requested, only Account stays available.
-            isDisabled={(next) => (isDeleting || !ready) && next !== "account"}
-            onChange={onSectionChange}
-          />
-          <div className={s.divider} />
-          <div
-            role="tabpanel"
-            id={`${id}-panel`}
-            aria-labelledby={`${id}-tab-${current}`}
-            className={s.panel}
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={`${current}:${isDeleting ? "requested" : source.status}`}
-                style={{
-                  flex: 1,
-                  minHeight: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                }}
-                initial={{ opacity: 0, y: m.travel / 3 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  transition: {
-                    duration: m.duration.settle,
-                    ease: m.ease.arrive,
-                  },
-                }}
-                exit={{
-                  opacity: 0,
-                  transition: {
-                    duration: m.duration.feedback / 2,
-                    ease: m.ease.depart,
-                  },
-                }}
-              >
-                {panel}
-              </motion.div>
-            </AnimatePresence>
+      <div className={s.splitRoot} data-account-settings={activeView}>
+        <aside className={s.heroPane} aria-label="Player card">
+          <div className={s.heroBackdrop} aria-hidden="true">
+            {displayPortrait?.artUrl && (
+              <img
+                key={displayPortrait.artUrl}
+                className={s.heroBackdropImage}
+                src={displayPortrait.artUrl}
+                crossOrigin="anonymous"
+                alt=""
+                draggable={false}
+              />
+            )}
+            <span className={s.heroVignette} />
           </div>
-        </div>
-        <div className={s.notice}>
-          <FeedbackMessages
-            label="Account settings messages"
-            presentation="toast"
-            items={notice.items}
-          />
-        </div>
+
+          <div className={s.heroContent}>
+            {ready ? (
+              <>
+                <div className={s.heroPortraitSlot}>
+                  <Portrait
+                    portrait={displayPortrait}
+                    sealId={displaySealId}
+                    diameter={272}
+                    interactive3D
+                    label="Your profile frame"
+                  />
+                </div>
+                <h2 className={s.heroUsername}>{ready.username}</h2>
+                {!isDeleting && (
+                  <div className={s.heroActionSlot}>
+                    {activeView !== "artwork" && (
+                      <ActionButton
+                        className={s.heroAction}
+                        disabled={!canEditPicture}
+                        onClick={openArtwork}
+                      >
+                        Change artwork
+                      </ActionButton>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : source.status === "loading" ? (
+              <>
+                <LoadingShape shape="portrait" width="180px" height="180px" />
+                <LoadingShape width="150px" height="28px" />
+              </>
+            ) : (
+              <Portrait
+                portrait={null}
+                sealId={DEFAULT_UNBADGED_SEAL_ID}
+                diameter={200}
+              />
+            )}
+          </div>
+        </aside>
+
+        <section className={s.rightPane} aria-label="Account settings">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${activeView}:${source.status}`}
+              className={s.paneMotion}
+              initial={{ opacity: 0, x: m.travel / 2 }}
+              animate={{
+                opacity: 1,
+                x: 0,
+                transition: {
+                  duration: m.duration.settle,
+                  ease: m.ease.arrive,
+                },
+              }}
+              exit={{
+                opacity: 0,
+                x: -m.travel / 3,
+                transition: {
+                  duration: m.duration.feedback / 2,
+                  ease: m.ease.depart,
+                },
+              }}
+            >
+              {rightContent}
+            </motion.div>
+          </AnimatePresence>
+
+          <div className={s.notice}>
+            <FeedbackMessages
+              label="Account settings messages"
+              presentation="toast"
+              items={notice.items}
+            />
+          </div>
+        </section>
       </div>
     </Dialog>
   );

@@ -12,10 +12,22 @@ export const changeProfileArtSchema = z.strictObject({
   expected: cardArtProfileSchema.nullable(),
   cardArtProfile: cardArtProfileSchema.nullable(),
 });
+export const portraitRankSnapshotSchema = z.strictObject({
+  tier: z.string().min(1),
+  division: z.number().int().min(1).max(4).nullable().optional(),
+  rating: z.string(),
+  formatId: identifierSchema,
+  seasonId: identifierSchema,
+});
+export type PortraitRankSnapshot = z.infer<typeof portraitRankSnapshotSchema>;
+
 export const ownProfileArtSchema = z.strictObject({
   accountId: identifierSchema,
   cardArtProfile: cardArtProfileSchema.nullable(),
   supporter: z.boolean(),
+  supporterTier: z.string().nullable().optional(),
+  selectedBadge: z.string().nullable().optional(),
+  highestRank: portraitRankSnapshotSchema.nullable().optional(),
 });
 export const publicProfileArtSchema = z
   .strictObject({
@@ -23,9 +35,18 @@ export const publicProfileArtSchema = z
     person: publicAccountIdentitySchema,
     cardArtProfile: cardArtProfileSchema.nullable(),
     supporter: z.boolean(),
+    supporterTier: z.string().nullable().optional(),
+    selectedBadge: z.string().nullable().optional(),
+    highestRank: portraitRankSnapshotSchema.nullable().optional(),
   })
   .refine(
-    (p) => !p.person.isDeleted || (p.cardArtProfile === null && !p.supporter),
+    (p) =>
+      !p.person.isDeleted ||
+      (p.cardArtProfile === null &&
+        !p.supporter &&
+        !p.supporterTier &&
+        !p.selectedBadge &&
+        !p.highestRank),
   );
 export const profileArtErrorsSchema = z.union([
   z.strictObject({ account: z.literal("account unavailable") }),

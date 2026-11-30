@@ -292,9 +292,13 @@ export const economyCommandErrorsSchema = z.union([
   z.strictObject({
     listing: z.enum([
       "invalid whole-lot listing",
+      "invalid whole-lot listing (minimum 1 coin per unit)",
       "listing unavailable",
       "listing terms or state changed",
     ]),
+  }),
+  z.strictObject({
+    restriction: z.string().min(1),
   }),
   z.strictObject({
     value: z.literal("restricted outgoing value exceeds the allowed limit"),

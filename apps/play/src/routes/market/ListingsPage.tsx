@@ -56,6 +56,7 @@ import { useDeviceClass, useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
+import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
 import { BuyDialog, CancelDialog, COIN, summaryItem } from "./ListingDialogs";
 import { ListingFilters } from "./ListingFilters";
@@ -116,11 +117,14 @@ export function ListingsPage({
   const [buying, setBuying] = useState<Listing | null>(null);
   const [cancelling, setCancelling] = useState<Listing | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [orderNotice, setOrderNotice] = useState<string | null>(null);
   const filtersButton = useRef<HTMLButtonElement>(null);
   const actionButton = useRef<HTMLButtonElement>(null);
   /** Where a closing Buy or Cancel dialog returns focus: the action, or the list heading once nothing is left. */
   const returnTarget = useRef<HTMLElement | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
+  const buyOrderButton = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const scrollRegion = useRef<HTMLDivElement>(null);
 
@@ -361,7 +365,54 @@ export function ListingsPage({
           },
         ]
       : []),
+    ...(orderNotice
+      ? [
+          {
+            id: "buy-order-done",
+            tone: "success" as const,
+            text: orderNotice,
+            onDismiss: () => setOrderNotice(null),
+          },
+        ]
+      : []),
   ];
+
+  const buyOrderTargets = useMemo<readonly BuyOrderTarget[]>(() => {
+    if (!ready) return [];
+    const byId = new Map<string, BuyOrderTarget>();
+    for (const listing of ready.listings) {
+      if (!listing.assetId) continue;
+      const unit =
+        listing.total !== null && listing.quantity > 0
+          ? Math.max(1, Math.round(listing.total / listing.quantity))
+          : null;
+      const existing = byId.get(listing.assetId);
+      if (
+        !existing ||
+        (unit !== null &&
+          (existing.referenceUnitPrice === null ||
+            unit < existing.referenceUnitPrice))
+      ) {
+        byId.set(listing.assetId, {
+          assetId: listing.assetId,
+          item: listing.item,
+          referenceUnitPrice: unit,
+        });
+      }
+    }
+    for (const asset of ready.assets ?? []) {
+      if (!byId.has(asset.id)) {
+        byId.set(asset.id, {
+          assetId: asset.id,
+          item: asset.item,
+          referenceUnitPrice: null,
+        });
+      }
+    }
+    return [...byId.values()].sort((a, b) =>
+      listingName(a.item).localeCompare(listingName(b.item)),
+    );
+  }, [ready]);
 
   const filters =
     ready && facets ? (
@@ -465,12 +516,25 @@ export function ListingsPage({
           </ActionButton>
         </div>
         <div className={s.secondRow}>
-          <Checkbox
-            treatment="outline"
-            label="Only my listings"
-            checked={query.mine}
-            onCheckedChange={(checked) => update({ mine: checked })}
-          />
+          <div className={s.secondRowStart}>
+            <Checkbox
+              treatment="outline"
+              label="Only my listings"
+              checked={query.mine}
+              onCheckedChange={(checked) => update({ mine: checked })}
+            />
+            {ready?.placeBuyOrder && (
+              <ActionButton
+                ref={buyOrderButton}
+                treatment="compact-form"
+                aria-haspopup="dialog"
+                disabled={buyOrderTargets.length === 0}
+                onClick={() => setIsPlacingOrder(true)}
+              >
+                Place buy order
+              </ActionButton>
+            )}
+          </div>
           <SelectMenu
             label="Sort listings"
             // A phone keeps the sort beside Only my listings, so it drops "Sort: ".
@@ -646,6 +710,15 @@ export function ListingsPage({
                 operation?.kind === "buy" ? operation.listing : buying;
               if (target) ready.buy(target.id);
             }}
+            {...(ready.buyPartial
+              ? {
+                  onBuyPartial: (quantity: number) => {
+                    const target =
+                      operation?.kind === "buy" ? operation.listing : buying;
+                    if (target) ready.buyPartial?.(target.id, quantity);
+                  },
+                }
+              : {})}
             onCheck={ready.checkStatus}
             onClose={() => {
               if (operation?.kind === "buy") ready.dismissOperation();
@@ -680,6 +753,24 @@ export function ListingsPage({
             onClose={() => setIsCreating(false)}
             returnFocusRef={createButton}
           />
+          {ready.placeBuyOrder && (
+            <BuyOrderDialog
+              open={isPlacingOrder}
+              targets={buyOrderTargets}
+              balance={ready.balance}
+              onPlace={async (input) => {
+                const res = await ready.placeBuyOrder!(input);
+                if (res.ok) {
+                  setOrderNotice(
+                    `Buy order placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins escrowed).`,
+                  );
+                }
+                return res;
+              }}
+              onClose={() => setIsPlacingOrder(false)}
+              returnFocusRef={buyOrderButton}
+            />
+          )}
         </>
       )}
 

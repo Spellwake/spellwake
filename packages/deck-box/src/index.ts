@@ -11,6 +11,15 @@ export async function mountBoxMotion(
   const renderer = await import("./box-motion");
   return renderer.mountBoxMotion(...parameters);
 }
+
+/** Eagerly downloads and prepares the shared 3D deck box model and leather PBR inputs. */
+export async function preloadDeckBoxAssets(
+  modelUrl: string,
+  artworkUrl: string,
+): Promise<void> {
+  const renderer = await import("./box-motion");
+  await renderer.preloadDeckBoxAssets(modelUrl, artworkUrl);
+}
 export {
   readBoxView,
   DEFAULT_BOX_VIEW,

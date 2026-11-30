@@ -31,8 +31,9 @@ export const COSMETIC_KINDS: readonly CosmeticKind[] = [
   "pet",
 ];
 
-/** How an item is drawn: artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
+/** How an item is drawn: live 3D sleeve/back, artwork, a playmat surface, a procedural wear effect, or a pattern painted in code. */
 export type CosmeticLook =
+  | { sleeve3d: { id: string } }
   | { imageUrl: string }
   | { paint: string }
   | { playmat: { id: string } }
@@ -44,6 +45,10 @@ export type CosmeticItem = {
   name: string;
   kind: CosmeticKind;
   look: CosmeticLook | null;
+  /** Optional short craft description shown in the preview panel. */
+  subtitle?: string | null;
+  /** Optional provenance pill such as "Free Default" or "Patreon Tier IV". */
+  badge?: string | null;
 };
 
 /** One choice per category. Null is "None", which only some categories allow. */

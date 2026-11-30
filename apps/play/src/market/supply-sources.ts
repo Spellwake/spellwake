@@ -18,6 +18,8 @@ export const AVAILABILITY_LABELS: Record<Availability, string> = {
 export type QuoteTerms = {
   quantity: number;
   remaining: number;
+  /** Wave-gated units currently unlocked for purchase (when lower than quarter `remaining`). */
+  availableNow?: number;
   /** The exact total for the quantity, or null when not enough remain. */
   total: number | null;
   /** What a purchase must name back, as the service writes it. */
@@ -57,7 +59,8 @@ export function tileAvailability(
 ): "checking" | "available" | "sold-out" | "unavailable" {
   if (tile.kind === "set") return "unavailable";
   if (tile.quoteState !== "ready" || !tile.quote) return "checking";
-  return tile.quote.remaining > 0 ? "available" : "sold-out";
+  const unlocked = tile.quote.availableNow ?? tile.quote.remaining;
+  return unlocked > 0 ? "available" : "sold-out";
 }
 
 /** Search matches set names, set codes and product names; Availability applies as chosen. */
@@ -108,10 +111,43 @@ export type Purchase = {
   stage: PurchaseStage;
 };
 
+export type BallotBucket = "premier" | "supplemental" | "deep_cut";
+export const BALLOT_BUCKET_ORDER: readonly BallotBucket[] = [
+  "premier",
+  "supplemental",
+  "deep_cut",
+];
+export const BALLOT_BUCKET_QUOTAS: Readonly<Record<BallotBucket, number>> = {
+  premier: 3,
+  supplemental: 2,
+  deep_cut: 2,
+};
+export const BALLOT_BUCKET_META: Readonly<
+  Record<BallotBucket, { label: string; shortLabel: string; rule: string }>
+> = {
+  premier: {
+    label: "Premier Historical",
+    shortLabel: "Premier",
+    rule: "3 slots · 3-quarter cooldown",
+  },
+  supplemental: {
+    label: "Supplemental / Masters / Commander",
+    shortLabel: "Supplemental",
+    rule: "2 slots · 3-quarter cooldown",
+  },
+  deep_cut: {
+    label: "Deep-Cut Archive",
+    shortLabel: "Deep-Cut",
+    rule: "2 slots · 5+ yrs old · 6-quarter cooldown",
+  },
+};
+
 export type BallotCandidate = {
   setId: string;
   name: string;
   code: string | null;
+  bucket?: BallotBucket;
+  cooldownLabel?: string | null;
 };
 export type BallotResult = { name: string; votes: number; packs: number };
 export type BallotSave =
@@ -119,9 +155,8 @@ export type BallotSave =
   | { kind: "unconfirmed"; isChecking: boolean }
   | { kind: "rejected"; message: string };
 /**
- * The vote for the next supply drop. "loading" holds placeholders; "none"
- * means there is no current vote; "unavailable" means the account cannot
- * vote here at all.
+ * The quarterly historical archive supply vote (3 Premier + 2 Supplemental + 2 Deep-Cut = 7 slots).
+ * New Magic releases enter automatically on Pre-Prerelease Thursday without a ballot.
  */
 export type Ballot =
   | { status: "loading" }
@@ -134,7 +169,7 @@ export type Ballot =
       /** "Jan 1". */
       nextDrop: string;
       isOpen: boolean;
-      /** Open, and this account has played a qualifying game. */
+      /** Open, and this account is mature (7d + 25 PvP) with 5+ quarterly Collection Play games. */
       canVote: boolean;
       qualifies: boolean;
       candidates: readonly BallotCandidate[];
@@ -146,7 +181,7 @@ export type Ballot =
       readFailed: boolean;
       save: BallotSave | null;
     };
-export const BALLOT_LIMIT = 10;
+export const BALLOT_LIMIT = 7;
 
 export type Completed =
   { kind: "bought"; setName: string; quantity: number } | { kind: "voted" };

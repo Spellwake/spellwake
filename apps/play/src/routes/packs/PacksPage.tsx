@@ -1,8 +1,15 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { parseAsString, useQueryState } from "nuqs";
 import { motion, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { Play } from "lucide-react";
+import { Box, Play } from "lucide-react";
 import {
   ActionButton,
   EmptyState,
@@ -11,11 +18,16 @@ import {
   TextField,
 } from "@spellwake/ui";
 import { packsLabel, type PacksSource } from "../../collection/pack-sources";
-import { motionLanguage as m } from "../../lib/motion";
 import { PackOpening } from "./PackOpening";
 import { PackWrapper } from "./PackWrapper";
 import * as s from "./packs.css";
 import * as cards from "../cards/cards.css";
+
+const SealedVaultModal = lazy(() =>
+  import("./SealedVaultModal").then((mod) => ({
+    default: mod.SealedVaultModal,
+  })),
+);
 
 const ALL_SETS = "All sets";
 const STAGGERED_TILES = 8;
@@ -39,6 +51,8 @@ const GAP_COPY = {
 export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   const [setName, setSetName] = useQueryState("set", parseAsString);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const vaultTriggerRef = useRef<HTMLButtonElement>(null);
   const searchRegion = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const ready = source.status === "ready" ? source : null;
@@ -107,6 +121,15 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           }
           disabled={!ready}
         />
+        <ActionButton
+          ref={vaultTriggerRef}
+          treatment="compact-form"
+          icon={<Box />}
+          aria-haspopup="dialog"
+          onClick={() => setVaultOpen(true)}
+        >
+          Sealed Vault
+        </ActionButton>
       </div>
 
       {source.status === "loading" ? (
@@ -134,14 +157,12 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                 <motion.li
                   key={pack.id}
                   className={s.tile}
-                  initial={{ opacity: 0, y: m.travel }}
+                  initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{
-                    duration: m.duration.hero,
-                    ease: m.ease.arrive,
-                    delay:
-                      m.duration.settle +
-                      Math.min(index, STAGGERED_TILES) * m.stagger,
+                    duration: 0.28,
+                    ease: [0.22, 1, 0.36, 1],
+                    delay: Math.min(index, STAGGERED_TILES) * 0.04,
                   }}
                 >
                   <span className={s.wrapperSlot}>
@@ -239,6 +260,15 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           }}
           returnFocusRef={opener}
         />
+      )}
+      {vaultOpen && (
+        <Suspense fallback={null}>
+          <SealedVaultModal
+            open={vaultOpen}
+            onClose={() => setVaultOpen(false)}
+            returnFocusRef={vaultTriggerRef}
+          />
+        </Suspense>
       )}
     </section>
   );

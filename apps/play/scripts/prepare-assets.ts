@@ -117,9 +117,26 @@ await Promise.all(
     await copyFile(asset.from, destination);
   }),
 );
-console.info(
-  `Prepared ${applicationAssets.length} application preview assets.`,
-);
+  console.info(
+    `Prepared ${applicationAssets.length} application preview assets.`,
+  );
+
+// Locked 27-seal portrait frames (baked 2D WebPs + normalized 3D GLBs) from local working exports.
+const localSeal2d = resolve(workspace, "work/portrait-seals-2d");
+const localSealGlb = resolve(workspace, "work/portrait-seals-glb");
+try {
+  await cp(localSeal2d, resolve(output, "seals/2d"), {
+    recursive: true,
+    filter: (p) => p === localSeal2d || p.endsWith(".webp") || p.endsWith("manifest.json"),
+  });
+  await cp(localSealGlb, resolve(output, "seals/glb"), {
+    recursive: true,
+    filter: (p) => p === localSealGlb || p.endsWith(".glb"),
+  });
+  console.info("Prepared 27 locked portrait seals (2D WebP + 3D GLB).");
+} catch {
+  // Optional in code-only checkouts without local work/portrait-seals-* exports.
+}
 
 // Deck builder preview cards: the review fixtures' real printings, art crops and mana symbols.
 // They stand in for the catalogue service and are never part of a release build.

@@ -8,5 +8,11 @@ export type BackdropArt = {
   focus: { x: number; y: number };
 };
 
-/** No artwork has been chosen yet, so the frame shows its plain ground. */
-export const backdropArt: BackdropArt | null = null;
+/**
+ * In local dev, serves the moonlit gothic hall backdrop from the dev-only
+ * middleware so glassmorphism is verified directly on real screens without
+ * bundling private artwork into production builds.
+ */
+export const backdropArt: BackdropArt | null = import.meta.env.DEV
+  ? { url: "/__dev-refs/moonlit-hall-bg.jpg", focus: { x: 0.5, y: 0.5 } }
+  : null;

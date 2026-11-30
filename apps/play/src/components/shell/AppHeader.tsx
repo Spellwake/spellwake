@@ -1,6 +1,4 @@
 import {
-  useLayoutEffect,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -8,130 +6,60 @@ import {
   type RefObject,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { motion } from "motion/react";
 import {
-  ChevronDown,
-  CircleUserRound,
-  Handshake,
-  LogOut,
-  MessageSquare,
-  Palette,
-  Settings,
-} from "lucide-react";
-import {
-  ActionMenu,
   CoinAmount,
   designPixels,
-  type MenuCommand,
+  useAllowsControlMotion,
 } from "@spellwake/ui";
 import { destinations, type Destination } from "../../routes/navigation";
 import type { OwnIdentity } from "../../account/account-sources";
-import { CroppedArt, SupporterMark } from "../../account/Portrait";
-import { badge as portraitBadge } from "../../account/portrait.css";
+import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
+import { SpellwakeLogo } from "./SpellwakeLogo";
 import * as s from "./shell.css";
 
 const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 
-const SIGN_OUT = "sign-out";
-const VIEW_PROFILE = "view-profile";
-const COSMETICS = "cosmetics";
-const DEFAULTS = "default-settings";
-const POLICY = "policy-commitment";
-/**
- * The account menu, as approved: identity, cosmetics, defaults, then Policy &
- * Commitment and Sign out apart from the account's own settings.
- */
-const accountCommands = (
-  username: string | null,
-  canSignOut: boolean,
-): MenuCommand[] => [
-  {
-    id: VIEW_PROFILE,
-    label: username ?? "View profile",
-    ...(username ? { detail: "View profile" } : {}),
-    leading: <CircleUserRound />,
-  },
-  {
-    id: COSMETICS,
-    label: "Cosmetics",
-    leading: <Palette />,
-    dividerBefore: true,
-  },
-  { id: DEFAULTS, label: "Default settings", leading: <Settings /> },
-  {
-    id: POLICY,
-    label: "Policy & Commitment",
-    leading: <Handshake />,
-    dividerBefore: true,
-  },
-  // Offered only where there is an account to leave.
-  ...(canSignOut
-    ? [
-        {
-          id: SIGN_OUT,
-          label: "Sign out",
-          leading: <LogOut />,
-          dividerBefore: true,
-        },
-      ]
-    : []),
-];
-
-/** Desktop destinations with one gold marker that travels to the current one. */
+/** Desktop destinations with one gold marker that glides smoothly on a spring. */
 function DestinationNav({
   current,
 }: {
   current: Destination | undefined;
 }): ReactElement {
-  const nav = useRef<HTMLElement>(null);
-  const [marker, setMarker] = useState<{ x: number; width: number } | null>(
-    null,
-  );
-  const [isSettled, setIsSettled] = useState(false);
-  useLayoutEffect(() => {
-    const host = nav.current;
-    if (!host) return;
-    const measure = (): void => {
-      const active = host.querySelector<HTMLElement>('[aria-current="page"]');
-      // Offsets are layout pixels, so the marker stays exact under display scaling.
-      setMarker(
-        active ? { x: active.offsetLeft, width: active.offsetWidth } : null,
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    void document.fonts.ready.then(measure);
-    return () => observer.disconnect();
-  }, [current?.id]);
-  useLayoutEffect(() => {
-    if (!marker || isSettled) return;
-    // The first placement appears in position. Later changes travel.
-    const frame = requestAnimationFrame(() => setIsSettled(true));
-    return () => cancelAnimationFrame(frame);
-  }, [marker, isSettled]);
+  const animate = useAllowsControlMotion();
   return (
-    <nav ref={nav} className={s.destinationNav} aria-label="Application">
-      {destinations.map((destination) => (
-        <Link
-          key={destination.id}
-          to={destination.path}
-          className={s.destinationLink}
-          aria-current={destination.id === current?.id ? "page" : undefined}
-        >
-          {destination.label}
-        </Link>
-      ))}
-      {marker && (
-        <span
-          aria-hidden="true"
-          className={s.marker}
-          data-ready={isSettled}
-          style={{
-            transform: `translateX(${marker.x}px)`,
-            width: marker.width,
-          }}
-        />
-      )}
+    <nav className={s.destinationNav} aria-label="Application">
+      {destinations.map((destination) => {
+        const isCurrent = destination.id === current?.id;
+        return (
+          <Link
+            key={destination.id}
+            to={destination.path}
+            className={s.destinationLink}
+            aria-current={isCurrent ? "page" : undefined}
+          >
+            <span>{destination.label}</span>
+            {isCurrent && (
+              <motion.span
+                aria-hidden="true"
+                className={s.marker}
+                initial={false}
+                {...(animate ? { layoutId: "header-destination-marker" } : {})}
+                transition={
+                  animate
+                    ? {
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 34,
+                        mass: 0.8,
+                      }
+                    : { duration: 0 }
+                }
+              />
+            )}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -180,10 +108,35 @@ export function AppHeader({
   children?: ReactNode;
 }): ReactElement {
   const navigate = useNavigate();
+  const [logoHovered, setLogoHovered] = useState(false);
   return (
     <header className={s.header} data-frame="header">
-      <Link to="/" className={s.logo} aria-label="Spellwake home">
-        <img className={s.logoMark} src={asset("logo.svg")} alt="" />
+      <Link
+        to="/"
+        className={s.logo}
+        aria-label="Spellwake home"
+        onMouseEnter={() => setLogoHovered(true)}
+        onMouseLeave={() => setLogoHovered(false)}
+        onFocus={() => setLogoHovered(true)}
+        onBlur={() => setLogoHovered(false)}
+      >
+        <SpellwakeLogo active={logoHovered} className={s.logoMark} />
+        <svg
+          className={s.logoDip}
+          viewBox="0 0 76 12"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            className={s.logoDipFill}
+            d="M 0,0 L 76,0 C 60,0 54,10.5 38,10.5 C 22,10.5 16,0 0,0 Z"
+          />
+          <path
+            className={s.logoDipStroke}
+            d="M 0,0.5 C 16,0.5 22,10.5 38,10.5 C 54,10.5 60,0.5 76,0.5"
+            fill="none"
+          />
+        </svg>
       </Link>
       {hasDestinations && <DestinationNav current={current} />}
       {children}
@@ -191,54 +144,27 @@ export function AppHeader({
         <span className={s.balance}>
           <CoinAmount amount={coins} iconSrc={asset("coin.svg")} />
         </span>
-        <button
-          ref={messagesRef}
-          type="button"
-          className={s.iconAction}
-          aria-label={
-            newUpdates > 0 ? `Messages, ${newUpdates} new updates` : "Messages"
-          }
-          aria-expanded={isMessagesOpen}
-          onClick={onToggleMessages}
-        >
-          <MessageSquare size={designPixels(31)} strokeWidth={1.5} />
-          {newUpdates > 0 && <span className={s.newDot} aria-hidden="true" />}
-        </button>
-        <ActionMenu
-          label="Account"
-          commands={accountCommands(username, onSignOut !== null)}
-          onCommand={(command) => {
-            if (command === SIGN_OUT) onSignOut?.();
-            else if (command === VIEW_PROFILE) onViewProfile();
-            else if (command === COSMETICS) onOpenCosmetics();
-            else if (command === DEFAULTS) onOpenDefaults();
-            else if (command === POLICY) onOpenPolicy();
-            else void navigate(command);
-          }}
-          trigger={
-            <button
-              ref={accountRef}
-              type="button"
-              className={s.account}
-              aria-label="Account"
-            >
-              <span className={s.portrait}>
-                {identity.portrait ? (
-                  <span className={s.portraitArt}>
-                    <CroppedArt {...identity.portrait} />
-                  </span>
-                ) : (
-                  <CircleUserRound strokeWidth={1.1} />
-                )}
-                {identity.badge === "supporter" && (
-                  <span className={portraitBadge} data-badge="supporter">
-                    <SupporterMark />
-                  </span>
-                )}
-              </span>
-              <ChevronDown className={s.chevron} size={designPixels(24)} />
-            </button>
-          }
+        <GlobalUtilityCluster
+          username={username}
+          identity={identity}
+          portraitDiameter={66}
+          portraitWrapClassName={s.portrait}
+          messagesIconSize={designPixels(31)}
+          messagesStrokeWidth={1.5}
+          messagesButtonClassName={s.iconAction}
+          unreadDotClassName={s.newDot}
+          accountButtonClassName={s.account}
+          isMessagesOpen={isMessagesOpen}
+          newUpdates={newUpdates}
+          messagesRef={messagesRef}
+          accountRef={accountRef}
+          onToggleMessages={onToggleMessages}
+          onViewProfile={onViewProfile}
+          onOpenCosmetics={onOpenCosmetics}
+          onOpenDefaults={onOpenDefaults}
+          onOpenPolicy={onOpenPolicy}
+          onSignOut={onSignOut}
+          onFallbackNavigate={(command) => void navigate(command)}
         />
       </div>
     </header>

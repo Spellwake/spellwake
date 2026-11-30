@@ -117,6 +117,30 @@ export const matchSeatSchema = z
     controllerKind: z.enum(["human", "ai"]),
     person: publicAccountIdentitySchema.nullable(),
     clock: clockSummarySchema.nullable(),
+    cardArtProfile: z.unknown().nullable().optional(),
+    selectedBadge: z.string().nullable().optional(),
+    supporter: z.boolean().optional(),
+    supporterTier: z.string().nullable().optional(),
+    highestRank: z
+      .strictObject({
+        tier: z.string().min(1),
+        division: z.number().int().min(1).max(4).nullable().optional(),
+        rating: z.string(),
+        formatId: identifierSchema,
+        seasonId: identifierSchema,
+      })
+      .nullable()
+      .optional(),
+    formatRank: z
+      .strictObject({
+        tier: z.string().min(1),
+        division: z.number().int().min(1).max(4).nullable().optional(),
+        rating: z.string(),
+        formatId: identifierSchema,
+        seasonId: identifierSchema,
+      })
+      .nullable()
+      .optional(),
   })
   .refine((s) => (s.controllerKind === "human") === (s.person !== null));
 export const ownDecisionSchema = z

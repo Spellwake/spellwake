@@ -68,19 +68,29 @@ export function usePackStill(
   product: string,
   symbol: SetSymbol,
   artUrl?: string | null,
+  setCode?: string | null,
 ): ImageBitmap | null {
   const still = useQuery({
-    queryKey: ["pack-still", setName, product, symbol.url, artUrl ?? null, STILL_WIDTH],
+    queryKey: [
+      "pack-still-v3",
+      setName,
+      product,
+      setCode ?? null,
+      artUrl ?? null,
+      symbol.url,
+      STILL_WIDTH,
+    ],
     queryFn: () =>
-      packStill(packPrint(setName, product, symbol.url, artUrl), STILL_WIDTH).catch(
-        (error: unknown) => {
-          console.warn(
-            "Showing the drawn wrapper instead of the 3D still.",
-            error,
-          );
-          throw error;
-        },
-      ),
+      packStill(
+        packPrint(setName, product, symbol.url, artUrl, setCode),
+        STILL_WIDTH,
+      ).catch((error: unknown) => {
+        console.warn(
+          "Showing the drawn wrapper instead of the 3D still.",
+          error,
+        );
+        throw error;
+      }),
     enabled: symbol.isSettled,
     retry: false,
     staleTime: Infinity,

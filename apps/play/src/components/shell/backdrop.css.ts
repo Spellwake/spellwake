@@ -24,14 +24,13 @@ export const root = style({
   backgroundImage:
     "radial-gradient(ellipse 60% 55% at 78% 18%,#27345c59,transparent 70%),radial-gradient(ellipse 55% 50% at 16% 82%,#5a3a1c40,transparent 72%),linear-gradient(160deg,#0a111b,#070c13 55%,#0b0f18)",
 });
-const push = keyframes({
-  from: { opacity: 0, scale: "1.14", filter: "blur(10px)" },
-  to: { opacity: 1, scale: "1.06", filter: "blur(0)" },
+const reveal = keyframes({
+  from: { opacity: 0 },
+  to: { opacity: 1 },
 });
 /**
- * Artwork fills the frame and is cropped around its focal point. It sits a
- * little oversized so the pointer lean never exposes an edge, and arrives with
- * one slow push-in. Nothing else moves the camera.
+ * Artwork fills the frame statically around its focal point. No pointer lean
+ * or camera drift, keeping glass surfaces behind controls completely still.
  */
 export const art = style({
   position: "absolute",
@@ -40,11 +39,8 @@ export const art = style({
   height: "100%",
   objectFit: "cover",
   objectPosition: `${focusX} ${focusY}`,
-  transformOrigin: `${focusX} ${focusY}`,
-  scale: "1.06",
   opacity: 0,
   userSelect: "none",
-  willChange: "transform",
   selectors: { "&[data-ready=true]": { opacity: 1 } },
   "@media": {
     // Forced colours drop the scrim, so artwork would sit at full brightness behind text.
@@ -52,7 +48,7 @@ export const art = style({
     [standardMotion]: {
       selectors: {
         "&[data-ready=true]": {
-          animation: `${push} ${m.duration.camera}s ${cssEase(m.ease.arrive)} both`,
+          animation: `${reveal} 0.45s ${cssEase(m.ease.arrive)} both`,
         },
       },
     },

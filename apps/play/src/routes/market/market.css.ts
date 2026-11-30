@@ -291,3 +291,84 @@ export const quiet = style({
   fontSize: "12px",
   selectors: { [phone]: { paddingBottom: "130px" } },
 });
+export const feeSummary = style({
+  margin: 0,
+  padding: "10px 14px",
+  borderRadius: "10px",
+  border: `1px solid ${rule}`,
+  background: "rgba(26, 22, 16, 0.72)",
+  font: `14px/1.45 ${t.font.face}`,
+  color: shellTokens.ink,
+});
+export const feeMuted = style({
+  color: "#b9ae99",
+  fontSize: "13px",
+});
+export const secondRowStart = style({
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "12px 18px",
+});
+export const orderList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+export const orderRow = style({
+  appearance: "none",
+  display: "grid",
+  gridTemplateColumns: "48px minmax(0,1fr) auto",
+  alignItems: "center",
+  gap: "14px",
+  width: "100%",
+  padding: "10px 14px",
+  borderRadius: "10px",
+  border: `1px solid ${rule}`,
+  background: "rgba(15, 19, 28, 0.72)",
+  color: shellTokens.ink,
+  textAlign: "left",
+  cursor: "pointer",
+  transition: "border-color 140ms ease, background 140ms ease",
+  selectors: {
+    "&:hover": {
+      borderColor: "#d9b878",
+      background: "rgba(32, 28, 19, 0.85)",
+    },
+    '&[aria-selected="true"]': {
+      borderColor: "#e7cf9f",
+      background: "rgba(56, 46, 26, 0.88)",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const orderRowArt = style({
+  display: "block",
+  width: "48px",
+});
+export const orderRowCopy = style({
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+});
+export const orderRowName = style({
+  font: `20px/1.2 ${shellTokens.serif}`,
+  color: shellTokens.ink,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+export const orderRowMeta = style({
+  fontSize: "13px",
+  color: "#b9ae99",
+});
+export const orderRowPrice = style({
+  fontSize: "13px",
+  fontWeight: 500,
+  color: "#e7cf9f",
+  whiteSpace: "nowrap",
+});

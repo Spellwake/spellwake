@@ -1,13 +1,17 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 import { feedbackTransition, standardMotion } from "../control-motion";
-const font = '"Albert Sans",system-ui,sans-serif';
-const ring = { outline: "2px solid #ffdf9e", outlineOffset: 3 };
+import { controlTokens as t } from "../controls.css";
+
+const font = t.font.face;
+const ring = { outline: `2px solid ${t.color.focus}`, outlineOffset: 2 };
+
 export const providers = style({
   containerType: "inline-size",
   display: "grid",
-  gap: "var(--provider-gap, 13px)",
+  gap: "var(--provider-gap, 10px)",
   width: "100%",
 });
+
 export const provider = style({
   selectors: {
     "&&": {
@@ -15,42 +19,47 @@ export const provider = style({
       alignItems: "center",
       justifyContent: "center",
       width: "100%",
-      height: "clamp(36px,12.6cqw,50px)",
-      gap: "clamp(9px,3cqw,13px)",
-      padding: "0 8px",
-      border: "1px solid #29364488",
-      borderBottomColor: "#192432",
-      borderRadius: 12,
-      background: "linear-gradient(115deg,#1c2a38,#192532 58%,#1a2735)",
-      boxShadow: "inset 0 1px 1px #b7c8d010",
-      font: `500 clamp(16px,4.25cqw,18px)/1.15 ${font}`,
-      color: "#f6f7f8",
-      textShadow: "0 1px 2px #03070b",
+      height: "44px",
+      gap: "11px",
+      padding: "0 16px",
+      border: `1px solid ${t.color.edge}`,
+      borderRadius: "10px",
+      background: "rgba(13, 17, 25, 0.52)",
+      backdropFilter: "blur(18px) saturate(165%)",
+      WebkitBackdropFilter: "blur(18px) saturate(165%)",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 6px 18px rgba(0, 0, 0, 0.28)",
+      font: `500 14.5px/1.15 ${font}`,
+      color: t.color.ink,
+      textShadow: "0 1px 2px rgba(0, 0, 0, 0.45)",
     },
     "&&:enabled:hover": {
-      background: "linear-gradient(115deg,#293949,#202f40)",
+      background: "rgba(24, 31, 44, 0.72)",
+      borderColor: t.color.goldEdge,
     },
     "&&:focus-visible": ring,
-    "&&:disabled": { opacity: 0.96, cursor: "default" },
+    "&&:disabled": { opacity: 0.48, cursor: "default" },
   },
-  // A fingertip-sized choice on touch screens. The upper-case unit is a real pixel for hosts that rescale design pixels.
   "@media": {
     "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
   },
 });
+
 globalStyle(`${provider} img`, {
-  width: "clamp(23px,6.2cqw,25px)",
-  height: "clamp(18px,5.7cqw,23px)",
+  width: "20px",
+  height: "20px",
   objectFit: "contain",
 });
+
 export const codeForm = style({
   containerType: "inline-size",
   fontFamily: font,
-  color: "#f5efdf",
+  color: t.color.ink,
   width: "100%",
   margin: 0,
   WebkitFontSmoothing: "antialiased",
 });
+
 export const hidden = style({
   position: "absolute",
   width: 1,
@@ -59,50 +68,61 @@ export const hidden = style({
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 });
+
 export const label = style({
   display: "block",
-  fontSize: "4.85cqw",
-  fontWeight: 500,
-  lineHeight: 1.15,
-  marginBottom: "2.8cqw",
+  fontSize: "17px",
+  fontWeight: 600,
+  letterSpacing: "0.02em",
+  lineHeight: 1.25,
+  color: t.color.muted,
+  marginBottom: "12px",
 });
+
 export const inputWrap = style({ position: "relative" });
+
 export const slots = style({
   display: "grid",
-  gridTemplateColumns: "repeat(6,minmax(0,1fr))",
-  gap: "2.25cqw",
+  gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+  gap: "10px",
 });
+
 export const slot = style({
   position: "relative",
   display: "grid",
   placeItems: "center",
   boxSizing: "border-box",
-  height: "14.9cqw",
-  border: "2px solid #364351",
-  borderRadius: "3.3cqw",
-  background: "linear-gradient(120deg,#202b38,#1c2937)",
-  boxShadow: "inset 0 .5px 1px #cad9e414",
-  color: "#f1f1ee",
-  font: "500 7cqw/1 " + font,
+  height: "58px",
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: "11px",
+  background: t.color.field,
+  backdropFilter: t.effect.backdrop,
+  WebkitBackdropFilter: t.effect.backdrop,
+  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.14)",
+  color: t.color.ink,
+  font: `600 24px/1 ${t.font.mono}`,
   fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px #080c10",
+  textShadow: "0 1px 2px rgba(0, 0, 0, 0.45)",
   selectors: {
-    "&[data-selected=true]": { background: "#3c4c5a" },
+    "&[data-selected=true]": { background: "rgba(215, 183, 124, 0.16)" },
     "&[data-active=true]": {
-      borderColor: "#ffe2aa",
-      boxShadow: "inset 0 0 0 1px #ffe6bb,0 0 8px #ffcf6a55",
+      borderColor: t.color.gold,
+      boxShadow:
+        "inset 0 0 0 1px rgba(244, 223, 166, 0.4), 0 0 14px rgba(215, 183, 124, 0.24)",
     },
     "&[data-invalid=true][data-active=true]": {
-      borderColor: "#ff795f",
-      boxShadow: "inset 0 0 0 .5px #ff8978,0 0 9px #ff755f8a",
+      borderColor: "#d96057",
+      boxShadow: "0 0 12px rgba(240, 117, 108, 0.35)",
     },
   },
   "@media": {
     [standardMotion]: {
-      transition: `box-shadow ${feedbackTransition},border-color ${feedbackTransition},background-color ${feedbackTransition}`,
+      transition: `box-shadow ${feedbackTransition}, border-color ${feedbackTransition}, background-color ${feedbackTransition}`,
     },
+    "(pointer: coarse)": { minHeight: "44PX" },
   },
 });
+
 export const native = style({
   position: "absolute",
   inset: 0,
@@ -112,131 +132,96 @@ export const native = style({
   margin: 0,
   border: 0,
   opacity: 0,
-  fontSize: 24,
+  fontSize: 20,
   cursor: "text",
   boxSizing: "border-box",
 });
+
 export const caret = style({
   position: "absolute",
   height: "46%",
   width: 2,
-  background: "#fff0d6",
+  borderRadius: 1,
+  background: t.color.gold,
 });
+
 export const error = style({
-  margin: "2.5cqw 1% 0",
-  fontSize: "4.9cqw",
-  lineHeight: 1.2,
-  color: "#ff7767",
+  margin: "8px 0 0",
+  fontSize: "13px",
+  lineHeight: 1.35,
+  color: "#f28e85",
 });
+
 export const verify = style({
   selectors: {
     "&&": {
       width: "100%",
-      marginTop: "8.2cqw",
-      height: "13.1cqw",
+      marginTop: "18px",
+      height: "50px",
       minHeight: 0,
-      padding: 0,
-      border: "1px solid #eddfbb",
-      borderRadius: "2.5cqw",
-      font: `550 5.2cqw/1 ${font}`,
-      color: "#18232b",
-      background: "linear-gradient(115deg,#f5e2c2,#ead4b3)",
-      boxShadow: "none",
+      padding: "0 18px",
+      border: `1px solid ${t.color.gold}`,
+      borderRadius: "10px",
+      font: `600 18.5px/1 ${font}`,
+      color: "#15120c",
+      background:
+        "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 250, 232, 0.55), 0 8px 20px rgba(0, 0, 0, 0.34)",
+      textShadow: "none",
+    },
+    "&&:enabled:hover": {
+      filter: "brightness(1.06)",
     },
     "&&:disabled": {
-      opacity: 1,
-      color: "#b4aea6",
-      background: "linear-gradient(115deg,#67645e,#67625e)",
-      borderColor: "#716d65",
+      opacity: 0.45,
+      color: t.color.muted,
+      background: "rgba(22, 27, 37, 0.55)",
+      borderColor: t.color.edge,
+      boxShadow: "none",
       cursor: "default",
     },
     "&&[data-pending=true]": {
-      color: "#24303a",
-      background: "#a09583",
-      borderColor: "#b3a995",
+      opacity: 0.78,
     },
     "&&:focus-visible": ring,
   },
-  // A fingertip-sized action on touch screens. The upper-case unit is a real pixel for hosts that rescale design pixels.
   "@media": {
     "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
   },
 });
+
 export const resend = style({
   display: "flex",
   justifyContent: "center",
   alignItems: "baseline",
-  gap: ".28em",
-  marginTop: "4.6cqw",
-  fontSize: "4.5cqw",
-  lineHeight: 1.2,
-  color: "#f1eadb",
-  selectors: { "&:has(button:disabled)": { color: "#aaa8a4" } },
+  gap: "5px",
+  marginTop: "12px",
+  fontSize: "13px",
+  lineHeight: 1.35,
+  color: t.color.muted,
+  selectors: { "&:has(button:disabled)": { opacity: 0.6 } },
 });
+
 globalStyle(`${resend} button`, {
   appearance: "none",
   cursor: "pointer",
-  // Tall enough to press: 24 pixels for a pointer, a fingertip on touch screens.
   minHeight: "24PX",
   "@media": { "(pointer: coarse)": { minHeight: "44PX", minWidth: "44PX" } },
   padding: 0,
   border: 0,
   background: "transparent",
   font: "inherit",
-  color: "#ffe4a4",
+  fontWeight: 600,
+  color: t.color.gold,
   textDecoration: "underline",
   textUnderlineOffset: 3,
 });
+
 globalStyle(`${resend} button:disabled`, {
   color: "inherit",
   textDecoration: "none",
   cursor: "default",
 });
-globalStyle(`${resend} button:focus-visible`, ring);
-// The smaller panels on the approved state boards have more space between digits.
-globalStyle(slots, {
-  "@container": {
-    "(max-width: 425px)": { gap: "3.3cqw", paddingInline: "1%" },
-    "(max-width: 360px)": { paddingInline: "4%" },
-  },
-});
-globalStyle(slot, {
-  "@container": {
-    "(max-width: 425px)": {
-      height: "13.5cqw",
-      borderRadius: "2.6cqw",
-      borderWidth: "1.5px",
-      borderColor: "#65717a",
-      background: "linear-gradient(130deg,#1a2631,#192632)",
-    },
-    "(max-width: 360px)": { height: "13cqw", borderColor: "#526171" },
-  },
-});
-globalStyle(`${label} ~ ${verify}`, { marginTop: "4.3cqw", height: "12cqw" });
-globalStyle(`${label} ~ ${verify}:disabled`, {
-  background: "#454b52",
-  borderColor: "#62676c",
-});
-globalStyle(`${codeForm} ${verify}`, {
-  "@container": { "(max-width: 360px)": { marginTop: "6cqw" } },
-});
 
-globalStyle(`${codeForm} ${verify}`, {
-  "@container": { "(max-width:360px)": { fontSize: 19 } },
-});
-globalStyle(`${codeForm} ${verify}:disabled`, {
-  "@container": {
-    "(max-width:360px)": {
-      color: "#24303a",
-      background: "linear-gradient(125deg,#aa9d89,#a19585)",
-      borderColor: "#b3a995",
-    },
-  },
-});
-globalStyle(resend, {
-  "@container": { "(max-width:360px)": { fontSize: 17 } },
-});
-// The code field is as tall as its slots, which keep to a fingertip on touch screens.
-globalStyle(slot, {
-  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
-});
+globalStyle(`${resend} button:focus-visible`, ring);

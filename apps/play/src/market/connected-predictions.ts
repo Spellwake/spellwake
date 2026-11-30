@@ -33,6 +33,7 @@ import {
   type PriceCheck,
   type ReadyPredictions,
 } from "./prediction-sources";
+import { quotePredictionBetFromBook } from "./prediction-book-quote";
 
 const LOAD_FAILED = "Could not load predictions";
 const UPDATE_FAILED = "Could not update predictions";
@@ -482,6 +483,30 @@ export function useConnectedPredictions(): PredictionsSource {
   } | null>(null);
   const [betPending, setBetPending] = useState(false);
 
+  // Live orderbook depth for the active bet modal so quotes reflect real resting orders.
+  const activeBook = useQuery({
+    queryKey: [
+      "predictions",
+      owner?.accountId,
+      services?.api.origin,
+      "book",
+      betTarget?.predictionId ?? null,
+    ],
+    enabled: Boolean(owner && services && betTarget?.predictionId),
+    staleTime: 10_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !betTarget) return [];
+      const res = await services.api.predictionMarket(
+        await ownerBearer(services, owner),
+        owner.accountId,
+        betTarget.predictionId,
+        signal,
+      );
+      return res.status === "success" ? res.data.market.book : [];
+    },
+  });
+
   const quoteFor = useCallback(
     (predictionId: string | null, amount: number | null) => {
       if (!predictionId || amount === null || amount <= 0) {
@@ -504,17 +529,31 @@ export function useConnectedPredictions(): PredictionsSource {
         no: { kind: "unavailable" },
       };
     }
-    // Whole-coin bet at 50/50 contract baseline (100 coins payout per contract).
-    const contracts = Math.max(1, Math.floor(betTarget.amount / 50));
-    const win = contracts * 100;
-    const revision = `${betTarget.predictionId}:${betTarget.amount}:${contracts}`;
+    if (activeBook.isPending) {
+      return {
+        predictionId: betTarget.predictionId,
+        amount: betTarget.amount,
+        yes: { kind: "checking" },
+        no: { kind: "checking" },
+      };
+    }
+    const book = activeBook.data ?? [];
+    const yesQuote = quotePredictionBetFromBook(book, "yes", betTarget.amount);
+    const noQuote = quotePredictionBetFromBook(book, "no", betTarget.amount);
+    const revision = `${betTarget.predictionId}:${betTarget.amount}:${yesQuote.contracts}@${yesQuote.limitCostCoins}:${noQuote.contracts}@${noQuote.limitCostCoins}`;
     return {
       predictionId: betTarget.predictionId,
       amount: betTarget.amount,
-      yes: { kind: "ready", win, revision },
-      no: { kind: "ready", win, revision },
+      yes:
+        yesQuote.contracts > 0
+          ? { kind: "ready", win: yesQuote.win, revision }
+          : { kind: "unavailable" },
+      no:
+        noQuote.contracts > 0
+          ? { kind: "ready", win: noQuote.win, revision }
+          : { kind: "unavailable" },
     };
-  }, [betTarget, allTerms]);
+  }, [betTarget, allTerms, activeBook.isPending, activeBook.data]);
 
   const placeBet = useCallback(
     async (predictionId: string, side: "yes" | "no", amount: number) => {
@@ -523,12 +562,17 @@ export function useConnectedPredictions(): PredictionsSource {
       setCommandFailure(null);
       try {
         const bearer = await ownerBearer(services, owner);
-        const contracts = Math.max(1, Math.floor(amount / 50));
+        const book = activeBook.data ?? [];
+        const sideQuote = quotePredictionBetFromBook(book, side, amount);
+        if (sideQuote.contracts <= 0) {
+          setCommandFailure("Couldn’t place bet.");
+          return;
+        }
         const res = await services.api.predictionBet(bearer, predictionId, {
           requestId: crypto.randomUUID(),
           side,
-          limitCostCoins: amount,
-          quantity: contracts,
+          limitCostCoins: sideQuote.limitCostCoins,
+          quantity: sideQuote.contracts,
         });
         if (res.status === "success") {
           setCompleted({ kind: "bet" });
@@ -549,7 +593,7 @@ export function useConnectedPredictions(): PredictionsSource {
         setBetPending(false);
       }
     },
-    [owner, services, betPending, queries],
+    [owner, services, betPending, queries, activeBook.data],
   );
 
   if (gap) return { status: gap };

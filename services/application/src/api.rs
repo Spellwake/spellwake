@@ -38,6 +38,7 @@ mod custom_card_routes;
 mod deck_routes;
 mod deletion_routes;
 mod economy_routes;
+mod feature_routes;
 mod history_routes;
 mod import_routes;
 mod invitation_routes;
@@ -324,6 +325,20 @@ impl ApiConfig {
             registry,
             provider,
         ))))
+    }
+
+    /// Build the background matchmaking supervisor that pairs queued players and claims rooms.
+    #[must_use]
+    pub fn build_matchmaking_supervisor(
+        &self,
+    ) -> Arc<crate::matchmaking_supervisor::MatchmakingSupervisor> {
+        Arc::new(crate::matchmaking_supervisor::MatchmakingSupervisor::new(
+            crate::matchmaking_supervisor::MatchmakingSupervisorConfig {
+                supabase_base: self.base.clone(),
+                supabase_secret_key: self.secret_key.clone(),
+                poll_interval: Duration::from_secs(2),
+            },
+        ))
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
@@ -1022,6 +1037,69 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/social/conversations/{conversation}/attachments",
             post(ui_surface_routes::dm_send_attachment),
+        )
+        // Phase 6 feature systems: sealed catalog, commander brackets, commit-reveal entropy,
+        // collection event calendar, blind limited pods, swiss tournaments, trophies,
+        // delayed spectator window, partial-lot fills & buy orders.
+        .route(
+            "/v1/sealed/catalog",
+            get(feature_routes::sealed_product_catalog),
+        )
+        .route(
+            "/v1/decks/revisions/{revision}/bracket",
+            get(feature_routes::deck_bracket_badge),
+        )
+        .route(
+            "/v1/games/{game}/entropy/commitment",
+            get(feature_routes::game_entropy_commitment),
+        )
+        .route(
+            "/v1/games/{game}/entropy/reveal",
+            get(feature_routes::game_entropy_reveal),
+        )
+        .route(
+            "/v1/events/calendar",
+            get(feature_routes::collection_event_calendar),
+        )
+        .route(
+            "/v1/events/limited/{event}/roster",
+            get(feature_routes::limited_pod_roster),
+        )
+        .route(
+            "/v1/events/limited/{event}/enroll",
+            post(feature_routes::enroll_limited_event),
+        )
+        .route(
+            "/v1/events/swiss/{tournament}/register",
+            post(feature_routes::register_swiss_tournament),
+        )
+        .route(
+            "/v1/events/holds/cancel",
+            post(feature_routes::cancel_event_entry_hold),
+        )
+        .route(
+            "/v1/matches/{match}/spectator-window",
+            get(feature_routes::spectator_stream_window),
+        )
+        .route(
+            "/v1/players/{player}/trophies",
+            get(feature_routes::account_trophies),
+        )
+        .route(
+            "/v1/market/listings/{listing}/buy-partial",
+            post(feature_routes::buy_listing_partial),
+        )
+        .route(
+            "/v1/market/buy-orders",
+            post(feature_routes::place_buy_order),
+        )
+        .route(
+            "/v1/market/buy-orders/{order}/cancel",
+            post(feature_routes::cancel_buy_order),
+        )
+        .route(
+            "/v1/market/buy-orders/{order}/fill",
+            post(feature_routes::fill_buy_order),
         )
         .route("/v1/webhooks/stripe", post(stripe_webhook))
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))

@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LoadingShape, LoadingState } from "@spellwake/ui";
+import { paintCosmeticSleeve2D } from "@spellwake/game-scene";
 import {
   paintPlaymatCanvas,
   resolvePlaymat,
@@ -35,15 +36,19 @@ import {
   paintSleeveWearPreview,
   type WearTierId,
 } from "spellwake-renderer-benchmark/wear-effects";
+import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import {
   KIND_LABEL,
   type CosmeticItem,
   type CosmeticKind,
 } from "../../cosmetics/cosmetic-sources";
 import { usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
+import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { useActivePlaymat } from "../../cosmetics/use-active-playmat";
 import { useWearSeeds, type WearTarget } from "../../cosmetics/wear-effects";
 import { motionLanguage as m } from "../../lib/motion";
+import { CosmeticEffect3D } from "./CosmeticEffect3D";
+import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
 
 const KIND_ICON: Readonly<Record<CosmeticKind, LucideIcon>> = {
@@ -77,10 +82,11 @@ function WearLookCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { seedFor } = useWearSeeds();
   const seed = seedFor(target, tier);
-  const width = size === "preview" ? 200 : 120;
-  const height = size === "preview" ? 280 : 168;
+  const width = 120;
+  const height = 168;
 
   useEffect(() => {
+    if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -89,7 +95,22 @@ function WearLookCanvas({
     } else {
       paintSleeveWearPreview(ctx, width, height, tier, seed);
     }
-  }, [target, tier, seed, width, height]);
+  }, [target, tier, seed, size]);
+
+  if (size === "preview") {
+    return (
+      <CosmeticEffect3D
+        spec={{
+          mode: target === "card" ? "card_wear" : "sleeve_wear",
+          tier,
+          seed,
+          cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+          magicBackUrl: MAGIC_CARD_BACK_URL,
+        }}
+        height={292}
+      />
+    );
+  }
 
   return (
     <span className={s.wearFrame} aria-hidden="true">
@@ -103,7 +124,7 @@ function WearLookCanvas({
   );
 }
 
-/** Pattern seed display + Randomize / Reset buttons for wear and playmat effects. */
+/** Randomize / Reset controls for wear and playmat effects. */
 export function WearSeedControls({
   item,
 }: {
@@ -115,14 +136,9 @@ export function WearSeedControls({
   if (item?.look && "playmatEffect" in item.look) {
     const effectId = item.look.playmatEffect.id;
     if (effectId === "clean") return null;
-    const seed = playmatSeeds.seedFor(effectId);
     const customized = playmatSeeds.isCustomSeed(effectId);
     return (
       <div className={s.seedControls}>
-        <span className={s.seedTag}>
-          Pattern #{seed}
-          {customized ? " · Custom" : " · Default"}
-        </span>
         <div className={s.seedActions}>
           <button
             type="button"
@@ -150,14 +166,9 @@ export function WearSeedControls({
   if (!item?.look || !("wear" in item.look)) return null;
   const { target, tier } = item.look.wear;
   if (tier === "nm") return null;
-  const seed = wearSeeds.seedFor(target, tier);
   const customized = wearSeeds.isCustomSeed(target, tier);
   return (
     <div className={s.seedControls}>
-      <span className={s.seedTag}>
-        Pattern #{seed}
-        {customized ? " · Custom" : " · Default"}
-      </span>
       <div className={s.seedActions}>
         <button
           type="button"
@@ -193,41 +204,51 @@ function PlaymatLookCanvas({
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const spec = resolvePlaymat(playmatId);
-  const width = size === "preview" ? 560 : 240;
-  const height = size === "preview" ? 350 : 150;
+  const width = 240;
+  const height = 150;
   const cacheKey = `${playmatId}:${width}x${height}`;
 
   useEffect(() => {
+    if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !spec) return;
 
-    if (size === "tile") {
-      const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
-      if (cached) {
-        const img = new Image();
-        img.onload = () => {
-          ctx.clearRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-        };
-        img.src = cached;
-        return;
-      }
+    const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = cached;
+      return;
     }
 
     return paintPlaymatCanvas(ctx, width, height, spec, {
       assetBaseUrl: import.meta.env.BASE_URL,
       onReady: () => {
-        if (size === "tile") {
-          try {
-            PLAYMAT_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/jpeg", 0.88));
-          } catch {
-            // Canvas may be tainted in non-standard preview hosts; skip caching.
-          }
+        try {
+          PLAYMAT_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/jpeg", 0.88));
+        } catch {
+          // Canvas may be tainted in non-standard preview hosts; skip caching.
         }
       },
     });
-  }, [spec, size, width, height, cacheKey]);
+  }, [spec, size, cacheKey]);
+
+  if (size === "preview") {
+    return (
+      <CosmeticEffect3D
+        spec={{
+          mode: "playmat",
+          playmatId,
+          assetBaseUrl: import.meta.env.BASE_URL,
+        }}
+        height={292}
+      />
+    );
+  }
 
   return (
     <span className={s.playmatFrame} aria-hidden="true">
@@ -252,14 +273,16 @@ function PlaymatEffectLookCanvas({
   const equippedPlaymatId = useActivePlaymat();
   const { seedFor } = usePlaymatEffectSeeds();
   const seed = seedFor(effectId);
-  const width = size === "preview" ? 560 : 240;
-  const height = size === "preview" ? 350 : 150;
-  // Preview on the player's equipped playmat when set; otherwise on a crisp neutral playmat.
+  const width = 240;
+  const height = 150;
+  const fallbackPlaymatId =
+    effectId === "dusty" ? "obsidian-and-brass" : "woven-natural-linen";
   const baseSpec =
-    resolvePlaymat(equippedPlaymatId) ??
-    resolvePlaymat(effectId === "dusty" ? "obsidian-and-brass" : "woven-natural-linen");
+    resolvePlaymat(equippedPlaymatId) ?? resolvePlaymat(fallbackPlaymatId);
+  const resolvedPlaymatId = baseSpec?.slug ?? fallbackPlaymatId;
 
   useEffect(() => {
+    if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !baseSpec) return;
@@ -267,7 +290,22 @@ function PlaymatEffectLookCanvas({
       assetBaseUrl: import.meta.env.BASE_URL,
       effect: { id: effectId, seed },
     });
-  }, [baseSpec, effectId, seed, width, height]);
+  }, [baseSpec, effectId, seed, size]);
+
+  if (size === "preview") {
+    return (
+      <CosmeticEffect3D
+        spec={{
+          mode: "playmat",
+          playmatId: resolvedPlaymatId,
+          effectId,
+          effectSeed: seed,
+          assetBaseUrl: import.meta.env.BASE_URL,
+        }}
+        height={292}
+      />
+    );
+  }
 
   return (
     <span className={s.playmatFrame} aria-hidden="true">
@@ -281,8 +319,64 @@ function PlaymatEffectLookCanvas({
   );
 }
 
+const SLEEVE_TILE_CACHE = new Map<string, string>();
+const DEFAULT_PREVIEW_CARD_FACE_URL =
+  "https://cards.scryfall.io/normal/front/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg";
+
+function Sleeve3DLookCanvas({
+  sleeveId,
+}: {
+  sleeveId: string;
+}): ReactElement {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spec = resolveSleeve3DSpec(sleeveId);
+  const width = 160;
+  const height = 224;
+  const cacheKey = `${sleeveId}:${width}x${height}`;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx || !spec) return;
+
+    const cached = SLEEVE_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = cached;
+      return;
+    }
+
+    return paintCosmeticSleeve2D(ctx, width, height, spec, {
+      magicBackUrl: MAGIC_CARD_BACK_URL,
+      onReady: () => {
+        try {
+          SLEEVE_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/png"));
+        } catch {
+          // Cross-origin canvas in non-CORS test host; skip cache.
+        }
+      },
+    });
+  }, [spec, cacheKey]);
+
+  return (
+    <span className={s.sleeveTileFrame} aria-hidden="true">
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        className={s.sleeveTileCanvas}
+      />
+    </span>
+  );
+}
+
 const paintOf = (item: CosmeticItem): string | null =>
   !item.look ||
+  "sleeve3d" in item.look ||
   "wear" in item.look ||
   "playmat" in item.look ||
   "playmatEffect" in item.look
@@ -304,6 +398,26 @@ export function ItemLook({
   kind: CosmeticKind;
   size?: "tile" | "preview";
 }): ReactElement {
+  if (item?.look && "sleeve3d" in item.look) {
+    const spec = resolveSleeve3DSpec(item.look.sleeve3d.id);
+    if (spec && size === "preview") {
+      return (
+        <CosmeticSleeve3D
+          spec={spec}
+          cardFaceUrl={DEFAULT_PREVIEW_CARD_FACE_URL}
+          cardBackStyle={spec.defaultBackStyle ?? "spellwake-midnight-default"}
+          magicBackUrl={MAGIC_CARD_BACK_URL}
+          cameraPreset="back"
+          autoRotate
+          height={292}
+          transparent
+        />
+      );
+    }
+    if (spec) {
+      return <Sleeve3DLookCanvas sleeveId={spec.id} />;
+    }
+  }
   if (item?.look && "wear" in item.look) {
     return (
       <WearLookCanvas
@@ -322,6 +436,25 @@ export function ItemLook({
         effectId={item.look.playmatEffect.id}
         size={size}
       />
+    );
+  }
+  if (item?.look && "imageUrl" in item.look) {
+    return (
+      <span
+        className={s.renderFrame}
+        data-kind={kind}
+        data-size={size}
+        aria-hidden="true"
+      >
+        <img
+          className={s.renderImage}
+          src={item.look.imageUrl}
+          alt=""
+          loading={size === "preview" ? "eager" : "lazy"}
+          decoding="async"
+          draggable={false}
+        />
+      </span>
     );
   }
   const painted = item ? paintOf(item) : null;
@@ -365,18 +498,21 @@ export function ItemPreview({
   kind: CosmeticKind;
 }): ReactElement {
   let shown: ReactNode = null;
-  if (item?.look && "wear" in item.look) {
+  if (
+    item?.look &&
+    ("sleeve3d" in item.look ||
+      "wear" in item.look ||
+      "playmat" in item.look ||
+      "playmatEffect" in item.look)
+  ) {
     shown = (
-      <span className={s.single}>
+      <span className={s.sleeve3dStage}>
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );
-  } else if (
-    item?.look &&
-    ("playmat" in item.look || "playmatEffect" in item.look)
-  ) {
+  } else if (item?.look && "imageUrl" in item.look) {
     shown = (
-      <span className={s.bigMat}>
+      <span className={s.renderStage}>
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );

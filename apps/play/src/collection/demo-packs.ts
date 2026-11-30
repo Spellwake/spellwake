@@ -1,23 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  UNIVERSAL_SEALED_CATALOG,
+  UNIVERSAL_SEALED_CATALOG_LIST,
+  loadLiveMtgjsonSetCatalog,
+  openSealedProduct,
+  type SealedProductDefinition,
+} from "@spellwake/sealed-products";
 import { useBuilderCatalogue } from "../data/builder-catalogue";
 import { useDemoCollection, type DemoCollection } from "./demo-collection";
 import { useDemoListingHolds } from "../market/demo-market-store";
+import { FOIL_FINISH_SPECS } from "../cosmetics/card-foils";
 import type { Opening, PackCard, PacksSource } from "./pack-sources";
 
-/** Cards in a preview pack, as in the approved walkthrough. */
-const PACK_SIZE = 14;
-/** How long the preview takes to open a pack and then to read its cards. */
-const OPENING_MS = 1100;
-const CONTENTS_MS = 500;
-
-/** A small seeded generator, so one opening always gives the same cards. */
-function seeded(seed: number): () => number {
-  let state = seed >>> 0 || 1;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
+/** How long the preview takes to display cards after collation completes. */
+const CONTENTS_MS = 450;
 
 /** Takes one pack away and adds its cards to the preview collection. */
 function applyOpening(
@@ -43,11 +39,40 @@ function applyOpening(
   };
 }
 
+function matchCatalogSku(
+  catalog: ReadonlyMap<string, SealedProductDefinition>,
+  preferredSku: string | null,
+  productName: string,
+  setCode: string,
+): string | null {
+  if (preferredSku && catalog.has(preferredSku)) return preferredSku;
+  const lowerName = productName.toLowerCase();
+  const byTitle = [...catalog.values()].find(
+    (d) => d.title.toLowerCase() === lowerName,
+  );
+  if (byTitle) return byTitle.skuKey;
+  const wantCollector = lowerName.includes("collector");
+  const wantDraft = lowerName.includes("draft");
+  const wantSet = lowerName.includes("set booster");
+  const byLine = [...catalog.values()].find((d) => {
+    if (d.setCode.toUpperCase() !== setCode.toUpperCase()) return false;
+    if (wantCollector) return d.productLine === "collector_booster";
+    if (wantDraft) return d.productLine === "draft_booster";
+    if (wantSet) return d.productLine === "set_booster";
+    return d.productLine === "play_booster" || d.productLine === "draft_booster";
+  });
+  if (byLine) return byLine.skuKey;
+  const anyForSet = [...catalog.values()].find(
+    (d) => d.setCode.toUpperCase() === setCode.toUpperCase() && !d.isContainer,
+  );
+  return anyForSet?.skuKey ?? [...catalog.keys()][0] ?? null;
+}
+
 /**
- * The local preview of Packs. Its packs are examples in the approved
- * walkthrough's names, drawn in code. Opening one always succeeds, after a
- * short wait, and gives fourteen cards from the preview catalogue, one of
- * them foil. Nothing reaches an account and nothing is bought.
+ * The local preview of Packs. Every pack opening ALWAYS loads the exact set's
+ * live MTGJSON v5 collation & printings first, falling back to the built-in
+ * showcase catalog only if offline or unavailable. Cards carry exact set
+ * printings and era-authentic foil finishes. Nothing reaches an account.
  */
 export function useDemoPacks(): PacksSource {
   const { catalogue, hasFailed } = useBuilderCatalogue();
@@ -71,43 +96,109 @@ export function useDemoPacks(): PacksSource {
         (candidate) => candidate.id === packId,
       );
       const listed = holds[packId] ?? 0;
-      if (!pack || pack.owned - pack.held - listed < 1 || !catalogue) return;
+      if (!pack || pack.owned - pack.held - listed < 1) return;
       setOpening({
         packId,
         product: pack.product,
         stage: "opening",
         cards: null,
       });
-      const random = seeded(Date.now());
-      const drawn = Array.from({ length: PACK_SIZE }, (_, index) => {
-        const card =
-          catalogue.cards[Math.floor(random() * catalogue.cards.length)];
-        return { card, foil: index === PACK_SIZE - 1 };
-      }).flatMap(({ card, foil }) => (card ? [{ card, foil }] : []));
-      later(OPENING_MS, () => {
-        // Accepted: the cards are owned from here, revealed or not.
-        update((current) =>
-          applyOpening(
-            current,
-            packId,
-            drawn.map(({ card, foil }) => ({ name: card.name, foil })),
-          ),
-        );
-        setOpening((current) => current && { ...current, stage: "loading" });
-        later(CONTENTS_MS, () => {
-          const cards: PackCard[] = drawn.map(({ card, foil }, index) => ({
-            key: `${index}`,
-            name: card.name,
-            faceUrl: card.faceUrl,
-            finish: foil ? "Foil" : "Nonfoil",
-          }));
-          setOpening(
-            (current) => current && { ...current, stage: "opened", cards },
+
+      const vaultSku = pack.id.startsWith("vault-")
+        ? pack.id.slice("vault-".length)
+        : null;
+
+      void (async () => {
+        try {
+          let activeCat: ReadonlyMap<string, SealedProductDefinition> | null =
+            null;
+          let resolvedSku: string | null = null;
+          try {
+            const live = await loadLiveMtgjsonSetCatalog(pack.setCode);
+            const matched = matchCatalogSku(
+              live,
+              vaultSku,
+              pack.product,
+              pack.setCode,
+            );
+            if (matched && live.has(matched)) {
+              activeCat = live;
+              resolvedSku = matched;
+            }
+          } catch {
+            // Offline or set unavailable on MTGJSON CDN; try built-in showcase below.
+          }
+
+          if (!activeCat || !resolvedSku) {
+            const fallback = matchCatalogSku(
+              UNIVERSAL_SEALED_CATALOG,
+              vaultSku,
+              pack.product,
+              pack.setCode,
+            );
+            const fallbackDef = fallback
+              ? UNIVERSAL_SEALED_CATALOG.get(fallback)
+              : UNIVERSAL_SEALED_CATALOG_LIST.find(
+                  (d) =>
+                    d.setCode.toUpperCase() === pack.setCode.toUpperCase() &&
+                    !d.isContainer,
+                );
+            if (fallbackDef) {
+              activeCat = UNIVERSAL_SEALED_CATALOG;
+              resolvedSku = fallbackDef.skuKey;
+            }
+          }
+
+          if (!activeCat || !resolvedSku) {
+            setOpening(null);
+            return;
+          }
+
+          const opened = openSealedProduct(activeCat, resolvedSku, {
+            mode: "open_all",
+          });
+          const allCards = opened.packs.flatMap((p) => p.cards);
+          update((current) =>
+            applyOpening(
+              current,
+              packId,
+              allCards.map((c) => ({
+                name: c.name,
+                foil: c.finishKind !== "nonfoil",
+              })),
+            ),
           );
-        });
-      });
+          setOpening((current) => current && { ...current, stage: "loading" });
+          later(CONTENTS_MS, () => {
+            const revealedCards: PackCard[] = allCards
+              .slice(0, 120)
+              .map((c, index) => ({
+                key: `${opened.receiptId}-${index}-${c.printingId}`,
+                name: c.name,
+                faceUrl: c.faceUrl,
+                finish: FOIL_FINISH_SPECS[c.finishKind].label,
+                promoTypes: c.promoTypes,
+                ...(c.neonColor ? { neonColor: c.neonColor } : {}),
+                ...(c.patternKind ? { patternKind: c.patternKind } : {}),
+                ...(c.serialNumber ? { serialNumber: c.serialNumber } : {}),
+                borderColor: c.borderColor,
+                squareCorners: c.squareCorners,
+              }));
+            setOpening(
+              (current) =>
+                current && {
+                  ...current,
+                  stage: "opened",
+                  cards: revealedCards,
+                },
+            );
+          });
+        } catch {
+          setOpening(null);
+        }
+      })();
     },
-    [collection.packs, catalogue, update, later, holds],
+    [collection.packs, update, later, holds],
   );
 
   return useMemo((): PacksSource => {
@@ -128,8 +219,7 @@ export function useDemoPacks(): PacksSource {
       isUnread: false,
       notice: null,
       dismissNotice: () => undefined,
-      // The preview can only open packs once its catalogue is read.
-      canOpen: catalogue !== null,
+      canOpen: true,
       opening,
       open,
       checkOpening: () => undefined,

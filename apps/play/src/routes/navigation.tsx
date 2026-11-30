@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Scale, Swords, Trophy } from "lucide-react";
+import { Calendar, Scale, Swords, Trophy } from "lucide-react";
 import {
   CardsIcon,
   DecksIcon,
@@ -76,6 +76,7 @@ export const destinations: readonly Destination[] = [
     icon: <Trophy />,
     sections: [
       { path: "/league/season", label: "This season", icon: <SeasonIcon /> },
+      { path: "/league/events", label: "Events", icon: <Calendar /> },
       {
         path: "/league/standings",
         label: "Standings",

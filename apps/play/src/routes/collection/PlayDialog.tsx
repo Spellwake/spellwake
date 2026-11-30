@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Search, Users } from "lucide-react";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import { ActionButton, Dialog, RadioGroup, SettingSwitch } from "@spellwake/ui";
+import type { Portrait as PortraitData } from "../../account/account-sources";
+import { Portrait } from "../../account/Portrait";
 import type { PlayMode } from "../../decks/deck-sources";
 import {
   LENGTH_LABEL,
@@ -32,12 +38,21 @@ export function PlayDialog({
   deck,
   mode,
   find,
+  player,
   onFriends,
   onClose,
 }: {
   deck: { name: string; format: string };
   mode: PlayMode;
   find: FindMatchSource;
+  /** Optional player portrait and seals; ranked matchmaking always overrides with formatRankSealId. */
+  player?:
+    | {
+        portrait: PortraitData | null;
+        equippedSealId: PortraitSealId;
+        formatRankSealId: PortraitSealId;
+      }
+    | undefined;
   /** Opens the lobby with this deck. */
   onFriends: () => void;
   onClose: () => void;
@@ -65,6 +80,12 @@ export function PlayDialog({
 
   if (find.phase === "searching" || find.phase === "found") {
     const isFound = find.phase === "found";
+    const isCompetitiveQueue = ranked && mode === "collection";
+    const queueSealId: PortraitSealId = player
+      ? isCompetitiveQueue
+        ? player.formatRankSealId
+        : player.equippedSealId
+      : DEFAULT_UNBADGED_SEAL_ID;
     return (
       <Dialog
         open
@@ -83,7 +104,15 @@ export function PlayDialog({
         }
       >
         <div className={s.searching} role="status">
-          <span className={s.pulse} data-found={isFound} />
+          {player ? (
+            <Portrait
+              portrait={player.portrait}
+              sealId={queueSealId}
+              diameter={78}
+            />
+          ) : (
+            <span className={s.pulse} data-found={isFound} />
+          )}
           {isFound ? (
             <p className={s.line}>Taking you to the table…</p>
           ) : (

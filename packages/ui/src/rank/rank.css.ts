@@ -1,34 +1,41 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 const text = {
-  color: "#f4e6c7",
-  fontFamily: '"Iowan Old Style", Georgia, serif',
-  textShadow: "0 1px 2px #050a0d",
+  color: "#f5efe4",
+  fontFamily: '"Inter", system-ui, -apple-system, sans-serif',
   WebkitFontSmoothing: "antialiased",
 } as const;
 export const identity = style({
   ...text,
   display: "inline-flex",
   alignItems: "center",
-  gap: 14,
+  gap: 12,
   minWidth: 0,
-  lineHeight: 1.06,
+  lineHeight: 1.15,
 });
 export const emblem = style({
   display: "inline-grid",
   gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)",
   placeItems: "center",
   flex: "none",
-  width: 98,
-  height: 92,
+  width: 56,
+  height: 52,
 });
 globalStyle(`${emblem} > *`, {
   width: "100%",
   height: "100%",
   objectFit: "contain",
 });
-export const copy = style({ display: "grid", gap: 4 });
-export const tier = style({ fontSize: 33, fontWeight: 600 });
-export const rating = style({ fontSize: 22, letterSpacing: "-.3px" });
+export const copy = style({ display: "grid", gap: 3 });
+export const tier = style({
+  fontFamily: '"Lora", Georgia, serif',
+  fontSize: 20,
+  fontWeight: 500,
+});
+export const rating = style({
+  fontSize: 13.5,
+  color: "#b8b1a4",
+  fontVariantNumeric: "tabular-nums",
+});
 globalStyle(`${identity}[data-presentation="standings"] ${emblem}`, {
   width: 88,
   height: 83,

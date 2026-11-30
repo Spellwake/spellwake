@@ -14,15 +14,11 @@ import { frost, touch, TOUCH_TARGET } from "../../components/shell/glass.css";
  * controls. The card keeps its approved near-solid fill so its text holds over
  * any artwork, and frosts what little shows through.
  */
-const sans = '"Albert Sans", system-ui, sans-serif';
+const sans = '"Inter", system-ui, -apple-system, sans-serif';
 const heading = "Lora, Georgia, serif";
 // The app is served from "/" natively and "/play/" on the web, so the address carries the base.
 const fontUrl = (file: string): string =>
   `url("${import.meta.env.BASE_URL}fonts/${file}") format("woff2")`;
-globalFontFace("Albert Sans", {
-  src: fontUrl("albert-sans.woff2"),
-  fontDisplay: "swap",
-});
 globalFontFace("Lora", {
   src: fontUrl("lora.woff2"),
   fontDisplay: "swap",

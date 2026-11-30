@@ -10,6 +10,8 @@ import * as s from "./navigation.css";
 export interface PanelTab {
   value: string;
   label: string;
+  icon?: ReactNode;
+  disabled?: boolean;
   content: ReactNode;
 }
 export interface PanelTabsProps {
@@ -85,6 +87,7 @@ export function PanelTabs({
             <Tabs.Trigger
               key={tab.value}
               value={tab.value}
+              disabled={tab.disabled}
               className={[
                 s.trigger,
                 framed ? s.format : "",
@@ -102,7 +105,16 @@ export function PanelTabs({
                   event.currentTarget.focus(PRESSED_FOCUS);
               }}
             >
-              {tab.label}
+              {tab.icon ? (
+                <span className={s.triggerInner}>
+                  <span className={s.triggerIcon} aria-hidden="true">
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </span>
+              ) : (
+                tab.label
+              )}
               {value === tab.value && marked && (
                 <span aria-hidden className={[mark, s.fallback].join(" ")} />
               )}

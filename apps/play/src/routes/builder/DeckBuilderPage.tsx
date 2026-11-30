@@ -34,6 +34,11 @@ import {
   evaluateCanlanderDeck,
   isCanadianHighlanderFormat,
 } from "../../data/canlander-points";
+import {
+  evaluateClientBracketPreview,
+  getCommanderBracketMeta,
+  isCommanderFormatLabel,
+} from "../../data/commander-brackets";
 import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
 import { faceCardOf } from "../../data/deck-face";
 import {
@@ -231,6 +236,23 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : null,
     [format, draft.lines, canlanderManifest],
   );
+  const commanderBracket = useMemo(() => {
+    if (!isCommanderFormatLabel(format.name)) return null;
+    const officialActive = draft.lines.filter(
+      (line) => line.section !== "considering" && !line.customCardRevisionId,
+    );
+    if (officialActive.length === 0) return null;
+    const assessment = evaluateClientBracketPreview(
+      officialActive.map((line) => ({
+        name: line.name,
+        quantity: Number(line.quantity) || 0,
+      })),
+    );
+    return {
+      assessment,
+      meta: getCommanderBracketMeta(assessment.assessedBracket),
+    };
+  }, [format.name, draft.lines]);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       isDirty &&
@@ -494,6 +516,36 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             {canlander.totalPoints} / {canlander.maxPoints} pts
           </Tooltip>
         )}
+        {commanderBracket && (() => {
+          const verified = !isDirty ? source.serverBracketBadge ?? null : null;
+          const level = verified
+            ? verified.assessedBracket
+            : commanderBracket.assessment.assessedBracket;
+          const badgeMeta = verified
+            ? getCommanderBracketMeta(
+                Math.min(5, Math.max(1, verified.assessedBracket)) as
+                  | 1
+                  | 2
+                  | 3
+                  | 4
+                  | 5,
+              )
+            : commanderBracket.meta;
+          const tooltipText = verified
+            ? `Server-verified Bracket ${level} (${badgeMeta.name}). ${badgeMeta.summary}${verified.publicTags.length > 0 ? ` Tags: ${verified.publicTags.join(", ")}.` : ""}`
+            : `${commanderBracket.meta.summary} ${commanderBracket.assessment.ownerExplanation}`;
+          return (
+            <Tooltip
+              text={tooltipText}
+              placement="bottom"
+              aria-label={`Commander Bracket ${level}: ${badgeMeta.name}`}
+              className={s.pointsPill}
+              data-over={level >= 4 ? "true" : "false"}
+            >
+              Bracket {level} · {badgeMeta.name}
+            </Tooltip>
+          );
+        })()}
         <ActionButton
           treatment="compact-form"
           emphasis="primary"

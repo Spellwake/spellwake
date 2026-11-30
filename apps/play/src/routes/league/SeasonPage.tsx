@@ -3,10 +3,13 @@ import { motion } from "motion/react";
 import { CoinAmount, RankIdentity, RankProgress } from "@spellwake/ui";
 import {
   emblemUrl,
+  highestSeasonPayout,
+  playedOf,
   progressOf,
   ratingText,
   recordLong,
   rewardOf,
+  tierLabelOf,
   tierOf,
   type FormatRank,
   type LeagueSource,
@@ -19,17 +22,24 @@ import * as s from "./league.css";
 
 function SeasonRow({
   row,
+  isPeakFormat,
   arrival,
   fillAfter,
 }: {
   row: FormatRank;
+  isPeakFormat: boolean;
   arrival: ArrivalProps;
   /** When this row starts arriving, or null once the table is at rest. */
   fillAfter: number | null;
 }): ReactElement {
-  const tier = tierOf(row.rating);
-  const progress = progressOf(row.rating);
-  const reward = rewardOf(row.rating, row.record);
+  const tier = tierOf(row.rating, row.tier);
+  const progress = progressOf(row.rating, row.tier);
+  const reward = rewardOf(row.rating, row.record, row.tier);
+  const played = row.record ? playedOf(row.record) : null;
+  const remainingMatches =
+    played !== null && played > 0 && played < tier.requiredMatches
+      ? tier.requiredMatches - played
+      : 0;
   return (
     <motion.div className={s.seasonRow} role="row" {...arrival}>
       <span className={s.format} role="rowheader">
@@ -38,9 +48,13 @@ function SeasonRow({
       <span className={s.rankCell} role="cell">
         <RankIdentity
           presentation="season"
-          tier={tier.name}
-          emblemSrc={emblemUrl(tier.name)}
-          ratingLabel={`Rating ${ratingText(row.rating)}`}
+          tier={tierLabelOf(row.rating, null, row.tier)}
+          emblemSrc={emblemUrl(tier.name, row.rating)}
+          ratingLabel={
+            tier.name === "Mythic"
+              ? `Rating ${ratingText(row.rating)} · Mythic Elo`
+              : `Rating ${ratingText(row.rating)} · Floor ${tier.name} IV`
+          }
         />
       </span>
       <span className={s.progressCell} role="cell">
@@ -68,12 +82,30 @@ function SeasonRow({
         {recordLong(row.record)}
       </span>
       <span className={s.rewardCell} role="cell">
-        {reward === null ? (
+        {reward === null && remainingMatches > 0 ? (
+          <span className={s.none}>
+            {remainingMatches} more to unlock
+          </span>
+        ) : reward === null ? (
           <span className={s.none} aria-label="No season reward yet">
             —
           </span>
-        ) : (
+        ) : isPeakFormat ? (
           <CoinAmount amount={reward} iconSrc={COIN} />
+        ) : remainingMatches > 0 ? (
+          <span
+            className={s.none}
+            title={`Play ${remainingMatches} more matches to unlock full ${tier.name} tier payout`}
+          >
+            {remainingMatches} more for {tier.name}
+          </span>
+        ) : (
+          <span
+            className={s.none}
+            title="Coin payout is awarded once for your single highest qualified format"
+          >
+            {tier.cosmetic ?? "Covered by peak"}
+          </span>
         )}
       </span>
     </motion.div>
@@ -111,6 +143,7 @@ function SkeletonRows(): ReactElement {
 export function SeasonPage({ source }: { source: LeagueSource }): ReactElement {
   const ranks = source.status === "ready" ? source.ranks : null;
   const arrival = useArrival((ranks?.rows.length ?? 0) > 0);
+  const peak = ranks ? highestSeasonPayout(ranks.rows) : null;
   let body: ReactElement;
   if (source.status === "loading" || ranks?.state === "loading")
     body = <SkeletonRows />;
@@ -125,6 +158,7 @@ export function SeasonPage({ source }: { source: LeagueSource }): ReactElement {
           <SeasonRow
             key={row.format.id}
             row={row}
+            isPeakFormat={peak?.formatName === row.format.name}
             arrival={arrival.item(index)}
             fillAfter={arrival.delayOf(index)}
           />
@@ -136,6 +170,35 @@ export function SeasonPage({ source }: { source: LeagueSource }): ReactElement {
   return (
     <section className={s.root} aria-label="This season" role="region">
       <LeagueHead title="League" source={source} />
+      {ranks && ranks.rows.length > 0 && (
+        <div className={s.peakSummary}>
+          <span>
+            {peak ? (
+              <>
+                <span className={s.peakHighlight}>
+                  Peak season payout ({peak.formatName} · {peak.tier.name}):
+                </span>{" "}
+                {peak.totalCoins.toLocaleString("en-US")} coins (
+                {peak.instantCoins.toLocaleString("en-US")} instant 40% +{" "}
+                {peak.seasonCloseCoins.toLocaleString("en-US")} at season close
+                60%)
+                {peak.tier.cosmetic ? ` · ${peak.tier.cosmetic}` : ""}
+              </>
+            ) : (
+              <>
+                <span className={s.peakHighlight}>Single-peak payout:</span>{" "}
+                Complete 5 ranked matches in any format to unlock Bronze–Gold
+                coin rewards (15 matches + 10 distinct opponents for
+                Platinum–Mythic).
+              </>
+            )}
+          </span>
+          <span className={s.peakMeta}>
+            Permanent quarterly Rank Floors · 2x win streaks through Platinum I
+            · Mythic Elo leaderboard
+          </span>
+        </div>
+      )}
       <div className={s.panel} role="table" aria-label="Your ranks this season">
         <div className={s.headRow} data-table="season" role="row">
           <span role="columnheader">Format</span>

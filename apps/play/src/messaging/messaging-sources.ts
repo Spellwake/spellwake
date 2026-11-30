@@ -38,6 +38,8 @@ export type ThreadEvent =
   | {
       kind: "game";
       id: string;
+      /** Optional room identifier for joining the exact invited lobby. */
+      roomId?: string;
       /** "Modern · 2v2" */
       detail: string;
       state: "open" | "declined" | "expired";

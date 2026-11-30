@@ -13,10 +13,11 @@ import type {
   RankRow,
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import { seal2dUrl } from "../../account/seal-assets";
 import { useCommand, useNotice } from "../account/operation";
 import * as s from "./profile.css";
 
-const UNRANKED = `${import.meta.env.BASE_URL}ranks/unranked.svg`;
+const UNRANKED = seal2dUrl("default-unbadged");
 const count = new Intl.NumberFormat("en-US");
 const plural = (amount: number, one: string, many: string): string =>
   `${count.format(amount)} ${amount === 1 ? one : many}`;
@@ -172,8 +173,10 @@ export function PublicProfileDialog({
               <div className={s.identity}>
                 <Portrait
                   portrait={ready.portrait}
-                  badge={ready.badge}
+                  sealId={ready.sealId}
                   diameter={230}
+                  interactive3D
+                  label={`${ready.username}’s portrait seal`}
                 />
                 <h3 className={s.username}>{ready.username}</h3>
                 {message && (

@@ -1,184 +1,348 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { feedbackTransition, standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 
 const phone = ':root[data-device="phone"] &';
-
 const compact = ':root[data-shell="compact"] &';
 const wide = ':root:not([data-shell="compact"]) &';
 
-/** Today's quests in one slim row under the decks. */
+/** Option A: Celestial Brass Astrolabe Medallions along the Collection shelf. */
 export const strip = style({
   flexShrink: 0,
   display: "flex",
-  alignItems: "stretch",
-  gap: "16px",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "12px",
+  position: "relative",
   selectors: {
-    // Along the bottom edge of a wide screen, with a rule between it and the decks.
     '&[data-place="edge"]': {
-      padding: "14px 0 18px",
-      borderTop: `1px solid ${t.color.fieldEdge}`,
+      padding: "10px 0 28px",
     },
     [`${compact}[data-place="edge"]`]: { display: "none" },
-    // At the end of the deck list, clear of the dock that floats over it.
-    '&[data-place="list"]': { margin: "0 0 150px" },
+    '&[data-place="list"]': { margin: "8px 0 150px" },
     [`${wide}[data-place="list"]`]: { display: "none" },
-    [phone]: { flexDirection: "column", gap: "8px" },
+    [phone]: { alignItems: "stretch" },
   },
 });
-export const heading = style({
-  flexShrink: 0,
-  alignSelf: "center",
-  margin: 0,
-  maxWidth: "110px",
-  fontSize: t.font.hint,
-  fontWeight: 400,
-  lineHeight: 1.15,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
-  selectors: { [phone]: { alignSelf: "flex-start", maxWidth: "none" } },
+
+export const header = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "14px",
+  width: "100%",
+  maxWidth: "560px",
 });
+
+export const headerRule = style({
+  flex: "1 1 48px",
+  height: "1px",
+  background:
+    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.34) 50%, transparent 100%)",
+});
+
+export const heading = style({
+  fontFamily: t.font.display,
+  fontSize: "12.5px",
+  fontWeight: 500,
+  letterSpacing: "0.24em",
+  textTransform: "uppercase",
+  color: "rgba(238, 219, 178, 0.86)",
+  whiteSpace: "nowrap",
+});
+
+export const railWrap = style({
+  position: "relative",
+  width: "100%",
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "center",
+});
+
+export const hairline = style({
+  position: "absolute",
+  left: "8%",
+  right: "8%",
+  top: "50%",
+  height: "1px",
+  background:
+    "linear-gradient(90deg, transparent 0%, rgba(215, 183, 124, 0.28) 18%, rgba(215, 183, 124, 0.42) 50%, rgba(215, 183, 124, 0.28) 82%, transparent 100%)",
+  pointerEvents: "none",
+  selectors: {
+    [phone]: { display: "none" },
+  },
+});
+
 export const list = style({
-  flex: 1,
-  minWidth: 0,
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "12px",
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "24px",
   margin: 0,
-  padding: 0,
+  padding: "6px 8px 20px",
   listStyle: "none",
   selectors: {
-    // A phone shows one quest and a sliver of the next; the row scrolls sideways.
     [phone]: {
-      display: "flex",
+      flexWrap: "nowrap",
+      justifyContent: "flex-start",
       overflowX: "auto",
       scrollSnapType: "x mandatory",
       scrollbarWidth: "none",
       marginInline: "-16px",
       paddingInline: "16px",
+      gap: "16px",
     },
   },
 });
-export const quest = style({
-  boxSizing: "border-box",
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  padding: "10px 14px 10px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: `color-mix(in srgb, ${t.color.field} 82%, transparent)`,
-  color: t.color.ink,
+
+export const medallion = style({
+  position: "relative",
+  flexShrink: 0,
   selectors: {
-    '&[data-done="true"]': { borderColor: t.color.goldEdge },
-    '&[aria-busy="true"]': { opacity: 0.6 },
-    [phone]: { flex: "0 0 78%", scrollSnapAlign: "start" },
+    '&[aria-busy="true"]': { opacity: 0.55 },
+    [phone]: { scrollSnapAlign: "start" },
   },
 });
-export const top = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  minHeight: "30px",
-});
-export const text = style({
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  fontSize: t.font.small,
-  lineHeight: 1.2,
-});
-export const swap = style({
-  appearance: "none",
-  flexShrink: 0,
+
+export const dial = style({
+  position: "relative",
+  boxSizing: "border-box",
+  width: "156px",
+  height: "156px",
+  borderRadius: "50%",
   display: "grid",
   placeItems: "center",
-  // Never smaller than a pointer can press, however the page is scaled.
-  width: "max(30px, 24PX)",
-  height: "max(30px, 24PX)",
+  background:
+    "radial-gradient(circle at 50% 24%, rgba(30, 38, 56, 0.92) 0%, rgba(13, 17, 27, 0.95) 68%, rgba(8, 10, 16, 0.98) 100%)",
+  backdropFilter: "blur(12px)",
+  WebkitBackdropFilter: "blur(12px)",
+  border: "1.5px solid rgba(215, 183, 124, 0.48)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 245, 220, 0.14), inset 0 0 0 4px rgba(10, 13, 20, 0.82), inset 0 0 0 5px rgba(215, 183, 124, 0.18), 0 16px 34px rgba(0, 0, 0, 0.56)",
+  color: t.color.ink,
+  selectors: {
+    [`${medallion}[data-tier="high"] &`]: {
+      borderWidth: "2px",
+      borderColor: "rgba(236, 198, 122, 0.78)",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 248, 228, 0.22), inset 0 0 0 4px rgba(14, 15, 20, 0.86), inset 0 0 0 5.5px rgba(232, 194, 118, 0.34), 0 16px 36px rgba(0, 0, 0, 0.62), 0 0 22px rgba(232, 194, 118, 0.16)",
+    },
+    [`${medallion}[data-done="true"] &`]: {
+      borderColor: "rgba(248, 214, 138, 0.92)",
+      background:
+        "radial-gradient(circle at 50% 30%, rgba(66, 50, 24, 0.94) 0%, rgba(26, 22, 16, 0.96) 72%, rgba(14, 13, 12, 0.98) 100%)",
+      boxShadow:
+        "inset 0 1px 0 rgba(255, 248, 228, 0.28), inset 0 0 0 4px rgba(22, 18, 12, 0.84), inset 0 0 24px rgba(242, 200, 112, 0.26), 0 14px 32px rgba(0, 0, 0, 0.54), 0 0 28px rgba(242, 200, 112, 0.26)",
+    },
+    "&:hover": {
+      borderColor: "rgba(246, 216, 150, 0.86)",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      transition: `border-color ${feedbackTransition}, box-shadow ${feedbackTransition}`,
+    },
+  },
+});
+
+export const ringSvg = style({
+  position: "absolute",
+  inset: "3px",
+  width: "calc(100% - 6px)",
+  height: "calc(100% - 6px)",
+  transform: "rotate(-90deg)",
+  overflow: "visible",
+  pointerEvents: "none",
+});
+
+export const ringTrack = style({
+  stroke: "rgba(255, 244, 214, 0.1)",
+  strokeWidth: 4,
+});
+
+export const ringFill = style({
+  strokeWidth: 4.5,
+  strokeLinecap: "round",
+  filter: "drop-shadow(0 0 6px rgba(238, 198, 116, 0.55))",
+});
+
+export const face = style({
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  gap: "4px",
+  padding: "14px 16px 24px",
+  width: "100%",
+});
+
+export const crest = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "5px",
+  height: "18px",
+});
+
+export const manaPip = style({
+  width: "16px",
+  height: "16px",
+  borderRadius: "50%",
+  boxShadow: "0 1px 4px rgba(0, 0, 0, 0.65)",
+});
+
+export const crestGlyph = style({
+  width: "16px",
+  height: "16px",
+  color: "#d9bc82",
+  strokeWidth: 1.7,
+});
+
+export const dialValue = style({
+  display: "inline-flex",
+  alignItems: "baseline",
+  justifyContent: "center",
+  gap: "2px",
+  fontFamily: t.font.display,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  lineHeight: 1.05,
+  color: "#f6efe1",
+  selectors: {
+    [`${medallion}[data-done="true"] &`]: {
+      color: "#fae5b2",
+    },
+  },
+});
+
+export const dialNum = style({
+  fontSize: "23px",
+  fontWeight: 600,
+  color: "#fff5dc",
+});
+
+export const dialSlash = style({
+  fontSize: "14px",
+  fontWeight: 400,
+  color: "rgba(244, 218, 152, 0.55)",
+});
+
+export const dialTarget = style({
+  fontSize: "15px",
+  fontWeight: 500,
+  color: "#c2b69f",
+});
+
+export const check = style({
+  width: "26px",
+  height: "26px",
+  strokeWidth: 2.6,
+  color: "#fbe4a8",
+  filter: "drop-shadow(0 0 8px rgba(244, 218, 152, 0.7))",
+});
+
+export const text = style({
+  fontFamily: t.font.face,
+  fontSize: "11.5px",
+  fontWeight: 500,
+  lineHeight: 1.24,
+  color: "#ede4d3",
+  maxWidth: "112px",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+});
+
+export const coinSeal = style({
+  position: "absolute",
+  bottom: "-12px",
+  left: "50%",
+  transform: "translateX(-50%)",
+  zIndex: 2,
+  minWidth: "42px",
+  height: "26px",
+  padding: "0 8px",
+  borderRadius: "999px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  fontFamily: t.font.display,
+  fontSize: "13px",
+  fontWeight: 700,
+  fontVariantNumeric: "lining-nums tabular-nums",
+  color: "#1b1409",
+  background:
+    "linear-gradient(180deg, #f7df9d 0%, #d4a652 58%, #a6782e 100%)",
+  border: "1.5px solid #fff0c4",
+  boxShadow:
+    "0 4px 12px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45)",
+  selectors: {
+    [`${medallion}[data-tier="high"] &`]: {
+      borderColor: "#fff6d8",
+      boxShadow:
+        "0 4px 14px rgba(0, 0, 0, 0.72), 0 0 10px rgba(244, 206, 120, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.55)",
+    },
+  },
+});
+
+export const swap = style({
+  appearance: "none",
+  position: "absolute",
+  top: "4px",
+  right: "4px",
+  zIndex: 3,
+  display: "grid",
+  placeItems: "center",
+  width: "28px",
+  height: "28px",
   padding: 0,
   borderRadius: "50%",
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: "none",
-  color: t.color.muted,
+  border: "1.5px solid rgba(232, 194, 118, 0.55)",
+  background: "linear-gradient(180deg, #1d2230 0%, #10131c 100%)",
+  color: "#e9d29f",
+  boxShadow: "0 4px 10px rgba(0, 0, 0, 0.6)",
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": {
-      color: t.color.gold,
-      borderColor: t.color.goldEdge,
+      color: "#fff5d8",
+      borderColor: "#f7de9c",
+      background: "linear-gradient(180deg, #2d2618 0%, #18140d 100%)",
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
-    "&:disabled": { cursor: "default" },
+    "&:disabled": { cursor: "default", opacity: 0.45 },
   },
   "@media": {
     [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `color ${feedbackTransition}, border-color ${feedbackTransition}, background-color ${feedbackTransition}, transform 240ms cubic-bezier(0.22, 1, 0.36, 1)`,
+      selectors: {
+        "&:hover:not(:disabled)": { transform: "rotate(90deg)" },
+      },
+    },
   },
 });
-export const track = style({
-  height: "4px",
-  borderRadius: "2px",
-  background: t.color.fieldEdge,
-  overflow: "hidden",
+globalStyle(`${swap} > svg`, {
+  width: "13px",
+  height: "13px",
+  strokeWidth: 2,
 });
-export const fill = style({
-  display: "block",
-  blockSize: "100%",
-  borderRadius: "inherit",
-  background: t.color.gold,
-});
-export const bottom = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  fontSize: t.font.hint,
-  lineHeight: 1.2,
-});
-export const count = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  color: t.color.muted,
-  fontVariantNumeric: "tabular-nums",
-  selectors: { [`${quest}[data-done="true"] &`]: { color: t.color.gold } },
-});
-export const check = style({ width: "1em", height: "1em" });
-export const reward = style({ display: "inline-flex", color: t.color.gold });
 
-/** Games won today and what they have paid. */
-export const wins = style({
-  flexShrink: 0,
-  alignSelf: "center",
-  display: "flex",
-  alignItems: "baseline",
-  gap: "8px",
-  margin: 0,
-  fontSize: t.font.hint,
-  color: t.color.muted,
-  selectors: { [phone]: { alignSelf: "flex-start" } },
-});
-export const winsCount = style({
-  fontSize: "34px",
-  lineHeight: 1,
-  color: t.color.ink,
-  fontVariantNumeric: "tabular-nums",
-});
-export const winsLabel = style({ whiteSpace: "nowrap" });
-/** Why a swap did not happen. */
 export const notice = style({
-  flexShrink: 0,
-  alignSelf: "center",
   margin: 0,
-  maxWidth: "200px",
-  fontSize: t.font.hint,
-  lineHeight: 1.2,
+  fontFamily: t.font.face,
+  fontSize: "13.5px",
+  lineHeight: 1.25,
   color: t.color.gold,
-  selectors: { [phone]: { alignSelf: "flex-start", maxWidth: "none" } },
+  textAlign: "center",
 });

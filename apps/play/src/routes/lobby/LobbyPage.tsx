@@ -18,6 +18,7 @@ import { failed, succeeded, type Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import { DepartureDialog } from "./DepartureDialog";
 import { ChooseDeckDialog, InviteDialog } from "./LobbyChoosers";
+import { LobbyDraftStage } from "./LobbyDraftStage";
 import { RulesDrawer } from "./RulesDrawer";
 import { SeatRow } from "./SeatRow";
 import { useArrival } from "../../lib/arrival";
@@ -239,6 +240,14 @@ export function LobbyPage({
               />
             ))}
           </ul>
+          {lobby.limitedDraft && (
+            <LobbyDraftStage
+              draft={lobby.limitedDraft}
+              onOutcome={(outcome) => {
+                if (outcome.status === "fail") notice.say(outcome.message);
+              }}
+            />
+          )}
         </section>
 
         <div className={s.side}>

@@ -1,4 +1,5 @@
 import type { BoxAppearance } from "@spellwake/deck-box";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { CommanderBracket } from "../data/commander-brackets";
 import type { Outcome, PlayMode } from "../decks/deck-sources";
@@ -39,6 +40,8 @@ export type LobbySeat = {
   /** Shown as written: "You", a person's name, "AI player" or "Open seat". */
   name: string;
   portrait: Portrait | null;
+  /** Resolved portrait seal (format-specific rank in competitive lobbies; equipped badge in casual lobbies). */
+  sealId?: PortraitSealId | undefined;
   isHost: boolean;
   isReady: boolean;
   /**
@@ -117,6 +120,26 @@ export type LobbyGap =
   /** The room does not exist, or this person may not join it. */
   | "unavailable";
 
+/** Live private-room limited draft pack item with resolved card name and artwork. */
+export type LobbyDraftPackCard = {
+  itemId: string;
+  printingId: string;
+  name: string;
+  faceUrl: string | null;
+};
+
+/** Optional live Limited draft surface for rooms running an active booster/cube draft. */
+export type LobbyLimitedDraft = {
+  draftId: string;
+  step: number;
+  complete: boolean;
+  picked: boolean;
+  pack: readonly LobbyDraftPackCard[];
+  poolCount: number;
+  pickCard: (itemId: string) => Promise<Outcome>;
+  sealPool: (() => Promise<Outcome>) | null;
+};
+
 export type LobbySource =
   | { status: LobbyGap }
   | {
@@ -127,6 +150,8 @@ export type LobbySource =
       isHost: boolean;
       /** Your own deck, for the deck panel. */
       yourDeck: LobbyDeck | null;
+      /** Active private-room Limited draft state, or null when not drafting. */
+      limitedDraft?: LobbyLimitedDraft | null;
       phase: Phase;
       /** The countdown's absolute end, in milliseconds, while counting down. */
       deadline: number | null;

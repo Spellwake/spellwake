@@ -26,6 +26,7 @@ import { AppHeader } from "./AppHeader";
 import {
   MessagesOverlay,
   useMessagesParam,
+  useMessagingUnreadCount,
   useUpdates,
 } from "../../messaging/MessagesOverlay";
 import { useHeaderAccount } from "./header-account";
@@ -59,6 +60,7 @@ export function AppShell(): ReactElement {
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
   const updates = useUpdates();
+  const newUpdates = useMessagingUnreadCount(updates);
   const destination = destinationFor(location.pathname);
   const previous = useRef(location.pathname);
   const direction = travelDirection(previous.current, location.pathname);
@@ -97,12 +99,11 @@ export function AppShell(): ReactElement {
           {frame !== "immersive" && <Backdrop art={backdropArt} />}
           {hasChrome && (
             <motion.div
-              initial={{ opacity: 0, y: -m.travel }}
+              initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{
-                duration: m.duration.scene,
+                duration: 0.24,
                 ease: m.ease.arrive,
-                delay: 0.25,
               }}
               style={{ position: "relative", zIndex: 2 }}
             >
@@ -120,7 +121,7 @@ export function AppShell(): ReactElement {
                   void setMessages(messages ? null : "open")
                 }
                 isMessagesOpen={!!messages}
-                newUpdates={updates.status === "ready" ? updates.unread : 0}
+                newUpdates={newUpdates}
                 messagesRef={messagesButton}
                 onSignOut={onSignOut}
                 hasDestinations={!isCompact}
@@ -158,64 +159,27 @@ export function AppShell(): ReactElement {
                     ease: m.ease.arrive,
                   }}
                 >
-                  <AnimatePresence initial={false} mode="wait">
-                    <motion.div
-                      key={destination.id}
-                      className={s.railSections}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{
-                        duration: m.duration.feedback,
-                        ease: m.ease.arrive,
-                      }}
-                    >
-                      <SectionRail destination={destination} />
-                    </motion.div>
-                  </AnimatePresence>
+                  <div key={destination.id} className={s.railSections}>
+                    <SectionRail destination={destination} />
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
             <main
               className={hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage}
             >
-              <AnimatePresence initial={false} custom={direction}>
-                <motion.div
-                  key={location.pathname}
-                  className={s.page}
-                  custom={direction}
-                  variants={{
-                    enter: (from: number) => ({
-                      opacity: 0,
-                      x: from * m.travel,
-                      y: from === 0 ? m.travel / 2 : 0,
-                    }),
-                    rest: {
-                      opacity: 1,
-                      x: 0,
-                      y: 0,
-                      transition: {
-                        duration: m.duration.scene,
-                        ease: m.ease.arrive,
-                        delay: m.duration.feedback,
-                      },
-                    },
-                    leave: (from: number) => ({
-                      opacity: 0,
-                      x: from * -m.travel * 0.5,
-                      transition: {
-                        duration: m.duration.feedback,
-                        ease: m.ease.depart,
-                      },
-                    }),
-                  }}
-                  initial="enter"
-                  animate="rest"
-                  exit="leave"
-                >
-                  {outlet}
-                </motion.div>
-              </AnimatePresence>
+              <motion.div
+                key={location.pathname}
+                className={s.page}
+                initial={{ opacity: 0, x: direction * 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  duration: 0.2,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+              >
+                {outlet}
+              </motion.div>
             </main>
           </div>
           {hasDock && <CompactNavigation current={destination} />}

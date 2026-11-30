@@ -126,6 +126,7 @@ export function isAccountPayloadKey(
         "listing_buy",
         "pack_buy",
         "pack_open",
+        "container_unpack",
       ].includes(kind ?? "") &&
       identifierSchema.safeParse(target).success
     );

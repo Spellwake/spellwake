@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { motion } from "motion/react";
@@ -7,10 +7,12 @@ import {
   ActionButton,
   EmptyState,
   FeedbackMessages,
+  ObsidianButton,
   SelectMenu,
   TextField,
+  obsidianBrassTheme,
 } from "@spellwake/ui";
-import { DeckBox } from "@spellwake/deck-box";
+import { DeckBox, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import {
   failed,
   succeeded,
@@ -23,7 +25,6 @@ import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
 import { QuestStrip } from "./QuestStrip";
-import { motionLanguage as m } from "../../lib/motion";
 import * as s from "./deck-shelf.css";
 
 const ALL_FORMATS = "All formats";
@@ -88,6 +89,13 @@ export function DeckShelfPage({
   const isCreating = useRef(false);
   const searchRegion = useRef<HTMLDivElement>(null);
 
+  // Start downloading the shared 3D leather deck box model and PBR maps immediately.
+  useEffect(() => {
+    void preloadDeckBoxAssets(MODEL_URL, import.meta.env.BASE_URL).catch(
+      () => undefined,
+    );
+  }, []);
+
   const shelf = source.status === "ready" ? source : null;
   const formats = shelf?.formats ?? [];
   const format = formats.find((choice) => choice.name === formatName) ?? null;
@@ -133,17 +141,20 @@ export function DeckShelfPage({
   }
 
   return (
-    <section className={s.page} data-mode={mode} aria-label="Decks">
+    <section
+      className={`${obsidianBrassTheme} ${s.page}`}
+      data-mode={mode}
+      aria-label="Decks"
+    >
       <div className={s.toolbar}>
         <div className={s.search} ref={searchRegion}>
           <TextField
             type="search"
             label="Search decks"
-            placeholder="Search decks…"
+            placeholder="Search decks..."
             value={query}
             onValueChange={(value) => void setQuery(value || null)}
             hideLabel
-            treatment="compact-form"
           />
         </div>
         <div className={`${s.format} ${s.formatWide}`}>
@@ -161,22 +172,20 @@ export function DeckShelfPage({
           />
         </div>
         <ActionButton
-          treatment="compact-form"
           icon={<Upload />}
           disabled={!shelf}
           onClick={() => void setIsImporting(true)}
         >
           Import deck
         </ActionButton>
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          icon={<Plus />}
+        <ObsidianButton
+          variant="framedGold"
           disabled={!shelf}
           onClick={() => void create()}
         >
+          <Plus size={19} aria-hidden="true" />
           Create deck
-        </ActionButton>
+        </ObsidianButton>
       </div>
 
       {visible.length > 0 ? (
@@ -191,17 +200,14 @@ export function DeckShelfPage({
               <motion.article
                 key={deck.id}
                 className={s.deck}
-                initial={{ opacity: 0, y: m.travel }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{
-                  duration: m.duration.hero,
-                  ease: m.ease.arrive,
-                  delay:
-                    m.duration.settle +
-                    Math.min(index, STAGGERED_TILES) * m.stagger,
+                  duration: 0.28,
+                  ease: [0.22, 1, 0.36, 1],
+                  delay: Math.min(index, STAGGERED_TILES) * 0.032,
                 }}
               >
-                <span className={s.floor} aria-hidden="true" />
                 <DeckBox
                   name={deck.name}
                   appearance={deck.appearance}

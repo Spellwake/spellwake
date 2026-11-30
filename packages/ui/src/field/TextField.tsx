@@ -10,7 +10,7 @@ export interface TextFieldProps extends Omit<
   label: string;
   value: string;
   onValueChange: (value: string) => void;
-  type?: "text" | "search" | "url" | "email" | "password";
+  type?: "text" | "search" | "url" | "email" | "password" | "number";
   hideLabel?: boolean;
   treatment?: "default" | "header" | "compact-form";
   hint?: string;
@@ -30,6 +30,7 @@ export function TextField({
   readOnly,
   disabled,
   className,
+  style,
   "aria-describedby": describedBy,
   ...props
 }: TextFieldProps) {
@@ -42,7 +43,7 @@ export function TextField({
   const input = useRef<HTMLInputElement>(null);
   const search = type === "search";
   return (
-    <div className={[s.field, className].filter(Boolean).join(" ")}>
+    <div className={[s.field, className].filter(Boolean).join(" ")} style={style}>
       <label className={hideLabel ? s.hidden : s.label} htmlFor={inputId}>
         {label}
       </label>
