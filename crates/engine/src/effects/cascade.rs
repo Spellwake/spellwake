@@ -99,9 +99,12 @@ impl EffectWindow {
                 true
             }
             Instruction::SearchLibrary { .. } => true,
-            Instruction::RepeatLoop { body, .. }
-            | Instruction::EmitReflexiveTrigger { body }
-            | Instruction::FixedTargetClause(body) => {
+            Instruction::RepeatLoop(spec) => spec
+                .body
+                .instructions
+                .iter()
+                .any(Self::instruction_uses_random),
+            Instruction::EmitReflexiveTrigger { body } | Instruction::FixedTargetClause(body) => {
                 body.instructions.iter().any(Self::instruction_uses_random)
             }
             _ => false,

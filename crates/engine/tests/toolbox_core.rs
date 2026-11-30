@@ -3927,6 +3927,7 @@ fn phase16_cloak_enters_2_2_with_ward_2_and_turns_face_up_for_mana_cost() {
             permanent: card_obj.id(),
             ability: 0,
             payment: Some(ManaPayment::default()),
+            selected_objects: Vec::new(),
         },
     )
     .into_state();

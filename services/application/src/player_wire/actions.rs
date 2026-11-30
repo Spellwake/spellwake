@@ -13,12 +13,13 @@ pub(super) fn list<T>(xs: &[T]) -> bool {
 pub(super) fn positive(n: &RulesCount) -> bool {
     n.as_rules_integer().is_positive()
 }
-/// Ordered choice of the first or second side of one printed hybrid mana symbol.
+/// Ordered choice of the first, second, or third (Phyrexian life) side of one printed hybrid mana symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlayerHybridSide {
     First,
     Second,
+    Third,
 }
 
 /// Face proposed for a cast from hand, graveyard, or an offered spell permission.
@@ -1544,6 +1545,8 @@ pub enum PlayerAction {
         ability: u16,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         payment: Option<PlayerPayment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selected_objects: Vec<PlayerHandle>,
     },
     CastWithResources {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1845,7 +1848,6 @@ impl PlayerAction {
             Self::Foretell { payment, .. }
             | Self::Suspend { payment, .. }
             | Self::CastFaceDown { payment, .. }
-            | Self::TurnFaceUp { payment, .. }
             | Self::Plot { payment, .. }
             | Self::CastUntargeted { payment, .. }
             | Self::Ninjutsu { payment, .. }
@@ -1853,6 +1855,11 @@ impl PlayerAction {
             | Self::ActivateUntargetedX { payment, .. }
             | Self::ActivateUntargetedAbility { payment, .. }
             | Self::Transmute { payment, .. } => payment.as_ref().is_none_or(PlayerPayment::valid),
+            Self::TurnFaceUp {
+                payment,
+                selected_objects,
+                ..
+            } => payment.as_ref().is_none_or(PlayerPayment::valid) && list(selected_objects),
             Self::ActivateEmblem { payment, .. } => {
                 payment.as_ref().is_none_or(PlayerPayment::valid)
             }

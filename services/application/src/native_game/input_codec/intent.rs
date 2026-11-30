@@ -227,8 +227,16 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
 pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
     let mut out = BTreeSet::new();
     match value {
-        PlayerAction::CastFaceDown { source, .. } | PlayerAction::TurnFaceUp { source, .. } => {
+        PlayerAction::CastFaceDown { source, .. } => {
             out.insert(source);
+        }
+        PlayerAction::TurnFaceUp {
+            source,
+            selected_objects,
+            ..
+        } => {
+            out.insert(source);
+            out.extend(selected_objects.iter());
         }
         PlayerAction::CastWithResources {
             fixed_targets,

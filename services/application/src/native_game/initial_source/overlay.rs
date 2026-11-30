@@ -274,6 +274,8 @@ fn match_card_face(
         return super::printed::face_characteristics_pub(
             front,
             program.printed_loyalty.as_ref(),
+            program.loyalty_is_x,
+            false,
             program.printed_defense.as_ref(),
         )
         .map(Some);
@@ -287,6 +289,8 @@ fn match_card_face(
         return super::printed::face_characteristics_pub(
             if split.left == *program { left } else { right },
             None,
+            false,
+            false,
             None,
         )
         .map(Some);
@@ -298,9 +302,12 @@ fn match_card_face(
         let [_, back] = card.faces.as_slice() else {
             return Err(NativeInitialError::Invalid);
         };
+        let is_transform_back = bound.transform_back.as_deref() == Some(program);
         return super::printed::face_characteristics_pub(
             back,
             program.printed_loyalty.as_ref(),
+            program.loyalty_is_x,
+            is_transform_back,
             program.printed_defense.as_ref(),
         )
         .map(Some);
@@ -334,6 +341,7 @@ fn general_token_description(
             CardType::Land => "Land".to_owned(),
             CardType::Planeswalker => "Planeswalker".to_owned(),
             CardType::Sorcery => "Sorcery".to_owned(),
+            CardType::Stickers => "Stickers".to_owned(),
         });
     }
 
@@ -380,7 +388,11 @@ fn general_token_description(
         mana_cost: None,
         printed_power,
         printed_toughness,
-        printed_loyalty: program.printed_loyalty.clone().map(String::from),
+        printed_loyalty: if program.loyalty_is_x {
+            Some("X".to_owned())
+        } else {
+            program.printed_loyalty.clone().map(String::from)
+        },
         printed_defense: program.printed_defense.clone().map(String::from),
     };
     if !result.valid() {

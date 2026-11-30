@@ -5892,18 +5892,32 @@ fn v2_wave17_compositional_grammar_deep_ir_assertions() {
         &vocab,
     );
     assert!(!siege.faces[0].replacements.is_empty());
-    assert!(
-        siege.faces[0]
-            .abilities
-            .iter()
-            .any(|a| matches!(a, Ability::Triggered { .. }))
-    );
-    assert!(
-        siege.faces[0]
-            .statics
-            .iter()
-            .any(|s| matches!(s, StaticAbility::CostModifier { .. }))
-    );
+    assert!(siege.faces[0].replacements.iter().any(|r| matches!(
+        r,
+        Replacement::AsEnters(effs)
+            if effs.iter().any(|e| matches!(
+                e,
+                Effect::PromptChoice {
+                    kind: ChoiceKind::ChooseNamedOptions(opts),
+                    ..
+                } if opts.as_slice() == ["Khans", "Dragons"]
+            ))
+    )));
+    assert!(siege.faces[0].abilities.iter().any(|a| matches!(
+        a,
+        Ability::Triggered { trigger, .. }
+            if trigger.intervening_if
+                == Some(spellwake_oracle_compiler::v2::ir::ConditionExpr::ChosenModeLabel(
+                    "Khans".to_string()
+                ))
+    )));
+    assert!(siege.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::Conditional {
+            condition: spellwake_oracle_compiler::v2::ir::ConditionExpr::ChosenModeLabel(lbl),
+            inner,
+        } if lbl == "Dragons" && matches!(inner.as_ref(), StaticAbility::CostModifier { .. })
+    )));
 
     // 3. Clay Golem compiles with typed Cost::RollDie { sides: 8, count: 1 }
     let clay_golem = compile_v2_strict(
@@ -10182,4 +10196,247 @@ fn v2_stage4c_final422_deep_ir_and_composability_suite() {
             "Stage 4C fail-closed guard `{name}` MUST NOT compile strictly, got: {card:#?}"
         );
     }
+}
+
+#[test]
+fn test_c2_parser_ir_precision_fixes() {
+    use spellwake_oracle_compiler::v2::ir::{
+        ConditionExpr, FilterStaticKind, KeywordParam, RetainAttachmentScope, StaticFlagKind,
+    };
+
+    let vocab = v2_vocab();
+
+    // 1. SpendManaAsAnyColor vs SpendManaAsAnyType (and *ForAbilities)
+    let orrery = compile_v2_strict(
+        "Chromatic Orrery",
+        "Legendary Artifact",
+        "You may spend mana as though it were mana of any color.",
+        &vocab,
+    );
+    assert!(orrery.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::FilterRule {
+            kind: FilterStaticKind::SpendManaAsAnyColor,
+            ..
+        }
+    )));
+
+    let vizier = compile_v2_strict(
+        "Vizier of the Menagerie",
+        "Creature — Naga Cleric",
+        "You can spend mana of any type to cast creature spells.",
+        &vocab,
+    );
+    assert!(vizier.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::FilterRule {
+            kind: FilterStaticKind::SpendManaAsAnyType,
+            ..
+        }
+    )));
+
+    let sharkey = compile_v2_strict(
+        "Sharkey, Tyrant of the Shire",
+        "Legendary Creature — Avatar Rogue",
+        "Mana of any type can be spent to activate Sharkey's abilities.",
+        &vocab,
+    );
+    assert!(sharkey.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::FilterRule {
+            kind: FilterStaticKind::SpendManaAsAnyTypeForAbilities,
+            ..
+        }
+    )));
+
+    // 2. Offering preserves subtype / card-type prefix in KeywordParam::Filter
+    let patron = compile_v2_strict(
+        "Patron of the Nezumi",
+        "Legendary Creature — Spirit",
+        "Rat offering",
+        &vocab,
+    );
+    assert!(patron.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Offering, Some(KeywordParam::Filter(flt)))
+            if flt.subtypes == ["Rat"]
+    )));
+
+    let hellkite = compile_v2_strict(
+        "Blast-Furnace Hellkite",
+        "Creature — Dragon",
+        "Artifact offering",
+        &vocab,
+    );
+    assert!(hellkite.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Offering, Some(KeywordParam::Filter(flt)))
+            if flt.all_types == CardTypeMask::ARTIFACT
+    )));
+
+    // 3. Craft preserves exact material counts, open-ended "or more", and multi-material lists
+    let throne = compile_v2_strict(
+        "Throne of the Grim Captain",
+        "Legendary Artifact",
+        "Craft with a Dinosaur, a Merfolk, a Pirate, and a Vampire {4}",
+        &vocab,
+    );
+    assert!(throne.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Craft, Some(KeywordParam::Craft { cost, materials }))
+            if !cost.is_empty()
+                && materials.len() == 4
+                && materials.iter().all(|m| m.min_count == 1 && m.max_count == Some(1))
+                && materials[0].filter.subtypes == ["Dinosaur"]
+                && materials[1].filter.subtypes == ["Merfolk"]
+                && materials[2].filter.subtypes == ["Pirate"]
+                && materials[3].filter.subtypes == ["Vampire"]
+    )));
+
+    let jewel = compile_v2_strict(
+        "The Enigma Jewel",
+        "Legendary Artifact",
+        "Craft with four or more nonlands with activated abilities {8}{U}",
+        &vocab,
+    );
+    assert!(jewel.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Craft, Some(KeywordParam::Craft { cost, materials }))
+            if !cost.is_empty()
+                && materials.len() == 1
+                && materials[0].min_count == 4
+                && materials[0].max_count.is_none()
+    )));
+
+    let visage = compile_v2_strict(
+        "Visage of Dread",
+        "Artifact",
+        "Craft with two creatures {5}{B}",
+        &vocab,
+    );
+    assert!(visage.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Craft, Some(KeywordParam::Craft { cost, materials }))
+            if !cost.is_empty()
+                && materials.len() == 1
+                && materials[0].min_count == 2
+                && materials[0].max_count == Some(2)
+    )));
+
+    let sunbird = compile_v2_strict(
+        "Sunbird Standard",
+        "Artifact",
+        "Craft with one or more {5}",
+        &vocab,
+    );
+    assert!(sunbird.faces[0].keywords.iter().any(|k| matches!(
+        (&k.kind, &k.param),
+        (KeywordKind::Craft, Some(KeywordParam::Craft { cost, materials }))
+            if !cost.is_empty()
+                && materials.len() == 1
+                && materials[0].min_count == 1
+                && materials[0].max_count.is_none()
+    )));
+
+    // 4. ZoneOwner::ItsController distinct from ZoneOwner::ItsOwner
+    let drown = compile_v2_strict(
+        "Drown in the Loch",
+        "Instant",
+        "Choose one \u{2014}\n\u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+        &vocab,
+    );
+    let drown_json = serde_json::to_string(&drown).expect("serialize Drown");
+    assert!(
+        drown_json.contains("\"ItsController\"") && !drown_json.contains("\"ItsOwner\""),
+        "Drown in the Loch must emit ZoneOwner::ItsController, got: {drown_json}"
+    );
+
+    // 5. RetainAttachmentScope distinguishes SelfOnly, Auras, AurasAlreadyAttached, AurasAndEquipmentAlreadyAttached
+    fn has_static_flag(st: &StaticAbility, target: StaticFlagKind) -> bool {
+        match st {
+            StaticAbility::GlobalFlag(f) => *f == target,
+            StaticAbility::Compound(parts) => parts.iter().any(|p| has_static_flag(p, target)),
+            StaticAbility::Conditional { inner, .. } => has_static_flag(inner, target),
+            _ => false,
+        }
+    }
+
+    let flickering = compile_v2_strict(
+        "Flickering Ward",
+        "Enchantment — Aura",
+        "Enchant creature\nAs this Aura enters, choose a color.\nEnchanted creature has protection from the chosen color. This effect doesn't remove this Aura.",
+        &vocab,
+    );
+    assert!(flickering.faces[0].statics.iter().any(|s| has_static_flag(
+        s,
+        StaticFlagKind::RetainAttachment(RetainAttachmentScope::SelfOnly)
+    )));
+
+    let spectra = compile_v2_strict(
+        "Spectra Ward",
+        "Enchantment — Aura",
+        "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
+        &vocab,
+    );
+    assert!(spectra.faces[0].statics.iter().any(|s| has_static_flag(
+        s,
+        StaticFlagKind::RetainAttachment(RetainAttachmentScope::Auras)
+    )));
+
+    let guardian = compile_v2_strict(
+        "Guardian Beast",
+        "Creature — Beast",
+        "As long as this creature is untapped, noncreature artifacts you control can't be enchanted, they have indestructible, and other players can't gain control of them. This effect doesn't remove Auras already attached to those artifacts.",
+        &vocab,
+    );
+    assert!(guardian.faces[0].statics.iter().any(|s| has_static_flag(
+        s,
+        StaticFlagKind::RetainAttachment(RetainAttachmentScope::AurasAlreadyAttached)
+    )));
+
+    let benevolent = compile_v2_strict(
+        "Benevolent Blessing",
+        "Enchantment — Aura",
+        "Flash\nEnchant creature\nAs this Aura enters, choose a color.\nEnchanted creature has protection from the chosen color. This effect doesn't remove Auras and Equipment you control that are already attached to it.",
+        &vocab,
+    );
+    assert!(benevolent.faces[0].statics.iter().any(|s| has_static_flag(
+        s,
+        StaticFlagKind::RetainAttachment(RetainAttachmentScope::AurasAndEquipmentAlreadyAttached {
+            you_control: true
+        })
+    )));
+
+    // 6. Siege mode labels compose cleanly with existing intervening-if conditions
+    let barrensteppe = compile_v2_strict(
+        "Barrensteppe Siege",
+        "Enchantment",
+        "As this enchantment enters, choose Abzan or Mardu.\n\u{2022} Abzan \u{2014} At the beginning of your end step, put a +1/+1 counter on each creature you control.\n\u{2022} Mardu \u{2014} At the beginning of your end step, if a creature died under your control this turn, each opponent sacrifices a creature of their choice.",
+        &vocab,
+    );
+    assert!(barrensteppe.faces[0].replacements.iter().any(|r| matches!(
+        r,
+        Replacement::AsEnters(effs)
+            if effs.iter().any(|e| matches!(
+                e,
+                Effect::PromptChoice {
+                    kind: ChoiceKind::ChooseNamedOptions(opts),
+                    ..
+                } if opts.as_slice() == ["Abzan", "Mardu"]
+            ))
+    )));
+    assert!(barrensteppe.faces[0].abilities.iter().any(|a| matches!(
+        a,
+        Ability::Triggered { trigger, .. }
+            if trigger.intervening_if == Some(ConditionExpr::ChosenModeLabel("Abzan".to_string()))
+    )));
+    assert!(barrensteppe.faces[0].abilities.iter().any(|a| matches!(
+        a,
+        Ability::Triggered { trigger, .. }
+            if matches!(
+                &trigger.intervening_if,
+                Some(ConditionExpr::And(lhs, _))
+                    if matches!(lhs.as_ref(), ConditionExpr::ChosenModeLabel(lbl) if lbl == "Mardu")
+            )
+    )));
 }

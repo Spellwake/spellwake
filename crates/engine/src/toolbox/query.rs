@@ -85,6 +85,8 @@ pub enum QueryZone {
     ExileOwnedBy(Box<PlayerSelector>),
     Stack,
     Command,
+    /// Unordered sideboard/wishboard cards owned by matching players outside the game (CR 400.11).
+    OutsideTheGame(Box<PlayerSelector>),
     AllZones,
 }
 
@@ -96,7 +98,8 @@ impl QueryZone {
             | Self::Library(p)
             | Self::Graveyard(p)
             | Self::ExileOwnedBy(p)
-            | Self::BattlefieldControlledBy(p) => p.uses_target(),
+            | Self::BattlefieldControlledBy(p)
+            | Self::OutsideTheGame(p) => p.uses_target(),
             Self::Battlefield | Self::Exile | Self::Stack | Self::Command | Self::AllZones => false,
         }
     }
@@ -110,7 +113,8 @@ impl QueryZone {
             | Self::Library(p)
             | Self::Graveyard(p)
             | Self::ExileOwnedBy(p)
-            | Self::BattlefieldControlledBy(p) => p.validate_vocabulary(vocabulary),
+            | Self::BattlefieldControlledBy(p)
+            | Self::OutsideTheGame(p) => p.validate_vocabulary(vocabulary),
             Self::Battlefield | Self::Exile | Self::Stack | Self::Command | Self::AllZones => {
                 Ok(())
             }

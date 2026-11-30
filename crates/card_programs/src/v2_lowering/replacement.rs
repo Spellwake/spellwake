@@ -1269,6 +1269,18 @@ fn lower_as_enters(
                             "v2:replacement-as-enters-choice",
                         ));
                     }
+                    v2::ChoiceKind::ChooseNamedOptions(labels) => {
+                        if labels.len() == 2
+                            && labels[0].eq_ignore_ascii_case("Khans")
+                            && labels[1].eq_ignore_ascii_case("Dragons")
+                        {
+                            EntryTap::ChooseKhansOrDragons
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:replacement-as-enters-choose-named-options",
+                            ));
+                        }
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:replacement-as-enters-choice",

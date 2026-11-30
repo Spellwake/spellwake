@@ -351,6 +351,22 @@ pub enum KeywordParam {
     // --- Stage 4C Final 422 ---
     ChosenCardType,
     ChosenSubtype,
+    /// Structured payload for `Craft with <materials> <cost>` (CR 702.167).
+    Craft {
+        cost: Vec<Cost>,
+        materials: Vec<CraftMaterialSpec>,
+    },
+}
+
+/// One material requirement of a `Craft with <materials> <cost>` keyword (CR 702.167).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CraftMaterialSpec {
+    /// Minimum number of matching permanents/graveyard cards to exile.
+    pub min_count: u8,
+    /// Maximum number (`Some(n)` for exact count `n`; `None` for `"<n> or more"`).
+    pub max_count: Option<u8>,
+    /// Filter describing the required material (default `ObjectFilter` = any other permanent/card).
+    pub filter: ObjectFilter,
 }
 
 /// Typed keyword ability specification.
@@ -512,6 +528,8 @@ pub enum ZoneOwner {
     All,
     ItsOwner,
     TheirOwners,
+    ItsController,
+    TheirControllers,
     ThatCreatureOwner,
     // --- Stage 4C Final 422 ---
     ThoseOpponents,
@@ -2143,6 +2161,8 @@ pub enum ConditionExpr {
         sacrifice: bool,
         subject: Box<SubjectRef>,
     },
+    /// Named entry mode chosen for this permanent (e.g. `Khans`, `Dragons`, `Abzan`, `Mardu`).
+    ChosenModeLabel(String),
 }
 
 /// Typed dungeon name for `ConditionExpr::CompletedNamedDungeon`.

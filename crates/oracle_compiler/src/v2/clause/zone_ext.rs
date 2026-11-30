@@ -2223,6 +2223,7 @@ pub(super) fn try_parse_exile_ext(
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
                     ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
                     ZoneOwner::ItsOwner => Some(PlayerRef::ItsOwner),
+                    ZoneOwner::ItsController => Some(PlayerRef::ItsController),
                     ZoneOwner::ThoseOpponents => Some(PlayerRef::ThoseOpponents),
                     ZoneOwner::ThosePlayers => Some(PlayerRef::ThosePlayers),
                     ZoneOwner::EnchantedPlayer => Some(PlayerRef::EnchantedPlayer),
@@ -2230,6 +2231,7 @@ pub(super) fn try_parse_exile_ext(
                     | ZoneOwner::Any
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
+                    | ZoneOwner::TheirControllers
                     | ZoneOwner::ThatCreatureOwner => None,
                 };
                 if let Some(player) = player_opt {

@@ -501,7 +501,7 @@ impl EffectWindow {
             | Instruction::SideDeckOp(_)
             | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }

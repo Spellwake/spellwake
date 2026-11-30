@@ -27,8 +27,9 @@ use spellwake_engine::{
         CreatureTypeSlot, DamageAmountSpec, DamageRecipientsRef, EffectManaYield, EffectSubject,
         EventValueKind, ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
         MatchObjectRef, ObjectClause, ObjectFilter as EngineObjectFilter, ObjectStatKind,
-        PlayerRelation, PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SearchDestination,
-        StatAggregate, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr, ValueObjectRef,
+        PlayerRelation, PlayerStatExpr, RepeatLoopSpec, ResolutionCondition, ResolvingPlayer,
+        SearchDestination, StatAggregate, TargetZone, TemporaryRuleKind,
+        ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::TokenRecipients,
     toolbox::{
@@ -134,16 +135,6 @@ pub(crate) fn lower_effects_into(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    if current_repeat_continue_slot().is_none()
-        && !acc.target_set
-        && !ctx.in_loop_player
-        && ctx.in_loop_object.is_none()
-        && try_lower_repeat_process_loop(effects, acc, ctx)?
-    {
-        normalize_body_target_bounds(acc);
-        return Ok(());
-    }
-
     // Triggered ordered any-target damage (e.g. Drakuseth, Maw of Flames: "4 damage to any
     // target and 3 damage to each of up to two other targets").
     if ctx.in_trigger
@@ -194,6 +185,18 @@ pub(crate) fn lower_effects_into(
     let mut last_life_lost_slot: Option<BindingId> = None;
     let mut last_energy_paid_slot: Option<BindingId> = None;
     while i < effects.len() {
+        if i == process_start
+            && current_repeat_continue_slot().is_none()
+            && !ctx.in_loop_player
+            && ctx.in_loop_object.is_none()
+            && let Some(next_i) =
+                try_lower_repeat_process_segment(effects, process_start, acc, ctx)?
+        {
+            i = next_i;
+            process_start = next_i;
+            continue;
+        }
+
         // 0a0. Consume `PriorActionCount(DealtDamageThisWay | EnergyPaidThisWay | ThatMany)` from a
         //      preceding `"you may pay any amount of {E}"` prompt (e.g. Harnessed Lightning).
         if let Some(slot) = last_energy_paid_slot
@@ -309,10 +312,9 @@ pub(crate) fn lower_effects_into(
                         "v2:player-action-repeat-process-once",
                     ));
                 }
-                acc.push(Instruction::RepeatLoop {
-                    count: count_val,
-                    body: Box::new(sub_body),
-                });
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    count_val, sub_body,
+                ))));
                 process_start = i + 1;
                 i += 1;
                 continue;
@@ -3060,8 +3062,10 @@ fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bo
                 ..
             }
         ),
-        Instruction::RepeatLoop { body, .. }
-        | Instruction::ForEach { body, .. }
+        Instruction::RepeatLoop(spec) => {
+            instructions_emit_retargetable_stack_copy(&spec.body.instructions)
+        }
+        Instruction::ForEach { body, .. }
         | Instruction::ForEachPlayerQuery { body, .. }
         | Instruction::ScheduleDelayedEventTrigger { body, .. }
         | Instruction::ScheduleDelayedStepTrigger { body, .. }
@@ -3523,9 +3527,9 @@ fn wrap_add_mana_retained_until_cleanup(ins: &mut Instruction) -> bool {
                 false
             }
         }
-        Instruction::RepeatLoop { body, .. } => {
+        Instruction::RepeatLoop(spec) => {
             let mut any = false;
-            for inner in &mut body.instructions {
+            for inner in &mut spec.body.instructions {
                 any |= wrap_add_mana_retained_until_cleanup(inner);
             }
             any
@@ -3549,7 +3553,7 @@ fn wrap_recent_add_mana_retained(
                     spellwake_engine::toolbox::PlayerMutation::AddMana(_)
                 ) && spec.players == PlayerSelector::Resolving(expected_rp)
             }
-            Instruction::RepeatLoop { body, .. } => body.instructions.iter().any(|inner| {
+            Instruction::RepeatLoop(spec) => spec.body.instructions.iter().any(|inner| {
                 matches!(
                     inner,
                     Instruction::MutatePlayer(spec)
@@ -7567,6 +7571,22 @@ fn lower_one_effect(
             )));
             Ok(())
         }
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: false,
+            for_filters,
+        } if for_filters.is_empty() => {
+            if let Some(slot) = current_repeat_continue_slot() {
+                acc.push(Instruction::BindEnv {
+                    binding: slot,
+                    value: Box::new(ExecValue::Bool(true)),
+                });
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:effect-repeat-process"))
+            }
+        }
         v2::Effect::RepeatProcess { .. } => {
             Err(LoweringError::Unsupported("v2:effect-repeat-process"))
         }
@@ -9875,6 +9895,28 @@ fn lower_prompt_choice(
         v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. } => Err(
             LoweringError::Unsupported("v2:choice-shared-card-type-among-craft-cards"),
         ),
+        v2::ChoiceKind::ChooseNamedOptions(labels) => {
+            if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
+                return Err(LoweringError::Unsupported("v2:choice-named-options-count"));
+            }
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain: PromptDomain::Options {
+                    labels: labels.clone(),
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
     }
 }
 
@@ -11402,10 +11444,10 @@ fn try_fuse_for_each_player_who_does(
             bind_player: BindingId::LOOP_PLAYER,
             body: Box::new(loop_body),
         });
-        acc.push(Instruction::RepeatLoop {
-            count: EngineValueExpr::StateTrackInt(Box::new(count_key.clone())),
-            body: Box::new(repeat_body),
-        });
+        acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+            EngineValueExpr::StateTrackInt(Box::new(count_key.clone())),
+            repeat_body,
+        ))));
         acc.push(Instruction::UpdateStateTrack {
             key: Box::new(count_key),
             op: StateTrackOp::Clear,
@@ -13263,10 +13305,9 @@ fn lower_for_each(
                 sub_acc.target_set = false;
             }
             let sub_body = sub_acc.into_body()?;
-            acc.push(Instruction::RepeatLoop {
-                count,
-                body: Box::new(sub_body),
-            });
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                count, sub_body,
+            ))));
             if matches!(
                 body,
                 [v2::Effect::MutatePlayer {
@@ -15488,10 +15529,13 @@ fn instructions_end_with_face_down_exile_for_controller(instructions: &[Instruct
                 }
                 return false;
             }
-            Instruction::ForEachPlayerQuery { body, .. }
-            | Instruction::ForEach { body, .. }
-            | Instruction::RepeatLoop { body, .. } => {
+            Instruction::ForEachPlayerQuery { body, .. } | Instruction::ForEach { body, .. } => {
                 return instructions_end_with_face_down_exile_for_controller(&body.instructions);
+            }
+            Instruction::RepeatLoop(spec) => {
+                return instructions_end_with_face_down_exile_for_controller(
+                    &spec.body.instructions,
+                );
             }
             Instruction::BindEnv { .. }
             | Instruction::BranchCondition { .. }
@@ -17420,8 +17464,24 @@ fn is_repeat_process_once_effect(eff: &v2::Effect) -> bool {
     )
 }
 
+fn is_bare_repeat_process_effect(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: false,
+            for_filters,
+        } if for_filters.is_empty()
+    )
+}
+
+fn is_repeat_process_continue_marker(eff: &v2::Effect) -> bool {
+    is_repeat_process_once_effect(eff) || is_bare_repeat_process_effect(eff)
+}
+
 fn effect_has_repeat_process(eff: &v2::Effect) -> bool {
-    if is_repeat_process_once_effect(eff) {
+    if is_repeat_process_once_effect(eff) || matches!(eff, v2::Effect::RepeatProcess { .. }) {
         return true;
     }
     match eff {
@@ -17577,224 +17637,600 @@ fn slice_has_any_target(effects: &[v2::Effect]) -> bool {
     effects.iter().any(|e| effect_has_target(e, true))
 }
 
-fn has_nested_while_repeat(effects: &[v2::Effect]) -> bool {
-    // Reject top-level unconditional or finite-count repeats (handled by step 0b).
-    if effects.iter().any(|e| {
-        is_repeat_process_once_effect(e)
-            || matches!(
-                e,
-                v2::Effect::ForEach {
-                    over: v2::ForEachDomain::Count(_),
-                    body,
-                } if body.len() == 1 && is_repeat_process_once_effect(&body[0])
-            )
-            || matches!(
-                e,
-                v2::Effect::BranchCondition {
-                    condition,
-                    then_body,
-                    else_body,
-                } if else_body.is_empty()
-                    && then_body.len() == 1
-                    && is_repeat_process_once_effect(&then_body[0])
-                    && !cond_mentions_anaphora(condition)
-            )
-    }) {
+fn is_step_0b_finite_repeat(eff: &v2::Effect) -> bool {
+    is_repeat_process_once_effect(eff)
+        || matches!(
+            eff,
+            v2::Effect::ForEach {
+                over: v2::ForEachDomain::Count(_),
+                body,
+            } if body.len() == 1 && is_repeat_process_once_effect(&body[0])
+        )
+        || matches!(
+            eff,
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } if else_body.is_empty()
+                && then_body.len() == 1
+                && is_repeat_process_once_effect(&then_body[0])
+                && !cond_mentions_anaphora(condition)
+        )
+}
+
+fn contains_bare_repeat_process(eff: &v2::Effect) -> bool {
+    if is_bare_repeat_process_effect(eff) {
+        return true;
+    }
+    match eff {
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::Unless { body, .. } => body.iter().any(contains_bare_repeat_process),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_bare_repeat_process)
+                || unless.iter().any(contains_bare_repeat_process)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(contains_bare_repeat_process)
+                || else_body.iter().any(contains_bare_repeat_process)
+        }
+        _ => false,
+    }
+}
+
+fn contains_repeat_continue_marker(eff: &v2::Effect) -> bool {
+    if is_repeat_process_continue_marker(eff) {
+        return true;
+    }
+    match eff {
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::Unless { body, .. } => body.iter().any(contains_repeat_continue_marker),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_repeat_continue_marker)
+                || unless.iter().any(contains_repeat_continue_marker)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(contains_repeat_continue_marker)
+                || else_body.iter().any(contains_repeat_continue_marker)
+        }
+        _ => false,
+    }
+}
+
+fn extract_optional_any_number_repeat(eff: &v2::Effect) -> Option<v2::PlayerRef> {
+    match eff {
+        v2::Effect::Optional { actor, body }
+            if body.len() == 1
+                && matches!(
+                    &body[0],
+                    v2::Effect::RepeatProcess {
+                        until: None,
+                        count: None,
+                        any_number: true,
+                        for_filters,
+                    } if for_filters.is_empty()
+                ) =>
+        {
+            Some(*actor)
+        }
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: true,
+            for_filters,
+        } if for_filters.is_empty() => Some(v2::PlayerRef::You),
+        _ => None,
+    }
+}
+
+fn effect_has_nested_repeat_continue(eff: &v2::Effect) -> bool {
+    if is_repeat_process_continue_marker(eff)
+        || is_step_0b_finite_repeat(eff)
+        || extract_optional_any_number_repeat(eff).is_some()
+    {
         return false;
     }
-    effects.iter().any(|e| match e {
+    match eff {
         v2::Effect::IfPrevious {
             succeeded: true,
             body,
-        } => slice_has_repeat_process(body),
+        } => body.iter().any(contains_repeat_continue_marker),
         v2::Effect::BranchCondition {
             condition,
             then_body,
             else_body,
         } => {
-            else_body.is_empty()
+            let has_bare = then_body.iter().any(contains_bare_repeat_process)
+                || else_body.iter().any(contains_bare_repeat_process);
+            let has_anaphoric_once = else_body.is_empty()
                 && cond_mentions_anaphora(condition)
-                && slice_has_repeat_process(then_body)
+                && then_body.iter().any(contains_repeat_continue_marker);
+            has_bare || has_anaphoric_once
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::Unless { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body.iter().any(contains_bare_repeat_process),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_bare_repeat_process)
+                || unless.iter().any(contains_bare_repeat_process)
         }
         _ => false,
-    })
+    }
 }
 
-#[derive(Default)]
-struct RepeatZoneConsumption {
-    consumes_own_library: bool,
-    looks_own_library: bool,
-    moves_card: bool,
-    consumes_own_hand: bool,
-    draws_card: bool,
-    consumes_own_graveyard: bool,
-    has_unconditional_preamble: bool,
-}
-
-fn collect_repeat_zone_consumption(effects: &[v2::Effect], out: &mut RepeatZoneConsumption) {
-    let is_own_zone = |z: &v2::ZoneRef, kind: v2::ZoneKind| {
-        z.zone == kind && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+fn lower_repeat_sub_body(
+    process: &[v2::Effect],
+    continue_slot: Option<BindingId>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ExecutableBody> {
+    if process.is_empty() || slice_has_object_target(process) {
+        return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+    }
+    let inherit_outer_player_target =
+        acc.target_set && matches!(acc.target, BodyTarget::Player { .. });
+    let prev_player_target = ctx.last_player_target;
+    let prev_has_obj = ctx.has_object_target;
+    let prev_has_spell = ctx.has_spell_target;
+    let mut sub_acc = BodyAcc::new();
+    if inherit_outer_player_target {
+        sub_acc.target = acc.target;
+        sub_acc.target_set = true;
+    }
+    let body_res = if let Some(slot) = continue_slot {
+        let _guard = RepeatContinueGuard::enter(slot);
+        lower_effects_into(process, &mut sub_acc, ctx)
+    } else {
+        lower_effects_into(process, &mut sub_acc, ctx)
     };
-    fn subject_zones(s: &v2::SubjectRef) -> &[v2::ZoneRef] {
-        match s {
-            v2::SubjectRef::Group(f)
-            | v2::SubjectRef::All(f)
-            | v2::SubjectRef::Each(f)
-            | v2::SubjectRef::Counted { filter: f, .. } => &f.zones,
-            _ => &[],
+    ctx.last_player_target = prev_player_target;
+    ctx.has_object_target = prev_has_obj;
+    ctx.has_spell_target = prev_has_spell;
+    body_res?;
+
+    if inherit_outer_player_target {
+        sub_acc.target = BodyTarget::None;
+        sub_acc.target_set = false;
+    } else if sub_acc.target_set {
+        if matches!(sub_acc.target, BodyTarget::Player { .. })
+            && sub_acc.target_bounds.is_none()
+            && !sub_acc.up_to_one
+            && !sub_acc.x_target_count
+            && !sub_acc.up_to_x_target_count
+        {
+            acc.register_target(sub_acc.target, v2::TargetCount::Exact(1))?;
+            sync_ctx_target_flags(acc, ctx);
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            sub_acc.target = BodyTarget::None;
+            sub_acc.target_set = false;
+        } else {
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
         }
     }
+    sub_acc.into_body()
+}
+
+fn filter_matches_template_core(f: &v2::ObjectFilter, template: &v2::ObjectFilter) -> bool {
+    f.all_types == template.all_types
+        && f.any_types == template.any_types
+        && f.forbidden_types == template.forbidden_types
+        && f.required_supertypes == template.required_supertypes
+        && f.subtypes == template.subtypes
+        && f.stat_bounds == template.stat_bounds
+        && f.any_permanent == template.any_permanent
+        && f.any_card == template.any_card
+}
+
+fn merge_repeat_filter(
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> v2::ObjectFilter {
+    let mut out = template.clone();
+    out.all_types = replacement.all_types;
+    out.any_types = replacement.any_types;
+    out.forbidden_types = replacement.forbidden_types;
+    out.required_supertypes = replacement.required_supertypes;
+    out.forbidden_supertypes = replacement.forbidden_supertypes;
+    out.subtypes = replacement.subtypes.clone();
+    out.subtypes_match_any = replacement.subtypes_match_any;
+    out.forbidden_subtypes = replacement.forbidden_subtypes.clone();
+    out.any_permanent = replacement.any_permanent;
+    out.any_card = replacement.any_card;
+    out.any_spell = replacement.any_spell;
+    out.is_ability = replacement.is_ability;
+    if !replacement.any_colors.is_empty() || !replacement.forbidden_colors.is_empty() {
+        out.any_colors = replacement.any_colors;
+        out.forbidden_colors = replacement.forbidden_colors;
+        out.color_arity = replacement.color_arity;
+    }
+    if !replacement.required_keywords.is_empty() || !replacement.forbidden_keywords.is_empty() {
+        out.required_keywords = replacement.required_keywords.clone();
+        out.keywords_match_any = replacement.keywords_match_any;
+        out.forbidden_keywords = replacement.forbidden_keywords.clone();
+    }
+    if !replacement.stat_bounds.is_empty() {
+        out.stat_bounds = replacement.stat_bounds.clone();
+    }
+    if replacement.controller.is_some() {
+        out.controller = replacement.controller;
+    }
+    if replacement.owner.is_some() {
+        out.owner = replacement.owner;
+    }
+    if !replacement.zones.is_empty() {
+        out.zones = replacement.zones.clone();
+    }
+    if replacement.combat.is_some() {
+        out.combat = replacement.combat;
+    }
+    if replacement.tapped.is_some() {
+        out.tapped = replacement.tapped;
+    }
+    if replacement.token.is_some() {
+        out.token = replacement.token;
+    }
+    if !replacement.flags.is_empty() {
+        out.flags = out.flags.union(replacement.flags);
+    }
+    if !replacement.predicates.is_empty() {
+        out.predicates = replacement.predicates.clone();
+    }
+    out
+}
+
+fn first_filter_in_subject(subj: &v2::SubjectRef) -> Option<&v2::ObjectFilter> {
+    match subj {
+        v2::SubjectRef::Group(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. }
+            if !f.is_empty() =>
+        {
+            Some(f.as_ref())
+        }
+        v2::SubjectRef::Compound(parts) => parts.iter().find_map(first_filter_in_subject),
+        _ => None,
+    }
+}
+
+fn find_first_repeat_template_filter(effects: &[v2::Effect]) -> Option<&v2::ObjectFilter> {
     for eff in effects {
         match eff {
-            v2::Effect::ZoneOp {
-                actor: v2::PlayerRef::You,
-                op,
-                subject,
-                from,
+            v2::Effect::ZoneOp { subject, .. } | v2::Effect::MutateObject { subject, .. } => {
+                if let Some(f) = first_filter_in_subject(subject) {
+                    return Some(f);
+                }
+            }
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(subj),
                 ..
-            } => match op {
-                v2::ZoneOpKind::LookTop { .. } => {
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library)) {
-                        out.looks_own_library = true;
-                    }
+            } => {
+                if let Some(f) = first_filter_in_subject(subj) {
+                    return Some(f);
                 }
-                v2::ZoneOpKind::Draw => {
-                    out.draws_card = true;
+            }
+            v2::Effect::ForEach { over, body } => {
+                if let v2::ForEachDomain::Object(f) = over
+                    && !f.is_empty()
+                {
+                    return Some(f.as_ref());
                 }
-                v2::ZoneOpKind::Mill => {
-                    out.consumes_own_library = true;
+                if let Some(f) = find_first_repeat_template_filter(body) {
+                    return Some(f);
                 }
-                v2::ZoneOpKind::Exile { .. } | v2::ZoneOpKind::Move => {
-                    out.moves_card = true;
-                    let sz = subject_zones(subject);
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library))
-                    {
-                        out.consumes_own_library = true;
-                    }
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Hand))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Hand))
-                    {
-                        out.consumes_own_hand = true;
-                    }
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Graveyard))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Graveyard))
-                    {
-                        out.consumes_own_graveyard = true;
-                    }
-                }
-                v2::ZoneOpKind::Discard { .. } => {
-                    out.consumes_own_hand = true;
-                }
-                _ => {}
-            },
-            v2::Effect::CreateToken { .. } => {
-                out.has_unconditional_preamble = true;
             }
             v2::Effect::Optional { body, .. }
             | v2::Effect::IfPrevious { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
-            | v2::Effect::BindVariable { body, .. } => {
-                collect_repeat_zone_consumption(body, out);
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::Unless { body, .. } => {
+                if let Some(f) = find_first_repeat_template_filter(body) {
+                    return Some(f);
+                }
             }
             v2::Effect::BranchCondition {
                 then_body,
                 else_body,
                 ..
             } => {
-                collect_repeat_zone_consumption(then_body, out);
-                collect_repeat_zone_consumption(else_body, out);
+                if let Some(f) = find_first_repeat_template_filter(then_body)
+                    .or_else(|| find_first_repeat_template_filter(else_body))
+                {
+                    return Some(f);
+                }
             }
             _ => {}
         }
     }
-}
-
-fn infer_repeat_loop_bound(effects: &[v2::Effect]) -> Option<EngineValueExpr> {
-    let mut c = RepeatZoneConsumption::default();
-    collect_repeat_zone_consumption(effects, &mut c);
-    if c.consumes_own_hand {
-        let hand = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerHandSize(
-            ResolvingPlayer::Controller,
-        ));
-        if c.draws_card {
-            let lib = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(
-                ResolvingPlayer::Controller,
-            ));
-            return Some(EngineValueExpr::Add(Box::new(hand), Box::new(lib)));
-        }
-        return Some(hand);
-    }
-    if c.consumes_own_library || (c.looks_own_library && c.moves_card) {
-        let lib = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(
-            ResolvingPlayer::Controller,
-        ));
-        if c.has_unconditional_preamble {
-            return Some(EngineValueExpr::Add(
-                Box::new(lib),
-                Box::new(EngineValueExpr::literal(1)),
-            ));
-        }
-        return Some(lib);
-    }
-    if c.consumes_own_graveyard {
-        let gy = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerGraveyardSize(
-            ResolvingPlayer::Controller,
-        ));
-        return Some(EngineValueExpr::Add(
-            Box::new(gy),
-            Box::new(EngineValueExpr::literal(1)),
-        ));
-    }
     None
 }
 
-fn try_lower_repeat_process_loop(
+fn substitute_filter_in_subject(
+    subj: &mut v2::SubjectRef,
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> usize {
+    match subj {
+        v2::SubjectRef::Group(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. } => {
+            if filter_matches_template_core(f, template) {
+                **f = merge_repeat_filter(f, replacement);
+                1
+            } else {
+                0
+            }
+        }
+        v2::SubjectRef::Compound(parts) => parts
+            .iter_mut()
+            .map(|p| substitute_filter_in_subject(p, template, replacement))
+            .sum(),
+        _ => 0,
+    }
+}
+
+fn substitute_filter_in_effects(
+    effects: &mut [v2::Effect],
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> usize {
+    let mut replaced = 0;
+    for eff in effects {
+        match eff {
+            v2::Effect::ZoneOp { subject, .. } | v2::Effect::MutateObject { subject, .. } => {
+                replaced += substitute_filter_in_subject(subject, template, replacement);
+            }
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(subj),
+                ..
+            } => {
+                replaced += substitute_filter_in_subject(subj, template, replacement);
+            }
+            v2::Effect::ForEach { over, body } => {
+                if let v2::ForEachDomain::Object(f) = over
+                    && filter_matches_template_core(f, template)
+                {
+                    **f = merge_repeat_filter(f, replacement);
+                    replaced += 1;
+                }
+                replaced += substitute_filter_in_effects(body, template, replacement);
+            }
+            v2::Effect::Optional { body, .. }
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::Unless { body, .. } => {
+                replaced += substitute_filter_in_effects(body, template, replacement);
+            }
+            v2::Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                replaced += substitute_filter_in_effects(then_body, template, replacement);
+                replaced += substitute_filter_in_effects(else_body, template, replacement);
+            }
+            _ => {}
+        }
+    }
+    replaced
+}
+
+fn substitute_repeat_process_filter(
+    process: &[v2::Effect],
+    replacement: &v2::ObjectFilter,
+) -> Option<Vec<v2::Effect>> {
+    let template = find_first_repeat_template_filter(process)?.clone();
+    let mut cloned = process.to_vec();
+    let replaced = substitute_filter_in_effects(&mut cloned, &template, replacement);
+    (replaced > 0).then_some(cloned)
+}
+
+fn try_lower_repeat_process_segment(
     effects: &[v2::Effect],
+    start: usize,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<bool> {
-    if !has_nested_while_repeat(effects) || slice_has_any_target(effects) {
-        return Ok(false);
-    }
-    let Some(bound_expr) = infer_repeat_loop_bound(effects) else {
-        return Ok(false);
-    };
-    let keep_going = ctx.alloc_binding()?;
-    let mut iter_acc = BodyAcc::new();
-    iter_acc.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::BoundBool(keep_going)),
-        destination: 0,
-    });
-    iter_acc.push(Instruction::BindEnv {
-        binding: keep_going,
-        value: Box::new(ExecValue::Bool(false)),
-    });
-    let body_res = {
-        let _guard = RepeatContinueGuard::enter(keep_going);
-        lower_effects_into(effects, &mut iter_acc, ctx)
-    };
-    body_res?;
-    if iter_acc.target_set {
-        return Err(LoweringError::Unsupported(
-            "v2:player-action-repeat-process-once",
-        ));
-    }
-    let iter_end = iter_acc.instructions.len();
-    if let Some(Instruction::BranchCondition { destination, .. }) = iter_acc.instructions.get_mut(0)
+) -> LowerResult<Option<usize>> {
+    // 1. Prefix counted repeat ("Repeat the following process X times. <following>").
+    if let v2::Effect::RepeatProcess {
+        until: None,
+        count: Some(count_expr),
+        any_number: false,
+        for_filters,
+    } = &effects[start]
+        && for_filters.is_empty()
+        && start + 1 < effects.len()
     {
-        *destination = iter_end;
+        let following = &effects[start + 1..];
+        if slice_has_repeat_process(following) {
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+        }
+        register_value_expr_player_targets(count_expr, acc, ctx)?;
+        let count_val = value::lower_value_expr(count_expr, ctx)?;
+        let sub_body = lower_repeat_sub_body(following, None, acc, ctx)?;
+        acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+            count_val, sub_body,
+        ))));
+        return Ok(Some(effects.len()));
     }
-    let iter_body = iter_acc.into_body()?;
-    acc.push(Instruction::BindEnv {
-        binding: keep_going,
-        value: Box::new(ExecValue::Bool(true)),
-    });
-    acc.push(Instruction::RepeatLoop {
-        count: bound_expr,
-        body: Box::new(iter_body),
-    });
-    Ok(true)
+
+    // 2. Scan forward from `start` for the first repeat terminator in this process segment.
+    for k in start..effects.len() {
+        let eff = &effects[k];
+
+        // Yield finite repeat-once patterns to step 0b so existing behavior stays intact.
+        if is_step_0b_finite_repeat(eff) {
+            return Ok(None);
+        }
+
+        // 2a. Optional / any-number repeat ("You may repeat this process any number of times",
+        //     "That opponent may repeat this process as many times as they choose").
+        if let Some(chooser_ref) = extract_optional_any_number_repeat(eff) {
+            if k == start {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let process = &effects[start..k];
+            if slice_has_repeat_process(process) {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+            let chooser = lower_player_selector(chooser_ref, acc, ctx)?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: None,
+                check_before_first: false,
+                optional_repeat_by: Some(chooser),
+                reset_continue_slot: None,
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            return Ok(Some(k + 1));
+        }
+
+        // 2b/2c/2d. Suffix `v2::Effect::RepeatProcess` at top-level.
+        if let v2::Effect::RepeatProcess {
+            until,
+            count,
+            any_number: false,
+            for_filters,
+        } = eff
+        {
+            if k == start {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let process = &effects[start..k];
+            if slice_has_repeat_process(process) {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+
+            // 2b. Repeat until condition ("repeat this process until <cond>").
+            if let Some(until_cond) = until {
+                if count.is_some() || !for_filters.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+                if let v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {
+                    filter: stop_filter,
+                    max_cards,
+                    ..
+                } = until_cond
+                {
+                    register_value_expr_player_targets(max_cards, acc, ctx)?;
+                    let max_val = value::lower_value_expr(max_cards, ctx)?;
+                    register_filter_player_targets(stop_filter, acc, ctx)?;
+                    let engine_filter = filter::lower_object_filter(stop_filter, ctx)?;
+                    let continue_if = EngineConditionExpr::And(vec![
+                        EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::LastMoved)),
+                        EngineConditionExpr::Not(Box::new(EngineConditionExpr::AnyMatch {
+                            query: Box::new(ObjectQuery::LastMoved),
+                            filter: Box::new(engine_filter),
+                        })),
+                    ]);
+                    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                        body: sub_body,
+                        count: Some(max_val),
+                        continue_if: Some(continue_if),
+                        check_before_first: false,
+                        optional_repeat_by: None,
+                        reset_continue_slot: None,
+                        max_iterations: 256,
+                        completed_iterations: 0,
+                    })));
+                    return Ok(Some(k + 1));
+                }
+
+                register_condition_player_targets(until_cond, acc, ctx)?;
+                let lowered_until = condition::lower_condition_expr(until_cond, ctx)?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                    body: sub_body,
+                    count: None,
+                    continue_if: Some(EngineConditionExpr::Not(Box::new(lowered_until))),
+                    check_before_first: false,
+                    optional_repeat_by: None,
+                    reset_continue_slot: None,
+                    max_iterations: 256,
+                    completed_iterations: 0,
+                })));
+                return Ok(Some(k + 1));
+            }
+
+            // 2c. Suffix counted repeat ("repeat this process N [more] times").
+            if let Some(count_expr) = count {
+                if !for_filters.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                register_value_expr_player_targets(count_expr, acc, ctx)?;
+                let extra_count = value::lower_value_expr(count_expr, ctx)?;
+                let total_count = EngineValueExpr::Add(
+                    Box::new(extra_count),
+                    Box::new(EngineValueExpr::literal(1)),
+                );
+                let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    total_count,
+                    sub_body,
+                ))));
+                return Ok(Some(k + 1));
+            }
+
+            // 2d. Filter-substituted repeat ("repeat this process for <f1>, <f2>, ...").
+            if !for_filters.is_empty() {
+                if slice_has_object_target(process) {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                let mut expanded = process.to_vec();
+                for replacement in for_filters {
+                    let substituted = substitute_repeat_process_filter(process, replacement)
+                        .ok_or(LoweringError::Unsupported("v2:effect-repeat-process"))?;
+                    expanded.extend(substituted);
+                }
+                lower_effects_into(&expanded, acc, ctx)?;
+                return Ok(Some(k + 1));
+            }
+
+            // Bare top-level unconditional `RepeatProcess` has no stop condition: fail closed.
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+        }
+
+        // 2e. Nested conditional repeat ("If <cond>, ... and repeat this process",
+        //     "If you do, ... and repeat this process").
+        if effect_has_nested_repeat_continue(eff) {
+            let process = &effects[start..=k];
+            let keep_going = ctx.alloc_binding()?;
+            let sub_body = lower_repeat_sub_body(process, Some(keep_going), acc, ctx)?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: Some(EngineConditionExpr::BoundBool(keep_going)),
+                check_before_first: false,
+                optional_repeat_by: None,
+                reset_continue_slot: Some(keep_going),
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            return Ok(Some(k + 1));
+        }
+    }
+
+    Ok(None)
 }
 
 fn condition_references_player(cond: &v2::ConditionExpr, target: v2::PlayerRef) -> bool {

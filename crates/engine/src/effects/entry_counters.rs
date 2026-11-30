@@ -1611,11 +1611,14 @@ impl EffectWindow {
                         }
                     )
                 });
-            let loyalty = current
-                .defined
-                .printed_loyalty
-                .unwrap_or_else(|| 0.into())
-                .plus(&RulesInteger::from_usize(extra + extra_counters));
+            let base_loyalty = if current.defined.loyalty_is_x {
+                spell
+                    .and_then(|entry| entry.chosen_x().cloned())
+                    .unwrap_or_else(|| 0.into())
+            } else {
+                current.defined.printed_loyalty.unwrap_or_else(|| 0.into())
+            };
+            let loyalty = base_loyalty.plus(&RulesInteger::from_usize(extra + extra_counters));
             if loyalty.is_positive() {
                 self.characteristics
                     .loyalty

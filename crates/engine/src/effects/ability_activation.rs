@@ -363,7 +363,8 @@ impl EffectWindow {
         {
             let empty = Vec::new();
             let targets: &[TargetRef] = match &origin {
-                ActivationOrigin::PermanentTargets(targets) => targets,
+                ActivationOrigin::PermanentTargets(targets)
+                | ActivationOrigin::SelectedCostWithTargets { targets, .. } => targets,
                 ActivationOrigin::Untargeted => &empty,
                 ActivationOrigin::Targeted(target) => std::slice::from_ref(target),
                 ActivationOrigin::Modal(_)
@@ -736,14 +737,18 @@ impl EffectWindow {
             }
             match (&origin, selected.body.target) {
                 (ActivationOrigin::SelectedCost { target, objects }, body_target) => {
+                    let optional_single = selected.body.is_up_to_one_target()
+                        || selected.body.permanent_target_bounds() == Some((0, 1));
                     if selected
                         .body
                         .permanent_target_bounds()
-                        .is_some_and(|bounds| bounds != (1, 1))
+                        .is_some_and(|bounds| bounds != (1, 1) && bounds != (0, 1))
                     {
                         return Err(EffectError::InconsistentProgram);
                     }
-                    if (body_target == BodyTarget::None) != target.is_none() {
+                    if (body_target == BodyTarget::None && target.is_some())
+                        || (body_target != BodyTarget::None && target.is_none() && !optional_single)
+                    {
                         return Err(if target.is_some() {
                             EffectError::UnexpectedTarget
                         } else {
@@ -1011,10 +1016,16 @@ impl EffectWindow {
                     return Err(EffectError::InvalidPowerContributors);
                 }
                 (ActivationOrigin::Modal(_), _) if modal_activation.is_some() => {}
-                (ActivationOrigin::PermanentTargets(_), _) if fixed_activation.is_some() => {}
-                (ActivationOrigin::PermanentTargets(targets), _)
-                    if selected.body.permanent_target_bounds().is_some() =>
-                {
+                (
+                    ActivationOrigin::PermanentTargets(_)
+                    | ActivationOrigin::SelectedCostWithTargets { .. },
+                    _,
+                ) if fixed_activation.is_some() => {}
+                (
+                    ActivationOrigin::PermanentTargets(targets)
+                    | ActivationOrigin::SelectedCostWithTargets { targets, .. },
+                    _,
+                ) if selected.body.permanent_target_bounds().is_some() => {
                     if selected.body.has_x_target_count()
                         && chosen_x.clone().unwrap_or_else(|| 0.into())
                             != RulesInteger::from_usize(targets.len())
@@ -1247,7 +1258,10 @@ impl EffectWindow {
                 .activation_target_cost_reductions
                 .get(&selected.id)
             && let Some(TargetRef::Object(target_id)) = target.or_else(|| match &origin {
-                ActivationOrigin::PermanentTargets(targets) if targets.len() == 1 => {
+                ActivationOrigin::PermanentTargets(targets)
+                | ActivationOrigin::SelectedCostWithTargets { targets, .. }
+                    if targets.len() == 1 =>
+                {
                     targets.first().copied()
                 }
                 _ => None,
@@ -1336,7 +1350,8 @@ impl EffectWindow {
                             ActivationOrigin::Targeted(crate::targets::TargetRef::Object(id)) => {
                                 targeted_objects.push(*id);
                             }
-                            ActivationOrigin::PermanentTargets(targets) => {
+                            ActivationOrigin::PermanentTargets(targets)
+                            | ActivationOrigin::SelectedCostWithTargets { targets, .. } => {
                                 for target in targets {
                                     if let crate::targets::TargetRef::Object(id) = target {
                                         targeted_objects.push(*id);
@@ -1835,7 +1850,11 @@ impl EffectWindow {
                 clauses,
                 choices.clone(),
             )?
-        } else if let crate::activated::ActivationOrigin::PermanentTargets(targets) = &origin {
+        } else if let crate::activated::ActivationOrigin::PermanentTargets(targets)
+        | crate::activated::ActivationOrigin::SelectedCostWithTargets {
+            targets, ..
+        } = &origin
+        {
             let (minimum, maximum) =
                 if selected.body.has_x_target_count() || selected.body.has_up_to_x_target_count() {
                     (targets.len(), targets.len())
@@ -2075,6 +2094,19 @@ impl EffectWindow {
                     if !selected.source_cost.uses_selected_cost_origin() =>
                 {
                     objects.as_slice()
+                }
+                ActivationOrigin::SelectedCostWithTargets {
+                    objects,
+                    extra_objects,
+                    ..
+                } => {
+                    if !extra_objects.is_empty() {
+                        extra_objects.as_slice()
+                    } else if !selected.source_cost.uses_selected_cost_origin() {
+                        objects.as_slice()
+                    } else {
+                        &[]
+                    }
                 }
                 _ => &[],
             };
@@ -2347,6 +2379,7 @@ impl EffectWindow {
                 Some(library[..needed].to_vec())
             }
             ActivationOrigin::SelectedCost { objects, .. }
+            | ActivationOrigin::SelectedCostWithTargets { objects, .. }
                 if !matches!(selected.source_cost, SourceCost::TapPermanents { .. })
                     && selected.source_cost.uses_selected_cost_origin() =>
             {
@@ -2559,7 +2592,8 @@ impl EffectWindow {
             None
         };
         let cost_taps = if let ActivationOrigin::Contributors(mut objects)
-        | ActivationOrigin::SelectedCost { mut objects, .. } = origin
+        | ActivationOrigin::SelectedCost { mut objects, .. }
+        | ActivationOrigin::SelectedCostWithTargets { mut objects, .. } = origin
             && (selected.source_cost.power_cost().is_some()
                 || matches!(selected.source_cost, SourceCost::TapPermanents { .. }))
         {

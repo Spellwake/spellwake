@@ -883,6 +883,9 @@ pub(crate) fn lower_extra_cost_atom(
             })
         }
         v2::Cost::RevealFromHand { count, filter } => {
+            if matches!(count, v2::ValueExpr::Const(1)) && is_bare_any_card_filter(filter) {
+                return Ok(ExtraActivationCost::RevealSource);
+            }
             let obj_filter = lower_object_filter(filter, ctx)?;
             let nz = value_to_nonzero_u8(count, "v2:cost:reveal-count")?;
             Ok(ExtraActivationCost::RevealHand {

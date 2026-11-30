@@ -601,13 +601,24 @@ fn lower_dynamic_stat_anchor(
                 && f.any_types.is_empty()
                 && f.subtypes.is_empty()
                 && let [zone] = f.zones.as_slice()
-                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
             {
-                return match zone.zone {
-                    v2::ZoneKind::Graveyard => Some(DynamicStatAnchor::ControllerGraveyardCount),
-                    v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
-                    _ => None,
-                };
+                if matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You) {
+                    return match zone.zone {
+                        v2::ZoneKind::Graveyard => {
+                            Some(DynamicStatAnchor::ControllerGraveyardCount)
+                        }
+                        v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
+                        _ => None,
+                    };
+                }
+                if zone.zone == v2::ZoneKind::Graveyard
+                    && matches!(
+                        zone.owner,
+                        v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers
+                    )
+                {
+                    return Some(DynamicStatAnchor::ObjectControllerGraveyardCount);
+                }
             }
             if f.controller.is_none()
                 && f.subtypes.is_empty()
@@ -3210,6 +3221,8 @@ fn match_shares_property_group_flag(
                     owner: v2::ZoneOwner::ThatPlayer
                         | v2::ZoneOwner::ItsOwner
                         | v2::ZoneOwner::TheirOwners
+                        | v2::ZoneOwner::ItsController
+                        | v2::ZoneOwner::TheirControllers
                 }]
             ) {
                 return Some(ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD);
@@ -3239,6 +3252,8 @@ fn match_shares_property_group_flag(
                             | v2::ZoneOwner::Default
                             | v2::ZoneOwner::ItsOwner
                             | v2::ZoneOwner::TheirOwners
+                            | v2::ZoneOwner::ItsController
+                            | v2::ZoneOwner::TheirControllers
                     }]
                 );
             let same_explicit_zone =

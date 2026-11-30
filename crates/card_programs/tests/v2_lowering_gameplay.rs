@@ -66,6 +66,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Orc".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
+        "Rat".to_string(),
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
@@ -78,6 +79,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Weird".to_string(),
         "Werewolf".to_string(),
         "Wizard".to_string(),
+        "Wolf".to_string(),
         "Zombie".to_string(),
     ];
     members.sort();
@@ -6549,20 +6551,29 @@ fn stage4a_mega_wave_a4_3_optional_fixed_target_colored_tax_repeatable_modal_gy_
          \u{2022} Return target permanent card from your graveyard to your hand.\n\
          \u{2022} Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
     );
-    // 4. Drown in the Loch fails closed while v2 IR conflates ZoneOwner::ItsOwner with its controller's graveyard.
+    // 4. Drown in the Loch compiles cleanly now that v2 IR preserves ZoneOwner::ItsController;
+    //    ItsOwner graveyard comparisons must still fail closed (never conflated with ItsController).
+    let _drown_in_the_loch = compile_card(
+        &vocab,
+        "Drown in the Loch",
+        "Instant",
+        Some("{U}{B}"),
+        None,
+        "Choose one \u{2014}\n\
+         \u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\
+         \u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+    );
     assert!(
         try_compile_card(
             &vocab,
-            "Drown in the Loch",
+            "Owner Graveyard Comparison Probe",
             "Instant",
             Some("{U}{B}"),
             None,
-            "Choose one \u{2014}\n\
-             \u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\
-             \u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+            "Destroy target creature with mana value less than or equal to the number of cards in its owner's graveyard.",
         )
         .is_err(),
-        "Drown in the Loch must fail closed while v2 IR maps its controller's graveyard to ZoneOwner::ItsOwner"
+        "ItsOwner graveyard comparison must remain fail-closed (never conflating ItsOwner with ItsController)"
     );
     // 5. Alms Collector: StaticDrawRule::SplitOpponentsMultipleDraw.
     let alms = compile_card(
@@ -9372,18 +9383,27 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
         "",
     );
 
-    // 2. White Ward fails closed while v2 IR conflates self-Aura retention with all-Auras retention.
+    // 2. White Ward compiles cleanly via RetainAttachmentScope::SelfOnly;
+    //    Spectra Ward ("This effect doesn't remove Auras.") must still fail closed.
+    let _white_ward = compile_card(
+        &vocab,
+        "White Ward",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
+    );
     assert!(
         try_compile_card(
             &vocab,
-            "White Ward Test",
+            "Spectra Ward",
             "Enchantment \u{2014} Aura",
-            Some("{W}"),
+            Some("{3}{W}{W}"),
             None,
-            "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
+            "Enchant creature\nEnchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.",
         )
         .is_err(),
-        "White Ward must fail closed until v2 IR distinguishes self-Aura vs all-Auras retention"
+        "Spectra Ward ('This effect doesn't remove Auras.') must remain fail-closed"
     );
 
     // 3. Colored-only spell cost reduction (Ragemonger-style: DiscountMana { colored_only: true })
@@ -9404,18 +9424,54 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
         "",
     );
 
-    // 4. Chromatic Orrery fails closed while v2 IR conflates "any color" with "any type".
+    // 4. Chromatic Orrery now compiles cleanly with distinct AnyColor (any_type: false) vs AnyType (any_type: true).
+    let orrery_color = compile_card(
+        &vocab,
+        "Chromatic Orrery Test",
+        "Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.",
+    );
     assert!(
-        try_compile_card(
-            &vocab,
-            "Chromatic Orrery Test",
-            "Artifact",
-            Some("{7}"),
-            None,
-            "You may spend mana as though it were mana of any color.",
-        )
-        .is_err(),
-        "Chromatic Orrery must fail closed until v2 IR distinguishes any color vs any type"
+        matches!(
+            orrery_color.continuous,
+            Some(
+                spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        spellwake_engine::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            any_type: false,
+                            ..
+                        },
+                    ..
+                }
+            )
+        ),
+        "Chromatic Orrery ('any color') must lower to SpendManaAsAnyColor with any_type: false"
+    );
+    let orrery_type = compile_card(
+        &vocab,
+        "Any Type Spend Probe",
+        "Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any type.",
+    );
+    assert!(
+        matches!(
+            orrery_type.continuous,
+            Some(
+                spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        spellwake_engine::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            any_type: true,
+                            ..
+                        },
+                    ..
+                }
+            )
+        ),
+        "Any Type Spend Probe ('any type') must lower to SpendManaAsAnyColor with any_type: true"
     );
 
     // 5. Gaea's Revenge: StaticRestriction::CantBeTargetedByExtended (non-green)
@@ -16824,18 +16880,27 @@ fn stage4c_mega_wave_c1_lowering_live_gameplay() {
     );
 
     // (e) Honest fail-closed negative guards:
-    //     1. Drown in the Loch must remain fail-closed (never conflating ItsOwner with ItsController).
+    //     1. Drown in the Loch now compiles cleanly via ZoneOwner::ItsController;
+    //        ItsOwner graveyard comparisons must still fail closed (never conflating ItsOwner with ItsController).
+    let _drown_in_the_loch = compile_card(
+        &vocab,
+        "Drown in the Loch",
+        "Instant",
+        Some("{U}{B}"),
+        None,
+        "Choose one \u{2014}\n\u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+    );
     assert!(
         try_compile_card(
             &vocab,
-            "Drown in the Loch",
+            "Owner Graveyard Comparison Probe",
             "Instant",
             Some("{U}{B}"),
             None,
-            "Choose one \u{2014}\n\u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+            "Destroy target creature with mana value less than or equal to the number of cards in its owner's graveyard.",
         )
         .is_err(),
-        "Mega-Wave C1 fail-closed: Drown in the Loch must remain rejected rather than conflating ItsOwner with ItsController"
+        "Mega-Wave C1 fail-closed: ItsOwner graveyard comparison must remain rejected rather than conflating ItsOwner with ItsController"
     );
     //     2. Unemitted trigger / unsupported Stage 4C variant must remain fail-closed.
     assert!(
@@ -17282,5 +17347,965 @@ fn stage4c_mega_wave_c1_lowering_live_gameplay() {
         gb_chars.printed_text.activated.len(),
         2,
         "Gingerbrute token must have both printed activated abilities (haste evasion + Food lifegain)"
+    );
+}
+
+#[test]
+fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
+    use spellwake_card_programs::v2_lowering::compile_v2_with_inventory;
+    use spellwake_content::Inventory;
+    use spellwake_engine::mana::CastMode;
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+
+    let vocab = test_vocab();
+
+    // --- Shared vanilla / helper cards ---
+    let grizzly_bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let centaur_courser = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        Some(""),
+        None,
+        "({T}: Add {R}.)",
+    );
+    let env_sciences = compile_card(
+        &vocab,
+        "Environmental Sciences",
+        "Sorcery — Lesson",
+        Some("{2}"),
+        None,
+        "Search your library for a basic land card, reveal it, put it into your hand, then shuffle. You gain 2 life.",
+    );
+
+    // =========================================================================
+    // (a) Drown in the Loch (ZoneOwner::ItsController):
+    //     2 cards in Bob's graveyard -> destroys Bob's 2-MV Grizzly Bears and
+    //     CANNOT target Bob's 3-MV Centaur Courser.
+    // =========================================================================
+    let drown = compile_card(
+        &vocab,
+        "Drown in the Loch",
+        "Instant",
+        Some("{U}{B}"),
+        None,
+        "Choose one —\n\
+         • Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\
+         • Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+    );
+    let g_drown = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: drown,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: grizzly_bears.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: centaur_courser.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: mountain.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Black, 1)],
+    );
+
+    let drown_id = object(&g_drown, 1).id();
+    let bob_bear_id = object(&g_drown, 2).id();
+    let bob_centaur_id = object(&g_drown, 3).id();
+
+    // Negative: Bob has only 2 cards in graveyard -> 3-MV Centaur Courser is an illegal target.
+    let illegal_drown = g_drown.advance(GameInput {
+        basis: g_drown.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: drown_id,
+            target: None,
+            payment: CastingPayment {
+                modes: vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(bob_centaur_id)),
+                    targets: Vec::new(),
+                }],
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        illegal_drown.is_err(),
+        "Drown in the Loch must reject Bob's 3-MV creature when Bob has only 2 cards in graveyard"
+    );
+
+    // Positive: Bob's 2-MV Grizzly Bears IS a legal target and is destroyed.
+    let g_drown = advance(
+        &g_drown,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: drown_id,
+            target: None,
+            payment: CastingPayment {
+                modes: vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(bob_bear_id)),
+                    targets: Vec::new(),
+                }],
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_drown = resolve_top(&g_drown);
+    assert_eq!(
+        object(&g_drown, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Drown in the Loch must destroy Bob's 2-MV Grizzly Bears"
+    );
+    assert_eq!(
+        object(&g_drown, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 3-MV Centaur Courser must remain untouched on the battlefield"
+    );
+
+    // =========================================================================
+    // (b) Professor of Symbology (PlayerKeywordAction::Learn + OutsideTheGame):
+    //     Path 1: Lesson card in OutsideTheGame(ALICE) -> Learn offers Lesson
+    //             option -> moves Lesson from OutsideTheGame into Alice's Hand.
+    //     Path 2: Empty OutsideTheGame -> Learn omits Lesson option and lets
+    //             Alice discard a card to draw a card.
+    // =========================================================================
+    let prof = compile_card(
+        &vocab,
+        "Professor of Symbology",
+        "Creature — Kor Cleric",
+        Some("{1}{W}"),
+        Some(("2", "1")),
+        "When this creature enters, learn. (You may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a card.)",
+    );
+
+    // Path 1: Lesson in OutsideTheGame(ALICE)
+    let g_learn_lesson = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prof.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: env_sciences.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grizzly_bears.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+    assert_eq!(
+        object(&g_learn_lesson, 2).zone(),
+        ObjectZone::OutsideTheGame(ALICE),
+        "Lesson must start in OutsideTheGame(ALICE)"
+    );
+    let g_learn_lesson = advance(
+        &g_learn_lesson,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_learn_lesson, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Professor -> ETB learn trigger goes on the stack.
+    let g_learn_lesson = resolve_top(&g_learn_lesson);
+    assert_eq!(
+        g_learn_lesson.execution().window().entries().len(),
+        1,
+        "Professor of Symbology ETB learn trigger must be on the stack"
+    );
+    // Resolve ETB trigger -> Learn options prompt.
+    let g_learn_lesson = resolve_top(&g_learn_lesson);
+    let lesson_option_idx = match g_learn_lesson
+        .pending_decision()
+        .expect("Learn options prompt")
+        .frame()
+    {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            ResolvedPromptDomain::Options { labels, .. } => {
+                assert!(
+                    labels.iter().any(|l| l.contains("Lesson")),
+                    "Learn must offer Lesson option when a Lesson is in OutsideTheGame; got {labels:?}"
+                );
+                labels
+                    .iter()
+                    .position(|l| l.contains("Lesson"))
+                    .expect("Lesson option index") as u8
+            }
+            other => panic!("expected Options prompt for Learn, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Learn, got {other:?}"),
+    };
+    let g_learn_lesson = reply(
+        &g_learn_lesson,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![lesson_option_idx])),
+    );
+    let lesson_obj_id = object(&g_learn_lesson, 2).id();
+    let g_learn_lesson = reply(
+        &g_learn_lesson,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![lesson_obj_id])),
+    );
+    assert_eq!(
+        object(&g_learn_lesson, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Choosing Lesson in Learn must move Environmental Sciences from OutsideTheGame to Alice's Hand"
+    );
+    assert_eq!(
+        object(&g_learn_lesson, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Existing card in hand must remain untouched when choosing Lesson"
+    );
+
+    // Path 2: Empty OutsideTheGame -> rummage (discard a card to draw a card)
+    let g_learn_rummage = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prof,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grizzly_bears.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+    let lib_before_rummage = g_learn_rummage
+        .execution()
+        .window()
+        .cards()
+        .library(ALICE)
+        .len();
+    let g_learn_rummage = advance(
+        &g_learn_rummage,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_learn_rummage, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_learn_rummage = resolve_top(&g_learn_rummage);
+    let g_learn_rummage = resolve_top(&g_learn_rummage);
+    let discard_option_idx = match g_learn_rummage
+        .pending_decision()
+        .expect("Learn rummage options prompt")
+        .frame()
+    {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            ResolvedPromptDomain::Options { labels, .. } => {
+                assert!(
+                    !labels.iter().any(|l| l.contains("Lesson")),
+                    "Learn must NOT offer Lesson option when OutsideTheGame is empty; got {labels:?}"
+                );
+                labels
+                    .iter()
+                    .position(|l| l.contains("Discard"))
+                    .expect("Discard option index") as u8
+            }
+            other => panic!("expected Options prompt for Learn rummage, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Learn rummage, got {other:?}"),
+    };
+    let g_learn_rummage = reply(
+        &g_learn_rummage,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![discard_option_idx])),
+    );
+    let discard_bear_id = object(&g_learn_rummage, 2).id();
+    let g_learn_rummage = reply(
+        &g_learn_rummage,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![discard_bear_id])),
+    );
+    assert_eq!(
+        object(&g_learn_rummage, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Learn rummage path must discard the chosen card to Alice's graveyard"
+    );
+    assert_eq!(
+        hand_count(&g_learn_rummage, ALICE),
+        1,
+        "Learn rummage path must draw 1 replacement card into Alice's hand"
+    );
+    assert_eq!(
+        g_learn_rummage
+            .execution()
+            .window()
+            .cards()
+            .library(ALICE)
+            .len(),
+        lib_before_rummage - 1,
+        "Learn rummage path must draw 1 card from Alice's library"
+    );
+
+    // =========================================================================
+    // (c) Burning Wish (OutsideTheGame wish):
+    //     Moves a Sorcery from OutsideTheGame(ALICE) into Alice's Hand and
+    //     exiles Burning Wish; CANNOT pick a non-Sorcery from OutsideTheGame.
+    // =========================================================================
+    let burning_wish = compile_card(
+        &vocab,
+        "Burning Wish",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "You may reveal a sorcery card you own from outside the game and put it into your hand. Exile Burning Wish.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let g_wish = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burning_wish.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: env_sciences.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: grizzly_bears.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: divination,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+    let g_wish = advance(
+        &g_wish,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_wish, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut g_wish = resolve_top(&g_wish);
+    if matches!(
+        g_wish.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        g_wish = reply(
+            &g_wish,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    let wish_sorcery_id = object(&g_wish, 2).id();
+    let wish_creature_id = object(&g_wish, 3).id();
+    let wish_pending = g_wish
+        .pending_decision()
+        .expect("Burning Wish object choice");
+    match wish_pending.frame() {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            ResolvedPromptDomain::Objects { candidates, .. } => {
+                assert!(
+                    candidates.contains(&wish_sorcery_id),
+                    "Burning Wish candidates must include Sorcery in OutsideTheGame"
+                );
+                assert!(
+                    !candidates.contains(&wish_creature_id),
+                    "Burning Wish candidates must NOT include non-Sorcery (Grizzly Bears)"
+                );
+            }
+            other => panic!("expected Objects prompt for Burning Wish, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Burning Wish, got {other:?}"),
+    }
+    // Negative: attempting to reply with the non-Sorcery creature must be rejected.
+    let bad_wish_reply = g_wish.advance(GameInput {
+        basis: g_wish.basis().clone(),
+        actor: wish_pending.chooser(),
+        command: GameCommand::Reply {
+            decision: wish_pending.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![wish_creature_id])),
+        },
+    });
+    assert!(
+        bad_wish_reply.is_err(),
+        "Burning Wish must reject selecting a non-Sorcery from OutsideTheGame"
+    );
+    // Positive: pick the Sorcery -> moves to Hand, Burning Wish goes to Exile.
+    let g_wish = reply(
+        &g_wish,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![wish_sorcery_id])),
+    );
+    assert_eq!(
+        object(&g_wish, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Burning Wish must move the chosen Sorcery from OutsideTheGame to Alice's Hand"
+    );
+    assert_eq!(
+        object(&g_wish, 3).zone(),
+        ObjectZone::OutsideTheGame(ALICE),
+        "Unchosen non-Sorcery must remain OutsideTheGame"
+    );
+    assert_eq!(
+        object(&g_wish, 4).zone(),
+        ObjectZone::OutsideTheGame(ALICE),
+        "Unchosen second Sorcery must remain OutsideTheGame"
+    );
+    assert_eq!(
+        object(&g_wish, 1).zone(),
+        ObjectZone::Exile,
+        "Burning Wish must exile itself as part of resolution"
+    );
+
+    // Negative Burning Wish: only a non-Sorcery in OutsideTheGame -> nothing fetched, Burning Wish still exiles.
+    let g_wish_empty = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burning_wish,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: grizzly_bears.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+    let g_wish_empty = advance(
+        &g_wish_empty,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_wish_empty, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut g_wish_empty = resolve_top(&g_wish_empty);
+    if matches!(
+        g_wish_empty.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        g_wish_empty = reply(
+            &g_wish_empty,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(
+        object(&g_wish_empty, 2).zone(),
+        ObjectZone::OutsideTheGame(ALICE),
+        "Burning Wish must NOT fetch a non-Sorcery when no Sorceries exist OutsideTheGame"
+    );
+    assert_eq!(
+        hand_count(&g_wish_empty, ALICE),
+        0,
+        "Alice's hand must remain empty when Burning Wish finds no Sorcery"
+    );
+    assert_eq!(
+        object(&g_wish_empty, 1).zone(),
+        ObjectZone::Exile,
+        "Burning Wish must still exile itself when no Sorcery is found"
+    );
+
+    // =========================================================================
+    // (d) Countryside Crusher (RepeatLoop trampoline):
+    //     Stack Alice's library with [Mountain, Mountain, Grizzly Bears] ->
+    //     upkeep trigger reveals & mills BOTH Mountains, puts 2 +1/+1 counters
+    //     on Countryside Crusher, and STOPS on Grizzly Bears (leaving Grizzly
+    //     Bears on top of library).
+    // =========================================================================
+    let crusher = compile_card(
+        &vocab,
+        "Countryside Crusher",
+        "Creature — Giant Warrior",
+        Some("{1}{R}{R}"),
+        Some(("3", "3")),
+        "At the beginning of your upkeep, reveal the top card of your library. If it's a land card, put it into your graveyard and repeat this process.\n\
+         Whenever a land card is put into your graveyard from anywhere, put a +1/+1 counter on this creature.",
+    );
+    // LibraryTop inserts at index 0, so seed bottom-most of the 3 first:
+    // Grizzly Bears, then Mountain 2, then Mountain 1 -> [Mountain 1, Mountain 2, Grizzly Bears, ...]
+    let mut g_crusher = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: crusher,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: grizzly_bears.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+        ],
+        &[],
+    );
+    let m1_id = object(&g_crusher, 2).id();
+    let m2_id = object(&g_crusher, 3).id();
+    let bear_top_id = object(&g_crusher, 4).id();
+    assert_eq!(
+        &g_crusher.execution().window().cards().library(ALICE)[..3],
+        &[m1_id, m2_id, bear_top_id],
+        "Alice's library top must be stacked [Mountain 1, Mountain 2, Grizzly Bears]"
+    );
+
+    // Advance from Turn 1 PrecombatMain through Bob's Turn 2 to Alice's Turn 3 Upkeep.
+    for _ in 0..120 {
+        let on_alice_upkeep = g_crusher.turn().is_some_and(|t| {
+            t.position().number >= 3
+                && g_crusher.execution().window().active_player() == ALICE
+                && t.position().step == Step::Upkeep
+        });
+        if on_alice_upkeep && !g_crusher.execution().window().entries().is_empty() {
+            break;
+        }
+        if matches!(
+            g_crusher.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_crusher = reply(&g_crusher, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_crusher = pass(&g_crusher);
+        }
+    }
+    assert_eq!(
+        g_crusher.execution().window().entries().len(),
+        1,
+        "Countryside Crusher upkeep trigger must be on the stack on Alice's upkeep"
+    );
+    // Resolve the RepeatLoop upkeep trigger -> mills both Mountains and stops on Grizzly Bears.
+    g_crusher = resolve_top(&g_crusher);
+    assert_eq!(
+        object(&g_crusher, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "First Mountain must be milled into Alice's graveyard by RepeatLoop"
+    );
+    assert_eq!(
+        object(&g_crusher, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Second Mountain must be milled into Alice's graveyard by RepeatLoop"
+    );
+    assert_eq!(
+        object(&g_crusher, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "Grizzly Bears must remain in Alice's library when RepeatLoop stops"
+    );
+    assert_eq!(
+        g_crusher.execution().window().cards().library(ALICE)[0],
+        bear_top_id,
+        "Grizzly Bears must remain the top card of Alice's library"
+    );
+    // Simultaneous land-to-graveyard triggers require CR 603.3b ordering before stacking.
+    while let Some(RuleFrame::Triggers(order)) =
+        g_crusher.pending_decision().map(|p| p.frame().clone())
+    {
+        g_crusher = reply(
+            &g_crusher,
+            DecisionReply::OrderTriggers(order.instances().to_vec()),
+        );
+    }
+    // Two land-to-graveyard triggers should now be on the stack; resolve both.
+    assert_eq!(
+        g_crusher.execution().window().entries().len(),
+        2,
+        "Milling 2 Mountains must queue 2 land-to-graveyard +1/+1 counter triggers"
+    );
+    g_crusher = resolve_top(&g_crusher);
+    g_crusher = resolve_top(&g_crusher);
+    assert_eq!(
+        g_crusher.execution().counters_of_kind(
+            object(&g_crusher, 1).id(),
+            spellwake_engine::effects::CounterKind::PlusOne
+        ),
+        2.into(),
+        "Countryside Crusher must have 2 +1/+1 counters after milling 2 Mountains"
+    );
+    let crusher_chars = g_crusher
+        .execution()
+        .current_characteristics(object(&g_crusher, 1).id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        crusher_chars
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        5.into(),
+        "Countryside Crusher must be 5/5 (power)"
+    );
+    assert_eq!(
+        crusher_chars
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        5.into(),
+        "Countryside Crusher must be 5/5 (toughness)"
+    );
+
+    // =========================================================================
+    // (e) Compile + validate checks for Mega-Wave C2 cards:
+    //     Sowing Salt, Monastery Siege, Patron of the Nezumi,
+    //     Nissa, Steward of Elements (loyalty_is_x),
+    //     Arlinn Kord // Arlinn, Embraced by the Moon (DFC back without loyalty),
+    //     Tamiyo, Compleated Sage ({G/U/P}), and White Ward.
+    // =========================================================================
+    let _sowing_salt = compile_card(
+        &vocab,
+        "Sowing Salt",
+        "Sorcery",
+        Some("{2}{R}{R}"),
+        None,
+        "Exile target nonbasic land. Search its controller's graveyard, hand, and library for all cards with the same name as that land and exile them. Then that player shuffles.",
+    );
+    // Khans/Dragons Sieges (EntryTap::ChooseKhansOrDragons):
+    let _palace_siege = compile_card(
+        &vocab,
+        "Palace Siege",
+        "Enchantment",
+        Some("{3}{B}{B}"),
+        None,
+        "As this enchantment enters, choose Khans or Dragons.\n\
+         • Khans — At the beginning of your upkeep, return target creature card from your graveyard to your hand.\n\
+         • Dragons — At the beginning of your upkeep, each opponent loses 2 life and you gain 2 life.",
+    );
+    let _outpost_siege = compile_card(
+        &vocab,
+        "Outpost Siege",
+        "Enchantment",
+        Some("{3}{R}"),
+        None,
+        "As this enchantment enters, choose Khans or Dragons.\n\
+         • Khans — At the beginning of your upkeep, exile the top card of your library. Until end of turn, you may play that card.\n\
+         • Dragons — Whenever a creature you control leaves the battlefield, this enchantment deals 1 damage to any target.",
+    );
+    let _citadel_siege = compile_card(
+        &vocab,
+        "Citadel Siege",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "As this enchantment enters, choose Khans or Dragons.\n\
+         • Khans — At the beginning of combat on your turn, put two +1/+1 counters on target creature you control.\n\
+         • Dragons — At the beginning of combat on each opponent's turn, tap target creature that player controls.",
+    );
+    let _frontier_siege = compile_card(
+        &vocab,
+        "Frontier Siege",
+        "Enchantment",
+        Some("{3}{G}"),
+        None,
+        "As this enchantment enters, choose Khans or Dragons.\n\
+         • Khans — At the beginning of each of your main phases, add {G}{G}.\n\
+         • Dragons — Whenever a creature you control with flying enters, you may have it fight target creature you don't control.",
+    );
+    // Monastery Siege's Dragons spell-filter ("that target you or a permanent you control")
+    // remains fail-closed on `v2:spell-filter:targets-subject`.
+    let monastery_err = try_compile_card(
+        &vocab,
+        "Monastery Siege",
+        "Enchantment",
+        Some("{2}{U}"),
+        None,
+        "As this enchantment enters, choose Khans or Dragons.\n\
+         • Khans — At the beginning of your draw step, draw an additional card, then discard a card.\n\
+         • Dragons — Spells your opponents cast that target you or a permanent you control cost {2} more to cast.",
+    )
+    .expect_err("Monastery Siege Dragons target-filter currently fails closed");
+    assert_eq!(
+        monastery_err.reason_code(),
+        "v2:spell-filter:targets-subject"
+    );
+    let _patron_of_the_nezumi = compile_card(
+        &vocab,
+        "Patron of the Nezumi",
+        "Legendary Creature — Spirit",
+        Some("{5}{B}{B}"),
+        Some(("6", "6")),
+        "Rat offering (You may cast this spell any time you could cast an instant by sacrificing a Rat and paying the difference in mana costs between this and the sacrificed Rat. Mana cost includes color.)\n\
+         Whenever a permanent is put into an opponent's graveyard, that player loses 1 life.",
+    );
+    let _white_ward = compile_card(
+        &vocab,
+        "White Ward",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
+    );
+
+    // Nissa, Steward of Elements (loyalty_is_x: true)
+    let nissa_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c201".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c201".to_string()),
+        name: "Nissa, Steward of Elements".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Nissa, Steward of Elements".to_string(),
+            type_line: Some("Legendary Planeswalker — Nissa".to_string()),
+            oracle_text: Some(
+                "+2: Scry 2.\n\
+                 0: Look at the top card of your library. If it's a land card or a creature card with mana value less than or equal to the number of loyalty counters on Nissa, you may put that card onto the battlefield.\n\
+                 −6: Untap up to two target lands you control. They become 5/5 Elemental creatures with flying and haste until end of turn. They're still lands."
+                    .to_string(),
+            ),
+            mana_cost: Some("{X}{G}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let nissa_inv = Inventory::single_custom(
+        nissa_card,
+        vec![Some("X".to_string())],
+        vec![None],
+        None,
+        vec!["G".to_string(), "U".to_string()],
+    );
+    let nissa_prog = compile_v2_with_inventory(&nissa_inv.cards[0], Some(&nissa_inv), &vocab, true)
+        .expect("Nissa, Steward of Elements (loyalty_is_x) must compile cleanly");
+    nissa_prog
+        .validate(&vocab)
+        .expect("Nissa, Steward of Elements must validate");
+    assert!(
+        nissa_prog.loyalty_is_x,
+        "Nissa, Steward of Elements must set loyalty_is_x = true"
+    );
+    assert!(
+        nissa_prog.printed_loyalty.is_none(),
+        "Nissa, Steward of Elements must have printed_loyalty = None"
+    );
+
+    // Arlinn Kord // Arlinn, Embraced by the Moon (DFC back without loyalty)
+    let arlinn_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c202".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c202".to_string()),
+        name: "Arlinn Kord // Arlinn, Embraced by the Moon".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Arlinn Kord".to_string(),
+                type_line: Some("Legendary Planeswalker — Arlinn".to_string()),
+                oracle_text: Some(
+                    "+1: Until end of turn, up to one target creature gets +2/+2 and gains vigilance and haste.\n\
+                     0: Create a 2/2 green Wolf creature token. Transform Arlinn Kord."
+                        .to_string(),
+                ),
+                mana_cost: Some("{2}{R}{G}".to_string()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "Arlinn, Embraced by the Moon".to_string(),
+                type_line: Some("Legendary Planeswalker — Arlinn".to_string()),
+                oracle_text: Some(
+                    "+1: Creatures you control get +1/+1 and gain trample until end of turn.\n\
+                     −1: Arlinn deals 3 damage to any target. Transform Arlinn.\n\
+                     −6: You get an emblem with \"Creatures you control have haste and '{T}: This creature deals damage equal to its power to any target.'\""
+                        .to_string(),
+                ),
+                mana_cost: Some(String::new()),
+                power: None,
+                toughness: None,
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let arlinn_inv = Inventory::single_custom(
+        arlinn_card,
+        vec![Some("3".to_string()), None],
+        vec![None, None],
+        Some(vec!["G".to_string(), "R".to_string()]),
+        vec!["G".to_string(), "R".to_string()],
+    );
+    let arlinn_prog =
+        compile_v2_with_inventory(&arlinn_inv.cards[0], Some(&arlinn_inv), &vocab, true)
+            .expect("Arlinn Kord // Arlinn, Embraced by the Moon must compile cleanly");
+    arlinn_prog
+        .validate(&vocab)
+        .expect("Arlinn Kord // Arlinn, Embraced by the Moon must validate");
+    assert_eq!(
+        arlinn_prog.printed_loyalty,
+        Some(3.into()),
+        "Arlinn Kord front face must have printed loyalty 3"
+    );
+
+    // Tamiyo, Compleated Sage ({G/U/P})
+    let tamiyo_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c203".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c203".to_string()),
+        name: "Tamiyo, Compleated Sage".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Tamiyo, Compleated Sage".to_string(),
+            type_line: Some("Legendary Planeswalker — Tamiyo".to_string()),
+            oracle_text: Some(
+                "Compleated ({G/U/P} can be paid with {G}, {U}, or 2 life. If life was paid, this planeswalker enters with two fewer loyalty counters.)\n\
+                 +1: Tap up to one target artifact or creature. It doesn't untap during its controller's next untap step.\n\
+                 −X: Exile target nonland permanent card with mana value X from your graveyard. Create a token that's a copy of that card.\n\
+                 −7: Create Tamiyo's Notebook, a legendary colorless Book artifact token with \"Spells you cast cost {2} less to cast\" and \"{T}: Draw a card.\""
+                    .to_string(),
+            ),
+            mana_cost: Some("{2}{G}{G/U/P}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let tamiyo_inv = Inventory::single_custom(
+        tamiyo_card,
+        vec![Some("5".to_string())],
+        vec![None],
+        None,
+        vec!["G".to_string(), "U".to_string()],
+    );
+    // {G/U/P} hybrid-Phyrexian mana cost compiles and validates cleanly:
+    let hybrid_phyrexian_probe = compile_card(
+        &vocab,
+        "Simic Phyrexian Probe",
+        "Sorcery",
+        Some("{2}{G}{G/U/P}{U}"),
+        None,
+        "Draw a card.",
+    );
+    assert!(
+        hybrid_phyrexian_probe
+            .hybrid_symbols
+            .iter()
+            .any(|h| matches!(
+                h.alternative,
+                spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
+            )),
+        "{{G/U/P}} must lower to HybridAlternative::ManaOrTwoLife"
+    );
+    // Full Tamiyo, Compleated Sage passes {2}{G}{G/U/P}{U} mana parsing and fails closed only on `Compleated`:
+    let tamiyo_err =
+        compile_v2_with_inventory(&tamiyo_inv.cards[0], Some(&tamiyo_inv), &vocab, true)
+            .expect_err("Tamiyo, Compleated Sage currently fails closed on Compleated keyword");
+    assert_eq!(
+        tamiyo_err.reason_code(),
+        "v2:kw:compleated",
+        "Tamiyo must pass {{G/U/P}} mana parsing and only fail closed on v2:kw:compleated"
     );
 }

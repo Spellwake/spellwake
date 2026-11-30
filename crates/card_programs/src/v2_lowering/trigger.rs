@@ -1152,7 +1152,8 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
         | v2::ConditionExpr::RevealedExactChosenCount { .. }
         | v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn { .. }
-        | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. } => CondAntecedent::None,
+        | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
+        | v2::ConditionExpr::ChosenModeLabel(_) => CondAntecedent::None,
     }
 }
 

@@ -818,7 +818,8 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
                 }
                 PlayerRef::EachPlayer => Some(ZoneOwner::EachPlayer),
                 PlayerRef::AnyPlayer => Some(ZoneOwner::Any),
-                PlayerRef::ItsOwner | PlayerRef::ItsController => Some(ZoneOwner::ItsOwner),
+                PlayerRef::ItsOwner => Some(ZoneOwner::ItsOwner),
+                PlayerRef::ItsController => Some(ZoneOwner::ItsController),
                 _ => None,
             };
             if let Some(owner) = owner {
@@ -843,13 +844,12 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
             ZoneOwner::Opponents,
         ),
         (
-            &[
-                &["their", "owners'"],
-                &["their", "owner's"],
-                &["their", "controllers'"],
-                &["their", "controller's"],
-            ],
+            &[&["their", "owners'"], &["their", "owner's"]],
             ZoneOwner::TheirOwners,
+        ),
+        (
+            &[&["their", "controllers'"], &["their", "controller's"]],
+            ZoneOwner::TheirControllers,
         ),
         (
             &[
@@ -859,13 +859,19 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
                 &["its", "owner's"],
                 &["her", "owner's"],
                 &["his", "owner's"],
+            ],
+            ZoneOwner::ItsOwner,
+        ),
+        (
+            &[
                 &["its", "controller's"],
                 &["her", "controller's"],
                 &["his", "controller's"],
                 &["that", "creature's", "controller's"],
                 &["that", "spell's", "controller's"],
+                &["that", "permanent's", "controller's"],
             ],
-            ZoneOwner::ItsOwner,
+            ZoneOwner::ItsController,
         ),
         (&[&["target", "opponent's"]], ZoneOwner::TargetOpponent),
         (&[&["target", "player's"]], ZoneOwner::TargetPlayer),
@@ -1066,10 +1072,18 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
         ),
         (
             &[
-                &["under", "its", "owner's", "control"],
-                &["under", "its", "controller's", "control"],
+                &["under", "their", "controllers'", "control"],
+                &["under", "their", "controller's", "control"],
             ],
+            ZoneOwner::TheirControllers,
+        ),
+        (
+            &[&["under", "its", "owner's", "control"]],
             ZoneOwner::ItsOwner,
+        ),
+        (
+            &[&["under", "its", "controller's", "control"]],
+            ZoneOwner::ItsController,
         ),
         (
             &[&[

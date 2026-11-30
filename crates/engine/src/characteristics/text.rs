@@ -399,7 +399,11 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
             amount.rewrite_creature_type(change.from, change.to);
         };
         match instruction {
-            Instruction::RepeatLoop { count: amount, .. } => rewrite_amount(amount),
+            Instruction::RepeatLoop(spec) => {
+                if let Some(amount) = &mut spec.count {
+                    rewrite_amount(amount);
+                }
+            }
             Instruction::CreateTokens { creations } => {
                 for spec in creations {
                     rewrite_amount(&mut spec.amount);
@@ -408,8 +412,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
             _ => {}
         }
         match instruction {
-            Instruction::RepeatLoop { body: inner, .. } => {
-                body(change, inner);
+            Instruction::RepeatLoop(spec) => {
+                body(change, &mut spec.body);
             }
             Instruction::DrawCards(spec) => {
                 rewrite_amount(&mut spec.amount);

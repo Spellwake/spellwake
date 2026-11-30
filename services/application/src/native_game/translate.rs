@@ -28,6 +28,7 @@ fn native_card_type(
         Wire::Artifact => CardType::Artifact,
         Wire::Enchantment => CardType::Enchantment,
         Wire::Kindred => CardType::Kindred,
+        Wire::Stickers => CardType::Stickers,
     }
 }
 fn native_mana_color(color: ManaColor) -> ManaType {
@@ -61,6 +62,7 @@ fn hybrid_side(value: &crate::player_wire::PlayerHybridSide) -> spellwake_engine
     match value {
         crate::player_wire::PlayerHybridSide::First => spellwake_engine::mana::HybridSide::First,
         crate::player_wire::PlayerHybridSide::Second => spellwake_engine::mana::HybridSide::Second,
+        crate::player_wire::PlayerHybridSide::Third => spellwake_engine::mana::HybridSide::Third,
     }
 }
 
@@ -310,6 +312,9 @@ fn translate_card_type_from_wire(
         crate::player_wire::PlayerCardType::Kindred => spellwake_engine::program::CardType::Kindred,
         crate::player_wire::PlayerCardType::Instant => spellwake_engine::program::CardType::Instant,
         crate::player_wire::PlayerCardType::Sorcery => spellwake_engine::program::CardType::Sorcery,
+        crate::player_wire::PlayerCardType::Stickers => {
+            spellwake_engine::program::CardType::Stickers
+        }
     }
 }
 
@@ -933,10 +938,15 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 payment: price,
+                selected_objects,
             } => GameCommand::TurnFaceUp {
                 permanent: self.object(source)?,
                 ability: usize::from(*ability),
                 payment: price.as_ref().map(plain_payment).transpose()?,
+                selected_objects: selected_objects
+                    .iter()
+                    .map(|handle| self.object(handle))
+                    .collect::<Result<Vec<_>, _>>()?,
             },
             PlayerAction::CastWithResources {
                 face,

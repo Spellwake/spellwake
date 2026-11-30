@@ -220,6 +220,8 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         meld_partner: None,
         printed_defense: None,
         printed_loyalty: None,
+        loyalty_is_x: false,
+        sticker_sheet: None,
         zone_replacements: vec![],
         card_types: std::collections::BTreeSet::from([
             spellwake_engine::program::CardType::Instant,

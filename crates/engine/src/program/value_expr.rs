@@ -3074,7 +3074,7 @@ impl ValueExpr {
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::EventValue(kind) => match kind {
                 EventValueKind::ChosenX => {
-                    if facts.defined_resolution_x {
+                    if facts.defined_resolution_x || facts.maybe_defined_resolution_x {
                         Ok(())
                     } else if let BodyContext::TriggerBound {
                         condition,

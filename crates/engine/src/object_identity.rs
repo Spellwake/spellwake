@@ -58,6 +58,8 @@ pub enum ObjectZone {
     Stack,
     Exile,
     Command,
+    /// Unordered sideboard/wishboard cards owned by `SeatId` outside the game (CR 400.11).
+    OutsideTheGame(SeatId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,6 +101,8 @@ pub enum ObjectDestination {
     },
     Exile,
     Command,
+    /// Place a card outside the game in its owner's sideboard/wishboard (CR 400.11).
+    OutsideTheGame,
 }
 impl ObjectDestination {
     fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
@@ -112,6 +116,7 @@ impl ObjectDestination {
             Self::Stack { controller } => (ObjectZone::Stack, Some(controller)),
             Self::Exile => (ObjectZone::Exile, None),
             Self::Command => (ObjectZone::Command, None),
+            Self::OutsideTheGame => (ObjectZone::OutsideTheGame(owner), None),
         }
     }
 }
@@ -776,6 +781,15 @@ impl GameObjects {
     }
     /// Privileged top-to-bottom physical cards, never a public seat view or a
     /// complete pile of transient token and noncard objects.
+    /// Unordered cards owned by `owner` currently outside the game (CR 400.11).
+    pub fn outside_the_game(&self, owner: SeatId) -> Vec<ObjectId> {
+        self.current
+            .values()
+            .filter(|object| object.zone() == ObjectZone::OutsideTheGame(owner))
+            .map(GameObject::id)
+            .collect()
+    }
+
     pub fn graveyard(&self, owner: SeatId) -> &[ObjectId] {
         self.ordered_zone(OrderedZone::Graveyard(owner))
     }

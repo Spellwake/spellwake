@@ -844,7 +844,24 @@ impl EffectWindow {
                 .filter(|obj| obj.zone() == ObjectZone::Command)
                 .map(GameObject::id)
                 .collect()),
-            QueryZone::AllZones => Ok(cards.iter().map(GameObject::id).collect()),
+            QueryZone::OutsideTheGame(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(controller, entry, players, cursor)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| {
+                        matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if seats.contains(&owner))
+                    })
+                    .map(GameObject::id)
+                    .collect())
+            }
+            QueryZone::AllZones => Ok(cards
+                .iter()
+                .filter(|obj| !matches!(obj.zone(), ObjectZone::OutsideTheGame(_)))
+                .map(GameObject::id)
+                .collect()),
             QueryZone::Hand(players) => {
                 let seats: BTreeSet<SeatId> = self
                     .eval_player_selector_at(controller, entry, players, cursor)?

@@ -309,11 +309,14 @@ pub struct PlayerImpulseModes {
     pub modes: Vec<PlayerImpulseMode>,
 }
 /// First color is already counted in the base cost. A null alternate color costs two life.
+/// When `phyrexian` is true alongside an `alternate_color`, a third side pays two life (`{A/B/P}`).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerHybridSymbol {
     pub first: ManaColor,
     pub alternate_color: Option<ManaColor>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phyrexian: bool,
 }
 
 /// Finite public choice structures.
@@ -674,6 +677,7 @@ impl PlayerDomain {
                             && s.alternate_color.is_none_or(|color| {
                                 color != ManaColor::Colourless && color != s.first
                             })
+                            && (!s.phyrexian || s.alternate_color.is_some())
                     })
                     && targets(xs)
                     && ((!*target_required && xs.is_empty())
@@ -1143,7 +1147,14 @@ impl PlayerDomain {
                     return false;
                 }
                 if !hybrid_choices.is_empty()
-                    && (*use_alternative || hybrid_choices.len() != hybrid_symbols.len())
+                    && (*use_alternative
+                        || hybrid_choices.len() != hybrid_symbols.len()
+                        || hybrid_choices
+                            .iter()
+                            .zip(hybrid_symbols)
+                            .any(|(choice, sym)| {
+                                *choice == PlayerHybridSide::Third && !sym.phyrexian
+                            }))
                 {
                     return false;
                 }

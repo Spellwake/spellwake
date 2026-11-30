@@ -259,6 +259,9 @@ impl Location {
                     ObjectZone::Stack => (PlayerZoneKind::Stack, None),
                     ObjectZone::Exile => (PlayerZoneKind::Exile, None),
                     ObjectZone::Command => (PlayerZoneKind::Command, None),
+                    ObjectZone::OutsideTheGame(seat) => {
+                        (PlayerZoneKind::OutsideTheGame, Some(seat))
+                    }
                 };
                 let owner = owner
                     .map(|seat| {
@@ -498,6 +501,9 @@ impl Location {
                     (PlayerZoneKind::Stack, None) => ObjectZone::Stack,
                     (PlayerZoneKind::Exile, None) => ObjectZone::Exile,
                     (PlayerZoneKind::Command, None) => ObjectZone::Command,
+                    (PlayerZoneKind::OutsideTheGame, Some(seat)) => {
+                        ObjectZone::OutsideTheGame(seat)
+                    }
                     _ => return Err(NativeCodecError::InvalidRecord),
                 })
             }

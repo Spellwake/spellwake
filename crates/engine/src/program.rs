@@ -1449,6 +1449,8 @@ pub enum SourceZoneFilter {
     OpponentHand,
     /// The command zone (e.g. commander cards).
     CommandZone,
+    /// Cards owned by the acting player outside the game (sideboard/wishboard, CR 400.11).
+    OutsideTheGame,
 }
 
 /// How multiple die rolls are combined into a single numeric result.
@@ -2547,6 +2549,37 @@ pub enum ImpulsePlayDuration {
     UntilNextFromSource,
 }
 
+/// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
+/// dynamic do-while / while / optional-repeat trampolines ("repeat this process until/if/you may").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatLoopSpec {
+    pub body: ExecutableBody,
+    pub count: Option<ValueExpr>,
+    pub continue_if: Option<crate::toolbox::ConditionExpr>,
+    pub check_before_first: bool,
+    pub optional_repeat_by: Option<crate::toolbox::PlayerSelector>,
+    pub reset_continue_slot: Option<crate::toolbox::BindingId>,
+    pub max_iterations: u16,
+    pub completed_iterations: u16,
+}
+
+impl RepeatLoopSpec {
+    /// Construct a fixed-count repeat loop executing `body` sequentially `count` times.
+    #[must_use]
+    pub const fn counted(count: ValueExpr, body: ExecutableBody) -> Self {
+        Self {
+            body,
+            count: Some(count),
+            continue_if: None,
+            check_before_first: false,
+            optional_repeat_by: None,
+            reset_continue_slot: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        }
+    }
+}
+
 /// Exceptions applied when an object becomes a copy of another object (CR 707.9).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CopyExceptions {
@@ -2576,11 +2609,8 @@ pub enum Instruction {
         /// When true, restricts firing to events whose subject object matches the resolving entry's chosen target.
         bind_target: bool,
     },
-    /// Execute `body` sequentially `count` times (evaluated once on loop entry).
-    RepeatLoop {
-        count: ValueExpr,
-        body: Box<ExecutableBody>,
-    },
+    /// Execute `body` repeatedly according to [`RepeatLoopSpec`] (fixed count, do-while, while, or optional repeat).
+    RepeatLoop(Box<RepeatLoopSpec>),
     /// CR 603.7. Schedule a delayed step trigger executing `body` at the next matching step.
     ScheduleDelayedStepTrigger {
         step: Step,
@@ -2710,7 +2740,7 @@ impl Instruction {
                 _ => {}
             },
             Self::ScheduleDelayedEventTrigger { .. }
-            | Self::RepeatLoop { .. }
+            | Self::RepeatLoop(_)
             | Self::ScheduleDelayedStepTrigger { .. }
             | Self::EmitReflexiveTrigger { .. }
             | Self::FixedTargetClause(..)
@@ -2791,10 +2821,24 @@ impl Instruction {
                     || filter.conjunctive_slots.iter().any(matcher_uses_target)
             }
             Self::OptionalSequence { chooser, .. } => is_target_player(*chooser),
-            Self::RepeatLoop { body, .. } => body.instructions.iter().any(Self::uses_mode_target),
-            Self::ScheduleDelayedEventTrigger { body, .. } => {
-                body.target == BodyTarget::None
-                    && body.instructions.iter().any(Self::uses_mode_target)
+            Self::RepeatLoop(spec) => {
+                spec.body.instructions.iter().any(Self::uses_mode_target)
+                    || spec.count.as_ref().is_some_and(ValueExpr::uses_target)
+                    || spec
+                        .continue_if
+                        .as_ref()
+                        .is_some_and(crate::toolbox::ConditionExpr::uses_target)
+                    || spec
+                        .optional_repeat_by
+                        .as_ref()
+                        .is_some_and(crate::toolbox::PlayerSelector::uses_target)
+            }
+            Self::ScheduleDelayedEventTrigger {
+                bind_target, body, ..
+            } => {
+                *bind_target
+                    || (body.target == BodyTarget::None
+                        && body.instructions.iter().any(Self::uses_mode_target))
             }
             Self::ZoneOp(spec) => spec.uses_target(),
             Self::DrawCards(spec) => spec.uses_target(),
@@ -2914,7 +2958,7 @@ impl Instruction {
             | Self::UpdateStateTrack { .. }
             | Self::SideDeckOp(_)
             | Self::ScheduleDelayedEventTrigger { .. }
-            | Self::RepeatLoop { .. }
+            | Self::RepeatLoop(_)
             | Self::ScheduleDelayedStepTrigger { .. }
             | Self::EmitReflexiveTrigger { .. }
             | Self::CreateTokens { .. } => true,
@@ -3732,7 +3776,8 @@ fn validate_toolbox_zone(
         | QueryZone::Library(p)
         | QueryZone::Graveyard(p)
         | QueryZone::ExileOwnedBy(p)
-        | QueryZone::BattlefieldControlledBy(p) => {
+        | QueryZone::BattlefieldControlledBy(p)
+        | QueryZone::OutsideTheGame(p) => {
             validate_toolbox_player_selector(p, context, target, definitely_exiled_target)
         }
         QueryZone::Battlefield
@@ -4344,7 +4389,8 @@ impl ExecutableBody {
                             owned_flashback_only: false
                         },
                     ..
-                }
+                } | BodyTarget::Spell { .. }
+                    | BodyTarget::SpellOrPermanent { .. }
             );
             if !valid_target
                 || self.graveyard_target_bounds.is_some()
@@ -4406,20 +4452,8 @@ impl ExecutableBody {
             }
         }
         if let Some((minimum, maximum)) = self.graveyard_target_bounds {
-            let has_multi_gy_move = self.instructions.iter().any(|op| {
-                matches!(
-                    op,
-                    Instruction::ZoneOp(spec)
-                        if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                            && matches!(
-                                spec.destination,
-                                crate::toolbox::ZoneDest::Battlefield { .. }
-                                    | crate::toolbox::ZoneDest::Hand
-                                    | crate::toolbox::ZoneDest::Exile { .. }
-                                    | crate::toolbox::ZoneDest::Library { .. }
-                            )
-                )
-            });
+            let has_gy_target_consumer =
+                self.instructions.iter().any(Instruction::uses_mode_target);
             let valid_gy_target_and_ops = matches!(
                 self.target,
                 BodyTarget::Object {
@@ -4430,7 +4464,7 @@ impl ExecutableBody {
                         },
                     ..
                 }
-            ) && has_multi_gy_move;
+            ) && has_gy_target_consumer;
             if minimum > maximum
                 || maximum == 0
                 || self.non_graveyard_target_bounds().is_some()
@@ -5785,6 +5819,7 @@ impl ExecutableBody {
                         crate::toolbox::PlayerMutation::BindResolutionX(expr) => {
                             expr.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             facts.defined_resolution_x = true;
+                            facts.maybe_defined_resolution_x = true;
                             expr.required_operand_family(self.target)?
                         }
                         crate::toolbox::PlayerMutation::SacrificeRandomUntilLand => {
@@ -6753,7 +6788,23 @@ impl ExecutableBody {
                                         | crate::toolbox::ObjectQuery::TargetsWithPairedPartner
                                 )
                             ) {
-                                Some(OperandFamily::Permanent)
+                                let has_control_part = parts.0.iter().any(|part| {
+                                    matches!(
+                                        part,
+                                        crate::characteristics::ResolvedPartSpec::Control(_)
+                                    )
+                                });
+                                match self.target {
+                                    BodyTarget::Spell { .. } if !has_control_part => family,
+                                    BodyTarget::StackEntry(_)
+                                    | BodyTarget::AnyTarget(_)
+                                    | BodyTarget::Object {
+                                        zone:
+                                            TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                                        ..
+                                    } => family,
+                                    _ => Some(OperandFamily::Permanent),
+                                }
                             } else {
                                 None
                             };
@@ -8133,12 +8184,13 @@ impl ExecutableBody {
                     ) {
                         delayed_spec.zone = TriggerZone::Graveyard;
                     }
-                    body.validate_in(
+                    body.validate_in_with_x(
                         vocabulary,
                         BodyContext::TriggerBound {
                             condition: &delayed_spec,
                             grouping: TriggerGrouping::EachOccurrence,
                         },
+                        facts.defined_resolution_x || facts.maybe_defined_resolution_x,
                     )?;
                     owner_family
                 }
@@ -8204,18 +8256,30 @@ impl ExecutableBody {
                         grouping: TriggerGrouping::EachOccurrence,
                         body: body.as_ref().clone(),
                     };
-                    temp.validate_body(vocabulary)?;
+                    temp.validate_body_with_x(
+                        vocabulary,
+                        facts.defined_resolution_x || facts.maybe_defined_resolution_x,
+                    )?;
                     if *bind_target {
                         Some(toolbox_object_target_family(self.target)?)
                     } else {
                         None
                     }
                 }
-                Instruction::RepeatLoop { count, body } => {
+                Instruction::RepeatLoop(spec) => {
+                    let body = &spec.body;
                     if body.target != BodyTarget::None {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                    if let Some(count) = &spec.count {
+                        count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                    }
+                    if let Some(cond) = &spec.continue_if {
+                        cond.validate_vocabulary(vocabulary)?;
+                    }
+                    if let Some(chooser) = &spec.optional_repeat_by {
+                        chooser.validate_vocabulary(vocabulary)?;
+                    }
                     let loop_facts = FlowFacts {
                         definitely_exiled_target: facts.definitely_exiled_target,
                         maybe_exiled_target: facts.maybe_exiled_target,
@@ -8253,7 +8317,7 @@ impl ExecutableBody {
                     {
                         None
                     } else if self.target != BodyTarget::None {
-                        let mut inherited = body.as_ref().clone();
+                        let mut inherited = body.clone();
                         inherited.target = self.target;
                         inherited.validate_in_with_facts(vocabulary, context, loop_facts)?;
                         match self.target {
@@ -8281,6 +8345,9 @@ impl ExecutableBody {
                     }
                 }
             };
+            if reachable && instruction.uses_mode_target() {
+                consuming = true;
+            }
             if let Some(family) = family {
                 consuming |= reachable;
                 let returned_permanent_followup = facts.returned_graveyard_target
@@ -8294,11 +8361,41 @@ impl ExecutableBody {
                             ..
                         }
                     );
+                let continuous_has_control = matches!(
+                    instruction,
+                    Instruction::ApplyContinuous(spec)
+                        if matches!(
+                            &spec.payload,
+                            crate::toolbox::ContinuousPayload::ResolvedParts(parts)
+                                if parts.0.iter().any(|part| matches!(
+                                    part,
+                                    crate::characteristics::ResolvedPartSpec::Control(_)
+                                ))
+                        )
+                );
+                let continuous_special_family =
+                    matches!(instruction, Instruction::ApplyContinuous(_))
+                        && matches!(family, OperandFamily::Permanent)
+                        && (matches!(
+                            self.target,
+                            BodyTarget::StackEntry(_)
+                                | BodyTarget::Object {
+                                    zone: TargetZone::OwnGraveyard
+                                        | TargetZone::AnyGraveyard { .. },
+                                    ..
+                                }
+                        ) || (matches!(self.target, BodyTarget::Spell { .. })
+                            && !continuous_has_control));
                 let any_target_permanent_followup = matches!(
                     (self.target, family),
                     (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
-                ) && consuming;
+                ) && (consuming
+                    || matches!(
+                        instruction,
+                        Instruction::BranchCondition { .. } | Instruction::ApplyContinuous(_)
+                    ));
                 if !returned_permanent_followup
+                    && !continuous_special_family
                     && !any_target_permanent_followup
                     && !matches!(
                         (self.target, family),
@@ -8504,7 +8601,7 @@ impl ExecutableBody {
                     | Instruction::ScheduleDelayedStepTrigger { .. }
                     | Instruction::EmitReflexiveTrigger { .. }
                     | Instruction::ScheduleDelayedEventTrigger { .. }
-                    | Instruction::RepeatLoop { .. }
+                    | Instruction::RepeatLoop(_)
                     | Instruction::FixedTargetClause(_)
                     | Instruction::SearchLibrary { .. }
                     | Instruction::DrawCards(_)
@@ -9021,6 +9118,8 @@ pub enum CardType {
     Kindred,
     Instant,
     Sorcery,
+    /// Supplemental sticker sheet card type (CR 123; not a permanent type).
+    Stickers,
 }
 impl CardType {
     /// Whether this admitted type is itself a permanent type (CR 110.4).
@@ -9565,7 +9664,9 @@ pub enum ArtifactSubtype {
     Food,
     Fortification,
     Gold,
+    Heartwood,
     Incubator,
+    Infinity,
     Junk,
     Lander,
     Map,
@@ -9573,8 +9674,10 @@ pub enum ArtifactSubtype {
     Powerstone,
     Shard,
     Spacecraft,
+    Stone,
     Treasure,
     Vehicle,
+    Vibranium,
 }
 impl ArtifactSubtype {
     /// Exact printed subtype word.
@@ -9590,7 +9693,9 @@ impl ArtifactSubtype {
             Self::Food => "Food",
             Self::Fortification => "Fortification",
             Self::Gold => "Gold",
+            Self::Heartwood => "Heartwood",
             Self::Incubator => "Incubator",
+            Self::Infinity => "Infinity",
             Self::Junk => "Junk",
             Self::Lander => "Lander",
             Self::Map => "Map",
@@ -9598,8 +9703,10 @@ impl ArtifactSubtype {
             Self::Powerstone => "Powerstone",
             Self::Shard => "Shard",
             Self::Spacecraft => "Spacecraft",
+            Self::Stone => "Stone",
             Self::Treasure => "Treasure",
             Self::Vehicle => "Vehicle",
+            Self::Vibranium => "Vibranium",
         }
     }
     /// Resolve an exact supported subtype.
@@ -9615,7 +9722,9 @@ impl ArtifactSubtype {
             Self::Food,
             Self::Fortification,
             Self::Gold,
+            Self::Heartwood,
             Self::Incubator,
+            Self::Infinity,
             Self::Junk,
             Self::Lander,
             Self::Map,
@@ -9623,8 +9732,10 @@ impl ArtifactSubtype {
             Self::Powerstone,
             Self::Shard,
             Self::Spacecraft,
+            Self::Stone,
             Self::Treasure,
             Self::Vehicle,
+            Self::Vibranium,
         ]
         .into_iter()
         .find(|kind| kind.wire_label() == label)
@@ -9638,6 +9749,7 @@ pub enum EnchantmentSubtype {
     Case,
     Class,
     Curse,
+    Plan,
     Role,
     Room,
     Rune,
@@ -9655,6 +9767,7 @@ impl EnchantmentSubtype {
             Self::Case => "Case",
             Self::Class => "Class",
             Self::Curse => "Curse",
+            Self::Plan => "Plan",
             Self::Role => "Role",
             Self::Room => "Room",
             Self::Rune => "Rune",
@@ -9671,6 +9784,7 @@ impl EnchantmentSubtype {
             "Case" => Some(Self::Case),
             "Class" => Some(Self::Class),
             "Curse" => Some(Self::Curse),
+            "Plan" => Some(Self::Plan),
             "Role" => Some(Self::Role),
             "Room" => Some(Self::Room),
             "Rune" => Some(Self::Rune),
@@ -9680,6 +9794,31 @@ impl EnchantmentSubtype {
             _ => None,
         }
     }
+}
+
+/// One ability sticker row on a sticker sheet (CR 123).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickerAbilityRow {
+    pub ticket_cost: u8,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub activated: Vec<ActivatedAbility>,
+    pub triggered: Vec<TriggeredAbility>,
+    pub continuous: Vec<crate::characteristics::StaticContinuousAbility>,
+}
+
+/// One power/toughness sticker row on a sticker sheet (CR 123).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickerPtRow {
+    pub ticket_cost: u8,
+    pub power: i32,
+    pub toughness: i32,
+}
+
+/// Typed metadata for a `CardType::Stickers` sheet (CR 123).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StickerSheetDef {
+    pub ability_rows: Vec<StickerAbilityRow>,
+    pub pt_rows: Vec<StickerPtRow>,
 }
 impl SpellSubtype {
     /// Stable printed label used by external definitions and projections.
@@ -9897,6 +10036,10 @@ pub struct Program {
     pub printed_toxic: Option<RulesInteger>,
     /// Copiable printed starting loyalty, distinct from physical loyalty counters.
     pub printed_loyalty: Option<RulesInteger>,
+    /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
+    pub loyalty_is_x: bool,
+    /// Optional typed sticker sheet definition for `CardType::Stickers` cards (CR 123).
+    pub sticker_sheet: Option<Box<StickerSheetDef>>,
     /// Defense printed on a battle card (CR 310.4).
     pub printed_defense: Option<RulesInteger>,
     /// Physical reverse face of a double-faced Siege.
@@ -10199,6 +10342,8 @@ impl Program {
             meld_partner: None,
             printed_defense: None,
             printed_loyalty: None,
+            loyalty_is_x: false,
+            sticker_sheet: None,
             cast_reductions: Vec::new(),
             entry_counter_abilities: vec![],
             conditional_cost: None,
@@ -10578,7 +10723,8 @@ impl Program {
             .filter_map(|(kind, n)| Color::from_mana(*kind).map(|color| (color, n.clone())))
             .collect();
         for symbol in &self.hybrid_symbols {
-            if let crate::mana::HybridAlternative::Mana(other) = symbol.alternative
+            if let crate::mana::HybridAlternative::Mana(other)
+            | crate::mana::HybridAlternative::ManaOrTwoLife(other) = symbol.alternative
                 && let Some(color) = Color::from_mana(other)
             {
                 let amount = colors.entry(color).or_insert_with(|| 0.into());
@@ -10607,13 +10753,14 @@ impl Program {
     }
     /// Admit represented permanent types independently of their printed capabilities.
     pub fn validate(&self, vocabulary: &CreatureTypeVocabulary) -> Result<(), DefinitionError> {
-        self.validate_definition(vocabulary, false)
+        self.validate_definition(vocabulary, false, false)
     }
 
     fn validate_definition(
         &self,
         vocabulary: &CreatureTypeVocabulary,
         checking_mode: bool,
+        is_transform_back: bool,
     ) -> Result<(), DefinitionError> {
         if self
             .miracle
@@ -10638,7 +10785,9 @@ impl Program {
                 if (Color::from_mana(symbol.first).is_none()
                     && symbol.first != crate::mana::ManaType::Colourless)
                     || matches!(symbol.alternative,
-                    crate::mana::HybridAlternative::Mana(other) if symbol.first == other || (Color::from_mana(other).is_none() && other != crate::mana::ManaType::Colourless))
+                    crate::mana::HybridAlternative::Mana(other)
+                    | crate::mana::HybridAlternative::ManaOrTwoLife(other)
+                        if symbol.first == other || (Color::from_mana(other).is_none() && other != crate::mana::ManaType::Colourless))
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -10687,14 +10836,19 @@ impl Program {
             back.validate(vocabulary)?;
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
-        if (planeswalker
-            && (self.permanent().is_none()
-                || self
-                    .printed_loyalty
-                    .as_ref()
-                    .is_none_or(|value| value < &0.into())))
+        let loyalty_ok = if self.loyalty_is_x {
+            self.printed_loyalty.is_none()
+        } else if is_transform_back && self.printed_loyalty.is_none() {
+            true
+        } else {
+            self.printed_loyalty
+                .as_ref()
+                .is_some_and(|value| value >= &0.into())
+        };
+        if (planeswalker && (self.permanent().is_none() || !loyalty_ok))
             || (!planeswalker
                 && (self.printed_loyalty.is_some()
+                    || self.loyalty_is_x
                     || !self.loyalty_costs.is_empty()
                     || !self.planeswalker_subtypes.is_empty()))
             || self
@@ -10767,8 +10921,7 @@ impl Program {
             prepared.validate(vocabulary)?;
         }
         if let Some(back) = &self.transform_back {
-            if self.permanent().is_none()
-                || back.permanent().is_none()
+            if back.permanent().is_none()
                 || back.printed_mana_cost().is_some()
                 || self.nightbound_back.is_some()
                 || self.siege_back.is_some()
@@ -10778,7 +10931,7 @@ impl Program {
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            back.validate(vocabulary)?;
+            back.validate_definition(vocabulary, false, true)?;
         }
         if let Some(back) = &self.nightbound_back {
             if self.permanent().is_none()
@@ -11061,19 +11214,7 @@ impl Program {
             let needs_objects = extra_costs
                 .iter()
                 .any(crate::activated::ExtraActivationCost::uses_selected_objects);
-            let has_fixed = ability
-                .body
-                .instructions
-                .iter()
-                .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
-            if needs_objects
-                && (ability
-                    .body
-                    .permanent_target_bounds()
-                    .is_some_and(|bounds| bounds != (1, 1))
-                    || has_fixed
-                    || ability.source_cost.uses_selected_cost_origin())
-            {
+            if needs_objects && ability.source_cost.uses_selected_cost_origin() {
                 return Err(DefinitionError::CastingCost);
             }
             for cost in extra_costs {
@@ -11425,20 +11566,26 @@ impl Program {
         if let Some(EntryCopyRule::MatchingExt(spec)) = &self.entry_copy {
             spec.validate(vocabulary)?;
         }
+        let is_sticker_sheet = self.card_types == BTreeSet::from([CardType::Stickers]);
+        if self.sticker_sheet.is_some() && !is_sticker_sheet {
+            return Err(DefinitionError::CardTypes);
+        }
         let instruction = self.card_types.contains(&CardType::Instant)
             ^ self.card_types.contains(&CardType::Sorcery);
         if self.card_types.is_empty()
             || self.card_types == BTreeSet::from([CardType::Kindred])
-            || match &self.kind {
-                ProgramKind::Permanent(_) => {
-                    !permanent
-                        || self
-                            .card_types
-                            .iter()
-                            .any(|ty| matches!(ty, CardType::Instant | CardType::Sorcery))
-                }
-                ProgramKind::Spell(_) => !instruction || permanent,
-            }
+            || (!is_sticker_sheet
+                && (self.has_type(CardType::Stickers)
+                    || match &self.kind {
+                        ProgramKind::Permanent(_) => {
+                            !permanent
+                                || self
+                                    .card_types
+                                    .iter()
+                                    .any(|ty| matches!(ty, CardType::Instant | CardType::Sorcery))
+                        }
+                        ProgramKind::Spell(_) => !instruction || permanent,
+                    }))
         {
             return Err(DefinitionError::CardTypes);
         }
@@ -11750,7 +11897,7 @@ impl Program {
                         };
                         mode.modes = None;
                         mode.body.clone_from(body);
-                        sibling.validate_definition(vocabulary, true)?;
+                        sibling.validate_definition(vocabulary, true, false)?;
                     }
                 }
                 if spell.body.instructions.iter().any(|op| {
@@ -11926,7 +12073,7 @@ impl Program {
             }
             if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
                 for cost in extra_costs {
-                    let non_object_cost = matches!(
+                    let supported_face_up_cost = matches!(
                         cost,
                         crate::activated::ExtraActivationCost::PayLife(
                             crate::activated::LifeCostAmount::Fixed(_)
@@ -11942,18 +12089,24 @@ impl Program {
                                 ..
                             }
                             | crate::activated::ExtraActivationCost::DiscardCards {
-                                random: true,
+                                count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::SacrificePermanent {
+                                count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::BouncePermanent { .. }
+                            | crate::activated::ExtraActivationCost::RevealHand { .. }
+                            | crate::activated::ExtraActivationCost::ExileObjects {
                                 count: Some(_),
                                 ..
                             }
                     );
-                    if !non_object_cost {
+                    if !supported_face_up_cost {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    if let crate::activated::ExtraActivationCost::DiscardCards { filter, .. } = cost
-                    {
-                        filter.validate_vocabulary(vocabulary)?;
-                    }
+                    cost.validate(vocabulary)?;
                 }
             }
         }
@@ -12237,8 +12390,8 @@ impl Program {
                     let expr_uses_source = |e: &ValueExpr| e.references_ability_source();
                     matches!(
                         op,
-                        Instruction::RepeatLoop { count: amount, .. }
-                            if expr_uses_source(amount)
+                        Instruction::RepeatLoop(spec)
+                            if spec.count.as_ref().is_some_and(expr_uses_source)
                     ) || matches!(op, Instruction::StackOp(spec) if matches!(&spec.op, crate::toolbox::StackOpKind::Copy { count, .. } if expr_uses_source(count))) || matches!(
                         op,
                         Instruction::CreateTokens { creations }
@@ -12262,7 +12415,7 @@ impl Program {
                             | Instruction::ZoneOp(_)
                             | Instruction::ScheduleDelayedStepTrigger { .. }
                             | Instruction::EmitReflexiveTrigger { .. }
-                            | Instruction::RepeatLoop { .. }
+                            | Instruction::RepeatLoop(_)
                     )
                 }) => BodyContext::ACTIVATED,
                 _ if matches!(
@@ -12539,7 +12692,7 @@ impl Program {
                             | Instruction::Jump { .. }
                             | Instruction::CreateTokens { .. }
                             | Instruction::ScheduleDelayedEventTrigger { .. }
-                            | Instruction::RepeatLoop { .. } => true,
+                            | Instruction::RepeatLoop(_) => true,
                             Instruction::ZoneOp(_)
                             | Instruction::DrawCards(_)
                             | Instruction::MutateObject(_)
@@ -12581,6 +12734,14 @@ impl TriggeredAbility {
     pub(crate) fn validate_body(
         &self,
         vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.validate_body_with_x(vocabulary, false)
+    }
+
+    pub(crate) fn validate_body_with_x(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+        initial_defined_x: bool,
     ) -> Result<(), DefinitionError> {
         self.condition.validate_vocabulary(vocabulary)?;
         if let TriggerEvent::Keyword(TriggerKeywordEvent::Soulbond { entrant_only }) =
@@ -12705,12 +12866,13 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        self.body.validate_in(
+        self.body.validate_in_with_x(
             vocabulary,
             BodyContext::TriggerBound {
                 condition: &self.condition,
                 grouping: self.grouping,
             },
+            initial_defined_x,
         )?;
         Ok(())
     }
@@ -12928,5 +13090,231 @@ mod stage_a_validation_and_jump_tests {
         p.extra_activation_costs
             .insert(ActivatedAbilityId(0), vec![ExtraActivationCost::Forage]);
         assert!(p.validate(&vocab).is_err());
+    }
+}
+
+#[cfg(test)]
+mod mega_wave_c2_tests {
+    use super::*;
+    use crate::mana::{HybridAlternative, HybridSide, HybridSymbol, ManaCost, ManaType};
+    use crate::object_identity::{CardId, GameObjects, ObjectDestination, ObjectZone};
+    use crate::priority::SeatId;
+
+    fn empty_vocab() -> CreatureTypeVocabulary {
+        CreatureTypeVocabulary::new(
+            "test-vocab".to_owned(),
+            [0u8; 32],
+            vec!["Human".to_owned(), "Wizard".to_owned()],
+        )
+        .unwrap()
+    }
+
+    fn blank_permanent() -> PermanentDefinition {
+        PermanentDefinition {
+            entry_tap: None,
+            attachment: None,
+            printed_pt: None,
+            casting_cost: None,
+        }
+    }
+
+    #[test]
+    fn stickers_subtypes_phyrexian_hybrid_and_loyalty_x_validate() {
+        let vocab = empty_vocab();
+
+        // 1. CardType::Stickers + StickerSheetDef
+        assert!(!CardType::Stickers.is_permanent());
+        let mut sheet = Program::new(
+            BTreeSet::from([CardType::Stickers]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        sheet.sticker_sheet = Some(Box::new(StickerSheetDef {
+            ability_rows: vec![StickerAbilityRow {
+                ticket_cost: 2,
+                keywords: BTreeSet::from([KeywordAbility::Flying]),
+                activated: vec![],
+                triggered: vec![],
+                continuous: vec![],
+            }],
+            pt_rows: vec![StickerPtRow {
+                ticket_cost: 3,
+                power: 4,
+                toughness: 2,
+            }],
+        }));
+        assert!(sheet.validate(&vocab).is_ok());
+
+        // 2. Five official subtypes round-trip
+        assert_eq!(
+            EnchantmentSubtype::from_wire_label("Plan"),
+            Some(EnchantmentSubtype::Plan)
+        );
+        assert_eq!(EnchantmentSubtype::Plan.wire_label(), "Plan");
+        for (label, expected) in [
+            ("Infinity", ArtifactSubtype::Infinity),
+            ("Stone", ArtifactSubtype::Stone),
+            ("Heartwood", ArtifactSubtype::Heartwood),
+            ("Vibranium", ArtifactSubtype::Vibranium),
+        ] {
+            assert_eq!(ArtifactSubtype::from_wire_label(label), Some(expected));
+            assert_eq!(expected.wire_label(), label);
+        }
+
+        // 3. 3-way Phyrexian hybrid mana {G/U/P}
+        let sym = HybridSymbol {
+            first: ManaType::Green,
+            alternative: HybridAlternative::ManaOrTwoLife(ManaType::Blue),
+        };
+        let base = ManaCost::one(ManaType::Green);
+        let mut c1 = base.clone();
+        assert_eq!(
+            c1.choose_hybrid(&[sym], &[HybridSide::First]),
+            Some(0.into())
+        );
+        assert_eq!(c1, ManaCost::one(ManaType::Green));
+        let mut c2 = base.clone();
+        assert_eq!(
+            c2.choose_hybrid(&[sym], &[HybridSide::Second]),
+            Some(0.into())
+        );
+        assert_eq!(c2, ManaCost::one(ManaType::Blue));
+        let mut c3 = base.clone();
+        assert_eq!(
+            c3.choose_hybrid(&[sym], &[HybridSide::Third]),
+            Some(2.into())
+        );
+        assert_eq!(c3, ManaCost::free());
+        assert_eq!(base.hybrid_prices(&[sym]).len(), 3);
+
+        // 4. Variable-X planeswalker loyalty + Sorcery//Planeswalker transform_back without printed loyalty
+        let mut pw_x = Program::new(
+            BTreeSet::from([CardType::Planeswalker]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        pw_x.loyalty_is_x = true;
+        assert!(pw_x.validate(&vocab).is_ok());
+
+        let pw_back = Program::new(
+            BTreeSet::from([CardType::Planeswalker]),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            ProgramKind::Permanent(blank_permanent()),
+        );
+        let mut sorcery_tdfc = Program::sorcery(
+            ManaCost::one(ManaType::Blue),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::DrawCards(Box::new(
+                    crate::toolbox::DrawCardsSpec::simple(
+                        crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        ValueExpr::literal(1),
+                    ),
+                ))],
+            ),
+        );
+        sorcery_tdfc.transform_back = Some(Box::new(pw_back));
+        assert!(sorcery_tdfc.validate(&vocab).is_ok());
+    }
+
+    #[test]
+    fn validator_fixes_outside_the_game_learn_and_repeat_loop() {
+        let vocab = empty_vocab();
+
+        // up_to_one_target admits Spell
+        let mut up_to_spell = ExecutableBody::new(
+            BodyTarget::Spell {
+                include_abilities: false,
+                filter: SpellFilter::any(),
+            },
+            vec![Instruction::StackOp(Box::new(
+                crate::toolbox::StackOpSpec::counter_targeted(
+                    crate::toolbox::CounterDestination::Graveyard,
+                ),
+            ))],
+        );
+        up_to_spell.up_to_one_target = true;
+        assert!(up_to_spell.validate(&vocab).is_ok());
+
+        // Layer 5 ApplyContinuous targeting Spell is admitted (while Layer 2 Control remains rejected)
+        let color_spell = ExecutableBody::new(
+            BodyTarget::Spell {
+                include_abilities: false,
+                filter: SpellFilter::any(),
+            },
+            vec![Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec {
+                    selector: Some(crate::toolbox::ObjectQuery::Targets),
+                    payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                        crate::characteristics::ResolvedPartsSpec(vec![
+                            crate::characteristics::ResolvedPartSpec::Color(
+                                crate::characteristics::ColorOperation::Set(BTreeSet::from([
+                                    crate::characteristics::Color::Blue,
+                                ])),
+                            ),
+                        ]),
+                    )),
+                    duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    condition: None,
+                    one_shot: false,
+                    as_emblem: None,
+                    emblem_label: None,
+                },
+            ))],
+        );
+        assert!(color_spell.validate(&vocab).is_ok());
+
+        // OutsideTheGame seeding & lookup
+        let reg = GameObjects::new(0)
+            .seed_card(0, CardId(42), SeatId(0), ObjectDestination::OutsideTheGame)
+            .unwrap()
+            .next;
+        let ids = reg.outside_the_game(SeatId(0));
+        assert_eq!(ids.len(), 1);
+        assert_eq!(
+            reg.get(ids[0]).unwrap().zone(),
+            ObjectZone::OutsideTheGame(SeatId(0))
+        );
+
+        // Learn & generalized RepeatLoop validate
+        let learn_body = ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(
+                crate::toolbox::MutatePlayerSpec::learn(crate::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )),
+            ))],
+        );
+        assert!(learn_body.validate(&vocab).is_ok());
+
+        let dyn_loop = ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
+                ),
+                count: None,
+                continue_if: Some(crate::toolbox::ConditionExpr::BoundBool(
+                    crate::toolbox::BindingId(0),
+                )),
+                check_before_first: false,
+                optional_repeat_by: Some(crate::toolbox::PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )),
+                reset_continue_slot: Some(crate::toolbox::BindingId(0)),
+                max_iterations: 16,
+                completed_iterations: 0,
+            }))],
+        );
+        assert!(dyn_loop.validate(&vocab).is_ok());
     }
 }

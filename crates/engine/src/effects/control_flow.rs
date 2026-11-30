@@ -67,7 +67,7 @@ impl EffectWindow {
             .ok_or(EffectError::WrongResolutionFrame)?;
         if matches!(
             instruction,
-            Instruction::Jump { .. } | Instruction::RepeatLoop { .. }
+            Instruction::Jump { .. } | Instruction::RepeatLoop(_)
         ) && (self.window.resolving() != Some(entry)
             || self.resolution_cursor().map(|cursor| cursor.entry) != Some(entry.id()))
         {
@@ -84,37 +84,174 @@ impl EffectWindow {
                         next: *destination,
                     });
             }
-            Instruction::RepeatLoop { count, body } => {
-                let iterations = self
-                    .resolve_value_expr(entry.controller(), count)?
-                    .max(0.into())
-                    .min(RulesInteger::from_usize(256))
-                    .to_usize()
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let body_len = body.instructions.len();
-                let inserted = iterations.saturating_mul(body_len);
-                let mut unrolled = Vec::with_capacity(inserted);
-                for k in 0..iterations {
-                    let base = isize::try_from(from + k * body_len)
-                        .map_err(|_| EffectError::InconsistentProgram)?;
-                    for op in &body.instructions {
-                        let mut cloned = op.clone();
-                        cloned.shift_jumps(base, 0);
-                        unrolled.push(cloned);
-                    }
-                }
-                let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id())
-                else {
-                    return Err(EffectError::InconsistentProgram);
+            Instruction::RepeatLoop(spec) => {
+                let cap = if spec.max_iterations == 0 {
+                    256usize
+                } else {
+                    usize::from(spec.max_iterations)
                 };
-                let delta =
-                    isize::try_from(inserted).map_err(|_| EffectError::InconsistentProgram)? - 1;
-                for op in &mut payload.body.instructions {
-                    op.shift_jumps(delta, from + 1);
-                }
-                payload.body.instructions.splice(from..=from, unrolled);
-                for mode in &mut payload.modes {
-                    mode.shift_for_splice(from, inserted);
+                if let Some(count) = &spec.count
+                    && spec.continue_if.is_none()
+                    && spec.optional_repeat_by.is_none()
+                    && spec.reset_continue_slot.is_none()
+                {
+                    let iterations = self
+                        .resolve_value_expr(entry.controller(), count)?
+                        .max(0.into())
+                        .min(RulesInteger::from_usize(cap))
+                        .to_usize()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let body_len = spec.body.instructions.len();
+                    let inserted = iterations.saturating_mul(body_len);
+                    let mut unrolled = Vec::with_capacity(inserted);
+                    for k in 0..iterations {
+                        let base = isize::try_from(from + k * body_len)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        for op in &spec.body.instructions {
+                            let mut cloned = op.clone();
+                            cloned.shift_jumps(base, 0);
+                            unrolled.push(cloned);
+                        }
+                    }
+                    let Some(StackPayload::Instructions(payload)) =
+                        self.payloads.get_mut(&entry.id())
+                    else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let delta = isize::try_from(inserted)
+                        .map_err(|_| EffectError::InconsistentProgram)?
+                        - 1;
+                    for op in &mut payload.body.instructions {
+                        op.shift_jumps(delta, from + 1);
+                    }
+                    payload.body.instructions.splice(from..=from, unrolled);
+                    for mode in &mut payload.modes {
+                        mode.shift_for_splice(from, inserted);
+                    }
+                } else {
+                    let splice_at_from = |this: &mut Self,
+                                          replacement: Vec<Instruction>|
+                     -> Result<(), EffectError> {
+                        let inserted = replacement.len();
+                        let Some(StackPayload::Instructions(payload)) =
+                            this.payloads.get_mut(&entry.id())
+                        else {
+                            return Err(EffectError::InconsistentProgram);
+                        };
+                        let delta = isize::try_from(inserted)
+                            .map_err(|_| EffectError::InconsistentProgram)?
+                            - 1;
+                        for op in &mut payload.body.instructions {
+                            op.shift_jumps(delta, from + 1);
+                        }
+                        payload.body.instructions.splice(from..=from, replacement);
+                        for mode in &mut payload.modes {
+                            mode.shift_for_splice(from, inserted);
+                        }
+                        Ok(())
+                    };
+
+                    let mut effective_max = u16::try_from(cap).unwrap_or(u16::MAX);
+                    if spec.completed_iterations == 0
+                        && let Some(count) = &spec.count
+                    {
+                        let n = self
+                            .resolve_value_expr(entry.controller(), count)?
+                            .max(0.into())
+                            .min(RulesInteger::from_usize(cap))
+                            .to_usize()
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        effective_max = u16::try_from(n).unwrap_or(effective_max);
+                    }
+
+                    if spec.completed_iterations >= effective_max {
+                        splice_at_from(self, Vec::new())?;
+                        return Ok(true);
+                    }
+
+                    let should_check = spec.completed_iterations > 0 || spec.check_before_first;
+                    if should_check
+                        && let Some(cond) = &spec.continue_if
+                        && !self.eval_condition_expr_at(
+                            entry.controller(),
+                            Some(entry),
+                            cond,
+                            self.resolution_cursor(),
+                        )?
+                    {
+                        splice_at_from(self, Vec::new())?;
+                        return Ok(true);
+                    }
+
+                    let mut next_spec = (**spec).clone();
+                    next_spec.count = None;
+                    next_spec.max_iterations = effective_max;
+                    next_spec.completed_iterations = spec.completed_iterations.saturating_add(1);
+
+                    if spec.completed_iterations > 0
+                        && let Some(chooser) = &spec.optional_repeat_by
+                    {
+                        let mut branch_ops = Vec::with_capacity(spec.body.instructions.len() + 2);
+                        let body_offset: isize = if let Some(slot) = spec.reset_continue_slot {
+                            branch_ops.push(Instruction::BindEnv {
+                                binding: slot,
+                                value: Box::new(crate::toolbox::ExecValue::Bool(false)),
+                            });
+                            1
+                        } else {
+                            0
+                        };
+                        for op in &spec.body.instructions {
+                            let mut cloned = op.clone();
+                            if body_offset != 0 {
+                                cloned.shift_jumps(body_offset, 0);
+                            }
+                            branch_ops.push(cloned);
+                        }
+                        branch_ops.push(Instruction::RepeatLoop(Box::new(next_spec)));
+                        let prompt =
+                            Instruction::PromptChoice(Box::new(crate::toolbox::PromptChoiceSpec {
+                                chooser: chooser.clone(),
+                                domain: crate::toolbox::PromptDomain::Options {
+                                    labels: vec!["Repeat".to_owned(), "Stop".to_owned()],
+                                    min: 1,
+                                    max: 1,
+                                    allow_repeat: false,
+                                },
+                                category: crate::toolbox::ChoiceCategory::Generic,
+                                bind_to: crate::toolbox::BindingId(u16::MAX - 3),
+                                bind_unchosen: None,
+                                tag_partition: None,
+                                auto_resolve_trivial: false,
+                                option_branches: vec![
+                                    crate::program::ExecutableBody::new(
+                                        crate::program::BodyTarget::None,
+                                        branch_ops,
+                                    ),
+                                    crate::program::ExecutableBody::new(
+                                        crate::program::BodyTarget::None,
+                                        Vec::new(),
+                                    ),
+                                ],
+                            }));
+                        splice_at_from(self, vec![prompt])?;
+                    } else {
+                        if let Some(slot) = spec.reset_continue_slot
+                            && let Some(cur) = self.resolution_cursor_mut()
+                        {
+                            cur.env.bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        }
+                        let base =
+                            isize::try_from(from).map_err(|_| EffectError::InconsistentProgram)?;
+                        let mut spliced = Vec::with_capacity(spec.body.instructions.len() + 1);
+                        for op in &spec.body.instructions {
+                            let mut cloned = op.clone();
+                            cloned.shift_jumps(base, 0);
+                            spliced.push(cloned);
+                        }
+                        spliced.push(Instruction::RepeatLoop(Box::new(next_spec)));
+                        splice_at_from(self, spliced)?;
+                    }
                 }
             }
             Instruction::OptionalSequence { .. }

@@ -8558,6 +8558,8 @@ pub fn decode_for_owner(
         additional_attack_requirements: Vec::new(),
         additional_life_cost: raw.additional_life_cost.map(|amount|amount.native(vocabulary)).transpose()?,
         printed_loyalty: raw.printed_loyalty,
+        loyalty_is_x: false,
+        sticker_sheet: None,
         printed_defense: raw.printed_defense,
         meld_partner:raw.meld_partner,
         disturb: raw.disturb.map(|value| -> Result<_,String> {Ok(Box::new(spellwake_engine::program::Disturb {cost:value.cost.native()?,back:decode_for_owner(value.back,vocabulary)?}))}).transpose()?,
@@ -11463,8 +11465,8 @@ pub fn body(value: &ExecutableBody) -> Value {
                 })
             }
             Instruction::FixedTargetClause(clause)=>json!({"op":"FixedTargetClause","body":body(clause)}),
-            Instruction::RepeatLoop { count, body } => {
-                json!({"op":"RepeatLoop","count":instruction_amount(count),"body":format!("{body:?}")})
+            Instruction::RepeatLoop(spec) => {
+                json!({"op":"RepeatLoop","count":spec.count.as_ref().map(instruction_amount),"body":format!("{:?}", spec.body)})
             }
             Instruction::ScheduleDelayedStepTrigger {
                 step,
@@ -13761,6 +13763,9 @@ pub fn view(value: &Program) -> Value {
                         spellwake_engine::mana::HybridAlternative::TwoLife => "TwoLife".to_owned(),
                         spellwake_engine::mana::HybridAlternative::TwoGeneric => {
                             "TwoGeneric".to_owned()
+                        }
+                        spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(color) => {
+                            format!("{color:?}/TwoLife")
                         }
                     }
                 ])

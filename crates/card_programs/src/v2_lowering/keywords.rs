@@ -1580,6 +1580,10 @@ pub(crate) fn apply_face_keyword(
                     HybridAlternative::TwoLife => {
                         ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))
                     }
+                    HybridAlternative::ManaOrTwoLife(c) => ExtraActivationCost::Either(
+                        Box::new(ExtraActivationCost::PayMana(ManaCost::one(c))),
+                        Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+                    ),
                 };
                 extra_costs.push(ExtraActivationCost::Either(
                     Box::new(ExtraActivationCost::PayMana(ManaCost::one(sym.first))),
@@ -1840,17 +1844,14 @@ pub(crate) fn apply_face_keyword(
             if !hybrids.is_empty() || extra_costs.is_empty() {
                 return Err(LoweringError::Unsupported("v2:kw:morph-cost"));
             }
-            if extra_costs.iter().all(is_face_down_non_object_cost) {
-                program
-                    .face_up_abilities
-                    .push(FaceUpAbility::MorphWithExtra { mana, extra_costs });
-                return Ok(());
-            }
             if extra_costs
                 .iter()
                 .all(|c| is_face_down_non_object_cost(c) || is_face_down_object_cost(c))
             {
-                return Err(LoweringError::Unsupported("v2:kw:morph-cost-needs-objects"));
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::MorphWithExtra { mana, extra_costs });
+                return Ok(());
             }
             Err(LoweringError::Unsupported("v2:kw:morph-cost"))
         }
@@ -3264,7 +3265,31 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Offering => {
-            Err(LoweringError::Unsupported("v2:kw:offering-untyped-prefix"))
+            let Some(v2::KeywordParam::Filter(flt)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:offering-untyped-prefix"));
+            };
+            if flt.subtypes.len() == 1 {
+                let expected = v2::ObjectFilter {
+                    subtypes: flt.subtypes.clone(),
+                    ..Default::default()
+                };
+                if *flt.as_ref() != expected {
+                    return Err(LoweringError::Unsupported("v2:kw:offering-filter"));
+                }
+                let Some(subtype) = ctx.vocab.resolve_label(&flt.subtypes[0]) else {
+                    return Err(LoweringError::Unsupported("v2:kw:offering-subtype-unknown"));
+                };
+                let Some(mana) = program.printed_mana_cost().cloned() else {
+                    return Err(LoweringError::Unsupported("v2:kw:offering-no-mana-cost"));
+                };
+                return set_conditional_cost(
+                    program,
+                    ConditionalCastCost::Offering { mana, subtype },
+                );
+            }
+            Err(LoweringError::Unsupported(
+                "v2:kw:offering-non-creature-subtype",
+            ))
         }
         v2::KeywordKind::Backup => Err(LoweringError::Unsupported("v2:kw:backup-needs-face-ctx")),
         v2::KeywordKind::ReadAhead => {
@@ -3281,7 +3306,105 @@ pub(crate) fn apply_face_keyword(
         v2::KeywordKind::Companion => Err(LoweringError::Unsupported("v2:kw:companion")),
         v2::KeywordKind::Boast => Err(LoweringError::Unsupported("v2:kw:boast")),
         v2::KeywordKind::Compleated => Err(LoweringError::Unsupported("v2:kw:compleated")),
-        v2::KeywordKind::Craft => Err(LoweringError::Unsupported("v2:kw:craft")),
+        v2::KeywordKind::Craft if !is_spell => {
+            let Some(v2::KeywordParam::Craft { cost, materials }) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:craft-param"));
+            };
+            if materials.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:craft-no-materials"));
+            }
+            let (mana_cost, hybrids, mut extra_costs) =
+                extract_keyword_activation_cost(cost, ctx, "v2:kw:craft-cost")?;
+            let mat_count = materials.len();
+            for (idx, mat) in materials.iter().enumerate() {
+                if mat.min_count == 0 {
+                    return Err(LoweringError::Unsupported("v2:kw:craft-zero-materials"));
+                }
+                if !mat.filter.zones.is_empty()
+                    || mat.filter.controller.is_some()
+                    || mat.filter.owner.is_some()
+                    || mat.filter.any_spell
+                    || mat.filter.is_ability
+                {
+                    return Err(LoweringError::Unsupported("v2:kw:craft-material-filter"));
+                }
+                let lowered_filter = lower_object_filter(&mat.filter, ctx)?;
+                match (mat.min_count, mat.max_count) {
+                    (n, Some(m)) if n == m => {
+                        let nz = NonZeroU8::new(n)
+                            .ok_or(LoweringError::Unsupported("v2:kw:craft-zero-materials"))?;
+                        extra_costs.push(ExtraActivationCost::ExileObjects {
+                            zone: CostExileZone::BattlefieldOrGraveyard,
+                            filter: lowered_filter,
+                            count: Some(nz),
+                            exclude_source: true,
+                        });
+                    }
+                    (1, None) if idx + 1 == mat_count => {
+                        extra_costs.push(ExtraActivationCost::ExileAnyNumber {
+                            zone: CostExileZone::BattlefieldOrGraveyard,
+                            filter: lowered_filter.other_than_ability_source(),
+                            min_one: true,
+                            face_down: false,
+                        });
+                    }
+                    (n, None) if n > 1 && idx + 1 == mat_count => {
+                        let fixed = NonZeroU8::new(n - 1)
+                            .ok_or(LoweringError::Unsupported("v2:kw:craft-zero-materials"))?;
+                        extra_costs.push(ExtraActivationCost::ExileObjects {
+                            zone: CostExileZone::BattlefieldOrGraveyard,
+                            filter: lowered_filter,
+                            count: Some(fixed),
+                            exclude_source: true,
+                        });
+                        extra_costs.push(ExtraActivationCost::ExileAnyNumber {
+                            zone: CostExileZone::BattlefieldOrGraveyard,
+                            filter: lowered_filter.other_than_ability_source(),
+                            min_one: true,
+                            face_down: false,
+                        });
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:kw:craft-material-count"));
+                    }
+                }
+            }
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
+            }
+            program
+                .activation_restrictions
+                .insert(id, ActivationRestriction::Sorcery);
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost: SourceCost::Exile {
+                    tap_source: false,
+                    from_graveyard: false,
+                },
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                        ObjectQuery::Source,
+                        ZoneDest::Battlefield {
+                            controller: ZoneController::Owner,
+                            tapped: false,
+                            attacking: false,
+                            transformed: true,
+                            face_down: None,
+                            entering_counters: Vec::new(),
+                            attach_to: None,
+                        },
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::Craft => Err(LoweringError::Unsupported("v2:kw:craft-on-spell")),
         v2::KeywordKind::AuraSwap => Err(LoweringError::Unsupported("v2:kw:aura-swap")),
         // Champion a/an <filter> (CR 702.72)
         v2::KeywordKind::Champion if !is_spell => {

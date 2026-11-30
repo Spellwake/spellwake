@@ -24,6 +24,7 @@ pub enum ZoneView {
     Stack,
     Exile,
     Command,
+    OutsideTheGame { player: u32 },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -55,6 +56,7 @@ pub fn game_object_view(object: &GameObject) -> GameObjectView {
         ObjectZone::Stack => ZoneView::Stack,
         ObjectZone::Exile => ZoneView::Exile,
         ObjectZone::Command => ZoneView::Command,
+        ObjectZone::OutsideTheGame(player) => ZoneView::OutsideTheGame { player: player.0 },
     };
     GameObjectView {
         object: format!("{:?}", object.id()),

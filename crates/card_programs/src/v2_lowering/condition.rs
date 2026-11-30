@@ -132,6 +132,16 @@ pub(crate) fn scan_condition_player_target(cond: &v2::ConditionExpr) -> Option<B
     }
 }
 
+fn lower_chosen_mode_label_option(label: &str) -> LowerResult<u8> {
+    if label.eq_ignore_ascii_case("Khans") {
+        Ok(0)
+    } else if label.eq_ignore_ascii_case("Dragons") {
+        Ok(1)
+    } else {
+        Err(LoweringError::Unsupported("v2:cond:chosen-mode-label"))
+    }
+}
+
 const fn opponent_zone_to_value_zone(zone: v2::ZoneKind) -> Option<ValueZone> {
     match zone {
         v2::ZoneKind::Battlefield => Some(ValueZone::Battlefield),
@@ -2349,6 +2359,8 @@ pub(crate) fn lower_resolution_condition(
                         | v2::ZoneOwner::EachPlayer => {}
                         v2::ZoneOwner::ItsOwner
                         | v2::ZoneOwner::TheirOwners
+                        | v2::ZoneOwner::ItsController
+                        | v2::ZoneOwner::TheirControllers
                         | v2::ZoneOwner::ThatCreatureOwner => {
                             return Err(LoweringError::Unsupported("v2:cond:in-zone-owner"));
                         }
@@ -2519,6 +2531,9 @@ pub(crate) fn lower_resolution_condition(
                 | v2::ZoneOwner::TheirOwners
                 | v2::ZoneOwner::ThatCreatureOwner => {
                     lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?
+                }
+                v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => {
+                    lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)?
                 }
                 v2::ZoneOwner::Opponent
                 | v2::ZoneOwner::Opponents
@@ -3392,6 +3407,12 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
         | v2::ConditionExpr::CantPerformAction { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:cond"))
+        }
+        v2::ConditionExpr::ChosenModeLabel(label) => {
+            let option_index = lower_chosen_mode_label_option(label)?;
+            Ok(rc_ge_one(EngineValueExpr::SourceState(
+                SourceStateExpr::EntryOptionChosen(option_index),
+            )))
         }
     }
 }
@@ -6222,6 +6243,11 @@ fn lower_static_source_condition_inner(
         v2::ConditionExpr::Flag(v2::ConditionFlag::HasCitysBlessing) => {
             Ok(EngineConditionExpr::has_city_blessing())
         }
+        v2::ConditionExpr::ChosenModeLabel(label) => Ok(EngineConditionExpr::from_resolution(
+            rc_ge_one(EngineValueExpr::SourceState(
+                SourceStateExpr::EntryOptionChosen(lower_chosen_mode_label_option(label)?),
+            )),
+        )),
         v2::ConditionExpr::SubjectState { subject, state } if is_static_self_subject(subject) => {
             match state {
                 v2::ObjectStateKind::Tapped => Ok(EngineConditionExpr::source_is_tapped()),

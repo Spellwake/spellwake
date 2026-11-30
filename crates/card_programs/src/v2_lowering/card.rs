@@ -30,8 +30,9 @@ use spellwake_engine::{
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
         ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
         SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
-        StatusTriggerKind, TargetZone, TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone,
-        TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
+        StatusTriggerKind, StickerAbilityRow, StickerPtRow, StickerSheetDef, TargetZone,
+        TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
+        ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, ChoiceCategory, CounterOp, MutateObjectSpec, ObjectMutation,
@@ -1525,11 +1526,13 @@ fn promote_modal_reflexive_triggers_in_body(body: &mut ExecutableBody) {
             }
             Instruction::ForEach { body: sub, .. }
             | Instruction::ForEachPlayerQuery { body: sub, .. }
-            | Instruction::RepeatLoop { body: sub, .. }
             | Instruction::ScheduleDelayedStepTrigger { body: sub, .. }
             | Instruction::ScheduleDelayedEventTrigger { body: sub, .. }
             | Instruction::FixedTargetClause(sub) => {
                 promote_modal_reflexive_triggers_in_body(sub);
+            }
+            Instruction::RepeatLoop(spec) => {
+                promote_modal_reflexive_triggers_in_body(&mut spec.body);
             }
             _ => {}
         }
@@ -2206,6 +2209,7 @@ fn lower_face_v2_inner(
         .contains(&EnchantmentSubtype::Class);
     let mut current_class_level: Option<u8> = None;
     let mut table_rows: Vec<(u16, Option<u16>, bool, &v2::TableRowPayload)> = Vec::new();
+    let mut sticker_sheet = StickerSheetDef::default();
 
     for ab in &compiled.abilities {
         match ab {
@@ -2453,8 +2457,35 @@ fn lower_face_v2_inner(
             } => {
                 table_rows.push((*min, *max, *open_ended, payload));
             }
-            v2::Ability::StickerRow { .. } => {
-                return Err(LoweringError::Unsupported("v2:ability:sticker-row"));
+            v2::Ability::StickerRow {
+                ticket_cost,
+                payload,
+            } => {
+                if program.card_types != BTreeSet::from([CardType::Stickers]) {
+                    return Err(LoweringError::Unsupported("v2:ability:sticker-row"));
+                }
+                match payload {
+                    v2::StickerPayload::BasePt(power, toughness) => {
+                        sticker_sheet.pt_rows.push(StickerPtRow {
+                            ticket_cost: *ticket_cost,
+                            power: *power,
+                            toughness: *toughness,
+                        });
+                    }
+                    v2::StickerPayload::Face(subface) => {
+                        let granted = lower_granted_face(subface, &mut ctx)?;
+                        if !granted.mana.is_empty() {
+                            return Err(LoweringError::Unsupported("v2:sticker:mana-ability"));
+                        }
+                        sticker_sheet.ability_rows.push(StickerAbilityRow {
+                            ticket_cost: *ticket_cost,
+                            keywords: granted.keywords,
+                            activated: granted.activated,
+                            triggered: granted.triggered,
+                            continuous: granted.statics,
+                        });
+                    }
+                }
             }
             v2::Ability::CaseSolveCondition(cond) => {
                 lower_case_solve_condition(cond, &mut program, &mut ctx)?;
@@ -2487,6 +2518,10 @@ fn lower_face_v2_inner(
         } else {
             return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
         }
+    }
+
+    if !sticker_sheet.ability_rows.is_empty() || !sticker_sheet.pt_rows.is_empty() {
+        program.sticker_sheet = Some(Box::new(sticker_sheet));
     }
 
     if !table_rows.is_empty() {
@@ -2731,11 +2766,11 @@ fn compile_v2_single_face(
         .as_deref()
         .ok_or(LoweringError::InvalidMetadata("v2:meta:missing-type-line"))?;
     let parsed_tl = parse_type_line(type_line, vocab)?;
-    let printed_loyalty =
+    let (printed_loyalty, loyalty_is_x) =
         if loyalty_source_verified && parsed_tl.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            None
+            (None, false)
         };
 
     let compiled_card = run_v2_compiler(card, &[face], vocab)?;
@@ -2751,6 +2786,8 @@ fn compile_v2_single_face(
         compiled_face,
         &FaceMetaOptions {
             printed_loyalty,
+            loyalty_is_x,
+            allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: None,
             allow_empty_mana_cost: false,
@@ -2889,17 +2926,17 @@ fn compile_v2_transforming_inner(
     let front_parsed = parse_type_line(front_tl, vocab)?;
     let back_parsed = parse_type_line(back_tl, vocab)?;
 
-    let front_loyalty =
+    let (front_loyalty, front_loyalty_is_x) =
         if loyalty_source_verified && front_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            None
+            (None, false)
         };
-    let back_loyalty =
+    let (back_loyalty, back_loyalty_is_x) =
         if loyalty_source_verified && back_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 1)
         } else {
-            None
+            (None, false)
         };
     let front_defense = if front_parsed.card_types.contains(&CardType::Battle) {
         lookup_defense(inventory, card.oracle_id.as_deref(), 0)
@@ -2934,6 +2971,8 @@ fn compile_v2_transforming_inner(
         front_ir,
         &FaceMetaOptions {
             printed_loyalty: front_loyalty,
+            loyalty_is_x: front_loyalty_is_x,
+            allow_missing_loyalty: false,
             printed_defense: front_defense,
             color_indicator: None,
             allow_empty_mana_cost: false,
@@ -2945,12 +2984,21 @@ fn compile_v2_transforming_inner(
             allow_disturb: disturb_cost.is_some(),
         },
     )?;
+    let is_transform_back = disturb_cost.is_none()
+        && !front.has_type(CardType::Battle)
+        && !(front.printed_keywords.contains(&KeywordAbility::Daybound)
+            && back_ir
+                .keywords
+                .iter()
+                .any(|k| k.kind == v2::KeywordKind::Nightbound));
     let mut back = lower_face_v2(
         card,
         back_face,
         back_ir,
         &FaceMetaOptions {
             printed_loyalty: back_loyalty,
+            loyalty_is_x: back_loyalty_is_x,
+            allow_missing_loyalty: loyalty_source_verified && is_transform_back,
             printed_defense: None,
             color_indicator: indicator.map(<[String]>::to_vec),
             allow_empty_mana_cost: true,
@@ -3009,17 +3057,17 @@ fn compile_v2_modal_dfc_inner(
     let front_parsed = parse_type_line(front_tl, vocab)?;
     let back_parsed = parse_type_line(back_tl, vocab)?;
 
-    let front_loyalty =
+    let (front_loyalty, front_loyalty_is_x) =
         if loyalty_source_verified && front_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
         } else {
-            None
+            (None, false)
         };
-    let back_loyalty =
+    let (back_loyalty, back_loyalty_is_x) =
         if loyalty_source_verified && back_parsed.card_types.contains(&CardType::Planeswalker) {
             lookup_loyalty(inventory, card.oracle_id.as_deref(), 1)
         } else {
-            None
+            (None, false)
         };
 
     let compiled_card = run_v2_compiler(card, &[front_face, back_face], vocab)?;
@@ -3033,6 +3081,8 @@ fn compile_v2_modal_dfc_inner(
         front_ir,
         &FaceMetaOptions {
             printed_loyalty: front_loyalty,
+            loyalty_is_x: front_loyalty_is_x,
+            allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: None,
             allow_empty_mana_cost: false,
@@ -3045,6 +3095,8 @@ fn compile_v2_modal_dfc_inner(
         back_ir,
         &FaceMetaOptions {
             printed_loyalty: back_loyalty,
+            loyalty_is_x: back_loyalty_is_x,
+            allow_missing_loyalty: false,
             printed_defense: None,
             color_indicator: indicator.map(<[String]>::to_vec),
             allow_empty_mana_cost: false,
@@ -4500,11 +4552,15 @@ fn lookup_loyalty(
     inventory: Option<&Inventory>,
     oracle_id: Option<&str>,
     face_idx: usize,
-) -> Option<u16> {
-    inventory?
-        .source_loyalty(oracle_id?, face_idx)?
-        .parse::<u16>()
-        .ok()
+) -> (Option<u16>, bool) {
+    let Some(raw) = inventory.and_then(|inv| inv.source_loyalty(oracle_id?, face_idx)) else {
+        return (None, false);
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("X") {
+        return (None, true);
+    }
+    (trimmed.parse::<u16>().ok(), false)
 }
 
 fn lookup_defense(

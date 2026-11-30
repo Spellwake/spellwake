@@ -206,10 +206,47 @@ fn play_lands_and_cast_from_zones(
     play_from_zones(player, spell_flt, zones, true, true, condition)
 }
 
-fn wrap_spend_rule(filter: ObjectFilter, condition: Option<ConditionExpr>) -> StaticAbility {
+/// Match `may spend mana as though it were mana of any {color|type}` or
+/// `can spend mana of any {color|type}`. Returns `Some(true)` for `any type`
+/// and `Some(false)` for `any color`.
+fn eat_spend_mana_as_any(ts: &mut TokenStream<'_>) -> Option<bool> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["may", "spend", "mana", "as", "though"]) {
+        if ts.eat_phrase(&["it", "were", "mana", "of", "any"]) {
+            if ts.eat_word("type") {
+                return Some(true);
+            }
+            if ts.eat_word("color") {
+                return Some(false);
+            }
+        }
+        ts.restore(cp);
+        return None;
+    }
+    if ts.eat_phrase(&["can", "spend", "mana", "of", "any"]) {
+        if ts.eat_word("type") {
+            return Some(true);
+        }
+        if ts.eat_word("color") {
+            return Some(false);
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn wrap_spend_rule(
+    filter: ObjectFilter,
+    any_type: bool,
+    condition: Option<ConditionExpr>,
+) -> StaticAbility {
     let rule = StaticAbility::FilterRule {
         filter,
-        kind: FilterStaticKind::SpendManaAsAnyColor,
+        kind: if any_type {
+            FilterStaticKind::SpendManaAsAnyType
+        } else {
+            FilterStaticKind::SpendManaAsAnyColor
+        },
     };
     match condition {
         Some(c) => StaticAbility::Conditional {
@@ -1691,16 +1728,19 @@ pub(super) fn parse_player_static_ability(
             }
             {
                 let spcp = ts.checkpoint();
-                let spend_matched = (ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
-                    && ts.eat_any_phrase(&[
-                        &["it", "were", "mana", "of", "any", "color"],
-                        &["it", "were", "mana", "of", "any", "type"],
-                    ]))
-                    || ts.eat_any_phrase(&[
-                        &["can", "spend", "mana", "of", "any", "type"],
-                        &["can", "spend", "mana", "of", "any", "color"],
-                    ]);
-                if condition.is_none() && spend_matched {
+                if condition.is_none()
+                    && let Some(any_type) = eat_spend_mana_as_any(ts)
+                {
+                    let cast_kind = if any_type {
+                        FilterStaticKind::SpendManaAsAnyType
+                    } else {
+                        FilterStaticKind::SpendManaAsAnyColor
+                    };
+                    let act_kind = if any_type {
+                        FilterStaticKind::SpendManaAsAnyTypeForAbilities
+                    } else {
+                        FilterStaticKind::SpendManaAsAnyColorForAbilities
+                    };
                     // `to pay the activation costs of ~'s abilities` (`Manascape Refractor`)
                     if player == PlayerRef::You
                         && ts.eat_phrase(&["to", "pay", "the", "activation", "costs", "of"])
@@ -1712,18 +1752,18 @@ pub(super) fn parse_player_static_ability(
                                 predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
                                 ..Default::default()
                             },
-                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                            kind: act_kind,
                         });
                     }
                     let kind_opt = if ts.eat_phrase(&["to", "cast"]) {
-                        Some(FilterStaticKind::SpendManaAsAnyColor)
+                        Some(cast_kind)
                     } else if ts.eat_phrase(&["to", "activate", "abilities", "of"]) {
-                        Some(FilterStaticKind::SpendManaAsAnyColorForAbilities)
+                        Some(act_kind)
                     } else {
                         None
                     };
                     if let Some(kind) = kind_opt {
-                        let spell_filter = if kind == FilterStaticKind::SpendManaAsAnyColor
+                        let spell_filter = if kind == cast_kind
                             && (ts.eat_any_phrase(&[
                                 &["those", "spells"],
                                 &["that", "spell"],
@@ -1754,7 +1794,7 @@ pub(super) fn parse_player_static_ability(
                                 let first = StaticAbility::FilterRule { filter, kind };
                                 // Optional `or to activate abilities of <flt2>` (`Nathan Drake, Treasure Hunter`)
                                 let ocp = ts.checkpoint();
-                                if kind == FilterStaticKind::SpendManaAsAnyColor
+                                if kind == cast_kind
                                     && ts.eat_phrase(&["or", "to", "activate", "abilities", "of"])
                                     && let Ok(act_flt) = try_parse(ts, parse_object_filter)
                                 {
@@ -1762,7 +1802,7 @@ pub(super) fn parse_player_static_ability(
                                         first,
                                         StaticAbility::FilterRule {
                                             filter: act_flt,
-                                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                                            kind: act_kind,
                                         },
                                     ]));
                                 }
@@ -1784,7 +1824,7 @@ pub(super) fn parse_player_static_ability(
                         };
                         return Ok(StaticAbility::FilterRule {
                             filter,
-                            kind: FilterStaticKind::SpendManaAsAnyColor,
+                            kind: cast_kind,
                         });
                     }
                 }
@@ -1885,11 +1925,7 @@ pub(super) fn parse_player_static_ability(
                             if ts.eat_comma()
                                 && ts.eat_word("and")
                                 && let Ok(spend_player) = try_parse(ts, parse_player_ref)
-                                && ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
-                                && ts.eat_any_phrase(&[
-                                    &["it", "were", "mana", "of", "any", "color"],
-                                    &["it", "were", "mana", "of", "any", "type"],
-                                ])
+                                && let Some(any_type) = eat_spend_mana_as_any(ts)
                                 && ts.eat_phrase(&["to", "cast"])
                                 && ts.eat_any_phrase(&[
                                     &["that", "spell"],
@@ -1914,7 +1950,7 @@ pub(super) fn parse_player_static_ability(
                                 spend_flt.controller = ctrl;
                                 return Ok(append_static(
                                     base,
-                                    wrap_spend_rule(spend_flt, condition),
+                                    wrap_spend_rule(spend_flt, any_type, condition),
                                 ));
                             }
                             ts.restore(sc_cp);
@@ -1963,11 +1999,7 @@ pub(super) fn parse_player_static_ability(
                             if ts.eat_comma()
                                 && ts.eat_word("and")
                                 && let Ok(spend_player) = try_parse(ts, parse_player_ref)
-                                && ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
-                                && ts.eat_any_phrase(&[
-                                    &["it", "were", "mana", "of", "any", "color"],
-                                    &["it", "were", "mana", "of", "any", "type"],
-                                ])
+                                && let Some(any_type) = eat_spend_mana_as_any(ts)
                                 && ts.eat_phrase(&["to", "cast"])
                                 && ts.eat_any_phrase(&[
                                     &["that", "spell"],
@@ -1989,7 +2021,7 @@ pub(super) fn parse_player_static_ability(
                                 };
                                 return Ok(append_static(
                                     base,
-                                    wrap_spend_rule(spend_flt, condition),
+                                    wrap_spend_rule(spend_flt, any_type, condition),
                                 ));
                             }
                             ts.restore(sc_cp);
@@ -2194,11 +2226,7 @@ pub(super) fn parse_player_static_ability(
                 if ts.eat_comma()
                     && ts.eat_word("and")
                     && try_parse(ts, parse_player_ref).is_ok()
-                    && ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
-                    && ts.eat_any_phrase(&[
-                        &["it", "were", "mana", "of", "any", "color"],
-                        &["it", "were", "mana", "of", "any", "type"],
-                    ])
+                    && let Some(any_type) = eat_spend_mana_as_any(ts)
                     && ts.eat_phrase(&["to", "cast"])
                     && ts.eat_any_phrase(&[&["those", "spells"], &["that", "spell"], &["them"]])
                 {
@@ -2212,7 +2240,11 @@ pub(super) fn parse_player_static_ability(
                         base,
                         StaticAbility::FilterRule {
                             filter,
-                            kind: FilterStaticKind::SpendManaAsAnyColor,
+                            kind: if any_type {
+                                FilterStaticKind::SpendManaAsAnyType
+                            } else {
+                                FilterStaticKind::SpendManaAsAnyColor
+                            },
                         },
                     ]));
                 }

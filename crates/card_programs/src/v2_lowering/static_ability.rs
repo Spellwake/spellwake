@@ -1149,7 +1149,7 @@ pub(crate) fn lower_static_into_program(
                     matches!(
                         p,
                         v2::StaticAbility::GlobalFlag(
-                            v2::StaticFlagKind::RetainAttachment
+                            v2::StaticFlagKind::RetainAttachment(_)
                                 | v2::StaticFlagKind::CostReductionRule
                         )
                     ) || static_contains_keyword_cost_formula(p)
@@ -1722,6 +1722,72 @@ pub(crate) fn lower_static_into_program(
             }
             if let Some(combined_rule) = try_combine_win_lose_compound(parts, ctx)? {
                 return push_static_ability(program, combined_rule.0, combined_rule.1);
+            }
+            if let [
+                v2::StaticAbility::ZoneCastPermission {
+                    player: v2::PlayerRef::You,
+                    filter,
+                    subject: None,
+                    zone: Some(zr),
+                    mode,
+                    condition,
+                },
+                v2::StaticAbility::FilterRule {
+                    filter: spend_flt,
+                    kind: v2::FilterStaticKind::SpendManaAsAnyColor,
+                },
+            ] = parts.as_slice()
+                && zr.zone == v2::ZoneKind::Exile
+                && matches!(spend_flt.controller, None | Some(ControllerRelation::You))
+                && {
+                    let mut cleaned = spend_flt.clone();
+                    cleaned.controller = None;
+                    cleaned
+                        == v2::ObjectFilter {
+                            any_spell: true,
+                            ..Default::default()
+                        }
+                }
+            {
+                match mode {
+                    v2::CastPermissionMode::PlayFromZone {
+                        top_only,
+                        lands,
+                        spells,
+                    } => {
+                        return lower_play_from_zone_permission(
+                            v2::PlayerRef::You,
+                            filter.as_ref(),
+                            None,
+                            Some(zr),
+                            *top_only,
+                            *lands,
+                            *spells,
+                            false,
+                            true,
+                            condition.as_ref(),
+                            program,
+                            ctx,
+                        );
+                    }
+                    v2::CastPermissionMode::CastFromZone => {
+                        return lower_play_from_zone_permission(
+                            v2::PlayerRef::You,
+                            filter.as_ref(),
+                            None,
+                            Some(zr),
+                            false,
+                            false,
+                            true,
+                            false,
+                            true,
+                            condition.as_ref(),
+                            program,
+                            ctx,
+                        );
+                    }
+                    _ => {}
+                }
             }
             // Morophon, the Boundless: `{W}{U}{B}{R}{G}` less for spells of the chosen creature type
             // paired with `This effect reduces only the amount of colored mana you pay.`
@@ -3139,7 +3205,13 @@ pub(crate) fn lower_temporary_static(
                 )));
                 Ok(())
             }
-            _ => Err(LoweringError::Unsupported("v2:temp-static-unsupported")),
+            v2::FilterStaticKind::SpendManaAsAnyColor
+            | v2::FilterStaticKind::SpendManaAsAnyType
+            | v2::FilterStaticKind::SpendManaAsAnyColorForAbilities
+            | v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities
+            | v2::FilterStaticKind::AttachmentRestriction => {
+                Err(LoweringError::Unsupported("v2:temp-static-unsupported"))
+            }
         },
         v2::StaticAbility::VisibilityRule { player, kind } => {
             let permission = build_visibility_permission(*player, *kind)?;
@@ -11672,9 +11744,38 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::DraftFaceUp => {
             Err(LoweringError::Unsupported("v2:static-flag-draft-face-up"))
         }
-        v2::StaticFlagKind::RetainAttachment => Err(LoweringError::Unsupported(
-            "retain-attachment protection scope requires v2 IR distinction between self-Aura and all Auras/Equipment",
-        )),
+        v2::StaticFlagKind::RetainAttachment(scope) => match scope {
+            v2::RetainAttachmentScope::SelfOnly => {
+                if program.permanent().and_then(|p| p.attachment).is_none() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-retain-attachment-non-attachment",
+                    ));
+                }
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector {
+                            attached_to_source: true,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::RetainSourceAttachmentOnProtection]),
+                    },
+                    None,
+                )
+            }
+            v2::RetainAttachmentScope::Auras => Err(LoweringError::Unsupported(
+                "v2:static-retain-attachment-auras",
+            )),
+            v2::RetainAttachmentScope::AurasAlreadyAttached => Err(LoweringError::Unsupported(
+                "v2:static-retain-attachment-auras-already-attached",
+            )),
+            v2::RetainAttachmentScope::AurasAndEquipmentAlreadyAttached { .. } => {
+                Err(LoweringError::Unsupported(
+                    "v2:static-retain-attachment-auras-and-equipment-already-attached",
+                ))
+            }
+        },
         v2::StaticFlagKind::DevotionBonus(_) => {
             Err(LoweringError::Unsupported("v2:static-flag-devotion-bonus"))
         }
@@ -11798,11 +11899,64 @@ fn lower_filter_rule_into_program(
                 None,
             )
         }
-        v2::FilterStaticKind::SpendManaAsAnyColor => Err(LoweringError::Unsupported(
-            "v2:static-spend-mana-as-any-color-or-type-ambiguous",
-        )),
+        v2::FilterStaticKind::SpendManaAsAnyColor | v2::FilterStaticKind::SpendManaAsAnyType => {
+            let any_type = kind == v2::FilterStaticKind::SpendManaAsAnyType;
+            let player = match filter.controller {
+                Some(ControllerRelation::You) => PlayerRelation::Controller,
+                Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                    PlayerRelation::Opponent
+                }
+                None => PlayerRelation::AnyParticipant,
+                Some(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-spend-mana-as-any-color-player",
+                    ));
+                }
+            };
+            let mut cleaned = filter.clone();
+            cleaned.controller = None;
+            let spell_filter = if cleaned == v2::ObjectFilter::default() {
+                None
+            } else if cleaned.owner.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-spend-mana-as-any-color-owner",
+                ));
+            } else if cleaned
+                == (v2::ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                })
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-spend-mana-as-any-color-anaphoric-spell",
+                ));
+            } else {
+                let sf = lower_spell_filter(&cleaned, ctx)?;
+                if sf.cast_zone == SpellCastZoneFilter::LinkedExile {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-spend-mana-as-any-color-linked-exile",
+                    ));
+                }
+                Some(Box::new(sf))
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::SpendManaAsAnyColor {
+                        player,
+                        filter: spell_filter,
+                        any_type,
+                    },
+                },
+                None,
+            )
+        }
         v2::FilterStaticKind::SpendManaAsAnyColorForAbilities => Err(LoweringError::Unsupported(
             "v2:static-spend-mana-as-any-color-abilities",
+        )),
+        v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities => Err(LoweringError::Unsupported(
+            "v2:static-spend-mana-as-any-type-abilities",
         )),
         v2::FilterStaticKind::AttachmentRestriction => Err(LoweringError::Unsupported(
             "v2:static-attachment-restriction",

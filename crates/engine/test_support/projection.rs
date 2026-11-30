@@ -608,8 +608,9 @@ pub fn input(value: &GameInput) -> Value {
             permanent,
             ability,
             payment,
+            selected_objects,
         } => {
-            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend)})
+            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend),"selected_objects":selected_objects.iter().map(opaque).collect::<Vec<_>>()})
         }
         GameCommand::Plot { source, payment } => {
             json!({"tag":"Plot","source":opaque(source),"payment":payment.as_ref().map(spend)})
@@ -1133,6 +1134,7 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
         ObjectDestination::Stack { controller } => json!({"tag":"Stack","controller":controller.0}),
         ObjectDestination::Exile => json!({"tag":"Exile"}),
         ObjectDestination::Command => json!({"tag":"Command"}),
+        ObjectDestination::OutsideTheGame => json!({"tag":"OutsideTheGame"}),
     }
 }
 pub fn game_seed_input(value: &spellwake_engine::setup::GameSeed) -> Value {

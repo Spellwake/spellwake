@@ -1267,6 +1267,12 @@ pub enum ActivationOrigin {
         target: Option<crate::targets::TargetRef>,
         objects: Vec<ObjectId>,
     },
+    /// Multi-target or fixed-target activation paired with disjoint selected cost objects.
+    SelectedCostWithTargets {
+        targets: Vec<crate::targets::TargetRef>,
+        objects: Vec<ObjectId>,
+        extra_objects: Vec<ObjectId>,
+    },
     Contributors(Vec<ObjectId>),
     Ninjutsu(ObjectId),
     Untargeted,

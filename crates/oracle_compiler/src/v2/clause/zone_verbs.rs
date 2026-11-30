@@ -762,6 +762,7 @@ fn parse_zone_verb_frame_inner(
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
                     ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
                     ZoneOwner::ItsOwner => Some(PlayerRef::ItsOwner),
+                    ZoneOwner::ItsController => Some(PlayerRef::ItsController),
                     ZoneOwner::ThoseOpponents => Some(PlayerRef::ThoseOpponents),
                     ZoneOwner::ThosePlayers => Some(PlayerRef::ThosePlayers),
                     ZoneOwner::EnchantedPlayer => Some(PlayerRef::EnchantedPlayer),
@@ -769,6 +770,7 @@ fn parse_zone_verb_frame_inner(
                     | ZoneOwner::Any
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
+                    | ZoneOwner::TheirControllers
                     | ZoneOwner::ThatCreatureOwner => None,
                 };
                 if let Some(player) = player_opt {

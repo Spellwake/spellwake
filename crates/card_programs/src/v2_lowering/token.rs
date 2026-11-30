@@ -1689,10 +1689,39 @@ fn build_predefined_token_program(
             Ok((p, TokenName::Specified(name)))
         }
         v2::PredefinedToken::Heartwood => {
-            Err(LoweringError::Unsupported("v2:predefined-token-heartwood"))
+            let mut p = Program::artifact(None, Vec::new());
+            p.artifact_subtypes.insert(ArtifactSubtype::Heartwood);
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Red, Color::Green]));
+            p.mana.push(ManaAbility {
+                id: ManaAbilityId(1),
+                output: ManaOutput::ChooseColor {
+                    amount: 1.into(),
+                    colors: BTreeSet::from([ManaType::Red, ManaType::Green]),
+                },
+            });
+            Ok((
+                p,
+                TokenName::Default {
+                    ordered_subtypes: vec![TokenSubtype::Artifact(ArtifactSubtype::Heartwood)],
+                },
+            ))
         }
         v2::PredefinedToken::Vibranium => {
-            Err(LoweringError::Unsupported("v2:predefined-token-vibranium"))
+            let mut p = Program::artifact(None, Vec::new());
+            p.artifact_subtypes.insert(ArtifactSubtype::Vibranium);
+            p.printed_keywords.insert(KeywordAbility::Indestructible);
+            p.effect_defined_colors = Some(BTreeSet::new());
+            p.mana.push(ManaAbility {
+                id: ManaAbilityId(1),
+                output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Colourless, 1.into())]))
+                    .restricted(ManaRestriction::NotNonartifactSpell),
+            });
+            Ok((
+                p,
+                TokenName::Default {
+                    ordered_subtypes: vec![TokenSubtype::Artifact(ArtifactSubtype::Vibranium)],
+                },
+            ))
         }
         v2::PredefinedToken::Mutavault => {
             let all_creature_types: BTreeSet<CreatureTypeId> = vocab

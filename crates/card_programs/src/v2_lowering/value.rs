@@ -610,6 +610,9 @@ pub(crate) fn lower_value_expr(
                         v2::PlayerRef::ThatPlayer,
                         ctx,
                     )?),
+                    v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => Some(
+                        lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)?,
+                    ),
                     _ => None,
                 };
                 if let Some(player) = single_player {
@@ -2139,6 +2142,8 @@ fn lower_distinct_mana_values_count(
                 v2::ZoneOwner::EnchantedPlayer => Some(ast::ControllerRelation::EnchantedPlayer),
                 v2::ZoneOwner::ItsOwner
                 | v2::ZoneOwner::TheirOwners
+                | v2::ZoneOwner::ItsController
+                | v2::ZoneOwner::TheirControllers
                 | v2::ZoneOwner::ThatCreatureOwner => {
                     return Err(LoweringError::Unsupported(
                         "v2:value:distinct-mv-zone-owner",
@@ -2593,6 +2598,9 @@ fn lower_count_expr(
                 | v2::ZoneOwner::ThatCreatureOwner => {
                     Some(lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?)
                 }
+                v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => Some(
+                    lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)?,
+                ),
                 v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
                     return Err(LoweringError::Unsupported("v2:stage4c:zone-owner"));
                 }
@@ -3502,6 +3510,8 @@ fn lower_distinct_card_types_among(
                 v2::ZoneOwner::EnchantedPlayer => Some(ast::ControllerRelation::EnchantedPlayer),
                 v2::ZoneOwner::ItsOwner
                 | v2::ZoneOwner::TheirOwners
+                | v2::ZoneOwner::ItsController
+                | v2::ZoneOwner::TheirControllers
                 | v2::ZoneOwner::ThatCreatureOwner => {
                     return Err(LoweringError::Unsupported(
                         "v2:value:distinct-card-types-among",

@@ -628,6 +628,15 @@ impl Projection<'_, '_> {
             ] {
                 zones.push(self.zone(zone)?);
             }
+            if !source
+                .execution()
+                .window()
+                .cards()
+                .outside_the_game(*seat)
+                .is_empty()
+            {
+                zones.push(self.zone(ObjectZone::OutsideTheGame(*seat))?);
+            }
         }
         for zone in [
             ObjectZone::Battlefield,
@@ -966,6 +975,9 @@ impl Projection<'_, '_> {
             ObjectZone::Stack => (PlayerZoneKind::Stack, None),
             ObjectZone::Exile => (PlayerZoneKind::Exile, None),
             ObjectZone::Command => (PlayerZoneKind::Command, None),
+            ObjectZone::OutsideTheGame(seat) => {
+                (PlayerZoneKind::OutsideTheGame, Some(self.app_seat(seat)?))
+            }
         };
         let ids: Vec<_> = match zone {
             ObjectZone::Library(seat) => source.execution().window().cards().library(seat).to_vec(),
@@ -985,7 +997,9 @@ impl Projection<'_, '_> {
         let hidden = self.metadata.disclosure == NativeDisclosure::LiveParticipant
             && match zone {
                 ObjectZone::Library(_) => true,
-                ObjectZone::Hand(seat) => seat != self.scope.binding.actor,
+                ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
+                    seat != self.scope.binding.actor
+                }
                 _ => false,
             };
         let total = ids.len();
@@ -2194,6 +2208,7 @@ fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> Playe
         spellwake_engine::program::CardType::Kindred => PlayerCardType::Kindred,
         spellwake_engine::program::CardType::Instant => PlayerCardType::Instant,
         spellwake_engine::program::CardType::Sorcery => PlayerCardType::Sorcery,
+        spellwake_engine::program::CardType::Stickers => PlayerCardType::Stickers,
     }
 }
 

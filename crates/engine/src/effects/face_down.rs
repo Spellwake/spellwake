@@ -71,17 +71,6 @@ impl EffectWindow {
         announced.window.set_orientation(spell, Some(kind))?;
         announced.cast_on_turn(expected, actor, spell, None, payment, turn)
     }
-    pub(crate) fn turn_face_up(
-        &self,
-        expected: u64,
-        actor: SeatId,
-        object: ObjectId,
-        ability: usize,
-        payment: Option<&ManaPayment>,
-        turn: Option<&TurnScheduler>,
-    ) -> Result<RulesTransition<Self, ()>, EffectError> {
-        self.turn_face_up_with_objects(expected, actor, object, ability, payment, &[], turn)
-    }
     #[allow(clippy::too_many_arguments)] // Complete turn-face-up special action with optional object cost selections.
     pub(crate) fn turn_face_up_with_objects(
         &self,

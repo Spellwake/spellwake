@@ -1522,6 +1522,7 @@ pub(super) fn header(
             ObjectZone::Stack => "stack",
             ObjectZone::Exile => "exile",
             ObjectZone::Command => "command",
+            ObjectZone::OutsideTheGame(_) => "outside-the-game",
         };
         *counts
             .get_mut(&card.owner().0)

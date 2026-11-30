@@ -6,8 +6,8 @@ use super::progress_rules::{RuleStepContext, StepOutcome};
 use super::*;
 use crate::occurrence::{EventCause, RulesOccurrence, ZoneReason};
 use crate::program::{
-    AffectedPlayers, DieRollMode, LibraryPlacement, MoveSubjectRef, PlayerTriggerAction,
-    ResolvingPlayer, SplitHalf, SubjectDestination,
+    AffectedPlayers, DieRollMode, LibraryPlacement, MoveSubjectRef, ObjectFilter,
+    PlayerTriggerAction, ResolvingPlayer, SplitHalf, SubjectDestination,
 };
 
 impl EffectWindow {
@@ -570,6 +570,160 @@ impl EffectWindow {
                             },
                         )?;
                         self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::Learn,
+                    ) => {
+                        let seats = self.eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        let evaluated = self.evaluated_characteristics()?;
+                        let mut ops = Vec::new();
+                        let learn_slot = crate::toolbox::BindingId(u16::MAX - 2);
+                        for seat in seats {
+                            let has_lesson = self.window.cards().iter().any(|card| {
+                                card.zone() == ObjectZone::OutsideTheGame(seat)
+                                    && evaluated.get(card.id()).is_some_and(|view| {
+                                        view.current_spell_subtypes
+                                            .contains(&crate::program::SpellSubtype::Lesson)
+                                    })
+                            });
+                            let has_hand = self
+                                .window
+                                .cards()
+                                .iter()
+                                .any(|card| card.zone() == ObjectZone::Hand(seat));
+                            let mut labels = Vec::new();
+                            let mut branches = Vec::new();
+                            if has_lesson {
+                                labels.push("Reveal a Lesson from outside the game".to_owned());
+                                let lesson_filter = ObjectFilter::any()
+                                    .with_spell_subtype(crate::program::SpellSubtype::Lesson);
+                                branches.push(ExecutableBody::new(
+                                    BodyTarget::None,
+                                    vec![
+                                        Instruction::PromptChoice(Box::new(
+                                            crate::toolbox::PromptChoiceSpec {
+                                                chooser: crate::toolbox::PlayerSelector::Fixed(seat),
+                                                domain: crate::toolbox::PromptDomain::Objects {
+                                                    query: crate::toolbox::ObjectQuery::zone(
+                                                        crate::toolbox::QueryZone::OutsideTheGame(
+                                                            Box::new(
+                                                                crate::toolbox::PlayerSelector::Fixed(
+                                                                    seat,
+                                                                ),
+                                                            ),
+                                                        ),
+                                                        lesson_filter,
+                                                    ),
+                                                    min: Box::new(ValueExpr::literal(1)),
+                                                    max: Box::new(ValueExpr::literal(1)),
+                                                    constraint: None,
+                                                    max_total_power: None,
+                                                    hidden: false,
+                                                    append_bindings: false,
+                                                },
+                                                category: crate::toolbox::ChoiceCategory::Generic,
+                                                bind_to: learn_slot,
+                                                bind_unchosen: None,
+                                                tag_partition: None,
+                                                auto_resolve_trivial: false,
+                                                option_branches: Vec::new(),
+                                            },
+                                        )),
+                                        Instruction::ZoneOp(Box::new(
+                                            crate::toolbox::ZoneOpSpec::move_all(
+                                                crate::toolbox::ObjectQuery::Bound(learn_slot),
+                                                crate::toolbox::ZoneDest::Hand,
+                                            ),
+                                        )),
+                                    ],
+                                ));
+                            }
+                            if has_hand {
+                                labels.push("Discard a card to draw a card".to_owned());
+                                branches.push(ExecutableBody::new(
+                                    BodyTarget::None,
+                                    vec![
+                                        Instruction::PromptChoice(Box::new(
+                                            crate::toolbox::PromptChoiceSpec {
+                                                chooser: crate::toolbox::PlayerSelector::Fixed(
+                                                    seat,
+                                                ),
+                                                domain: crate::toolbox::PromptDomain::Objects {
+                                                    query: crate::toolbox::ObjectQuery::zone(
+                                                        crate::toolbox::QueryZone::Hand(Box::new(
+                                                            crate::toolbox::PlayerSelector::Fixed(
+                                                                seat,
+                                                            ),
+                                                        )),
+                                                        ObjectFilter::any(),
+                                                    ),
+                                                    min: Box::new(ValueExpr::literal(1)),
+                                                    max: Box::new(ValueExpr::literal(1)),
+                                                    constraint: None,
+                                                    max_total_power: None,
+                                                    hidden: false,
+                                                    append_bindings: false,
+                                                },
+                                                category: crate::toolbox::ChoiceCategory::Generic,
+                                                bind_to: learn_slot,
+                                                bind_unchosen: None,
+                                                tag_partition: None,
+                                                auto_resolve_trivial: false,
+                                                option_branches: Vec::new(),
+                                            },
+                                        )),
+                                        Instruction::ZoneOp(Box::new(
+                                            crate::toolbox::ZoneOpSpec::move_all(
+                                                crate::toolbox::ObjectQuery::Bound(learn_slot),
+                                                crate::toolbox::ZoneDest::Graveyard {
+                                                    semantics:
+                                                        crate::toolbox::GraveyardSemantics::Discard,
+                                                },
+                                            ),
+                                        )),
+                                        Instruction::DrawCards(Box::new(
+                                            crate::toolbox::DrawCardsSpec::simple(
+                                                crate::toolbox::PlayerSelector::Fixed(seat),
+                                                ValueExpr::literal(1),
+                                            ),
+                                        )),
+                                    ],
+                                ));
+                            }
+                            if labels.is_empty() {
+                                continue;
+                            }
+                            labels.push("Do nothing".to_owned());
+                            branches.push(ExecutableBody::new(BodyTarget::None, Vec::new()));
+                            ops.push(Instruction::PromptChoice(Box::new(
+                                crate::toolbox::PromptChoiceSpec {
+                                    chooser: crate::toolbox::PlayerSelector::Fixed(seat),
+                                    domain: crate::toolbox::PromptDomain::Options {
+                                        labels,
+                                        min: 1,
+                                        max: 1,
+                                        allow_repeat: false,
+                                    },
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    bind_to: learn_slot,
+                                    bind_unchosen: None,
+                                    tag_partition: None,
+                                    auto_resolve_trivial: false,
+                                    option_branches: branches,
+                                },
+                            )));
+                        }
+                        if ops.is_empty() {
+                            self.advance_instruction()?;
+                        } else {
+                            self.splice_replacing_current(entry.id(), index, &ops)?;
+                        }
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(

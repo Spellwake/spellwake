@@ -597,7 +597,9 @@ fn eat_optional_play_exiled_cards_sentence(ts: &mut TokenStream<'_>) -> (bool, b
         if ts.eat_comma()
             && ts.eat_word("and")
             && let Ok(crate::v2::ir::StaticAbility::FilterRule {
-                kind: crate::v2::ir::FilterStaticKind::SpendManaAsAnyColor,
+                kind:
+                    crate::v2::ir::FilterStaticKind::SpendManaAsAnyColor
+                    | crate::v2::ir::FilterStaticKind::SpendManaAsAnyType,
                 ..
             }) = try_parse(ts, crate::v2::static_ability::parse_static_ability)
         {
@@ -2967,7 +2969,10 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
             && w2.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         {
             ts.next_word();
-            return Some(vec![mk_char(CharacteristicKind::BinaryMode)]);
+            return Some(vec![Effect::PromptChoice {
+                chooser: PlayerRef::You,
+                kind: ChoiceKind::ChooseNamedOptions(vec![w1.to_string(), w2.to_string()]),
+            }]);
         }
         ts.restore(cp);
     }

@@ -94,20 +94,26 @@ impl Projection<'_, '_> {
                     spell: self.visible_object(offer.spell)?,
                     target_required: offer.targets.is_some(),
                     targets,
-                    hybrid_symbols: offer
-                        .hybrid_symbols
-                        .iter()
-                        .map(|symbol| crate::player_wire::PlayerHybridSymbol {
-                            first: mana(symbol.first),
-                            alternate_color: match symbol.alternative {
-                                spellwake_engine::mana::HybridAlternative::Mana(color) => {
-                                    Some(mana(color))
-                                }
-                                spellwake_engine::mana::HybridAlternative::TwoLife
-                                | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
-                            },
-                        })
-                        .collect(),
+                    hybrid_symbols:
+                        offer
+                            .hybrid_symbols
+                            .iter()
+                            .map(|symbol| crate::player_wire::PlayerHybridSymbol {
+                                first: mana(symbol.first),
+                                alternate_color: match symbol.alternative {
+                                    spellwake_engine::mana::HybridAlternative::Mana(color)
+                                    | spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(
+                                        color,
+                                    ) => Some(mana(color)),
+                                    spellwake_engine::mana::HybridAlternative::TwoLife
+                                    | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
+                                },
+                                phyrexian: matches!(
+                                    symbol.alternative,
+                                    spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
+                                ),
+                            })
+                            .collect(),
                     allows_x: offer.allows_x,
                     allows_alternative: offer.allows_alternative,
                     alternative_targetless: offer.alternative_targetless,

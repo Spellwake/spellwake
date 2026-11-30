@@ -138,6 +138,7 @@ pub enum PlayerZoneKind {
     Stack,
     Exile,
     Command,
+    OutsideTheGame,
 }
 impl TryFrom<String> for PlayerZoneKind {
     type Error = InvalidPlayerWire;
@@ -150,6 +151,7 @@ impl TryFrom<String> for PlayerZoneKind {
             "stack" => Ok(Self::Stack),
             "exile" => Ok(Self::Exile),
             "command" => Ok(Self::Command),
+            "outside-the-game" => Ok(Self::OutsideTheGame),
             _ => Err(InvalidPlayerWire),
         }
     }
@@ -227,6 +229,7 @@ pub enum PlayerCardType {
     Kindred,
     Instant,
     Sorcery,
+    Stickers,
 }
 impl TryFrom<String> for PlayerCardType {
     type Error = InvalidPlayerWire;
@@ -241,6 +244,7 @@ impl TryFrom<String> for PlayerCardType {
             "kindred" => Ok(Self::Kindred),
             "instant" => Ok(Self::Instant),
             "sorcery" => Ok(Self::Sorcery),
+            "stickers" => Ok(Self::Stickers),
             _ => Err(InvalidPlayerWire),
         }
     }

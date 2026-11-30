@@ -3917,6 +3917,9 @@ impl EffectWindow {
                     crate::program::SourceZoneFilter::CommandZone => {
                         card.zone() == ObjectZone::Command && card.owner() == player
                     }
+                    crate::program::SourceZoneFilter::OutsideTheGame => {
+                        card.zone() == ObjectZone::OutsideTheGame(player)
+                    }
                 };
                 if !zone_ok {
                     continue;
@@ -12038,7 +12041,7 @@ impl EffectWindow {
             | Instruction::UpdateStateTrack { .. }
             | Instruction::SideDeckOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }
