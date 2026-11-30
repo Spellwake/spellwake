@@ -382,19 +382,38 @@ impl EffectWindow {
                 }
                 crate::toolbox::ObjectMutation::Connive { count: Some(count) } => {
                     let amount = self.resolve_value_expr(entry.controller(), count)?;
-                    let subject = spec
-                        .source
-                        .to_move_subject()
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let obj_opt = self.resolve_pass_c_move_subject(entry, subject)?;
-                    let Some(obj_id) = obj_opt else {
-                        self.advance_instruction()?;
-                        return Ok(StepOutcome::Continue);
+                    let objs = if let Some(subject) = spec.source.to_move_subject() {
+                        self.resolve_pass_c_move_subject(entry, subject)?
+                            .into_iter()
+                            .collect::<Vec<_>>()
+                    } else {
+                        self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            &spec.source,
+                            self.resolution_cursor(),
+                        )?
                     };
-                    if !amount.is_positive() {
+                    if objs.is_empty() || !amount.is_positive() {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);
                     }
+                    if objs.len() > 1 {
+                        let ops: Vec<Instruction> = objs
+                            .into_iter()
+                            .map(|obj_id| {
+                                Instruction::MutateObject(Box::new(
+                                    crate::toolbox::MutateObjectSpec::connive(
+                                        crate::toolbox::ObjectQuery::Fixed(vec![obj_id]),
+                                        ValueExpr::Literal(amount.clone()),
+                                    ),
+                                ))
+                            })
+                            .collect();
+                        self.splice_replacing_current(entry.id(), index, &ops)?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    let obj_id = objs[0];
                     let subj_ctrl = self
                         .evaluated_characteristics()?
                         .get(obj_id)
@@ -441,22 +460,32 @@ impl EffectWindow {
                             ValueExpr::Literal(amount),
                         ))),
                         Instruction::MutateObject(Box::new(
-                            crate::toolbox::MutateObjectSpec::connive_finalize(spec.source.clone()),
+                            crate::toolbox::MutateObjectSpec::connive_finalize(
+                                crate::toolbox::ObjectQuery::Fixed(vec![obj_id]),
+                            ),
                         )),
                     ];
                     self.splice_replacing_current(entry.id(), index, &ops)?;
                     Ok(StepOutcome::Continue)
                 }
                 crate::toolbox::ObjectMutation::Connive { count: None } => {
-                    let subject = spec
-                        .source
-                        .to_move_subject()
-                        .ok_or(EffectError::InconsistentProgram)?;
+                    let obj_opt = if let Some(subject) = spec.source.to_move_subject() {
+                        self.resolve_pass_c_move_subject(entry, subject)?
+                    } else {
+                        self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            &spec.source,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    };
                     let nonlands = self
                         .resolution_cursor()
                         .map_or(0, |c| c.results.last_nonland_discarded);
                     if nonlands > 0
-                        && let Some(obj_id) = self.resolve_pass_c_move_subject(entry, subject)?
+                        && let Some(obj_id) = obj_opt
                         && self
                             .window
                             .cards()
