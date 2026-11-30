@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -32,6 +33,7 @@ BENCHMARKS_ROOT = ROOT / "tests" / "domains" / "rules-engine" / "benchmarks"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import badge_svg  # noqa: E402
+import reported_card_benchmarks as native  # noqa: E402
 
 SLUG_RE = re.compile(r"^[a-z0-9-]+$")
 BENCHMARK_ID_RE = re.compile(r"^[a-z0-9-]+/[a-z0-9-]+$")
@@ -603,6 +605,7 @@ def evaluate_benchmarks(
     repo_root: Path = ROOT,
     category: str | None = None,
     check_registry: bool = True,
+    run_card_cases: bool = False,
 ) -> dict[str, Any]:
     """Validate registry + benchmark specs and compute an honest scorecard."""
     validation_errors: list[str] = []
@@ -668,6 +671,42 @@ def evaluate_benchmarks(
             }
         )
 
+    folder = benchmarks_root / native.CATEGORY
+    include_native = category in (None, native.CATEGORY) and (
+        folder.exists() or category == native.CATEGORY or benchmarks_root == BENCHMARKS_ROOT
+    )
+    if include_native:
+        cases = []
+        results = {}
+        try:
+            cases = native.read_cases(folder)
+            if run_card_cases:
+                results = native.execute(repo_root, {case["test"] for case in cases})
+        except (ValueError, OSError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+            validation_errors.append(f"Reported-card benchmark: {exc}")
+        for case in cases:
+            test = case["test"]
+            bench_id = f"{native.CATEGORY}/{test.replace('_', '-')}"
+            if bench_id in seen_ids:
+                validation_errors.append(f"Duplicate benchmark id: {bench_id}")
+            seen_ids.add(bench_id)
+            result = results.get(test, {"executionStatus": "blocked" if run_card_cases else "ready"})
+            status = result["executionStatus"]
+            status_counts[status] += 1
+            case_status_counts[status] += 1
+            category_counts[native.CATEGORY] += 1
+            entries.append({
+                "id": bench_id,
+                "title": f"{case['card']} - {case['scenario']}",
+                "category": native.CATEGORY,
+                "path": (folder / "gameplay.rs").relative_to(repo_root).as_posix()
+                        if folder.is_relative_to(repo_root) else str(folder / "gameplay.rs"),
+                "caseCount": 1, "cases": [test], "reviewStatus": "draft",
+                "requiredCapabilities": [], "valid": True, "errors": [],
+                "card": case["card"], "scenario": case["scenario"], "source": case["source"],
+                "oracleId": case["oracle_id"], **result,
+            })
+
     total_benchmarks = len(entries)
     total_cases = sum(e["caseCount"] for e in entries)
     passing_cases = case_status_counts["passing"]
@@ -701,6 +740,7 @@ def evaluate_benchmarks(
 
     return {
         "schemaVersion": 1,
+        **({"nativeCommand": native.COMMAND} if run_card_cases and include_native else {}),
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "validationPassed": len(validation_errors) == 0,
         "validationErrors": validation_errors,
@@ -791,9 +831,10 @@ def main() -> int:
         default=None,
         help="Optional directory to write rules-engine-benchmarks.svg and .json.",
     )
+    parser.add_argument("--run-card-cases", action="store_true", help="Execute reported-card regressions against the Rust engine.")
     args = parser.parse_args()
 
-    report = evaluate_benchmarks(category=args.category)
+    report = evaluate_benchmarks(category=args.category, run_card_cases=args.run_card_cases)
     if args.output is not None:
         badge_svg.write_atomic_json(args.output, report)
     if args.badges_dir is not None:

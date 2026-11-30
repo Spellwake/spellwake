@@ -145,9 +145,19 @@ fn start_game(
 
 fn start_game_with_padding(
     vocab: Arc<CreatureTypeVocabulary>,
+    cards: Vec<SeedCard>,
+    mana: &[(SeatId, ManaType, i64)],
+    library_padding: u64,
+) -> GameState {
+    start_game_at(vocab, cards, mana, library_padding, Step::PrecombatMain)
+}
+
+fn start_game_at(
+    vocab: Arc<CreatureTypeVocabulary>,
     mut cards: Vec<SeedCard>,
     mana: &[(SeatId, ManaType, i64)],
     library_padding: u64,
+    step: Step,
 ) -> GameState {
     for i in 0..library_padding {
         cards.push(SeedCard {
@@ -199,10 +209,7 @@ fn start_game_with_padding(
             vocab,
             names,
         ),
-        TurnStart {
-            number: 1,
-            step: Step::PrecombatMain,
-        },
+        TurnStart { number: 1, step },
     )
     .expect("init game")
     .into_state()
@@ -18319,3 +18326,6 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
         Some(spellwake_contracts::RulesInteger::from(5))
     );
 }
+
+#[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
+mod reported_cards;
