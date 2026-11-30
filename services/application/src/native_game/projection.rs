@@ -24,7 +24,7 @@ fn activated_kind(
         activated::{HandDiscardKeyword, PowerAbility, SourceCost},
         program::BodyTarget,
     };
-    match ability.map(|a| (a.source_cost, a.body.target)) {
+    match ability.map(|a| (a.source_cost, &a.body.target)) {
         Some((
             SourceCost::Power {
                 kind: PowerAbility::Crew,

@@ -1947,7 +1947,7 @@ pub(crate) fn lower_resolving_player(
             if ctx.in_loop_player {
                 Ok(ResolvingPlayer::LoopPlayer)
             } else if acc.target_set {
-                match acc.target {
+                match &acc.target {
                     BodyTarget::Player { .. } => Ok(ResolvingPlayer::TargetPlayer),
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
@@ -1964,6 +1964,9 @@ pub(crate) fn lower_resolving_player(
                     } => Ok(ResolvingPlayer::TargetOwner),
                     BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
                         Ok(ResolvingPlayer::TargetSpellController)
+                    }
+                    BodyTarget::MultiTarget(_) => {
+                        Err(LoweringError::Unsupported("v2:multi-target"))
                     }
                     BodyTarget::None
                     | BodyTarget::Object {
@@ -3204,7 +3207,7 @@ fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
     }
 }
 
-pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
+pub(crate) fn target_is_object_like(target: &BodyTarget) -> bool {
     matches!(
         target,
         BodyTarget::Object { .. }
@@ -3215,7 +3218,7 @@ pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
     )
 }
 
-pub(crate) fn target_is_spell_like(target: BodyTarget) -> bool {
+pub(crate) fn target_is_spell_like(target: &BodyTarget) -> bool {
     matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
 }
 
@@ -3287,10 +3290,10 @@ pub(crate) fn lower_subject_to_target(
                 effective.flags = effective.flags.union(v2::FilterFlags::EXCLUDE_SELF);
             }
             let target = lower_target_object_filter(&effective, ctx)?;
-            if target_is_object_like(target) {
+            if target_is_object_like(&target) {
                 ctx.has_object_target = true;
             }
-            if target_is_spell_like(target) {
+            if target_is_spell_like(&target) {
                 ctx.has_spell_target = true;
             }
             Ok((target, *count))
@@ -3300,10 +3303,10 @@ pub(crate) fn lower_subject_to_target(
                 return Ok((BodyTarget::None, v2::TargetCount::Exact(1)));
             }
             let (target, count) = lower_compound_target(parts, ctx)?;
-            if target_is_object_like(target) {
+            if target_is_object_like(&target) {
                 ctx.has_object_target = true;
             }
-            if target_is_spell_like(target) {
+            if target_is_spell_like(&target) {
                 ctx.has_spell_target = true;
             }
             Ok((target, count))
@@ -3806,8 +3809,8 @@ pub(crate) fn lower_subject_to_query(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
-    ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-    ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+    ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+    ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),
@@ -3830,8 +3833,8 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::TargetObject { .. } => {
             let (target, count) = lower_subject_to_target(subject, ctx)?;
             acc.register_target(target, count)?;
-            ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-            ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+            ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+            ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
             Ok(ObjectQuery::Targets)
         }
         v2::SubjectRef::Each(filter)
@@ -3877,8 +3880,8 @@ pub(crate) fn lower_subject_to_query(
             if targeting_count == parts.len() {
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
-                ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+                ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             if targeting_count == 1 {
@@ -3897,8 +3900,8 @@ pub(crate) fn lower_subject_to_query(
             if targeting_count > 1 {
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
-                ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+                ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             let mut queries = Vec::with_capacity(parts.len());
@@ -4016,7 +4019,7 @@ pub(crate) fn lower_anaphora_to_query(
     acc: &BodyAcc,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
-    let has_obj_target = acc.target_set && target_is_object_like(acc.target);
+    let has_obj_target = acc.target_set && target_is_object_like(&acc.target);
     match anaph {
         v2::AnaphoraRef::It
         | v2::AnaphoraRef::Them

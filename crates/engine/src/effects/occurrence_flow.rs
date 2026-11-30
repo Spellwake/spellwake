@@ -469,7 +469,7 @@ impl EffectWindow {
             ZoneReason::PermanentResolution
         } else if completion == crate::occurrence::EntryCompletion::AllTargetsIllegal {
             ZoneReason::AllTargetsIllegalExit
-        } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve)
+        } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve || payload.exile_if_graveyard)
         {
             if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
                 && let Some(link_source) = payload.exile_on_resolve_link

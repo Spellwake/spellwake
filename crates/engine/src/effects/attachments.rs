@@ -157,7 +157,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         self.enchant_permits(enchant, host, actor, evaluated)
-            && self.legal_target_kind_in(enchant.target(), host, actor, evaluated)
+            && self.legal_target_kind_in(&enchant.target(), host, actor, evaluated)
     }
     pub(super) fn attach_if_legal(
         &mut self,

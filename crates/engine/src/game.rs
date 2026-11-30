@@ -485,6 +485,12 @@ pub enum GameCommand {
         targets: Vec<TargetRef>,
         payment: Option<ManaPayment>,
     },
+    ActivateSlotTargets {
+        source: ObjectId,
+        ability: ActivatedAbilityId,
+        slot_targets: Vec<Vec<TargetRef>>,
+        payment: Option<ManaPayment>,
+    },
     ActivateGranted {
         source: ObjectId,
         effect: crate::characteristics::EffectInstanceKey,
@@ -1942,6 +1948,29 @@ impl GameState {
                         chosen_x: None,
                         granting_effect: None,
                         origin: crate::activated::ActivationOrigin::PermanentTargets(targets),
+                    },
+                    payment,
+                    &mut facts,
+                )?;
+                None
+            }
+            (
+                None,
+                GameCommand::ActivateSlotTargets {
+                    source,
+                    ability,
+                    slot_targets,
+                    payment,
+                },
+            ) => {
+                next.activate_for_input(
+                    input.actor,
+                    crate::activated::ActivationRequest {
+                        source,
+                        ability,
+                        chosen_x: None,
+                        granting_effect: None,
+                        origin: crate::activated::ActivationOrigin::slot_targets(slot_targets),
                     },
                     payment,
                     &mut facts,

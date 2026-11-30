@@ -1273,6 +1273,12 @@ pub enum ActivationOrigin {
         objects: Vec<ObjectId>,
         extra_objects: Vec<ObjectId>,
     },
+    /// Heterogeneous `BodyTarget::MultiTarget` activation with optional selected cost objects.
+    SlotTargets {
+        slot_targets: Vec<Vec<crate::targets::TargetRef>>,
+        objects: Vec<ObjectId>,
+        extra_objects: Vec<ObjectId>,
+    },
     Contributors(Vec<ObjectId>),
     Ninjutsu(ObjectId),
     Untargeted,
@@ -1280,6 +1286,17 @@ pub enum ActivationOrigin {
     Modal(Vec<crate::mana::CastMode>),
     Cycling,
     Transmute,
+}
+impl ActivationOrigin {
+    /// Construct a `SlotTargets` activation origin with no extra selected cost objects.
+    #[must_use]
+    pub fn slot_targets(slot_targets: Vec<Vec<crate::targets::TargetRef>>) -> Self {
+        Self::SlotTargets {
+            slot_targets,
+            objects: Vec::new(),
+            extra_objects: Vec::new(),
+        }
+    }
 }
 /// Current privileged activation evidence. Source is the actual pre-cost snapshot,
 /// not complete LKI or a physical card placed on the stack.

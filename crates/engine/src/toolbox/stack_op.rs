@@ -6,11 +6,12 @@
 //! gaining control of spells on the stack into one orthogonal primitive.
 
 use crate::{
+    mana::ManaCost,
     object_identity::ObjectId,
     program::{
         CastCopyKeyword, DefinitionError, EndStepCast, SpellFilter, StackCopyTarget, ValueExpr,
     },
-    toolbox::PlayerSelector,
+    toolbox::{BindingId, ObjectQuery, PlayerSelector},
 };
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 
@@ -32,6 +33,8 @@ pub enum StackTargetSelector {
     CopyTarget(StackCopyTarget),
     /// Resolving source or self-driven keyword cast/copy action (cascade, discover, madness, encore, etc.).
     Source,
+    /// Stack entry(s) bound in an [`ExecEnv`](crate::toolbox::ExecEnv) slot (e.g. from `BodyTarget::MultiTarget`).
+    Bound(BindingId),
 }
 
 impl StackTargetSelector {
@@ -39,7 +42,7 @@ impl StackTargetSelector {
     pub fn uses_target(&self) -> bool {
         match self {
             Self::Targeted => true,
-            Self::Triggering | Self::Matching { .. } | Self::Source => false,
+            Self::Triggering | Self::Matching { .. } | Self::Source | Self::Bound(_) => false,
             Self::CopyTarget(target) => matches!(
                 target,
                 StackCopyTarget::TargetSpell
@@ -70,6 +73,34 @@ pub enum CounterDestination {
     Graveyard,
     Exile,
     Library { top: bool },
+}
+
+/// CR 608.2g immediate cast/play specification executed during resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImmediateCastSpec {
+    pub query: ObjectQuery,
+    pub caster: PlayerSelector,
+    pub optional: bool,
+    pub without_paying_mana_cost: bool,
+    pub allow_lands: bool,
+    pub extra_mana_cost: Option<ManaCost>,
+    pub pay_life_equal_to_mv: bool,
+    pub exile_if_would_go_to_graveyard: bool,
+}
+
+impl ImmediateCastSpec {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        self.query.uses_target() || self.caster.uses_target()
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.query.validate_vocabulary(vocabulary)?;
+        self.caster.validate_vocabulary(vocabulary)
+    }
 }
 
 /// Orthogonal stack manipulation operation executed by [`StackOpSpec`].
@@ -127,6 +158,8 @@ pub enum StackOpKind {
     CascadeBottom,
     /// Discover N (CR 701.57): exile until nonland MV <= N, optionally cast free or put into hand.
     Discover { value: ValueExpr },
+    /// CR 608.2g: immediately cast a spell (or play a land if allowed) from `query` during resolution.
+    ImmediateCast(Box<ImmediateCastSpec>),
 }
 
 impl StackOpKind {
@@ -144,6 +177,7 @@ impl StackOpKind {
                         .is_some_and(PlayerSelector::uses_target)
             }
             Self::Discover { value } => value.uses_target(),
+            Self::ImmediateCast(spec) => spec.uses_target(),
             Self::Counter { .. }
             | Self::Retarget { .. }
             | Self::GainControl
@@ -183,6 +217,9 @@ impl StackOpKind {
                 value
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
+            }
+            Self::ImmediateCast(spec) => {
+                spec.validate_vocabulary(vocabulary)?;
             }
             _ => {}
         }
@@ -482,6 +519,14 @@ impl StackOpSpec {
         Self {
             target: StackTargetSelector::Source,
             op: StackOpKind::Discover { value },
+        }
+    }
+
+    #[must_use]
+    pub fn immediate_cast(spec: ImmediateCastSpec) -> Self {
+        Self {
+            target: StackTargetSelector::Source,
+            op: StackOpKind::ImmediateCast(Box::new(spec)),
         }
     }
 

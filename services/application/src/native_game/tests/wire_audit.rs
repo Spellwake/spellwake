@@ -505,11 +505,16 @@ fn auto_reply_for_decision(dec: &crate::player_wire::PlayerDecision) -> Option<P
             .cloned()
             .map(|target| PlayerChoice::Target { target }),
         PlayerDomain::TargetList {
-            targets, minimum, ..
+            targets,
+            target_slots: None,
+            minimum,
+            ..
         } => {
             let min = minimum.as_rules_integer().to_usize().unwrap_or(0);
             if targets.len() >= min {
                 Some(PlayerChoice::TargetList {
+                    slot_targets: Vec::new(),
+                    target_division: Vec::new(),
                     targets: targets.iter().take(min).cloned().collect(),
                 })
             } else {

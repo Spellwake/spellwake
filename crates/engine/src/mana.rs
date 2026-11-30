@@ -176,6 +176,8 @@ pub struct CastingPayment {
     pub modes: Vec<CastMode>,
     /// Ordered choices for a single printed multiple-permanent target clause.
     pub permanent_targets: Vec<crate::targets::TargetRef>,
+    /// Per-slot target choices for a `BodyTarget::MultiTarget` spell, in expanded clause order.
+    pub slot_targets: Vec<Vec<crate::targets::TargetRef>>,
     /// Positive shares in the order of the selected targets for a divided effect.
     pub target_division: Vec<u16>,
     /// Source whose graveyard-cast permission is used when several are available.

@@ -770,6 +770,43 @@ impl EffectWindow {
                 }
                 Some(out)
             }
+            DamageTargetQuery::BoundTargets(binding) => {
+                let mut out = Vec::new();
+                if let Some(cur) = cursor_snap.as_ref() {
+                    match cur.env.get(*binding) {
+                        Some(crate::toolbox::ExecValue::Targets(targets)) => {
+                            for target in targets {
+                                match *target {
+                                    TargetRef::Player(p) => out.push(DamageRecipient::Player(p)),
+                                    TargetRef::Object(id) => {
+                                        if let Some(r) =
+                                            current.get(id).and_then(|v| v.damage_recipient())
+                                        {
+                                            out.push(r);
+                                        }
+                                    }
+                                    TargetRef::Stack(_) => {}
+                                }
+                            }
+                        }
+                        Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                            for &id in ids {
+                                if let Some(r) = current.get(id).and_then(|v| v.damage_recipient())
+                                {
+                                    out.push(r);
+                                }
+                            }
+                        }
+                        Some(crate::toolbox::ExecValue::Players(seats)) => {
+                            for &seat in seats {
+                                out.push(DamageRecipient::Player(seat));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Some(out)
+            }
             DamageTargetQuery::Objects(q) => {
                 let ids =
                     self.eval_object_query_at(controller, Some(entry), q, cursor_snap.as_ref())?;

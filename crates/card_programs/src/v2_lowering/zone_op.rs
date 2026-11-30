@@ -296,7 +296,7 @@ pub(crate) fn lower_zone_op(
             acc.target_bounds.is_some() || acc.x_target_count || acc.up_to_x_target_count;
         if count.is_none()
             && acc.target_set
-            && atoms::target_is_object_like(acc.target)
+            && atoms::target_is_object_like(&acc.target)
             && let Some(attached_subj) = rewrite_attached_subject_for_loop(subject, !multi_target)
         {
             let prev_obj = ctx.in_loop_object;
@@ -2099,7 +2099,7 @@ fn build_source_and_selection(
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let mut source = if let Some(src_slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(src_slot)
-        } else if acc.target_set && atoms::target_is_object_like(acc.target) {
+        } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
             ObjectQuery::Targets
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));

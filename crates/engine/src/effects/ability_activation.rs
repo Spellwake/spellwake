@@ -307,11 +307,11 @@ impl EffectWindow {
                     spec.prefix.as_deref(),
                     spec.suffix.as_deref(),
                     |_, mode_body, target| {
-                        let bound = mode_body.target.with_ability_source(source);
+                        let bound = mode_body.target.clone().with_ability_source(source);
                         let legal_target = if bound == mode_body.target {
                             self.legal_body_target_in(mode_body, target, actor, &evaluated)
                         } else {
-                            self.legal_target_kind_in(bound, target, actor, &evaluated)
+                            self.legal_target_kind_in(&bound, target, actor, &evaluated)
                         };
                         !(matches!(
                             mode_body.target,
@@ -368,6 +368,7 @@ impl EffectWindow {
                 ActivationOrigin::Untargeted => &empty,
                 ActivationOrigin::Targeted(target) => std::slice::from_ref(target),
                 ActivationOrigin::Modal(_)
+                | ActivationOrigin::SlotTargets { .. }
                 | ActivationOrigin::SelectedCost { .. }
                 | ActivationOrigin::Contributors(_)
                 | ActivationOrigin::Ninjutsu(_)
@@ -376,6 +377,41 @@ impl EffectWindow {
             };
             Some(self.expand_fixed_clauses(&selected.body, targets, actor, &evaluated, current)?)
         } else {
+            None
+        };
+        let multi_target_activation = if modal_activation.is_none()
+            && fixed_activation.is_none()
+            && let BodyTarget::MultiTarget(multi_spec) = &selected.body.target
+        {
+            let empty_slots: Vec<Vec<TargetRef>> = Vec::new();
+            let slot_targets: &[Vec<TargetRef>] = match &origin {
+                ActivationOrigin::SlotTargets { slot_targets, .. } => slot_targets,
+                ActivationOrigin::Untargeted => &empty_slots,
+                _ => return Err(EffectError::TargetRequired),
+            };
+            let bound_spec = multi_spec.as_ref().clone().with_ability_source(source);
+            let protection =
+                protection::ProtectionSource::from(current).with_ability_controller(actor);
+            let source_ctx = TargetSourceContext {
+                id: Some(source),
+                names: Some(&current.current_names),
+            };
+            Some(self.validate_and_capture_multi_targets(
+                &bound_spec,
+                slot_targets,
+                &[],
+                actor,
+                source_ctx,
+                &protection,
+                chosen_x.as_ref(),
+                0,
+                &evaluated,
+                None,
+            )?)
+        } else {
+            if matches!(origin, ActivationOrigin::SlotTargets { .. }) {
+                return Err(EffectError::UnexpectedTarget);
+            }
             None
         };
         let extra_activation_costs: &[crate::activated::ExtraActivationCost] = current
@@ -672,9 +708,9 @@ impl EffectWindow {
             if card.zone() != ObjectZone::Graveyard(actor) {
                 return Err(EffectError::NotAbilitySource);
             }
-            match (&origin, selected.body.target) {
+            match (&origin, &selected.body.target) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
-                (ActivationOrigin::Targeted(_), target) if target != BodyTarget::None => {}
+                (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
                 _ => return Err(EffectError::InvalidCastResource),
             }
         } else if let SourceCost::GraveyardSelf { unearth } = selected.source_cost {
@@ -735,7 +771,7 @@ impl EffectWindow {
             {
                 Self::validate_current_source(actor, card)?;
             }
-            match (&origin, selected.body.target) {
+            match (&origin, &selected.body.target) {
                 (ActivationOrigin::SelectedCost { target, objects }, body_target) => {
                     let optional_single = selected.body.is_up_to_one_target()
                         || selected.body.permanent_target_bounds() == Some((0, 1));
@@ -746,8 +782,10 @@ impl EffectWindow {
                     {
                         return Err(EffectError::InconsistentProgram);
                     }
-                    if (body_target == BodyTarget::None && target.is_some())
-                        || (body_target != BodyTarget::None && target.is_none() && !optional_single)
+                    if (*body_target == BodyTarget::None && target.is_some())
+                        || (*body_target != BodyTarget::None
+                            && target.is_none()
+                            && !optional_single)
                     {
                         return Err(if target.is_some() {
                             EffectError::UnexpectedTarget
@@ -1016,6 +1054,8 @@ impl EffectWindow {
                     return Err(EffectError::InvalidPowerContributors);
                 }
                 (ActivationOrigin::Modal(_), _) if modal_activation.is_some() => {}
+                (ActivationOrigin::SlotTargets { .. } | ActivationOrigin::Untargeted, _)
+                    if multi_target_activation.is_some() => {}
                 (
                     ActivationOrigin::PermanentTargets(_)
                     | ActivationOrigin::SelectedCostWithTargets { .. },
@@ -1042,7 +1082,7 @@ impl EffectWindow {
                         .body
                         .permanent_target_bounds()
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let bound_target = selected.body.target.with_ability_source(source);
+                    let bound_target = selected.body.target.clone().with_ability_source(source);
                     if !(min..=max).contains(&targets.len())
                         || targets.iter().any(|target| {
                             (matches!(
@@ -1071,7 +1111,7 @@ impl EffectWindow {
                                     )
                                 } else {
                                     !self.legal_target_kind_in(
-                                        bound_target,
+                                        &bound_target,
                                         *target,
                                         actor,
                                         &evaluated,
@@ -1148,11 +1188,11 @@ impl EffectWindow {
             return Err(EffectError::IllegalTarget);
         }
         if let Some(target) = target {
-            let bound_target = selected.body.target.with_ability_source(source);
+            let bound_target = selected.body.target.clone().with_ability_source(source);
             let legal_target = if bound_target == selected.body.target {
                 self.legal_body_target_in(&selected.body, target, actor, &evaluated)
             } else {
-                self.legal_target_kind_in(bound_target, target, actor, &evaluated)
+                self.legal_target_kind_in(&bound_target, target, actor, &evaluated)
             };
             if (matches!(
                 selected.body.target,
@@ -1834,6 +1874,19 @@ impl EffectWindow {
                     choices.clone(),
                 )?
             }
+        } else if let Some(captured) = &multi_target_activation {
+            if captured.choices.is_empty() {
+                self.window
+                    .record_activation(self.window.revision(), actor, card.clone())?
+            } else {
+                self.window.record_targeted_activation(
+                    self.window.revision(),
+                    actor,
+                    card.clone(),
+                    captured.clauses.clone(),
+                    captured.choices.clone(),
+                )?
+            }
         } else if let Some((_, _, choices)) = &fixed_activation {
             let clauses = choices
                 .iter()
@@ -1975,6 +2028,13 @@ impl EffectWindow {
         let mut payload = StackPayload::from_body(body, None);
         if let StackPayload::Instructions(value) = &mut payload {
             value.modes = fixed_segments;
+            if let Some(captured) = multi_target_activation {
+                value.slot_bindings = captured.slot_bindings;
+                value.slot_clauses = captured.slot_clauses;
+                value.slot_target_lki = captured.slot_target_lki;
+                value.target_division.extend(captured.target_division);
+                value.target_controllers.extend(captured.target_controllers);
+            }
             value.activated_ability = Some(terms.origin);
             value.granting_damage_source = granting_damage_source.map(Box::new);
             value.paid_named_counters = counter_cost_plan
@@ -2096,6 +2156,11 @@ impl EffectWindow {
                     objects.as_slice()
                 }
                 ActivationOrigin::SelectedCostWithTargets {
+                    objects,
+                    extra_objects,
+                    ..
+                }
+                | ActivationOrigin::SlotTargets {
                     objects,
                     extra_objects,
                     ..
@@ -2380,6 +2445,7 @@ impl EffectWindow {
             }
             ActivationOrigin::SelectedCost { objects, .. }
             | ActivationOrigin::SelectedCostWithTargets { objects, .. }
+            | ActivationOrigin::SlotTargets { objects, .. }
                 if !matches!(selected.source_cost, SourceCost::TapPermanents { .. })
                     && selected.source_cost.uses_selected_cost_origin() =>
             {
@@ -2593,7 +2659,8 @@ impl EffectWindow {
         };
         let cost_taps = if let ActivationOrigin::Contributors(mut objects)
         | ActivationOrigin::SelectedCost { mut objects, .. }
-        | ActivationOrigin::SelectedCostWithTargets { mut objects, .. } = origin
+        | ActivationOrigin::SelectedCostWithTargets { mut objects, .. }
+        | ActivationOrigin::SlotTargets { mut objects, .. } = origin
             && (selected.source_cost.power_cost().is_some()
                 || matches!(selected.source_cost, SourceCost::TapPermanents { .. }))
         {

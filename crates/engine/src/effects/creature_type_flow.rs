@@ -180,7 +180,8 @@ impl EffectWindow {
                 let Some(c) = cur else {
                     return 0;
                 };
-                let objs = c.env.objects(slot);
+                let objs_owned = c.env.target_objects(slot);
+                let objs = objs_owned.as_slice();
                 let snaps = c.env.snapshots(slot);
                 if !objs.is_empty() {
                     objs.iter()
@@ -407,7 +408,8 @@ impl EffectWindow {
                 let Some(c) = cur else {
                     return out;
                 };
-                let objs = c.env.objects(slot);
+                let objs_owned = c.env.target_objects(slot);
+                let objs = objs_owned.as_slice();
                 let snaps = c.env.snapshots(slot);
                 if !objs.is_empty() {
                     for (idx, &id) in objs.iter().enumerate() {
@@ -1781,7 +1783,7 @@ impl EffectWindow {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
                         return Ok(0.into());
                     };
-                    let id = cur.env.objects(*slot).first().copied();
+                    let id = cur.env.target_objects(*slot).into_iter().next();
                     let snap = cur.env.snapshots(*slot).first();
                     let evaluated = self.evaluated_characteristics()?;
                     Ok(self
@@ -3553,7 +3555,8 @@ impl EffectWindow {
                         match *zone {
                             ValueZone::Bound(slot) => {
                                 if let Some(c) = cur {
-                                    let objs = c.env.objects(slot);
+                                    let objs_owned = c.env.target_objects(slot);
+                                    let objs = objs_owned.as_slice();
                                     let snaps = c.env.snapshots(slot);
                                     if !objs.is_empty() {
                                         for (idx, &id) in objs.iter().enumerate() {

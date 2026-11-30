@@ -392,6 +392,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
             spell.rewrite_creature_type(change.from, change.to);
             permanent.rewrite_creature_type(change.from, change.to);
         }
+        crate::program::BodyTarget::MultiTarget(spec) => {
+            spec.rewrite_creature_type(change.from, change.to);
+        }
         _ => {}
     }
     for instruction in &mut value.instructions {
@@ -463,6 +466,7 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                         rewrite_amount(total);
                     }
                     crate::toolbox::DamageTargetQuery::Targets
+                    | crate::toolbox::DamageTargetQuery::BoundTargets(_)
                     | crate::toolbox::DamageTargetQuery::Players(_)
                     | crate::toolbox::DamageTargetQuery::AnnouncedTargets { .. }
                     | crate::toolbox::DamageTargetQuery::FromPower(_)

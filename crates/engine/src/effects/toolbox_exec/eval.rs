@@ -723,6 +723,13 @@ impl EffectWindow {
                 if let Some(cur) = cursor {
                     match cur.env.get(*binding) {
                         Some(ExecValue::Players(seats)) => out.extend(seats.iter().copied()),
+                        Some(ExecValue::Targets(targets)) => {
+                            for target in targets {
+                                if let TargetRef::Player(seat) = target {
+                                    out.push(*seat);
+                                }
+                            }
+                        }
                         Some(ExecValue::Objects(ids)) => {
                             let eval = self.evaluated_characteristics()?;
                             for id in ids {
@@ -1185,7 +1192,7 @@ impl EffectWindow {
                 }
             }
             ObjectQuery::Bound(binding) => cursor
-                .map(|c| c.env.objects(*binding).to_vec())
+                .map(|c| c.env.target_objects(*binding))
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
@@ -1461,7 +1468,8 @@ impl EffectWindow {
                 let Some(cur) = cursor else {
                     return Ok(Vec::new());
                 };
-                let objs = cur.env.objects(*slot);
+                let objs_owned = cur.env.target_objects(*slot);
+                let objs = objs_owned.as_slice();
                 let snaps = cur.env.snapshots(*slot);
                 if !objs.is_empty() {
                     return Ok(objs
@@ -1784,6 +1792,34 @@ impl EffectWindow {
                             .count(),
                     },
                     Some(ExecValue::Players(seats)) => seats.len(),
+                    Some(ExecValue::Targets(targets)) => match filter {
+                        None => targets.len(),
+                        Some(f) => {
+                            let eval = self.evaluated_characteristics()?;
+                            targets
+                                .iter()
+                                .enumerate()
+                                .filter(|&(idx, t)| {
+                                    let TargetRef::Object(id) = t else {
+                                        return false;
+                                    };
+                                    let snap = snaps
+                                        .iter()
+                                        .find(|s| s.object == *id)
+                                        .or_else(|| snaps.get(idx));
+                                    self.object_or_lki_passes_filter(
+                                        Some(*id),
+                                        None,
+                                        snap,
+                                        **f,
+                                        controller,
+                                        src,
+                                        &eval,
+                                    )
+                                })
+                                .count()
+                        }
+                    },
                     Some(ExecValue::Piles(piles)) => piles.len(),
                     None if !snaps.is_empty() => match filter {
                         None => snaps.len(),
@@ -1806,6 +1842,36 @@ impl EffectWindow {
                         .iter()
                         .filter_map(|s| snapshot_stat(s, *stat))
                         .collect(),
+                    Some(ExecValue::Targets(targets)) => {
+                        let eval = self.evaluated_characteristics()?;
+                        targets
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(idx, t)| {
+                                let TargetRef::Object(id) = t else {
+                                    return None;
+                                };
+                                let snap = snaps
+                                    .iter()
+                                    .find(|s| s.object == *id)
+                                    .or_else(|| snaps.get(idx));
+                                if let Some(live) = eval.get(*id) {
+                                    let left_bf = snap
+                                        .is_some_and(|s| s.zone == ObjectZone::Battlefield)
+                                        && live.zone != ObjectZone::Battlefield;
+                                    if left_bf {
+                                        return snap.and_then(|s| snapshot_stat(s, *stat));
+                                    }
+                                    return if *stat == ObjectStatKind::Loyalty {
+                                        Some(self.counters_of_kind(*id, CounterKind::Loyalty))
+                                    } else {
+                                        live_stat(live, *stat)
+                                    };
+                                }
+                                snap.and_then(|s| snapshot_stat(s, *stat))
+                            })
+                            .collect()
+                    }
                     Some(ExecValue::Objects(ids)) => {
                         let eval = self.evaluated_characteristics()?;
                         ids.iter()

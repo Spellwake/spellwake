@@ -251,6 +251,8 @@ pub enum DamageTargetQuery {
         first: Box<ObjectQuery>,
         second: Box<ObjectQuery>,
     },
+    /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
+    BoundTargets(BindingId),
 }
 
 impl DamageTargetQuery {
@@ -265,7 +267,7 @@ impl DamageTargetQuery {
             | Self::DivideThree
             | Self::Divided { .. } => true,
             Self::FromPower(_) => true,
-            Self::FromGrantingPermanent => false,
+            Self::FromGrantingPermanent | Self::BoundTargets(_) => false,
             Self::Fight { first, second } => first.uses_target() || second.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
@@ -303,7 +305,8 @@ impl DamageTargetQuery {
             | Self::TargetControllersCreatures { .. }
             | Self::OrderedTargets { .. }
             | Self::DivideThree
-            | Self::FromGrantingPermanent => Ok(()),
+            | Self::FromGrantingPermanent
+            | Self::BoundTargets(_) => Ok(()),
             Self::Fight { first, second } => {
                 first.validate_vocabulary(vocabulary)?;
                 second.validate_vocabulary(vocabulary)

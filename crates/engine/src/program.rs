@@ -505,7 +505,7 @@ impl ResolvingPlayer {
     pub(super) fn validate(
         self,
         context: BodyContext<'_>,
-        target: BodyTarget,
+        target: &BodyTarget,
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
@@ -618,9 +618,8 @@ impl ResolvingPlayer {
                 | BodyTarget::Object { .. }
                 | BodyTarget::Player { .. }
                 | BodyTarget::AnyTarget(_)
-                | BodyTarget::SpellOrPermanent { .. } => {
-                    Err(DefinitionError::ResolvingPlayerTarget)
-                }
+                | BodyTarget::SpellOrPermanent { .. }
+                | BodyTarget::MultiTarget(_) => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetPlayer => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
@@ -629,9 +628,8 @@ impl ResolvingPlayer {
                 | BodyTarget::AnyTarget(_)
                 | BodyTarget::Spell { .. }
                 | BodyTarget::StackEntry(_)
-                | BodyTarget::SpellOrPermanent { .. } => {
-                    Err(DefinitionError::ResolvingPlayerTarget)
-                }
+                | BodyTarget::SpellOrPermanent { .. }
+                | BodyTarget::MultiTarget(_) => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetController => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
@@ -729,7 +727,7 @@ impl AffectedPlayers {
     fn validate(
         self,
         context: BodyContext<'_>,
-        target: BodyTarget,
+        target: &BodyTarget,
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
@@ -3441,9 +3439,8 @@ pub enum StackTargetKind {
 }
 
 /// The body's admission gate is independent of its instruction order.
-// `Copy` enum: boxing `ObjectFilter`/`SpellFilter` would break `Copy` across program AST and target validation.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BodyTarget {
     None,
     Object {
@@ -3463,6 +3460,7 @@ pub enum BodyTarget {
         spell: SpellFilter,
         permanent: ObjectFilter,
     },
+    MultiTarget(Box<MultiTargetSpec>),
 }
 
 impl BodyTarget {
@@ -3588,7 +3586,25 @@ impl BodyTarget {
         Self::SpellOrPermanent { spell, permanent }
     }
 
-    pub fn guarantees_creature(self) -> bool {
+    #[must_use]
+    pub fn multi(spec: MultiTargetSpec) -> Self {
+        Self::MultiTarget(Box::new(spec))
+    }
+
+    #[must_use]
+    pub const fn is_multi_target(&self) -> bool {
+        matches!(self, Self::MultiTarget(_))
+    }
+
+    #[must_use]
+    pub fn multi_target(&self) -> Option<&MultiTargetSpec> {
+        match self {
+            Self::MultiTarget(spec) => Some(spec.as_ref()),
+            _ => None,
+        }
+    }
+
+    pub fn guarantees_creature(&self) -> bool {
         matches!(
             self,
             Self::Object {
@@ -3649,7 +3665,7 @@ fn toolbox_merge_family(
     }
 }
 
-fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, DefinitionError> {
+fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, DefinitionError> {
     match target {
         BodyTarget::Object {
             zone: TargetZone::Battlefield,
@@ -3677,11 +3693,13 @@ fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, Def
         }
         | BodyTarget::StackEntry(_) => Ok(OperandFamily::StackEntry),
         BodyTarget::AnyTarget(_) => Ok(OperandFamily::DamageRecipient),
-        BodyTarget::None | BodyTarget::Player { .. } => Err(DefinitionError::OperandFamily),
+        BodyTarget::None | BodyTarget::Player { .. } | BodyTarget::MultiTarget(_) => {
+            Err(DefinitionError::OperandFamily)
+        }
     }
 }
 
-fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
+fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
     match target {
         BodyTarget::Player { .. } => Some(OperandFamily::Player),
         BodyTarget::Object {
@@ -3711,7 +3729,7 @@ fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
 fn validate_toolbox_player_selector(
     selector: &crate::toolbox::PlayerSelector,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::PlayerSelector;
@@ -3732,7 +3750,7 @@ fn validate_toolbox_player_selector(
 
 fn validate_toolbox_filter(
     filter: &ObjectFilter,
-    target: BodyTarget,
+    target: &BodyTarget,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     let mut family = None;
     if filter.uses_target_permanent() {
@@ -3767,7 +3785,7 @@ fn validate_toolbox_filter(
 fn validate_toolbox_zone(
     zone: &crate::toolbox::QueryZone,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::QueryZone;
@@ -3791,7 +3809,7 @@ fn validate_toolbox_zone(
 fn validate_toolbox_object_query(
     query: &crate::toolbox::ObjectQuery,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::{ObjectQuery, QuerySlice};
@@ -3883,7 +3901,7 @@ fn validate_toolbox_object_query(
 fn validate_toolbox_zone_op(
     spec: &crate::toolbox::ZoneOpSpec,
     context: BodyContext,
-    target: BodyTarget,
+    target: &BodyTarget,
     definitely_exiled_target: bool,
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     use crate::toolbox::{LibraryOrderPos, ZoneController, ZoneDest, ZoneSelection};
@@ -4076,6 +4094,9 @@ impl BodyTarget {
                 source_filter: source_filter.map(|f| f.with_ability_source(source)),
                 single_target_only,
             }),
+            Self::MultiTarget(spec) => {
+                Self::MultiTarget(Box::new(spec.with_ability_source(source)))
+            }
             other => other,
         }
     }
@@ -4083,7 +4104,7 @@ impl BodyTarget {
 
 impl ExecutableBody {
     pub(crate) fn dependent_targets(&self) -> Option<DependentTargets> {
-        match (self.target, self.instructions.first()) {
+        match (&self.target, self.instructions.first()) {
             (BodyTarget::AnyTarget(AnyTargetKind::OpponentOrPlaneswalkerThenCreature), _) => {
                 Some(DependentTargets::CreatureControlledByPrimary)
             }
@@ -4380,7 +4401,7 @@ impl ExecutableBody {
     ) -> Result<(), DefinitionError> {
         if self.up_to_one_target {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield
                         | TargetZone::OwnGraveyard
@@ -4405,7 +4426,7 @@ impl ExecutableBody {
         }
         if let Some((minimum, maximum)) = self.permanent_target_bounds {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -4421,7 +4442,7 @@ impl ExecutableBody {
         }
         if self.targets_must_differ_in_controller || self.targets_must_share_card_type {
             let valid_target = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -4455,7 +4476,7 @@ impl ExecutableBody {
             let has_gy_target_consumer =
                 self.instructions.iter().any(Instruction::uses_mode_target);
             let valid_gy_target_and_ops = matches!(
-                self.target,
+                &self.target,
                 BodyTarget::Object {
                     zone: TargetZone::OwnGraveyard
                         | TargetZone::AnyGraveyard { .. }
@@ -4520,7 +4541,10 @@ impl ExecutableBody {
             }
             return Ok(());
         }
-        match self.target {
+        match &self.target {
+            BodyTarget::MultiTarget(spec) => {
+                spec.validate(vocabulary, &self.instructions)?;
+            }
             BodyTarget::Object { filter, .. } => {
                 filter.validate_vocabulary(vocabulary)?;
             }
@@ -4608,7 +4632,7 @@ impl ExecutableBody {
             })
             .collect();
         let permanent_target = matches!(
-            self.target,
+            &self.target,
             BodyTarget::Object {
                 zone: TargetZone::Battlefield,
                 ..
@@ -4644,14 +4668,14 @@ impl ExecutableBody {
             });
             facts.exact_creature_target = (self.target.guarantees_creature()
                 || matches!(
-                    self.target,
+                    &self.target,
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
                         filter,
                     } if filter.guarantees_creature()
                 )
                 || matches!(
-                    self.target,
+                    &self.target,
                     BodyTarget::Spell {
                         filter,
                         include_abilities: false,
@@ -4707,7 +4731,7 @@ impl ExecutableBody {
                                 {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                player.validate(context, self.target, facts.definitely_exiled_target)?
+                                player.validate(context, &self.target, facts.definitely_exiled_target)?
                             }
                             crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures => {
                                 if self.target
@@ -4857,7 +4881,7 @@ impl ExecutableBody {
                         let family = validate_toolbox_zone_op(
                             spec,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?;
                         let targets_source =
@@ -4888,7 +4912,7 @@ impl ExecutableBody {
                                 crate::toolbox::ZoneDest::Battlefield { .. }
                                     | crate::toolbox::ZoneDest::Hand
                             ) && matches!(
-                                toolbox_object_target_family(self.target),
+                                toolbox_object_target_family(&self.target),
                                 Ok(OperandFamily::GraveyardCard)
                             ) {
                                 facts.returned_graveyard_target = true;
@@ -4973,19 +4997,19 @@ impl ExecutableBody {
                     let f1 = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     spec.amount
                         .validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                    toolbox_merge_family(f1, spec.amount.required_operand_family(self.target)?)?
+                    toolbox_merge_family(f1, spec.amount.required_operand_family(&self.target)?)?
                 }
                 Instruction::AdjustLife(spec) => {
                     spec.validate_vocabulary(vocabulary)?;
                     let mut fam = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     let op_fam = match &spec.op {
@@ -4993,16 +5017,16 @@ impl ExecutableBody {
                         | crate::toolbox::LifeOp::Lose(e)
                         | crate::toolbox::LifeOp::Set(e)
                         | crate::toolbox::LifeOp::Pay(e) => {
-                            e.required_operand_family(self.target)?
+                            e.required_operand_family(&self.target)?
                         }
                         crate::toolbox::LifeOp::Drain {
                             amount, gain_to, ..
                         } => toolbox_merge_family(
-                            amount.required_operand_family(self.target)?,
+                            amount.required_operand_family(&self.target)?,
                             validate_toolbox_player_selector(
                                 gain_to,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?,
                         )?,
@@ -5011,7 +5035,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 other,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5019,7 +5043,7 @@ impl ExecutableBody {
                             match object.to_move_subject() {
                                 Some(MoveSubjectRef::TargetObject) => {
                                     if !matches!(
-                                        self.target,
+                                        &self.target,
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -5047,7 +5071,7 @@ impl ExecutableBody {
                                 None => validate_toolbox_object_query(
                                     object,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             }
@@ -5064,21 +5088,22 @@ impl ExecutableBody {
                             validate_toolbox_object_query(
                                 q,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
                     };
                     let rec_fam = match &spec.recipients {
-                        crate::toolbox::DamageTargetQuery::Targets => Some(match self.target {
+                        crate::toolbox::DamageTargetQuery::BoundTargets(_) => None,
+                        crate::toolbox::DamageTargetQuery::Targets => Some(match &self.target {
                             BodyTarget::Player { .. } => OperandFamily::Player,
-                            _ => toolbox_object_target_family(self.target)?,
+                            _ => toolbox_object_target_family(&self.target)?,
                         }),
                         crate::toolbox::DamageTargetQuery::Objects(q) => {
                             validate_toolbox_object_query(
                                 q,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5086,7 +5111,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 p,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5095,13 +5120,13 @@ impl ExecutableBody {
                                 validate_toolbox_object_query(
                                     objects,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                                 validate_toolbox_player_selector(
                                     players,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?
@@ -5113,7 +5138,7 @@ impl ExecutableBody {
                             if *max_targets == 0 || min_targets > max_targets {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
                                     | AnyTargetKind::CreatureOrPlayer
@@ -5143,7 +5168,7 @@ impl ExecutableBody {
                                     }
                                     Some(OperandFamily::DamageRecipient)
                                 }
-                                PowerDamageSource::TargetCreature => match self.target {
+                                PowerDamageSource::TargetCreature => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -5154,7 +5179,7 @@ impl ExecutableBody {
                                     if !context.has_source() {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match self.target {
+                                    match &self.target {
                                         BodyTarget::Object {
                                             zone: TargetZone::Battlefield,
                                             ..
@@ -5197,7 +5222,7 @@ impl ExecutableBody {
                             ..
                         } => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Player { .. }
                                     | BodyTarget::AnyTarget(
                                         AnyTargetKind::PlayerOrPlaneswalker
@@ -5261,7 +5286,7 @@ impl ExecutableBody {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -5290,7 +5315,7 @@ impl ExecutableBody {
                                     None => validate_toolbox_object_query(
                                         query,
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 };
@@ -5300,7 +5325,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
                             total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
                                     | AnyTargetKind::CreatureOrPlayer
@@ -5316,9 +5341,9 @@ impl ExecutableBody {
                         }
                         crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
                             DamageRecipientsRef::Target | DamageRecipientsRef::TargetController => {
-                                Some(match self.target {
+                                Some(match &self.target {
                                     BodyTarget::Player { .. } => OperandFamily::Player,
-                                    _ => toolbox_object_target_family(self.target)?,
+                                    _ => toolbox_object_target_family(&self.target)?,
                                 })
                             }
                             DamageRecipientsRef::Group(g) => match g {
@@ -5345,7 +5370,7 @@ impl ExecutableBody {
                                     let p_fam = validate_toolbox_player_selector(
                                         &crate::toolbox::PlayerSelector::Group(*players),
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?;
                                     toolbox_merge_family(f_fam, p_fam)?
@@ -5354,7 +5379,7 @@ impl ExecutableBody {
                                     validate_toolbox_player_selector(
                                         &crate::toolbox::PlayerSelector::Group(*players),
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?
                                 }
@@ -5365,7 +5390,7 @@ impl ExecutableBody {
                     };
                     fam = toolbox_merge_family(fam, rec_fam)?;
                     if let DamageAmountSpec::Expr(e) = &spec.amount {
-                        fam = toolbox_merge_family(fam, e.required_operand_family(self.target)?)?;
+                        fam = toolbox_merge_family(fam, e.required_operand_family(&self.target)?)?;
                     }
                     fam
                 }
@@ -5374,12 +5399,12 @@ impl ExecutableBody {
                     let fam = validate_toolbox_player_selector(
                         &spec.players,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     let op_fam = match &spec.op {
                         crate::toolbox::PlayerMutation::Counter { amount, .. } => {
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::TurnFlow(
                             crate::toolbox::TurnFlowOp::AdditionalCombat { untap, .. },
@@ -5480,7 +5505,7 @@ impl ExecutableBody {
                                 facts.definitely_selected_graveyard_exile = true;
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::KeywordAction(
                             crate::toolbox::PlayerKeywordAction::Bolster(amount),
@@ -5497,7 +5522,7 @@ impl ExecutableBody {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::AddMana(mana_yield) => {
                             let inner_yield = match mana_yield {
@@ -5533,7 +5558,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::CombatDamageUntilCleanup(_) => {
                                     ValueExpr::event(EventValueKind::CombatDamageToPlayer)
@@ -5577,7 +5602,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::Counted { amount, .. }
                                 | EffectManaYield::RetainedUntilEndOfCombat { amount, .. }
@@ -5588,7 +5613,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::Choice { colors, amount } => {
                                     if colors.is_empty() {
@@ -5600,7 +5625,7 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
-                                    amount.required_operand_family(self.target)?
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::ChoiceBundle { options } => {
                                     if options.len() < 2
@@ -5616,7 +5641,7 @@ impl ExecutableBody {
                                 EffectManaYield::LandProducible { controller, amount } => {
                                     let f = controller.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?;
                                     amount.validate_amount(
@@ -5675,7 +5700,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::PlayerMutation::ExileOnePerPlayerUntilSourceLeaves => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -5699,7 +5724,7 @@ impl ExecutableBody {
                             crate::toolbox::RandomEventOp::RollDie { count, bands, .. },
                         ) => {
                             count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            let mut rf = count.required_operand_family(self.target)?;
+                            let mut rf = count.required_operand_family(&self.target)?;
                             for band in bands {
                                 if band.min > band.max {
                                     return Err(DefinitionError::InvalidInstruction);
@@ -5717,14 +5742,16 @@ impl ExecutableBody {
                                         )?;
                                     } else {
                                         let mut inherited = band.body.clone();
-                                        inherited.target = self.target;
+                                        inherited.target = self.target.clone();
                                         inherited.validate_in_with_facts(
                                             vocabulary,
                                             context,
                                             facts.clone(),
                                         )?;
-                                        rf =
-                                            merge_family(rf, inherited_target_family(self.target))?;
+                                        rf = merge_family(
+                                            rf,
+                                            inherited_target_family(&self.target),
+                                        )?;
                                     }
                                 }
                             }
@@ -5782,7 +5809,7 @@ impl ExecutableBody {
                                         )?;
                                     } else {
                                         let mut inherited = sub.clone();
-                                        inherited.target = self.target;
+                                        inherited.target = self.target.clone();
                                         inherited.validate_in_with_facts(
                                             vocabulary,
                                             context,
@@ -5790,7 +5817,7 @@ impl ExecutableBody {
                                         )?;
                                         ofam = merge_family(
                                             ofam,
-                                            inherited_target_family(self.target),
+                                            inherited_target_family(&self.target),
                                         )?;
                                     }
                                 }
@@ -5813,14 +5840,14 @@ impl ExecutableBody {
                             } else {
                                 None
                             };
-                            let af = count.required_operand_family(self.target)?;
+                            let af = count.required_operand_family(&self.target)?;
                             merge_family(tf, af)?
                         }
                         crate::toolbox::PlayerMutation::BindResolutionX(expr) => {
                             expr.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             facts.defined_resolution_x = true;
                             facts.maybe_defined_resolution_x = true;
-                            expr.required_operand_family(self.target)?
+                            expr.required_operand_family(&self.target)?
                         }
                         crate::toolbox::PlayerMutation::SacrificeRandomUntilLand => {
                             if self.target != BodyTarget::SINGLE_OPPONENT {
@@ -5935,7 +5962,7 @@ impl ExecutableBody {
                         _ => validate_toolbox_object_query(
                             &spec.source,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                     };
@@ -5943,11 +5970,11 @@ impl ExecutableBody {
                         crate::toolbox::ZoneSelection::All => None,
                         crate::toolbox::ZoneSelection::Random { count, chooser } => {
                             toolbox_merge_family(
-                                count.required_operand_family(self.target)?,
+                                count.required_operand_family(&self.target)?,
                                 validate_toolbox_player_selector(
                                     chooser,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?
@@ -5958,14 +5985,14 @@ impl ExecutableBody {
                             let f1 = validate_toolbox_player_selector(
                                 chooser,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?;
                             let f2 = toolbox_merge_family(
                                 f1,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
-                            toolbox_merge_family(f2, max.required_operand_family(self.target)?)?
+                            toolbox_merge_family(f2, max.required_operand_family(&self.target)?)?
                         }
                     };
                     family = toolbox_merge_family(family, sel_fam)?;
@@ -5974,7 +6001,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 by,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -5995,7 +6022,7 @@ impl ExecutableBody {
                                     self.target == ability.target()
                                         || (*ability == crate::attachment::AttachAbility::Equip
                                             && matches!(
-                                                self.target,
+                                                &self.target,
                                                 BodyTarget::Object {
                                                     zone: TargetZone::Battlefield,
                                                     ..
@@ -6005,7 +6032,7 @@ impl ExecutableBody {
                                 BodyContext::TriggerBound { .. } => {
                                     *ability == crate::attachment::AttachAbility::Equip
                                         && matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -6027,7 +6054,7 @@ impl ExecutableBody {
                         ) => validate_toolbox_object_query(
                             host,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         crate::toolbox::ObjectMutation::Control(
@@ -6038,7 +6065,7 @@ impl ExecutableBody {
                                 let qf = match query.to_move_subject() {
                                     Some(MoveSubjectRef::TargetObject) => {
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -6067,7 +6094,7 @@ impl ExecutableBody {
                                     None => validate_toolbox_object_query(
                                         query,
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 };
@@ -6080,13 +6107,13 @@ impl ExecutableBody {
                         ) => validate_toolbox_player_selector(
                             player,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         crate::toolbox::ObjectMutation::Counters(
                             crate::toolbox::CounterOp::Add { amount, .. }
                             | crate::toolbox::CounterOp::Remove { amount, .. },
-                        ) => amount.required_operand_family(self.target)?,
+                        ) => amount.required_operand_family(&self.target)?,
                         crate::toolbox::ObjectMutation::StateMarker(
                             crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { amount },
                         ) => {
@@ -6094,11 +6121,11 @@ impl ExecutableBody {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::ObjectMutation::Earthbend { amount } => {
                             amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
-                            amount.required_operand_family(self.target)?
+                            amount.required_operand_family(&self.target)?
                         }
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::Enlist,
@@ -6114,7 +6141,7 @@ impl ExecutableBody {
                             if *total == 0 || kind.is_player_counter() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -6158,11 +6185,11 @@ impl ExecutableBody {
                             let f1 = validate_toolbox_object_query(
                                 to,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?;
                             let f2 = match amount {
-                                Some(expr) => expr.required_operand_family(self.target)?,
+                                Some(expr) => expr.required_operand_family(&self.target)?,
                                 None => None,
                             };
                             toolbox_merge_family(f1, f2)?
@@ -6172,7 +6199,7 @@ impl ExecutableBody {
                         ) => validate_toolbox_player_selector(
                             controller,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         crate::toolbox::ObjectMutation::TokenAttach(
@@ -6202,7 +6229,7 @@ impl ExecutableBody {
                             facts.remembered_permanent = true;
                             Some(
                                 if matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Player { .. }
                                         | BodyTarget::AnyTarget(
                                             AnyTargetKind::Any
@@ -6241,7 +6268,7 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6269,7 +6296,7 @@ impl ExecutableBody {
                                 vocabulary,
                             )?;
                             let mut fam = match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6311,7 +6338,7 @@ impl ExecutableBody {
                                 None => validate_toolbox_object_query(
                                     &spec.source,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             };
@@ -6320,7 +6347,7 @@ impl ExecutableBody {
                                     fam,
                                     p.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 )?;
@@ -6334,12 +6361,12 @@ impl ExecutableBody {
                                     fam,
                                     p.validate(
                                         context,
-                                        self.target,
+                                        &self.target,
                                         facts.definitely_exiled_target,
                                     )?,
                                 )?;
                             }
-                            merge_family(fam, copy.count.required_operand_family(self.target)?)?
+                            merge_family(fam, copy.count.required_operand_family(&self.target)?)?
                         }
                         crate::toolbox::ObjectMutation::TokenAttach(
                             crate::toolbox::TokenAttachOp::CreateAuraAttached {
@@ -6350,7 +6377,7 @@ impl ExecutableBody {
                                 .validate(vocabulary)
                                 .map_err(|_| DefinitionError::InvalidInstruction)?;
                             match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match self.target {
+                                Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6559,7 +6586,7 @@ impl ExecutableBody {
                         Some(q) => validate_toolbox_object_query(
                             q,
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?,
                         None => None,
@@ -6570,14 +6597,14 @@ impl ExecutableBody {
                             toughness,
                             ..
                         } => toolbox_merge_family(
-                            power.required_operand_family(self.target)?,
-                            toughness.required_operand_family(self.target)?,
+                            power.required_operand_family(&self.target)?,
+                            toughness.required_operand_family(&self.target)?,
                         )?,
                         crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                             validate_toolbox_player_selector(
                                 player,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -6586,10 +6613,10 @@ impl ExecutableBody {
                                 validate_toolbox_player_selector(
                                     player,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
-                                count.required_operand_family(self.target)?,
+                                count.required_operand_family(&self.target)?,
                             )?
                         }
                         crate::toolbox::ContinuousPayload::TemporaryRule(rule) => self
@@ -6607,7 +6634,7 @@ impl ExecutableBody {
                             if !factor.is_positive() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match self.target {
+                            match &self.target {
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -6636,7 +6663,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ContinuousPayload::ChosenColorProtection { recipients } => {
                             match recipients {
-                                ProtectionRecipients::TargetPermanent => match self.target {
+                                ProtectionRecipients::TargetPermanent => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6665,7 +6692,7 @@ impl ExecutableBody {
                         }
                         crate::toolbox::ContinuousPayload::ModifyAnyNumber { parts } => {
                             if !matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::Battlefield,
                                     ..
@@ -6729,7 +6756,7 @@ impl ExecutableBody {
                                         )?;
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            expr.required_operand_family(self.target)?,
+                                            expr.required_operand_family(&self.target)?,
                                         )?;
                                     }
                                     crate::characteristics::ResolvedPartSpec::SetPTExpr {
@@ -6742,11 +6769,11 @@ impl ExecutableBody {
                                     } => {
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            power.required_operand_family(self.target)?,
+                                            power.required_operand_family(&self.target)?,
                                         )?;
                                         parts_fam = merge_family(
                                             parts_fam,
-                                            toughness.required_operand_family(self.target)?,
+                                            toughness.required_operand_family(&self.target)?,
                                         )?;
                                     }
                                     _ => {}
@@ -6794,7 +6821,7 @@ impl ExecutableBody {
                                         crate::characteristics::ResolvedPartSpec::Control(_)
                                     )
                                 });
-                                match self.target {
+                                match &self.target {
                                     BodyTarget::Spell { .. } if !has_control_part => family,
                                     BodyTarget::StackEntry(_)
                                     | BodyTarget::AnyTarget(_)
@@ -6814,7 +6841,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 player,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?
                         }
@@ -6982,7 +7009,7 @@ impl ExecutableBody {
                                             | EffectSubject::MatchingOtherThanTarget(_)
                                             | EffectSubject::TargetAndSharingColorMatching(_)
                                                 if !matches!(
-                                                    self.target,
+                                                    &self.target,
                                                     BodyTarget::Object {
                                                         zone: TargetZone::Battlefield,
                                                         ..
@@ -6996,7 +7023,7 @@ impl ExecutableBody {
                                     }
                                     crate::toolbox::ObjectQuery::Targets
                                         if !matches!(
-                                            self.target,
+                                            &self.target,
                                             BodyTarget::Object {
                                                 zone: TargetZone::Battlefield,
                                                 ..
@@ -7027,7 +7054,7 @@ impl ExecutableBody {
                                     if donor_moved {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
-                                    match self.target {
+                                    match &self.target {
                                         BodyTarget::Object {
                                             zone:
                                                 TargetZone::Battlefield
@@ -7035,7 +7062,7 @@ impl ExecutableBody {
                                                 | TargetZone::AnyGraveyard { .. }
                                                 | TargetZone::Exile { .. },
                                             ..
-                                        } => Some(toolbox_object_target_family(self.target)?),
+                                        } => Some(toolbox_object_target_family(&self.target)?),
                                         _ => return Err(DefinitionError::OperandFamily),
                                     }
                                 }
@@ -7043,7 +7070,7 @@ impl ExecutableBody {
                                 None => validate_toolbox_object_query(
                                     donor,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             }
@@ -7057,7 +7084,7 @@ impl ExecutableBody {
                             validate_toolbox_player_selector(
                                 p,
                                 context,
-                                self.target,
+                                &self.target,
                                 facts.definitely_exiled_target,
                             )?,
                         )?;
@@ -7077,7 +7104,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_player_selector(
                         &spec.chooser,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     match &spec.domain {
@@ -7103,22 +7130,22 @@ impl ExecutableBody {
                                 validate_toolbox_object_query(
                                     query,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                max.required_operand_family(self.target)?,
+                                max.required_operand_family(&self.target)?,
                             )?;
                             if let Some(limit) = max_total_power {
                                 family = toolbox_merge_family(
                                     family,
-                                    limit.required_operand_family(self.target)?,
+                                    limit.required_operand_family(&self.target)?,
                                 )?;
                             }
                         }
@@ -7129,7 +7156,7 @@ impl ExecutableBody {
                                 validate_toolbox_player_selector(
                                     selector,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
@@ -7145,11 +7172,11 @@ impl ExecutableBody {
                             }
                             family = toolbox_merge_family(
                                 family,
-                                min.required_operand_family(self.target)?,
+                                min.required_operand_family(&self.target)?,
                             )?;
                             family = toolbox_merge_family(
                                 family,
-                                max.required_operand_family(self.target)?,
+                                max.required_operand_family(&self.target)?,
                             )?;
                         }
                         crate::toolbox::PromptDomain::Partition { query, .. } => {
@@ -7158,7 +7185,7 @@ impl ExecutableBody {
                                 validate_toolbox_object_query(
                                     query,
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
@@ -7211,14 +7238,14 @@ impl ExecutableBody {
                                 )?;
                             } else {
                                 let mut inherited = branch.clone();
-                                inherited.target = self.target;
+                                inherited.target = self.target.clone();
                                 inherited.validate_in_with_facts(
                                     vocabulary,
                                     context,
                                     facts.clone(),
                                 )?;
                                 family =
-                                    merge_family(family, inherited_target_family(self.target))?;
+                                    merge_family(family, inherited_target_family(&self.target))?;
                             }
                         }
                     }
@@ -7307,7 +7334,7 @@ impl ExecutableBody {
                                 }
                             )
                         }) && !matches!(
-                            self.target,
+                            &self.target,
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield
                                     | TargetZone::OwnGraveyard
@@ -7324,8 +7351,8 @@ impl ExecutableBody {
                             return Err(DefinitionError::InvalidInstruction);
                         }
                         Self::validate_destination(index, *destination, length)?;
-                        let left_fam = cond.left.required_operand_family(self.target)?;
-                        let right_fam = cond.right.required_operand_family(self.target)?;
+                        let left_fam = cond.left.required_operand_family(&self.target)?;
+                        let right_fam = cond.right.required_operand_family(&self.target)?;
                         merge_family(left_fam, right_fam)?
                     } else {
                         Self::validate_destination(index, *destination, length)?;
@@ -7340,7 +7367,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_object_query(
                         query,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     if inner
@@ -7351,9 +7378,9 @@ impl ExecutableBody {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
-                            inherited.target = self.target;
+                            inherited.target = self.target.clone();
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
-                            family = merge_family(family, inherited_target_family(self.target))?;
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
                     }
                     family
@@ -7367,7 +7394,7 @@ impl ExecutableBody {
                     let mut family = validate_toolbox_player_selector(
                         selector,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?;
                     for sub in &inner.instructions {
@@ -7429,9 +7456,9 @@ impl ExecutableBody {
                             inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
-                            inherited.target = self.target;
+                            inherited.target = self.target.clone();
                             inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
-                            family = merge_family(family, inherited_target_family(self.target))?;
+                            family = merge_family(family, inherited_target_family(&self.target))?;
                         }
                     }
                     family
@@ -7442,7 +7469,7 @@ impl ExecutableBody {
                     validate_toolbox_object_query(
                         query,
                         context,
-                        self.target,
+                        &self.target,
                         facts.definitely_exiled_target,
                     )?
                 }
@@ -7483,7 +7510,7 @@ impl ExecutableBody {
                         count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                     }
                     let count_family = if let StackOpKind::Copy { count, .. } = &spec.op {
-                        count.required_operand_family(self.target)?
+                        count.required_operand_family(&self.target)?
                     } else {
                         None
                     };
@@ -7494,7 +7521,7 @@ impl ExecutableBody {
                         ) => {
                             if !matches!(destination, CounterDestination::Graveyard)
                                 && !matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Spell {
                                         include_abilities: false,
                                         ..
@@ -7505,7 +7532,7 @@ impl ExecutableBody {
                             }
                             Some(
                                 if matches!(
-                                    self.target,
+                                    &self.target,
                                     BodyTarget::Spell {
                                         include_abilities: true,
                                         ..
@@ -7527,7 +7554,7 @@ impl ExecutableBody {
                             },
                         ) => Some(
                             if matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7543,7 +7570,7 @@ impl ExecutableBody {
                             StackOpKind::Retarget {
                                 single_target_only: true,
                             },
-                        ) => match self.target {
+                        ) => match &self.target {
                             BodyTarget::Spell {
                                 include_abilities: false,
                                 ..
@@ -7562,7 +7589,7 @@ impl ExecutableBody {
                             },
                         ) => {
                             if matches!(
-                                self.target,
+                                &self.target,
                                 BodyTarget::StackEntry(
                                     StackTargetKind::ControlledAbility { .. }
                                         | StackTargetKind::FilteredAbility { .. }
@@ -7583,7 +7610,10 @@ impl ExecutableBody {
                         (StackTargetSelector::Targeted, _) => {
                             return Err(DefinitionError::InvalidInstruction);
                         }
-                        (StackTargetSelector::Matching { .. }, _) => None,
+                        (
+                            StackTargetSelector::Matching { .. } | StackTargetSelector::Bound(_),
+                            _,
+                        ) => None,
                         (
                             StackTargetSelector::Triggering,
                             StackOpKind::Counter {
@@ -7614,6 +7644,21 @@ impl ExecutableBody {
                         }
                         (StackTargetSelector::Source, op) => match op {
                             StackOpKind::Discover { .. } => None,
+                            StackOpKind::ImmediateCast(imm) => {
+                                let q_fam = validate_toolbox_object_query(
+                                    &imm.query,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?;
+                                let c_fam = validate_toolbox_player_selector(
+                                    &imm.caster,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?;
+                                toolbox_merge_family(q_fam, c_fam)?
+                            }
                             StackOpKind::Encore => {
                                 if !matches!(
                                     context,
@@ -7729,7 +7774,7 @@ impl ExecutableBody {
                             _ => None,
                         },
                         (StackTargetSelector::CopyTarget(ct), _) => match ct {
-                            StackCopyTarget::TargetSpell => match self.target {
+                            StackCopyTarget::TargetSpell => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7743,7 +7788,7 @@ impl ExecutableBody {
                                 }
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetAbility => match self.target {
+                            StackCopyTarget::TargetAbility => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: true,
                                     ..
@@ -7751,7 +7796,7 @@ impl ExecutableBody {
                                 | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
                                 _ => return Err(DefinitionError::OperandFamily),
                             },
-                            StackCopyTarget::TargetSpellOrAbility => match self.target {
+                            StackCopyTarget::TargetSpellOrAbility => match &self.target {
                                 BodyTarget::Spell {
                                     include_abilities: false,
                                     ..
@@ -7818,7 +7863,7 @@ impl ExecutableBody {
                         }
                         None
                     } else {
-                        chooser.validate(context, self.target, facts.definitely_exiled_target)?
+                        chooser.validate(context, &self.target, facts.definitely_exiled_target)?
                     }
                 }
                 Instruction::CreateTokens { creations } => {
@@ -7836,13 +7881,13 @@ impl ExecutableBody {
                                 token_family,
                                 role.validate(
                                     context,
-                                    self.target,
+                                    &self.target,
                                     facts.definitely_exiled_target,
                                 )?,
                             )?;
                         }
                         if let crate::token::TokenRecipients::Player(role) = creation.recipients
-                            && let Some(fam) = role.validate(context, self.target, false)?
+                            && let Some(fam) = role.validate(context, &self.target, false)?
                         {
                             token_family = Some(fam);
                         }
@@ -7851,7 +7896,7 @@ impl ExecutableBody {
                         {
                             ResolvingPlayer::CombatDamageSourceController.validate(
                                 context,
-                                self.target,
+                                &self.target,
                                 false,
                             )?;
                         }
@@ -7886,7 +7931,7 @@ impl ExecutableBody {
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        amount.required_operand_family(self.target)?,
+                                        amount.required_operand_family(&self.target)?,
                                     )?;
                                 }
                                 crate::token::TokenSize::AtCreationPair { power, toughness } => {
@@ -7904,11 +7949,11 @@ impl ExecutableBody {
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        power.required_operand_family(self.target)?,
+                                        power.required_operand_family(&self.target)?,
                                     )?;
                                     token_family = merge_family(
                                         token_family,
-                                        toughness.required_operand_family(self.target)?,
+                                        toughness.required_operand_family(&self.target)?,
                                     )?;
                                 }
                                 crate::token::TokenSize::AbilitySourceCounters(kind) => {
@@ -7929,7 +7974,7 @@ impl ExecutableBody {
                         )?;
                         token_family = merge_family(
                             token_family,
-                            creation.amount.required_operand_family(self.target)?,
+                            creation.amount.required_operand_family(&self.target)?,
                         )?;
                     }
                     token_family
@@ -8016,7 +8061,7 @@ impl ExecutableBody {
                                         }
                                         MoveSubjectRef::TargetObject => {
                                             if !matches!(
-                                                self.target,
+                                                &self.target,
                                                 BodyTarget::Object {
                                                     zone: TargetZone::Battlefield,
                                                     ..
@@ -8075,7 +8120,7 @@ impl ExecutableBody {
                     if let Some(host) = filter.curse_host() {
                         match host {
                             AuraSearchHost::TargetPlayer => ResolvingPlayer::TargetPlayer
-                                .validate(context, self.target, false)?,
+                                .validate(context, &self.target, false)?,
                             AuraSearchHost::EnchantedPlayerWithDifferentCurseNames => {
                                 if self.target != BodyTarget::None
                                     || !matches!(
@@ -8111,11 +8156,11 @@ impl ExecutableBody {
                         if !(graveyard || hand || library) {
                             return Err(DefinitionError::InvalidInstruction);
                         }
-                        owner.validate(context, self.target, facts.definitely_exiled_target)?
+                        owner.validate(context, &self.target, facts.definitely_exiled_target)?
                     } else if filter.searcher == ResolvingPlayer::TargetPlayer {
                         filter.searcher.validate(
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?
                     } else if matches!(
@@ -8148,7 +8193,7 @@ impl ExecutableBody {
                     let owner_family = if let Some(owner_player) = step_owner {
                         owner_player.validate(
                             context,
-                            self.target,
+                            &self.target,
                             facts.definitely_exiled_target,
                         )?
                     } else {
@@ -8261,7 +8306,7 @@ impl ExecutableBody {
                         facts.defined_resolution_x || facts.maybe_defined_resolution_x,
                     )?;
                     if *bind_target {
-                        Some(toolbox_object_target_family(self.target)?)
+                        Some(toolbox_object_target_family(&self.target)?)
                     } else {
                         None
                     }
@@ -8318,9 +8363,9 @@ impl ExecutableBody {
                         None
                     } else if self.target != BodyTarget::None {
                         let mut inherited = body.clone();
-                        inherited.target = self.target;
+                        inherited.target = self.target.clone();
                         inherited.validate_in_with_facts(vocabulary, context, loop_facts)?;
-                        match self.target {
+                        match &self.target {
                             BodyTarget::Player { .. } => Some(OperandFamily::Player),
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield,
@@ -8353,7 +8398,7 @@ impl ExecutableBody {
                 let returned_permanent_followup = facts.returned_graveyard_target
                     && matches!(family, OperandFamily::Permanent)
                     && matches!(
-                        self.target,
+                        &self.target,
                         BodyTarget::Object {
                             zone: TargetZone::OwnGraveyard
                                 | TargetZone::AnyGraveyard { .. }
@@ -8377,7 +8422,7 @@ impl ExecutableBody {
                     matches!(instruction, Instruction::ApplyContinuous(_))
                         && matches!(family, OperandFamily::Permanent)
                         && (matches!(
-                            self.target,
+                            &self.target,
                             BodyTarget::StackEntry(_)
                                 | BodyTarget::Object {
                                     zone: TargetZone::OwnGraveyard
@@ -8387,7 +8432,7 @@ impl ExecutableBody {
                         ) || (matches!(self.target, BodyTarget::Spell { .. })
                             && !continuous_has_control));
                 let any_target_permanent_followup = matches!(
-                    (self.target, family),
+                    (&self.target, family),
                     (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
                 ) && (consuming
                     || matches!(
@@ -8398,7 +8443,7 @@ impl ExecutableBody {
                     && !continuous_special_family
                     && !any_target_permanent_followup
                     && !matches!(
-                        (self.target, family),
+                        (&self.target, family),
                         (
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield,
@@ -8613,7 +8658,7 @@ impl ExecutableBody {
                 }
             }
         }
-        if self.target != BodyTarget::None && !consuming {
+        if self.target != BodyTarget::None && !self.target.is_multi_target() && !consuming {
             return Err(DefinitionError::PhantomTarget);
         }
         Ok(())
@@ -8638,7 +8683,7 @@ impl ExecutableBody {
             | TemporaryRuleKind::CantActivateAbilities { players, .. }
             | TemporaryRuleKind::CantPlayLands { players }
             | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::CantCastSpells {
                 players, filter, ..
@@ -8647,13 +8692,13 @@ impl ExecutableBody {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::PlayerGrantKeyword { players, keywords } => {
                 if keywords.is_empty() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                players.validate(context, self.target, facts.definitely_exiled_target)?
+                players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::NextSpellModifier {
                 player,
@@ -8693,7 +8738,7 @@ impl ExecutableBody {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::TemporaryZoneReplacement(ability) => {
                 zone_replacement::validate_ability(ability, true, vocabulary)?;
@@ -8714,7 +8759,7 @@ impl ExecutableBody {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 let mut fam =
-                    players.validate(context, self.target, facts.definitely_exiled_target)?;
+                    players.validate(context, &self.target, facts.definitely_exiled_target)?;
                 if let Some(subject) = subject {
                     subject
                         .validate_vocabulary(vocabulary)
@@ -8748,27 +8793,28 @@ impl ExecutableBody {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 amount.validate_amount(defined_slots, context, facts, vocabulary)?;
-                let fam = players.validate(context, self.target, facts.definitely_exiled_target)?;
-                toolbox_merge_family(fam, amount.required_operand_family(self.target)?)?
+                let fam =
+                    players.validate(context, &self.target, facts.definitely_exiled_target)?;
+                toolbox_merge_family(fam, amount.required_operand_family(&self.target)?)?
             }
             TemporaryRuleKind::AdditionalLandPlay { player, count } => {
                 if *count == 0 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::FilteredFlash { player, filter, .. } => {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::ZoneCastPermission { player, filter, .. } => {
                 if let Some(f) = filter {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                player.validate(context, self.target, facts.definitely_exiled_target)?
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::TemporaryStatic {
                 ability,
@@ -8937,7 +8983,7 @@ impl ExecutableBody {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     amt.validate_amount(defined_slots, context, facts, vocabulary)?;
-                    fam = toolbox_merge_family(fam, amt.required_operand_family(self.target)?)?;
+                    fam = toolbox_merge_family(fam, amt.required_operand_family(&self.target)?)?;
                 }
                 if let Some(f) = source {
                     f.validate_vocabulary(vocabulary)
@@ -8997,7 +9043,7 @@ impl ExecutableBody {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                     amt.validate_amount(defined_slots, context, facts, vocabulary)?;
-                    fam = toolbox_merge_family(fam, amt.required_operand_family(self.target)?)?;
+                    fam = toolbox_merge_family(fam, amt.required_operand_family(&self.target)?)?;
                 }
                 if let Some(f) = source {
                     f.validate_vocabulary(vocabulary)
@@ -9075,7 +9121,7 @@ impl ExecutableBody {
                 _ => None,
             };
             let recipient_family = match spec.recipient {
-                PreventionRecipientSpec::Target => match self.target {
+                PreventionRecipientSpec::Target => match &self.target {
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         ..
@@ -10192,6 +10238,8 @@ pub enum DefinitionError {
     EmptyCreatureTypeDomain,
     ContinuousEffect,
 }
+mod multi_target;
+pub use multi_target::*;
 mod zone_replacement;
 pub use zone_replacement::*;
 

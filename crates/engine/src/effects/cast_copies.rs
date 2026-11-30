@@ -211,7 +211,7 @@ impl EffectWindow {
             .flat_map(|mode| mode.targets())
             .find(|(id, _)| *id == choice.id)
         {
-            return self.legal_target_kind_in(domain, target, entry.controller(), current);
+            return self.legal_target_kind_in(&domain, target, entry.controller(), current);
         }
         if matches!(payload.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
             && matches!((target,entry.kind()),(TargetRef::Object(id),StackKind::ActivatedAbility {source}|StackKind::TriggeredAbility {source}) if source.id()==id)
@@ -386,7 +386,7 @@ impl EffectWindow {
                             actor,
                             &evaluated,
                         ),
-                    Some((_, kind)) => self.legal_target_kind_in(kind, target, actor, &evaluated),
+                    Some((_, kind)) => self.legal_target_kind_in(&kind, target, actor, &evaluated),
                     None => {
                         if let Some(body) = source.body.as_ref() {
                             self.legal_body_target_in(body, target, actor, &evaluated)

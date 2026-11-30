@@ -862,6 +862,8 @@ pub enum PlayerChoice {
         #[serde(default, deserialize_with = "crate::provider_json::objects")]
         permanent_targets: Vec<PlayerTarget>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         target_division: Vec<u16>,
         #[serde(default)]
         chosen_x: Option<RulesCount>,
@@ -973,8 +975,12 @@ pub enum PlayerChoice {
         reply: PlayerPromptReply,
     },
     TargetList {
-        #[serde(deserialize_with = "crate::provider_json::objects")]
+        #[serde(default, deserialize_with = "crate::provider_json::objects")]
         targets: Vec<PlayerTarget>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
     },
     Target {
         #[serde(deserialize_with = "crate::provider_json::object")]
@@ -1249,6 +1255,7 @@ impl PlayerChoice {
                 modes,
                 permanent_targets,
                 fixed_targets,
+                slot_targets,
                 ..
             } => {
                 list(hybrid_choices)
@@ -1257,6 +1264,10 @@ impl PlayerChoice {
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
                     && unique(permanent_targets.iter())
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -1300,8 +1311,18 @@ impl PlayerChoice {
                     && unique(modes.iter().map(|mode| mode.mode))
                     && modes.iter().all(PlayerCastMode::valid)
             }
-            Self::TargetList { targets } => {
-                list(targets) && unique(targets.iter()) && targets.iter().all(PlayerTarget::valid)
+            Self::TargetList {
+                targets,
+                slot_targets,
+                ..
+            } => {
+                list(targets)
+                    && unique(targets.iter())
+                    && targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
             }
             Self::Target { target } => target.valid(),
             Self::Objects { objects } | Self::Ordering { ordered: objects } => {
@@ -1568,6 +1589,8 @@ pub enum PlayerAction {
         )]
         permanent_targets: Vec<PlayerTarget>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen_x: Option<RulesCount>,
@@ -1668,8 +1691,10 @@ pub enum PlayerAction {
     ActivatePermanentTargets {
         source: PlayerHandle,
         ability: PlayerHandle,
-        #[serde(deserialize_with = "crate::provider_json::objects")]
+        #[serde(default, deserialize_with = "crate::provider_json::objects")]
         targets: Vec<PlayerTarget>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         payment: Option<PlayerPayment>,
     },
@@ -1829,6 +1854,7 @@ impl PlayerAction {
                 hybrid_choices,
                 fixed_targets,
                 permanent_targets,
+                slot_targets,
                 modes,
                 target,
                 payment,
@@ -1841,6 +1867,10 @@ impl PlayerAction {
                     && fixed_targets.iter().all(PlayerTarget::valid)
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -1864,10 +1894,17 @@ impl PlayerAction {
                 payment.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivatePermanentTargets {
-                targets, payment, ..
+                targets,
+                slot_targets,
+                payment,
+                ..
             } => {
                 list(targets)
                     && targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && payment.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivateModalAbility { modes, payment, .. } => {

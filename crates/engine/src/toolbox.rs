@@ -39,7 +39,9 @@ pub use mutate::{
     ObjectMutation, ObjectStateMarkerOp, OrientationOp, TapStateOp, TokenAttachOp, TokenCopySpec,
 };
 pub use query::{ObjectQuery, PlayerSelector, QuerySlice, QueryZone};
-pub use stack_op::{CounterDestination, StackOpKind, StackOpSpec, StackTargetSelector};
+pub use stack_op::{
+    CounterDestination, ImmediateCastSpec, StackOpKind, StackOpSpec, StackTargetSelector,
+};
 pub use tags::{
     ObjectTagStore, SideDeck, SideDeckKind, SideDeckOpKind, SideDeckOpSpec, SideDeckStore,
     StateTrackKey, StateTrackKeySpec, StateTrackOp, StateTrackScope, StateTrackStore,

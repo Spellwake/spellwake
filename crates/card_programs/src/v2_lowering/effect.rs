@@ -1681,7 +1681,7 @@ fn lower_step_with_target_dispatch(
                 if let Some(Instruction::FixedTargetClause(last_body)) = acc.instructions.last_mut()
                 {
                     let mut clause_acc = BodyAcc::new();
-                    clause_acc.target = last_body.target;
+                    clause_acc.target = last_body.target.clone();
                     clause_acc.target_set = true;
                     clause_acc.up_to_one = last_body.is_up_to_one_target();
                     if !clause_acc.up_to_one
@@ -2187,7 +2187,7 @@ fn try_fuse_clear_counters_then_deal_damage(
                 | v2::AnaphoraRef::ThatObject
                 | v2::AnaphoraRef::SameTarget,
             ) => {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     Some(CounterSubjectRef::TargetObject)
                 } else if ctx.in_trigger {
                     Some(CounterSubjectRef::TriggerSubject)
@@ -6949,8 +6949,8 @@ pub(crate) fn lower_effect_body(
 }
 
 fn sync_ctx_target_flags(acc: &BodyAcc, ctx: &mut LowerCtx<'_>) {
-    ctx.has_object_target = acc.target_set && atoms::target_is_object_like(acc.target);
-    ctx.has_spell_target = acc.target_set && atoms::target_is_spell_like(acc.target);
+    ctx.has_object_target = acc.target_set && atoms::target_is_object_like(&acc.target);
+    ctx.has_spell_target = acc.target_set && atoms::target_is_spell_like(&acc.target);
 }
 
 #[derive(Clone)]
@@ -7086,7 +7086,7 @@ fn lower_one_effect(
         } => {
             if ctx.in_loop_object.is_none()
                 && acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
             {
                 let multi_target =
                     acc.target_bounds.is_some() || acc.x_target_count || acc.up_to_x_target_count;
@@ -8163,7 +8163,7 @@ fn lower_deal_damage(
                 | v2::AnaphoraRef::ThatPermanent
                 | v2::AnaphoraRef::ThatObject,
             ) => {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     Some(DamageTargetQuery::Targets)
                 } else {
                     Some(DamageTargetQuery::Relative(Box::new(
@@ -8441,7 +8441,7 @@ fn lower_damage_recipients(
             if let Ok((bt, tc)) = atoms::lower_subject_to_target(target, ctx)
                 && !matches!(bt, BodyTarget::None)
             {
-                acc.register_target(bt, tc)?;
+                acc.register_target(bt.clone(), tc)?;
                 if matches!(bt, BodyTarget::Player { .. } | BodyTarget::AnyTarget(_))
                     && let Some((min_targets, max_targets)) = damage_announced_bounds(tc)
                 {
@@ -9989,7 +9989,7 @@ fn lower_option_branches(
             ctx.last_zone_put = saved_zone_put;
             let mut b_acc = BodyAcc::new();
             if had_outer_target {
-                b_acc.target = acc.target;
+                b_acc.target = acc.target.clone();
                 b_acc.target_set = true;
                 b_acc.target_bounds = acc.target_bounds;
                 b_acc.up_to_one = acc.up_to_one;
@@ -10067,15 +10067,15 @@ fn lower_option_branches(
                 continue;
             }
             let sig = (
-                b_acc.target,
+                b_acc.target.clone(),
                 b_acc.target_bounds,
                 b_acc.up_to_one,
                 b_acc.x_target_count,
                 b_acc.up_to_x_target_count,
             );
-            match shared_target {
+            match &shared_target {
                 None => shared_target = Some(sig),
-                Some(prev) if prev == sig => {}
+                Some(prev) if *prev == sig => {}
                 Some(_) => {
                     can_hoist = false;
                     break;
@@ -10187,14 +10187,14 @@ fn lower_optional_core(
         }
         let selector = lower_player_selector(actor, acc, ctx)?;
         let inherit_outer_target = acc.target_set
-            && atoms::target_is_object_like(acc.target)
+            && atoms::target_is_object_like(&acc.target)
             && body_uses_object_anaphora(body);
         let prev = ctx.in_loop_player;
         ctx.in_loop_player = true;
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             lower_optional(v2::PlayerRef::ThatPlayer, body, &mut sub_acc, ctx)?;
@@ -10316,7 +10316,7 @@ fn resolve_anaphora_them_player_selector(
 }
 
 fn resolve_prior_objects_fallback(acc: &BodyAcc, ctx: &LowerCtx<'_>) -> Option<ObjectQuery> {
-    if acc.target_set && atoms::target_is_object_like(acc.target) {
+    if acc.target_set && atoms::target_is_object_like(&acc.target) {
         return Some(ObjectQuery::Targets);
     }
     if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
@@ -12774,7 +12774,7 @@ fn lower_unless_effect(
         }
     }
 
-    let has_prior_obj = (acc.target_set && atoms::target_is_object_like(acc.target))
+    let has_prior_obj = (acc.target_set && atoms::target_is_object_like(&acc.target))
         || ctx.last_moved_binding.is_some();
     let payer_v2 = infer_unless_effect_actor(unless, has_prior_obj).unwrap_or(if acc.target_set {
         v2::PlayerRef::ItsController
@@ -12961,7 +12961,7 @@ fn lower_unless_effect(
     Ok(())
 }
 
-fn resolving_player_for_body_target(target: BodyTarget) -> Option<ResolvingPlayer> {
+fn resolving_player_for_body_target(target: &BodyTarget) -> Option<ResolvingPlayer> {
     match target {
         BodyTarget::Player { .. } => Some(ResolvingPlayer::TargetPlayer),
         BodyTarget::Spell { .. } => Some(ResolvingPlayer::TargetSpellController),
@@ -13048,7 +13048,7 @@ fn lower_for_each_over_query(
     if acc.target_set
         && ctx.last_player_target.is_none()
         && !ctx.in_loop_player
-        && let Some(rp) = resolving_player_for_body_target(acc.target)
+        && let Some(rp) = resolving_player_for_body_target(&acc.target)
     {
         ctx.last_player_target = Some(rp);
     }
@@ -13130,11 +13130,11 @@ fn lower_for_each(
         v2::ForEachDomain::Player(player_ref) => {
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
             let inherit_outer_target = acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             let prev = ctx.in_loop_player;
@@ -13272,16 +13272,16 @@ fn lower_for_each(
             if acc.target_set
                 && ctx.last_player_target.is_none()
                 && !ctx.in_loop_player
-                && let Some(rp) = resolving_player_for_body_target(acc.target)
+                && let Some(rp) = resolving_player_for_body_target(&acc.target)
             {
                 ctx.last_player_target = Some(rp);
             }
             let inherit_outer_target = acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             let body_res = lower_effects_into(body, &mut sub_acc, ctx);
@@ -13608,11 +13608,11 @@ fn lower_for_each_players_with_condition(
         else_body: Vec::new(),
     };
     let inherit_outer_target = acc.target_set
-        && atoms::target_is_object_like(acc.target)
+        && atoms::target_is_object_like(&acc.target)
         && body_uses_object_anaphora(std::slice::from_ref(&guarded));
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
-        sub_acc.target = acc.target;
+        sub_acc.target = acc.target.clone();
         sub_acc.target_set = true;
     }
     let prev_loop = ctx.in_loop_player;
@@ -13705,11 +13705,11 @@ fn lower_for_each_over_player_selector(
         rewrite_loop_effect(eff, group_ref);
     }
     let inherit_outer_target = acc.target_set
-        && atoms::target_is_object_like(acc.target)
+        && atoms::target_is_object_like(&acc.target)
         && body_uses_object_anaphora(&rewritten_body);
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
-        sub_acc.target = acc.target;
+        sub_acc.target = acc.target.clone();
         sub_acc.target_set = true;
     }
     let prev_loop = ctx.in_loop_player;
@@ -13764,11 +13764,11 @@ fn lower_for_each_players_excluding(
     };
 
     let inherit_outer_target = acc.target_set
-        && atoms::target_is_object_like(acc.target)
+        && atoms::target_is_object_like(&acc.target)
         && body_uses_object_anaphora(&rewritten_body);
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
-        sub_acc.target = acc.target;
+        sub_acc.target = acc.target.clone();
         sub_acc.target_set = true;
     }
     let prev_loop = ctx.in_loop_player;
@@ -14572,7 +14572,7 @@ fn outer_antecedent_query_for_delayed(
             BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
         )
     {
-        let z = match acc.target {
+        let z = match &acc.target {
             BodyTarget::Object {
                 zone: TargetZone::Battlefield,
                 ..
@@ -14660,7 +14660,7 @@ fn lower_delayed_step_owner(
             } else if ctx.in_trigger && ctx.trigger_has_participant {
                 ResolvingPlayer::UniqueRelatedPlayer
             } else if delayed_body_moves_under_its_owner(delayed_body) {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     ResolvingPlayer::TargetOwner
                 } else if ctx.in_trigger && !ctx.self_antecedent {
                     ResolvingPlayer::TriggerSubjectOwner
@@ -16944,7 +16944,7 @@ fn lower_object_mutation_clean_grant_ctx(
             .last_moved_binding
             .is_none_or(|slot| binding_origin_is_in_place_mutation(&acc.instructions, slot));
     let clear_for_target =
-        is_anaphora_grant && acc.target_set && atoms::target_is_object_like(acc.target);
+        is_anaphora_grant && acc.target_set && atoms::target_is_object_like(&acc.target);
     let clear_for_trigger =
         is_anaphora_grant && !acc.target_set && ctx.in_trigger && ctx.last_moved_binding.is_some();
     if clear_for_target || clear_for_trigger {
@@ -17789,7 +17789,7 @@ fn lower_repeat_sub_body(
     let prev_has_spell = ctx.has_spell_target;
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_player_target {
-        sub_acc.target = acc.target;
+        sub_acc.target = acc.target.clone();
         sub_acc.target_set = true;
     }
     let body_res = if let Some(slot) = continue_slot {
@@ -18507,7 +18507,7 @@ fn lower_optional_as_yes_no_prompt(
     let mut yes_acc = BodyAcc::new();
     let had_outer_target = acc.target_set;
     if had_outer_target {
-        yes_acc.target = acc.target;
+        yes_acc.target = acc.target.clone();
         yes_acc.target_set = true;
         yes_acc.target_bounds = acc.target_bounds;
         yes_acc.up_to_one = acc.up_to_one;

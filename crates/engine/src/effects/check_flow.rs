@@ -961,7 +961,7 @@ impl EffectWindow {
         });
         for op in &mut bound.instructions {
             if let Instruction::FixedTargetClause(clause) = op {
-                clause.target = clause.target.with_ability_source(src.object.id());
+                clause.target = clause.target.clone().with_ability_source(src.object.id());
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
@@ -1000,7 +1000,7 @@ impl EffectWindow {
                     && let BodyTarget::Object {
                         zone: crate::program::TargetZone::Battlefield,
                         filter,
-                    } = clause.target
+                    } = clause.target.clone()
                     && filter.uses_first_target_controller()
                 {
                     let mut seats = BTreeSet::new();
@@ -1315,8 +1315,39 @@ impl EffectWindow {
             })
             .transpose()?;
         let has_fixed = modal.is_none() && body_has_fixed_target_clauses(body);
+        let mut target_slots = None;
         let (domain, bounds) = if modal.is_some() {
             (Vec::new(), None)
+        } else if let BodyTarget::MultiTarget(multi_spec) = &body.target {
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = source
+                .map(|s| self.waiting_protection_source(s, &evaluated))
+                .unwrap_or_default();
+            let source_ctx = TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+            };
+            let Some(domains) = self.multi_target_slot_domains(
+                multi_spec,
+                placement.controller,
+                source_ctx,
+                &protection,
+                None,
+                0,
+                &evaluated,
+                Some(placement.entry),
+            )?
+            else {
+                return Ok(None);
+            };
+            let union: Vec<TargetRef> = domains
+                .iter()
+                .flat_map(|d| d.targets.iter().copied())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            target_slots = Some(domains);
+            (union, None)
         } else if has_fixed {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, placement.instance, source)?;
@@ -1371,6 +1402,7 @@ impl EffectWindow {
         };
         Ok(Some(TriggerTargetChoice {
             modal,
+            target_slots,
             secondary_targets,
             bounds,
             ordered_any: body.ordered_any_target_bounds().is_some(),
@@ -1412,6 +1444,84 @@ impl EffectWindow {
                 return Err(EffectError::WrongDecisionKind);
             };
             return self.place_selected_trigger_modes(frame, revision, modal, &modes, turn);
+        }
+        if frame.target_slots().is_some() {
+            let DecisionReply::TriggerSlotTargets {
+                slot_targets,
+                target_division,
+            } = reply
+            else {
+                return Err(EffectError::WrongDecisionKind);
+            };
+            let (body, source) = self
+                .waiting_target_body(frame.instance())
+                .ok_or(EffectError::InconsistentProgram)?;
+            let BodyTarget::MultiTarget(multi_spec) = &body.target else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = source
+                .map(|s| self.waiting_protection_source(s, &evaluated))
+                .unwrap_or_default();
+            let source_ctx = TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+            };
+            let captured = self.validate_and_capture_multi_targets(
+                multi_spec,
+                &slot_targets,
+                &target_division,
+                frame.chooser(),
+                source_ctx,
+                &protection,
+                None,
+                0,
+                &evaluated,
+                Some(frame.entry()),
+            )?;
+            let placement = self
+                .pending_trigger_placement()?
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut next = self.clone();
+            next.revision = revision;
+            if !captured.choices.is_empty() {
+                next.window = next.window.bind_trigger_mode_targets(
+                    next.window.revision(),
+                    frame.entry(),
+                    captured.clauses,
+                    captured.choices.clone(),
+                )?;
+            }
+            let mut append = RulesJournal::default();
+            for target in captured.choices {
+                append.records.push(RulesRecord::TriggerTargetSelected {
+                    placement: placement.clone(),
+                    target,
+                });
+            }
+            let target_entry = placement.entry;
+            next.finish_trigger_with_modes(placement, None, None, &mut append)?;
+            if let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&target_entry)
+            {
+                payload.slot_bindings = captured.slot_bindings;
+                payload.slot_clauses = captured.slot_clauses;
+                payload.slot_target_lki = captured.slot_target_lki;
+                payload.target_division.extend(captured.target_division);
+                payload
+                    .target_controllers
+                    .extend(captured.target_controllers);
+            }
+            let before = next.rules_snapshot(turn)?;
+            next.emit_from(
+                crate::occurrence::EventCause::TriggerTargetsBound {
+                    entry: target_entry,
+                },
+                &before,
+                turn,
+                &mut append,
+                |_, _, _| Ok(Vec::new()),
+            )?;
+            return next.progress_checks(CheckJournal::default(), append, turn);
         }
         let bounds = frame
             .permanent_target_bounds()

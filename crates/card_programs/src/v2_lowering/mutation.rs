@@ -4152,7 +4152,7 @@ fn lower_inline_pay_cost(
                 let prev_moved = ctx.last_moved_binding;
                 let prev_unchosen = ctx.last_unchosen_binding;
                 let mut branch_acc = BodyAcc::new();
-                branch_acc.target = acc.target;
+                branch_acc.target = acc.target.clone();
                 branch_acc.target_set = acc.target_set;
                 let res = lower_inline_pay_cost(player, opt_cost, &mut branch_acc, ctx);
                 let sub_ok = ctx.last_succeeded_binding;
@@ -5562,7 +5562,7 @@ fn lower_mutation_source_and_selection(
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let source = if let Some(slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(slot)
-        } else if acc.target_set && atoms::target_is_object_like(acc.target) {
+        } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
             ObjectQuery::Targets
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));

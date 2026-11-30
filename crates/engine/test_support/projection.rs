@@ -243,6 +243,12 @@ pub fn reply(value: &DecisionReply) -> Value {
         DecisionReply::CastRecovery(choice) => {
             json!({"tag":"CastRecovery","choice":format!("{choice:?}")})
         }
+        DecisionReply::TriggerSlotTargets {
+            slot_targets,
+            target_division,
+        } => {
+            json!({"tag":"TriggerSlotTargets","slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"target_division":target_division})
+        }
         DecisionReply::OptionIndex(index) => {
             json!({"tag":"OptionIndex","index":index})
         }
@@ -683,6 +689,14 @@ pub fn input(value: &GameInput) -> Value {
             payment,
         } => {
             json!({"tag":"ActivatePermanentTargets","source":opaque(source),"ability":ability.0,"targets":targets.iter().copied().map(target).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
+        }
+        GameCommand::ActivateSlotTargets {
+            source,
+            ability,
+            slot_targets,
+            payment,
+        } => {
+            json!({"tag":"ActivateSlotTargets","source":opaque(source),"ability":ability.0,"slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
         }
         GameCommand::ActivateWithCostObjects {
             source,
@@ -2562,6 +2576,7 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
                     spellwake_engine::effects::ExileCastAbility::RevealedLibrary => {
                         "revealed_library"
                     }
+                    spellwake_engine::effects::ExileCastAbility::ImmediateCast => "immediate_cast",
                     spellwake_engine::effects::ExileCastAbility::Impulse
                     | spellwake_engine::effects::ExileCastAbility::MatchingHand => "impulse_cast",
                 };

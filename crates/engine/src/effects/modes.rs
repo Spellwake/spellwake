@@ -52,7 +52,7 @@ impl SelectedMode {
         }
     }
     pub(super) fn targets(&self) -> impl Iterator<Item = (TargetId, BodyTarget)> + '_ {
-        self.target.iter().chain(&self.extra_targets).copied()
+        self.target.iter().chain(&self.extra_targets).cloned()
     }
 }
 
@@ -266,7 +266,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound.push((id, body.target));
+                    bound.push((id, body.target.clone()));
                 }
             }
             let mut bound = bound.into_iter();
@@ -445,7 +445,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound_ids.push((id, bound_clause.target));
+                    bound_ids.push((id, bound_clause.target.clone()));
                 }
                 let mut bound_iter = bound_ids.into_iter();
                 let first_bound = bound_iter.next();
@@ -570,7 +570,7 @@ impl EffectWindow {
                 let mut prior = modes
                     .iter()
                     .filter(|mode| mode.end <= cursor.instruction)
-                    .filter_map(|mode| mode.target.map(|(tid, _)| tid))
+                    .filter_map(|mode| mode.target.as_ref().map(|(tid, _)| *tid))
                     .rev();
                 let second = prior.next()?;
                 let first = prior.next()?;
@@ -648,10 +648,13 @@ impl EffectWindow {
     ) -> Result<&'a BoundTarget, EffectError> {
         let targets = entry.targets().targets();
         if let Some(mode) = instruction.and_then(|index| self.instruction_mode(entry.id(), index)) {
-            let (id, _) = mode.target.ok_or(EffectError::InconsistentProgram)?;
+            let (id, _) = mode
+                .target
+                .as_ref()
+                .ok_or(EffectError::InconsistentProgram)?;
             return targets
                 .iter()
-                .find(|bound| bound.choice().id == id)
+                .find(|bound| bound.choice().id == *id)
                 .ok_or(EffectError::InconsistentProgram);
         }
         let [bound] = targets else {

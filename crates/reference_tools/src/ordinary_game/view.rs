@@ -573,6 +573,9 @@ fn reply(fixture: &Fixture, history: &History, value: &DecisionReply) -> Result<
         DecisionReply::OptionIndex(_) => {
             return Err("historical scope excludes option-index selection".into());
         }
+        DecisionReply::TriggerSlotTargets { .. } => {
+            return Err("historical scope excludes multi-target slot replies".into());
+        }
         DecisionReply::UntapKeepTapped(_) | DecisionReply::OpeningBattlefield(_) => {
             return Err(
                 "historical scope excludes untap-keep-tapped and opening-battlefield choices"
@@ -732,6 +735,9 @@ pub(super) fn input(
                 target: target(fixture, history, *t)?,
                 payment: p.as_ref().map(payment),
             },
+            GameCommand::ActivateSlotTargets { .. } => {
+                return Err("historical scope excludes multi-target slot activations".into());
+            }
             GameCommand::Reply { decision, choice } => CommandView::Reply {
                 decision: decision.0.to_string(),
                 choice: reply(fixture, history, choice)?,
@@ -1907,14 +1913,14 @@ fn interaction_program(program: &spellwake_engine::program::Program) -> bool {
         ProgramKind::Spell(spell)
             if program.has_type(CardType::Instant) || program.has_type(CardType::Sorcery) =>
         {
-            match (spell.body.target, spell.body.instructions.as_slice()) {
+            match (&spell.body.target, spell.body.instructions.as_slice()) {
                 (
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         filter,
                     },
                     [Instruction::ZoneOp(spec)],
-                ) if filter == ObjectFilter::creature()
+                ) if *filter == ObjectFilter::creature()
                     && matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
                     && matches!(
                         spec.selection,
@@ -1931,7 +1937,7 @@ fn interaction_program(program: &spellwake_engine::program::Program) -> bool {
                         include_abilities: false,
                     },
                     [Instruction::StackOp(spec)],
-                ) if filter == spellwake_engine::program::SpellFilter::any()
+                ) if *filter == spellwake_engine::program::SpellFilter::any()
                     && **spec
                         == spellwake_engine::toolbox::StackOpSpec::counter_targeted(
                             spellwake_engine::toolbox::CounterDestination::Graveyard,
@@ -2310,8 +2316,8 @@ mod tests {
                     spellwake_engine::program::ObjectFilter::self_object(),
                 ),
                 body: ExecutableBody::new(
-                    target,
-                    vec![match target {
+                    target.clone(),
+                    vec![match &target {
                         BodyTarget::None => Instruction::DrawCards(Box::new(
                             spellwake_engine::toolbox::DrawCardsSpec::simple(
                                 spellwake_engine::toolbox::PlayerSelector::Resolving(
@@ -2331,7 +2337,7 @@ mod tests {
                         BodyTarget::Object {
                             zone: spellwake_engine::program::TargetZone::Battlefield,
                             filter,
-                        } if filter == spellwake_engine::program::ObjectFilter::creature() => {
+                        } if *filter == spellwake_engine::program::ObjectFilter::creature() => {
                             Instruction::DealDamage(Box::new(
                                 spellwake_engine::toolbox::DealDamageSpec {
                                     source:

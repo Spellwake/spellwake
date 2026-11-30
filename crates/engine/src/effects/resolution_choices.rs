@@ -2271,6 +2271,7 @@ impl EffectWindow {
                                     parent: frame.entry,
                                     kind: offer.ability,
                                     mana_abilities: &mana_abilities,
+                                    immediate_override: None,
                                 }),
                             )?
                             .into_parts();

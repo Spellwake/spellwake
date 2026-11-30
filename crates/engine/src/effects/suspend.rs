@@ -24,6 +24,8 @@ pub enum ExileCastAbility {
     RevealedLibrary,
     /// Resolving permission to cast the targeted instant from its graveyard.
     TargetedGraveyard,
+    /// CR 608.2g immediate cast executed by `StackOpKind::ImmediateCast`.
+    ImmediateCast,
 }
 /// One printed mode and its legal current target domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +75,8 @@ pub struct ExileCastOffer {
     pub permanent_targets: Option<ExilePermanentTargets>,
     /// Ordered legal target domains for independently targeted printed clauses.
     pub fixed_targets: Option<Vec<Vec<TargetRef>>>,
+    /// Per-slot legal target domains for `BodyTarget::MultiTarget`.
+    pub target_slots: Option<Vec<crate::targets::TargetSlotDomain>>,
     /// Mode choices, when this is a modal impulse cast.
     pub modes: Option<ExileCastModes>,
     /// Whether the printed mana cost requires an announced X.
@@ -86,11 +90,21 @@ pub struct ExileCastOffer {
     /// None for a spell without targets. A targeted spell offers only legal current choices.
     pub targets: Option<Vec<TargetRef>>,
 }
+/// Cost and exit overrides carried by `StackOpKind::ImmediateCast` into `cast_in_context`.
+#[derive(Debug, Clone)]
+pub(super) struct ImmediateCastOverride {
+    pub(super) without_paying_mana_cost: bool,
+    pub(super) extra_mana_cost: Option<ManaCost>,
+    pub(super) pay_life_equal_to_mv: bool,
+    pub(super) exile_if_would_go_to_graveyard: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ResolvingCast<'a> {
     pub(super) parent: StackEntryId,
     pub(super) kind: ExileCastAbility,
     pub(super) mana_abilities: &'a [crate::mana::CastManaActivation],
+    pub(super) immediate_override: Option<&'a ImmediateCastOverride>,
 }
 impl EffectWindow {
     pub(super) fn activate_cast_mana(
@@ -771,36 +785,69 @@ impl EffectWindow {
                 Some(crate::program::ConditionalCastCost::Overload { .. })
             );
         let target = match &program.kind {
-            ProgramKind::Spell(spell) => spell.body.target,
+            ProgramKind::Spell(spell) => spell.body.target.clone(),
             ProgramKind::Permanent(p) => match p.attachment {
                 Some(crate::attachment::AttachmentKind::Aura(quality)) => quality.target(),
                 _ => BodyTarget::None,
             },
         };
-        let targets =
-            if modes.is_some() || permanent_targets.is_some() || target == BodyTarget::None {
-                None
-            } else {
-                let source = self
-                    .rules_snapshot(None)?
-                    .view()
-                    .appearance(card.id())
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let body = match &program.kind {
-                    ProgramKind::Spell(spell) => spell.body.clone(),
-                    _ => ExecutableBody::new(target, vec![]),
-                };
-                let mut options = self.trigger_target_domain(&body, caster, Some(&source))?;
-                if let Some(crate::attachment::AttachmentKind::Aura(quality)) =
-                    program.permanent().and_then(|p| p.attachment)
-                {
-                    options.retain(|&t| self.aura_target_legal(quality, t, caster, &evaluated));
-                }
-                if options.is_empty() && !alternative_targetless {
-                    return Ok(None);
-                }
-                Some(options)
+        let target_slots = if modes.is_none()
+            && permanent_targets.is_none()
+            && let BodyTarget::MultiTarget(multi_spec) = &target
+        {
+            let current_spell = evaluated
+                .get(card.id())
+                .ok_or(EffectError::InconsistentProgram)?;
+            let protection =
+                protection::ProtectionSource::from(current_spell).with_controller(caster);
+            let source_ctx = TargetSourceContext {
+                id: Some(card.id()),
+                names: Some(&current_spell.current_names),
             };
+            let domains = self.multi_target_slot_domains(
+                multi_spec,
+                caster,
+                source_ctx,
+                &protection,
+                None,
+                0,
+                &evaluated,
+                None,
+            )?;
+            if domains.is_none() && !alternative_targetless {
+                return Ok(None);
+            }
+            domains
+        } else {
+            None
+        };
+        let targets = if modes.is_some()
+            || permanent_targets.is_some()
+            || target_slots.is_some()
+            || target == BodyTarget::None
+        {
+            None
+        } else {
+            let source = self
+                .rules_snapshot(None)?
+                .view()
+                .appearance(card.id())
+                .ok_or(EffectError::InconsistentProgram)?;
+            let body = match &program.kind {
+                ProgramKind::Spell(spell) => spell.body.clone(),
+                _ => ExecutableBody::new(target, vec![]),
+            };
+            let mut options = self.trigger_target_domain(&body, caster, Some(&source))?;
+            if let Some(crate::attachment::AttachmentKind::Aura(quality)) =
+                program.permanent().and_then(|p| p.attachment)
+            {
+                options.retain(|&t| self.aura_target_legal(quality, t, caster, &evaluated));
+            }
+            if options.is_empty() && !alternative_targetless {
+                return Ok(None);
+            }
+            Some(options)
+        };
         Ok(Some(ExileCastOffer {
             normal_available: true,
             adventure: None,
@@ -851,6 +898,7 @@ impl EffectWindow {
             modes,
             permanent_targets,
             fixed_targets,
+            target_slots,
             targets,
         }))
     }

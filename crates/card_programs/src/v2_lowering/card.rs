@@ -1542,7 +1542,7 @@ fn promote_modal_reflexive_triggers_in_body(body: &mut ExecutableBody) {
 fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
     let has_graveyard_or_exile_bounds = ref_body.permanent_target_bounds().is_some()
         && matches!(
-            ref_body.target,
+            ref_body.target.clone(),
             BodyTarget::Object {
                 zone: TargetZone::OwnGraveyard
                     | TargetZone::AnyGraveyard { .. }
@@ -1584,9 +1584,9 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
                 && spec.option_branches.iter().all(|b| {
                     !b.instructions.is_empty()
                         && b.triggered_modes().is_none()
-                        && (ref_body.target == BodyTarget::None || b.target == BodyTarget::None)
+                        && (ref_body.target.clone() == BodyTarget::None || b.target == BodyTarget::None)
                 })
-                && (ref_body.target == BodyTarget::None
+                && (ref_body.target.clone() == BodyTarget::None
                     || spec
                         .option_branches
                         .iter()
@@ -1595,7 +1595,7 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
     if !can_promote {
         return;
     }
-    let inherited_target = ref_body.target;
+    let inherited_target = ref_body.target.clone();
     let up_to_one = ref_body.is_up_to_one_target();
     let Instruction::PromptChoice(spec_box) = ref_body.instructions.remove(0) else {
         return;
@@ -1615,7 +1615,7 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
         if inherited_target != BodyTarget::None
             && opt.instructions.iter().any(Instruction::uses_mode_target)
         {
-            opt.target = inherited_target;
+            opt.target = inherited_target.clone();
             if up_to_one {
                 opt = opt.with_up_to_one_target();
             }
@@ -2286,7 +2286,7 @@ fn lower_face_v2_inner(
                         {
                             let replacement_filter = filter.clone();
                             let (bt, tc) = lower_subject_to_target(subject, &mut ctx)?;
-                            if !target_is_object_like(bt) {
+                            if !target_is_object_like(&bt) {
                                 return Err(LoweringError::Unsupported(
                                     "v2:spell:delayed-bind-target-kind",
                                 ));
@@ -3263,8 +3263,8 @@ fn scan_effects_add_mana_player_target(
                 ..
             } => {
                 if let Some(t) = scan_mana_spec_player_target(spec) {
-                    if let Some(prev) = *found {
-                        if prev != t {
+                    if let Some(prev) = found.as_ref() {
+                        if *prev != t {
                             return false;
                         }
                     } else {
@@ -4072,21 +4072,21 @@ fn body_has_empty_die_roll(body: &ExecutableBody) -> bool {
 fn find_die_roll_context(program: &Program) -> Option<(bool, BodyTarget)> {
     if let ProgramKind::Spell(spell) = &program.kind {
         if body_has_empty_die_roll(&spell.body) {
-            return Some((false, spell.body.target));
+            return Some((false, spell.body.target.clone()));
         }
         if let Some(modes) = &spell.modes {
             if let Some(p) = modes.prefix.as_deref()
                 && body_has_empty_die_roll(p)
             {
-                return Some((false, p.target));
+                return Some((false, p.target.clone()));
             }
             if let Some(s) = modes.suffix.as_deref()
                 && body_has_empty_die_roll(s)
             {
-                return Some((false, s.target));
+                return Some((false, s.target.clone()));
             }
             if let Some(m) = modes.additional.iter().find(|b| body_has_empty_die_roll(b)) {
-                return Some((false, m.target));
+                return Some((false, m.target.clone()));
             }
         }
     }
@@ -4095,14 +4095,14 @@ fn find_die_roll_context(program: &Program) -> Option<(bool, BodyTarget)> {
         .iter()
         .find(|tr| body_has_empty_die_roll(&tr.body))
     {
-        return Some((true, tr.body.target));
+        return Some((true, tr.body.target.clone()));
     }
     if let Some(act) = program
         .activated
         .iter()
         .find(|act| body_has_empty_die_roll(&act.body))
     {
-        return Some((false, act.body.target));
+        return Some((false, act.body.target.clone()));
     }
     None
 }
@@ -4172,7 +4172,7 @@ fn lower_die_roll_band_body(
     let prev_zone_put = ctx.last_zone_put;
     let prev_cf_depth = ctx.inside_control_flow_depth;
 
-    ctx.has_object_target = target_is_object_like(enclosing_target);
+    ctx.has_object_target = target_is_object_like(&enclosing_target);
     ctx.last_player_target = matches!(enclosing_target, BodyTarget::Player { .. })
         .then_some(ResolvingPlayer::TargetPlayer);
     ctx.last_moved_binding = None;
@@ -4185,7 +4185,7 @@ fn lower_die_roll_band_body(
     ctx.inside_control_flow_depth = 0;
 
     let mut band_acc = BodyAcc::new();
-    band_acc.target = enclosing_target;
+    band_acc.target = enclosing_target.clone();
     band_acc.target_set = true;
     let res = lower_effects_into(&fused_effs, &mut band_acc, ctx);
 
@@ -4241,7 +4241,7 @@ fn lower_die_roll_table_rows(
             ctx.in_trigger = prev_in_trigger;
             return Err(LoweringError::Unsupported("v2:ability:table-row"));
         };
-        let body = match lower_die_roll_band_body(effs, enclosing_target, ctx) {
+        let body = match lower_die_roll_band_body(effs, enclosing_target.clone(), ctx) {
             Ok(b) => b,
             Err(err) => {
                 ctx.in_trigger = prev_in_trigger;
