@@ -940,6 +940,14 @@ pub enum CombatFilter {
     BlockingOrBlockedByTarget,
     /// Currently attacking the trigger's related player.
     AttackingRelatedPlayer,
+    /// Neither attacking nor blocking in the current combat.
+    NotAttackingOrBlocking,
+    /// Currently attacking a battle.
+    AttackingBattle,
+    /// Currently attacking the ability source's owner.
+    AttackingOwner,
+    /// Currently attacking an opponent or a planeswalker/battle controlled by an opponent.
+    AttackingOpponentOrPermanent,
 }
 
 /// Compact 256-bit bitflags for less-frequent object predicates.
@@ -1239,6 +1247,19 @@ impl ObjectFilterFlags {
     pub const LEAST_MANA_VALUE: Self = Self::hi_bit(52);
     pub const HAS_NONBASIC_LAND_TYPE: Self = Self::hi_bit(53);
     pub const DEALT_DAMAGE_BY_SELF_THIS_GAME: Self = Self::hi_bit(54);
+    pub const CREWED_SOURCE_THIS_TURN: Self = Self::hi_bit(55);
+    pub const ATTACHED_TO_LAST_MOVED: Self = Self::hi_bit(56);
+    pub const ATTACHED_TO_ENCHANTED_PLAYER: Self = Self::hi_bit(57);
+    pub const OTHER_THAN_TARGET: Self = Self::hi_bit(58);
+    pub const OTHER_THAN_CHOSEN: Self = Self::hi_bit(59);
+    pub const AT_RANDOM: Self = Self::hi_bit(60);
+    pub const NOT_ENTERED_THIS_TURN: Self = Self::hi_bit(61);
+    pub const DEALT_DAMAGE_TO_SOURCE_THIS_TURN: Self = Self::hi_bit(62);
+    pub const DEALT_DAMAGE_BY_TARGET_THIS_TURN: Self = Self::hi_bit(63);
+    pub const POWER_OF_CHOSEN_PARITY: Self = Self::hi_bit(64);
+    pub const DIDNT_ATTACK_EXCEPT_SUMMONING_SICK: Self = Self::hi_bit(65);
+    pub const MANA_VALUE_EQUALS_CHOSEN_NUMBER: Self = Self::hi_bit(66);
+    pub const IS_THE_COPY: Self = Self::hi_bit(67);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1350,6 +1371,18 @@ pub enum KeywordTag {
     CumulativeUpkeep,
     Echo,
     Compleated,
+    Disturb,
+    Fading,
+    LevelUp,
+    Eternalize,
+    Embalm,
+    Soulbond,
+    Dethrone,
+    Sunburst,
+    Bloodthirst,
+    Rampage,
+    Storied,
+    Teamwork,
 }
 
 /// One conjunctive clause of orthogonal object predicates.
@@ -1394,6 +1427,8 @@ pub struct ObjectClause {
     pub exact_colors: Option<ColorMask>,
     /// Require the object to have every color set in this mask.
     pub all_colors_required: ColorMask,
+    /// Require the object to be of the color currently bound in `ExecEnv` at this binding slot (e.g. `ForEachColor`).
+    pub bound_color_filter: Option<crate::toolbox::BindingId>,
 }
 
 impl ObjectClause {
@@ -1429,6 +1464,7 @@ impl ObjectClause {
             can_produce_mana: None,
             exact_colors: None,
             all_colors_required: ColorMask::EMPTY,
+            bound_color_filter: None,
         }
     }
 
@@ -1858,6 +1894,9 @@ impl ObjectClause {
                     | CombatFilter::BlockedByTarget
                     | CombatFilter::BlockingOrBlockedByTarget
                     | CombatFilter::AttackingRelatedPlayer
+                    | CombatFilter::AttackingBattle
+                    | CombatFilter::AttackingOwner
+                    | CombatFilter::AttackingOpponentOrPermanent
             )
     }
 
@@ -3057,6 +3096,9 @@ impl ObjectFilter {
                     .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_TARGET)
                 || c.flags.contains(ObjectFilterFlags::SAME_NAME_AS_TARGET)
                 || c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
+                || c.flags.contains(ObjectFilterFlags::OTHER_THAN_TARGET)
+                || c.flags
+                    .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN)
                 || matches!(
                     c.combat,
                     CombatFilter::BlockingTarget
@@ -3478,6 +3520,8 @@ impl ObjectFilter {
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
                 || c.exact_name.is_some()
+                || c.min_creature_types.is_some()
+                || c.bound_color_filter.is_some()
             {
                 return false;
             }

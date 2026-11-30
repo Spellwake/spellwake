@@ -722,7 +722,11 @@ pub enum AffectedPlayers {
     EachOtherPlayer,
     /// The resolving controller’s opponents choose in active-player, nonactive-player order.
     EachOpponent,
+    /// All players currently bound in `ExecEnv` at this binding slot (e.g. multi-target player slot).
+    BoundSlot(crate::toolbox::BindingId),
 }
+/// Alias for player-agnostic zone kind used across casting/cost/replacement specs.
+pub type ZoneKind = SourceZoneKind;
 impl AffectedPlayers {
     fn validate(
         self,
@@ -732,7 +736,9 @@ impl AffectedPlayers {
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
             Self::One(player) => player.validate(context, target, definitely_exiled_target),
-            Self::EachPlayer | Self::EachOtherPlayer | Self::EachOpponent => Ok(None),
+            Self::EachPlayer | Self::EachOtherPlayer | Self::EachOpponent | Self::BoundSlot(_) => {
+                Ok(None)
+            }
         }
     }
 }

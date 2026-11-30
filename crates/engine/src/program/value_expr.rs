@@ -1132,6 +1132,7 @@ impl ValueExpr {
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
                     super::AffectedPlayers::One(p) => world_player(*p),
+                    super::AffectedPlayers::BoundSlot(_) => false,
                 },
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())
@@ -1409,6 +1410,7 @@ impl ValueExpr {
                     | super::AffectedPlayers::EachOpponent
                     | super::AffectedPlayers::EachOtherPlayer => true,
                     super::AffectedPlayers::One(p) => trig_player(*p),
+                    super::AffectedPlayers::BoundSlot(_) => false,
                 },
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())

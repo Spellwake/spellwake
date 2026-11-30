@@ -1513,6 +1513,54 @@ pub(super) fn select_affected(
             .filter(|o| o.zone == ObjectZone::Exile && zone_seat_matches(owner_sel, o.owner, o))
             .map(|o| o.object)
             .collect(),
+        SelectorZoneScope::Stack(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                o.zone == ObjectZone::Stack
+                    && zone_seat_matches(owner_sel, o.controller.unwrap_or(o.owner), o)
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::NonBattlefield(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                o.zone != ObjectZone::Battlefield
+                    && !matches!(o.zone, ObjectZone::OutsideTheGame(_))
+                    && {
+                        let seat = if o.zone == ObjectZone::Stack {
+                            o.controller.unwrap_or(o.owner)
+                        } else {
+                            o.owner
+                        };
+                        match owner_sel {
+                            OwnerSelector::SourceController => seat == controller,
+                            OwnerSelector::Opponents => seat != controller,
+                        }
+                    }
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::MultiZone { zones, owner } => objects
+            .values()
+            .filter(|o| {
+                let zone_bit = match o.zone {
+                    ObjectZone::Battlefield => SelectorZoneScope::ZONE_BATTLEFIELD,
+                    ObjectZone::Hand(_) => SelectorZoneScope::ZONE_HAND,
+                    ObjectZone::Graveyard(_) => SelectorZoneScope::ZONE_GRAVEYARD,
+                    ObjectZone::Library(_) => SelectorZoneScope::ZONE_LIBRARY,
+                    ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
+                    ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
+                    ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
+                    ObjectZone::OutsideTheGame(_) => 0,
+                };
+                let seat = match o.zone {
+                    ObjectZone::Battlefield | ObjectZone::Stack => o.controller.unwrap_or(o.owner),
+                    _ => o.owner,
+                };
+                (zones & zone_bit) != 0 && zone_seat_matches(owner, seat, o)
+            })
+            .map(|o| o.object)
+            .collect(),
     };
     let any_of_union: Option<BTreeSet<ObjectId>> = (!selector.any_of.is_empty()).then(|| {
         selector

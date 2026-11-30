@@ -14,9 +14,10 @@ use spellwake_engine::{
         BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, ColorMask as EngineColorMask,
         CombatFilter, Comparison, ControllerFilter, DynamicStatAnchor, ExactNameKey, KeywordTag,
         ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter as EngineObjectFilter,
-        ObjectFilterFlags, PowerFilter, ResolvingPlayer, SingleSubtype, SourceRelation,
-        SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetShape, SubtypeFilter,
-        SubtypeList, Supertype, ToughnessFilter,
+        ObjectFilterFlags, PlayerRelation, PowerFilter, ResolvingPlayer, SingleSubtype,
+        SourceRelation, SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetShape,
+        SubtypeFilter, SubtypeList, Supertype, TargetChooser, TargetRelationConstraint,
+        ToughnessFilter,
     },
     toolbox::BindingId,
 };
@@ -412,6 +413,12 @@ fn lower_dynamic_stat_anchor(
             player: Some(v2::PlayerRef::You),
             exclude_first: false,
         } => Some(DynamicStatAnchor::ControllerLifeLostThisTurn),
+        v2::ValueExpr::EventCountThisTurn {
+            event: v2::TurnEventKind::LifeLost,
+            player: Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
+            exclude_first: false,
+        } => None,
+        v2::ValueExpr::Devotion(_) => None,
         v2::ValueExpr::PlayerCounterCount {
             player: v2::PlayerRef::You,
             kind,
@@ -464,6 +471,28 @@ fn lower_dynamic_stat_anchor(
                     None
                 }
             }
+            (
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EquippedCreature
+                    | v2::AnaphoraRef::EnchantedPermanent,
+                ),
+                ast::StatKind::Power,
+            ) => None,
+            (
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject,
+                ),
+                ast::StatKind::Power,
+            ) if ctx.attached_host_antecedent
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_none() =>
+            {
+                None
+            }
             (v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget), ast::StatKind::Power) => {
                 Some(DynamicStatAnchor::TargetPower)
             }
@@ -497,7 +526,11 @@ fn lower_dynamic_stat_anchor(
                     | v2::AnaphoraRef::ThatObject,
                 ),
                 stat_kind,
-            ) => match (ctx.has_object_target, ctx.in_trigger, stat_kind) {
+            ) => match (
+                ctx.has_object_target || ctx.has_spell_target,
+                ctx.in_trigger,
+                stat_kind,
+            ) {
                 (true, _, ast::StatKind::Power) => Some(DynamicStatAnchor::TargetPower),
                 (true, _, ast::StatKind::Toughness) => Some(DynamicStatAnchor::TargetToughness),
                 (true, _, ast::StatKind::ManaValue) => Some(DynamicStatAnchor::TargetManaValue),
@@ -600,6 +633,13 @@ fn lower_dynamic_stat_anchor(
                 | v2::PlayerRef::ThatSpellController,
             stat: ast::PlayerStatKind::CardsInGraveyard,
         } => Some(DynamicStatAnchor::ObjectControllerGraveyardCount),
+        v2::ValueExpr::PlayerStat {
+            player:
+                v2::PlayerRef::ItsController
+                | v2::PlayerRef::ThatObjectController
+                | v2::PlayerRef::ThatSpellController,
+            stat: ast::PlayerStatKind::CardsInHand,
+        } => None,
         v2::ValueExpr::Count(f) if is_plain_anchor_count_filter(f) => {
             if f.controller.is_none()
                 && f.all_types.is_empty()
@@ -616,13 +656,17 @@ fn lower_dynamic_stat_anchor(
                         _ => None,
                     };
                 }
-                if zone.zone == v2::ZoneKind::Graveyard
-                    && matches!(
-                        zone.owner,
-                        v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers
-                    )
-                {
-                    return Some(DynamicStatAnchor::ObjectControllerGraveyardCount);
+                if matches!(
+                    zone.owner,
+                    v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers
+                ) {
+                    return match zone.zone {
+                        v2::ZoneKind::Graveyard => {
+                            Some(DynamicStatAnchor::ObjectControllerGraveyardCount)
+                        }
+                        v2::ZoneKind::Hand => None,
+                        _ => None,
+                    };
                 }
             }
             if f.controller.is_none()
@@ -697,7 +741,10 @@ fn lower_dynamic_stat_anchor(
                 if land_or_empty && let Some(lt) = LowerCtx::lookup_land_type(&f.subtypes[0]) {
                     return Some(DynamicStatAnchor::ControllerLandSubtypeCount(lt));
                 }
-                if f.all_types.is_empty() && f.any_types.is_empty() {
+                let creature_or_empty = (f.all_types.is_empty() && f.any_types.is_empty())
+                    || (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+                    || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
+                if creature_or_empty {
                     return ctx
                         .lookup_creature_type(&f.subtypes[0])
                         .map(DynamicStatAnchor::ControllerSubtypeCount);
@@ -939,6 +986,36 @@ fn lower_dynamic_stat_anchor(
                         == Some(DynamicStatAnchor::LastSacrificedManaValue)) =>
         {
             Some(DynamicStatAnchor::LastSacrificedManaValuePlusOne)
+        }
+        v2::ValueExpr::Add(a, b)
+            if (lower_value_const(a) == Some(1)
+                && matches!(
+                    b.as_ref(),
+                    v2::ValueExpr::ObjectStat {
+                        subject,
+                        stat: ast::StatKind::ManaValue,
+                    } if matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                        )
+                    )
+                ))
+                || (lower_value_const(b) == Some(1)
+                    && matches!(
+                        a.as_ref(),
+                        v2::ValueExpr::ObjectStat {
+                            subject,
+                            stat: ast::StatKind::ManaValue,
+                        } if matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                            )
+                        )
+                    )) =>
+        {
+            None
         }
         v2::ValueExpr::Add(a, b)
             if (lower_value_const(a) == Some(1)
@@ -1557,6 +1634,9 @@ fn apply_flags_to_clause(
     if take(v2::FilterFlags::STICKERED) {
         clause.flags = clause.flags.union(ObjectFilterFlags::STICKERED);
     }
+    if take(v2::FilterFlags::AT_RANDOM) {
+        clause.flags = clause.flags.union(ObjectFilterFlags::AT_RANDOM);
+    }
     // `LKI_PAST_TENSE` is a grammatical marker ("that you controlled"); engine LKI evaluation
     // uses last-known controller automatically.
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
@@ -1792,8 +1872,15 @@ fn apply_greatest_or_least_stat(
         let bf_per_ctrl = battlefield_or_default
             && (single_player_ctrl || per_controller_context)
             && clause.owner == ControllerFilter::Any;
+        let bf_global = battlefield_or_default
+            && !bf_per_ctrl
+            && matches!(
+                clause.controller,
+                ControllerFilter::Any | ControllerFilter::Opponent
+            )
+            && clause.owner == ControllerFilter::Any;
         let zone_single_owner = single_owner_zone && clause.controller == ControllerFilter::Any;
-        if !bf_per_ctrl && !zone_single_owner {
+        if !bf_per_ctrl && !bf_global && !zone_single_owner {
             return Err(LoweringError::Unsupported(err_tag));
         }
         let clause_is_plain = !has_other_predicates
@@ -1827,6 +1914,8 @@ fn apply_greatest_or_least_stat(
         }
         if bf_per_ctrl {
             ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER
+        } else if bf_global {
+            ObjectFilterFlags::GREATEST_STAT_GLOBAL
         } else {
             ObjectFilterFlags::EMPTY
         }
@@ -2021,6 +2110,11 @@ fn apply_predicates_to_clause(
                         .flags
                         .union(ObjectFilterFlags::ATTACHED_TO_CONTROLLER);
                 }
+                v2::SubjectRef::Player(v2::PlayerRef::EnchantedPlayer) => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::ATTACHED_TO_ENCHANTED_PLAYER);
+                }
                 v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_TARGET);
                 }
@@ -2030,6 +2124,24 @@ fn apply_predicates_to_clause(
                     | v2::AnaphoraRef::EnchantedPermanent,
                 ) => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_HOST);
+                }
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::SacrificedObject
+                    | v2::AnaphoraRef::ExiledObject
+                    | v2::AnaphoraRef::DestroyedObject
+                    | v2::AnaphoraRef::DiscardedObject
+                    | v2::AnaphoraRef::TheExiledCard,
+                ) => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::ATTACHED_TO_LAST_MOVED);
+                }
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::RevealedCard | v2::AnaphoraRef::ChosenObject,
+                ) if ctx.last_moved_binding.is_some() => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::ATTACHED_TO_LAST_MOVED);
                 }
                 v2::SubjectRef::Anaphora(
                     v2::AnaphoraRef::It
@@ -2046,7 +2158,7 @@ fn apply_predicates_to_clause(
                             return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                         }
                     } else if ctx.last_moved_binding.is_some() {
-                        return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                        ObjectFilterFlags::ATTACHED_TO_LAST_MOVED
                     } else if ctx.has_object_target {
                         ObjectFilterFlags::ATTACHED_TO_TARGET
                     } else if ctx.attached_host_antecedent {
@@ -2154,9 +2266,19 @@ fn apply_predicates_to_clause(
                 | v2::PriorActionKind::PhasedOutThisWay
                 | v2::PriorActionKind::CounteredThisWay
                 | v2::PriorActionKind::BecameCreatureThisWay
+                | v2::PriorActionKind::DealtDamageThisWay
+                | v2::PriorActionKind::DamagePreventedThisWay
                     if ctx.last_moved_binding.is_some() =>
                 {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
+                }
+                v2::PriorActionKind::TappedThisWay if ctx.in_trigger => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::CREWED_SOURCE_THIS_TURN);
+                }
+                v2::PriorActionKind::ChosenThisWay if ctx.has_object_target => {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::ALREADY_CHOSEN);
                 }
                 v2::PriorActionKind::NotChosenThisWay => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
@@ -2171,6 +2293,11 @@ fn apply_predicates_to_clause(
                     clause.flags = clause
                         .flags
                         .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
+                }
+                v2::PriorActionKind::DealtDamageThisWay if ctx.has_object_target => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN);
                 }
                 _ => {
                     return Err(LoweringError::Unsupported(
@@ -2352,6 +2479,9 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::AmongPriorCards => {
                 if ctx.last_moved_binding.is_some() {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
+                } else if clause.controller != ControllerFilter::Any || !filter_zones.is_empty() {
+                    // Already scoped to controlled permanents or an explicit physical zone
+                    // (e.g. "from among permanents they control").
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:among-prior-cards",
@@ -2401,7 +2531,18 @@ fn apply_predicates_to_clause(
                 return Err(LoweringError::Unsupported("v2:filter:pred:modal"));
             }
             v2::FilterPredicate::SameController => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:same-controller"));
+                if ctx.has_object_target
+                    && matches!(
+                        clause.controller,
+                        ControllerFilter::Any
+                            | ControllerFilter::Opponent
+                            | ControllerFilter::FirstTargetController
+                    )
+                {
+                    clause.controller = ControllerFilter::FirstTargetController;
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:same-controller"));
+                }
             }
             v2::FilterPredicate::ControlledByDifferentPlayers => {
                 return Err(LoweringError::Unsupported(
@@ -2489,7 +2630,21 @@ fn apply_predicates_to_clause(
                     ));
                 }
                 clause.combat = match subj.as_ref() {
+                    v2::SubjectRef::Group(inner)
+                        if clause.combat == CombatFilter::Attacking
+                            && is_bare_blocking_combat_filter(inner) =>
+                    {
+                        CombatFilter::AttackingOrBlocking
+                    }
+                    v2::SubjectRef::Group(inner)
+                    | v2::SubjectRef::All(inner)
+                    | v2::SubjectRef::Each(inner)
+                        if is_plain_single_type_host(inner, ast::CardTypeMask::BATTLE) =>
+                    {
+                        CombatFilter::AttackingBattle
+                    }
                     v2::SubjectRef::Player(v2::PlayerRef::You) => CombatFilter::AttackingController,
+                    v2::SubjectRef::Player(v2::PlayerRef::ItsOwner) => CombatFilter::AttackingOwner,
                     v2::SubjectRef::Player(
                         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
                     ) => CombatFilter::AttackingOpponent,
@@ -2497,7 +2652,8 @@ fn apply_predicates_to_clause(
                         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
                     ) => CombatFilter::AttackingPlayer,
                     v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
-                        if ctx.in_trigger && ctx.trigger_has_participant =>
+                        if (ctx.in_trigger && ctx.trigger_has_participant)
+                            || ctx.in_loop_player =>
                     {
                         CombatFilter::AttackingRelatedPlayer
                     }
@@ -2523,6 +2679,48 @@ fn apply_predicates_to_clause(
                             ) && is_plain_planeswalker_controlled_by(a, false))
                         {
                             CombatFilter::AttackingOpponentOrPlaneswalker
+                        } else if (matches!(
+                            a,
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                            )
+                        ) && is_plain_opponent_attackable_permanent(b))
+                            || (matches!(
+                                b,
+                                v2::SubjectRef::Player(
+                                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                                )
+                            ) && is_plain_opponent_attackable_permanent(a))
+                        {
+                            CombatFilter::AttackingOpponentOrPermanent
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:attacking-target",
+                            ));
+                        }
+                    }
+                    v2::SubjectRef::Compound(parts) if parts.len() == 3 => {
+                        let has_opp = parts.iter().any(|p| {
+                            matches!(
+                                p,
+                                v2::SubjectRef::Player(
+                                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                                )
+                            )
+                        });
+                        let other_ok = parts
+                            .iter()
+                            .filter(|p| {
+                                !matches!(
+                                    p,
+                                    v2::SubjectRef::Player(
+                                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                                    )
+                                )
+                            })
+                            .all(is_plain_opponent_attackable_permanent);
+                        if has_opp && other_ok {
+                            CombatFilter::AttackingOpponentOrPermanent
                         } else {
                             return Err(LoweringError::Unsupported(
                                 "v2:filter:pred:attacking-target",
@@ -2722,17 +2920,39 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
             }
-            v2::FilterPredicate::PreviouslyDealtDamageBy {
+            v2::FilterPredicate::DealtDamageBy {
                 source,
                 combat_only: false,
-            } if matches!(
-                source.as_ref(),
-                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
-            ) =>
+                this_turn: true,
+            } if ctx.has_object_target
+                && matches!(
+                    source.predicates.as_slice(),
+                    [v2::FilterPredicate::TargetOfSpell]
+                ) =>
             {
                 clause.flags = clause
                     .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN);
+            }
+            v2::FilterPredicate::PreviouslyDealtDamageBy {
+                source,
+                combat_only: false,
+            } if is_self_combat_ref(source, ctx) => {
+                clause.flags = clause
+                    .flags
                     .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
+            }
+            v2::FilterPredicate::PreviouslyDealtDamageBy {
+                source,
+                combat_only: false,
+            } if clause
+                .flags
+                .contains(ObjectFilterFlags::DEALT_DAMAGE_THIS_TURN)
+                && is_target_combat_ref(source, ctx) =>
+            {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN);
             }
             v2::FilterPredicate::ManaValueOfChosenQuality => {
                 clause.flags = clause
@@ -2833,35 +3053,29 @@ fn apply_predicates_to_clause(
                 clause.flags = clause.flags.union(ObjectFilterFlags::CAST_THIS_TURN);
             }
             v2::FilterPredicate::CastByPlayerThisTurn(player) => {
-                let ok = match player {
-                    v2::PlayerRef::You
-                        if matches!(
-                            clause.controller,
-                            ControllerFilter::Any | ControllerFilter::You
-                        ) =>
-                    {
-                        clause.controller = ControllerFilter::You;
+                let mapped = match player {
+                    v2::PlayerRef::You => Some(ControllerFilter::You),
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        Some(ControllerFilter::Opponent)
+                    }
+                    v2::PlayerRef::TargetOpponent => Some(ControllerFilter::TargetOpponent),
+                    v2::PlayerRef::TargetPlayer => Some(ControllerFilter::TargetPlayer),
+                    v2::PlayerRef::ActivePlayer => Some(ControllerFilter::ActivePlayer),
+                    v2::PlayerRef::DefendingPlayer => Some(ControllerFilter::DefendingPlayer),
+                    v2::PlayerRef::EnchantedPlayer => Some(ControllerFilter::EnchantedPlayer),
+                    v2::PlayerRef::ThatPlayer => Some(ControllerFilter::RelatedPlayer),
+                    v2::PlayerRef::AnyPlayer
+                    | v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::ItsController => Some(ControllerFilter::Any),
+                    _ => None,
+                };
+                let ok = match mapped {
+                    Some(ControllerFilter::Any) => true,
+                    Some(req) if clause.controller == ControllerFilter::Any => {
+                        clause.controller = req;
                         true
                     }
-                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
-                        if matches!(
-                            clause.controller,
-                            ControllerFilter::Any | ControllerFilter::Opponent
-                        ) =>
-                    {
-                        clause.controller = ControllerFilter::Opponent;
-                        true
-                    }
-                    v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer
-                        if clause.controller == ControllerFilter::Any =>
-                    {
-                        true
-                    }
-                    v2::PlayerRef::ThatPlayer
-                        if clause.controller == ControllerFilter::RelatedPlayer =>
-                    {
-                        true
-                    }
+                    Some(req) if clause.controller == req => true,
                     _ => false,
                 };
                 if !ok {
@@ -2877,36 +3091,29 @@ fn apply_predicates_to_clause(
                     .union(ObjectFilterFlags::NOT_CONTROLLED_CONTINUOUSLY);
             }
             v2::FilterPredicate::ControlledContinuouslySinceTurnStart(player) => {
-                let ok = match player {
-                    v2::PlayerRef::You
-                        if matches!(
-                            clause.controller,
-                            ControllerFilter::Any | ControllerFilter::You
-                        ) =>
-                    {
-                        clause.controller = ControllerFilter::You;
+                let mapped = match player {
+                    v2::PlayerRef::You => Some(ControllerFilter::You),
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        Some(ControllerFilter::Opponent)
+                    }
+                    v2::PlayerRef::TargetOpponent => Some(ControllerFilter::TargetOpponent),
+                    v2::PlayerRef::TargetPlayer => Some(ControllerFilter::TargetPlayer),
+                    v2::PlayerRef::ActivePlayer => Some(ControllerFilter::ActivePlayer),
+                    v2::PlayerRef::DefendingPlayer => Some(ControllerFilter::DefendingPlayer),
+                    v2::PlayerRef::EnchantedPlayer => Some(ControllerFilter::EnchantedPlayer),
+                    v2::PlayerRef::ThatPlayer => Some(ControllerFilter::RelatedPlayer),
+                    v2::PlayerRef::ItsController
+                    | v2::PlayerRef::AnyPlayer
+                    | v2::PlayerRef::EachPlayer => Some(ControllerFilter::Any),
+                    _ => None,
+                };
+                let ok = match mapped {
+                    Some(ControllerFilter::Any) => true,
+                    Some(req) if clause.controller == ControllerFilter::Any => {
+                        clause.controller = req;
                         true
                     }
-                    v2::PlayerRef::ItsController => true,
-                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
-                        if matches!(
-                            clause.controller,
-                            ControllerFilter::Any | ControllerFilter::Opponent
-                        ) =>
-                    {
-                        clause.controller = ControllerFilter::Opponent;
-                        true
-                    }
-                    v2::PlayerRef::ThatPlayer
-                        if clause.controller == ControllerFilter::RelatedPlayer =>
-                    {
-                        true
-                    }
-                    v2::PlayerRef::EnchantedPlayer
-                        if clause.controller == ControllerFilter::EnchantedPlayer =>
-                    {
-                        true
-                    }
+                    Some(req) if clause.controller == req => true,
                     _ => false,
                 };
                 if !ok {
@@ -3008,10 +3215,15 @@ fn apply_predicates_to_clause(
                 }
                 clause.flags = clause.flags.union(ObjectFilterFlags::SURVEILLED_THIS_TURN);
             }
-            v2::FilterPredicate::EnteredSinceLastTurnEnded(v2::PlayerRef::You) => {
+            v2::FilterPredicate::EnteredSinceLastTurnEnded(
+                v2::PlayerRef::You | v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+            ) => {
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::ENTERED_SINCE_LAST_TURN_ENDED);
+            }
+            v2::FilterPredicate::IsTheCopy => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::IS_THE_COPY);
             }
             v2::FilterPredicate::MilledThisTurn => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::MILLED_THIS_TURN);
@@ -3040,8 +3252,7 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::EnteredSinceLastTurnEnded(_)
             | v2::FilterPredicate::AttackingSameTargetAs { .. }
             | v2::FilterPredicate::SplicedOntoThatSpell
-            | v2::FilterPredicate::ExactlyThoseColors
-            | v2::FilterPredicate::IsTheCopy => {
+            | v2::FilterPredicate::ExactlyThoseColors => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:pred:unsupported-pillar5",
                 ));
@@ -3050,6 +3261,28 @@ fn apply_predicates_to_clause(
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
+            }
+            v2::FilterPredicate::DealtDamageToSubjectThisTurn(subj)
+                if is_self_combat_ref(subj, ctx) =>
+            {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_TO_SOURCE_THIS_TURN);
+            }
+            v2::FilterPredicate::PowerOfChosenQuality => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::POWER_OF_CHOSEN_PARITY);
+            }
+            v2::FilterPredicate::DidntAttackExceptSummoningSick => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DIDNT_ATTACK_EXCEPT_SUMMONING_SICK);
+            }
+            v2::FilterPredicate::ManaValueEqualToChosenNumber => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER);
             }
             v2::FilterPredicate::HasNonbasicLandType => {
                 clause.flags = clause
@@ -3114,9 +3347,7 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::CanBlockAdditionalCreatures
             | v2::FilterPredicate::ManaCostPayableBySpentX
             | v2::FilterPredicate::ExactColorsPlusOne
-            | v2::FilterPredicate::PowerOfChosenQuality
             | v2::FilterPredicate::WithVotesAtLeast(_)
-            | v2::FilterPredicate::DidntAttackExceptSummoningSick
             | v2::FilterPredicate::ChosenForOpponent
             | v2::FilterPredicate::PlayerStatComparison { .. }
             | v2::FilterPredicate::PlayerFilterCountComparison { .. }
@@ -3131,7 +3362,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::PlayerDraftedCardsNamed(_)
             | v2::FilterPredicate::AttackingSameTargetAsOpponent
             | v2::FilterPredicate::CastBeforeThisTurn(_)
-            | v2::FilterPredicate::ManaValueEqualToChosenNumber
             | v2::FilterPredicate::CardOfEachColor { .. }
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
@@ -3391,6 +3621,30 @@ fn is_plain_planeswalker_controlled_by(subj: &v2::SubjectRef, want_you: bool) ->
         )
     };
     pw_only
+        && ctrl_ok
+        && flt.zones.is_empty()
+        && flt.subtypes.is_empty()
+        && is_plain_anchor_count_filter(flt)
+}
+
+fn is_plain_opponent_attackable_permanent(subj: &v2::SubjectRef) -> bool {
+    let (v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt)) = subj
+    else {
+        return false;
+    };
+    let attackable_mask = ast::CardTypeMask::PLANESWALKER.0 | ast::CardTypeMask::BATTLE.0;
+    let type_ok = flt.any_permanent
+        || (!flt.any_types.is_empty()
+            && flt.all_types.is_empty()
+            && (flt.any_types.0 & !attackable_mask) == 0)
+        || (!flt.all_types.is_empty()
+            && flt.any_types.is_empty()
+            && (flt.all_types.0 & !attackable_mask) == 0);
+    let ctrl_ok = matches!(
+        flt.controller,
+        None | Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
+    );
+    type_ok
         && ctrl_ok
         && flt.zones.is_empty()
         && flt.subtypes.is_empty()
@@ -3993,6 +4247,12 @@ fn apply_shares_property(
                     ref_flt.predicates.as_slice(),
                     [v2::FilterPredicate::AffectedByPriorAction(
                         v2::PriorActionKind::ChosenThisWay
+                            | v2::PriorActionKind::TappedThisWay
+                            | v2::PriorActionKind::GoadedThisWay
+                            | v2::PriorActionKind::CounteredThisWay
+                            | v2::PriorActionKind::GainedControlThisWay
+                            | v2::PriorActionKind::PhasedOutThisWay
+                            | v2::PriorActionKind::BecameCreatureThisWay
                     )]
                 )));
         if plain_prior_action_ref {
@@ -4041,6 +4301,10 @@ fn apply_shares_property(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
             apply_shares_property_with_target(clause, property, negated)
         }
+        v2::SubjectRef::TargetObject {
+            count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+            ..
+        } if ctx.has_object_target => apply_shares_property_with_target(clause, property, negated),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
@@ -4049,8 +4313,17 @@ fn apply_shares_property(
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::It
-            | v2::AnaphoraRef::ThatObject,
-        ) if ctx.has_object_target => apply_shares_property_with_target(clause, property, negated),
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::FirstCreature
+            | v2::AnaphoraRef::SecondCreature
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens,
+        ) if ctx.has_object_target || ctx.has_spell_target => {
+            apply_shares_property_with_target(clause, property, negated)
+        }
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
@@ -4059,7 +4332,12 @@ fn apply_shares_property(
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::It
-            | v2::AnaphoraRef::ThatObject,
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens,
         ) if ctx.in_trigger && ctx.last_moved_binding.is_none() => {
             apply_shares_property_with_trigger(clause, property, negated)
         }
@@ -4085,6 +4363,10 @@ fn apply_shares_property(
             | v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatObject
             | v2::AnaphoraRef::ChosenObject
+            | v2::AnaphoraRef::TheCopy
+            | v2::AnaphoraRef::TheCopies
+            | v2::AnaphoraRef::FirstCreature
+            | v2::AnaphoraRef::SecondCreature
             | v2::AnaphoraRef::Them
             | v2::AnaphoraRef::ThoseCreatures
             | v2::AnaphoraRef::ThosePermanents
@@ -4584,14 +4866,52 @@ fn apply_excluded_subject_to_clause(
             clause.source_relation = SourceRelation::OtherThanAttachedHost;
             Ok(())
         }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
+            clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+            Ok(())
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ChosenObject) => {
+            let flag = if ctx.last_moved_binding.is_some() {
+                ObjectFilterFlags::NOT_IN_LAST_MOVED
+            } else {
+                ObjectFilterFlags::OTHER_THAN_CHOSEN
+            };
+            clause.flags = clause.flags.union(flag);
+            Ok(())
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::SacrificedObject
+            | v2::AnaphoraRef::ExiledObject
+            | v2::AnaphoraRef::DestroyedObject
+            | v2::AnaphoraRef::DiscardedObject
+            | v2::AnaphoraRef::TheExiledCard
+            | v2::AnaphoraRef::RevealedCard
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens,
+        ) if ctx.last_moved_binding.is_some() => {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+            Ok(())
+        }
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatObject,
-        ) if !ctx.has_object_target && ctx.last_moved_binding.is_none() => {
-            if ctx.self_antecedent {
+        ) => {
+            if ctx.last_moved_binding.is_some() {
+                clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+                Ok(())
+            } else if ctx.has_object_target || ctx.has_spell_target {
+                clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+                Ok(())
+            } else if ctx.self_antecedent {
                 apply_exclude_self(clause, ctx.in_trigger)
             } else if ctx.attached_host_antecedent {
                 if !matches!(
@@ -4937,13 +5257,17 @@ fn apply_excluded_group_filter(
         return Ok(());
     }
     if let Some(combat) = ex.combat {
-        if combat != ast::CombatState::Attacking {
+        let inverted = match combat {
+            ast::CombatState::Attacking => CombatFilter::NotAttacking,
+            ast::CombatState::AttackingOrBlocking => CombatFilter::NotAttackingOrBlocking,
+            _ => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+        };
+        if clause.combat != CombatFilter::Any && clause.combat != inverted {
             return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
         }
-        if clause.combat != CombatFilter::Any && clause.combat != CombatFilter::NotAttacking {
-            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
-        }
-        clause.combat = CombatFilter::NotAttacking;
+        clause.combat = inverted;
         return Ok(());
     }
     if has_supertypes {
@@ -5027,6 +5351,10 @@ fn apply_excluded_group_filter(
                 ),
             ] if ctx.last_moved_binding.is_some() => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+                return Ok(());
+            }
+            [v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_CHOSEN);
                 return Ok(());
             }
             [v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)] => {
@@ -5181,6 +5509,10 @@ fn apply_excluded_group_filter(
         }
         if ex.flags == v2::FilterFlags::FACE_UP {
             clause.flags = clause.flags.union(ObjectFilterFlags::FACE_DOWN);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::ENTERED_THIS_TURN {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NOT_ENTERED_THIS_TURN);
             return Ok(());
         }
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
@@ -5459,6 +5791,12 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         base.exact_colors = Some(exact);
     }
     base.all_colors_required = base.all_colors_required.union(extra.all_colors_required);
+    if let Some(binding) = extra.bound_color_filter {
+        if base.bound_color_filter.is_some_and(|prev| prev != binding) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-color"));
+        }
+        base.bound_color_filter = Some(binding);
+    }
     Ok(base)
 }
 
@@ -5684,6 +6022,18 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         v2::KeywordKind::CumulativeUpkeep => Some(KeywordTag::CumulativeUpkeep),
         v2::KeywordKind::Echo => Some(KeywordTag::Echo),
         v2::KeywordKind::Compleated => Some(KeywordTag::Compleated),
+        v2::KeywordKind::Disturb => Some(KeywordTag::Disturb),
+        v2::KeywordKind::Fading => Some(KeywordTag::Fading),
+        v2::KeywordKind::LevelUp => Some(KeywordTag::LevelUp),
+        v2::KeywordKind::Eternalize => Some(KeywordTag::Eternalize),
+        v2::KeywordKind::Embalm => Some(KeywordTag::Embalm),
+        v2::KeywordKind::Soulbond => Some(KeywordTag::Soulbond),
+        v2::KeywordKind::Dethrone => Some(KeywordTag::Dethrone),
+        v2::KeywordKind::Sunburst => Some(KeywordTag::Sunburst),
+        v2::KeywordKind::Bloodthirst => Some(KeywordTag::Bloodthirst),
+        v2::KeywordKind::Rampage => Some(KeywordTag::Rampage),
+        v2::KeywordKind::Storied => Some(KeywordTag::Storied),
+        v2::KeywordKind::Teamwork => Some(KeywordTag::Teamwork),
         v2::KeywordKind::Flying
         | v2::KeywordKind::FirstStrike
         | v2::KeywordKind::DoubleStrike
@@ -5730,23 +6080,18 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         | v2::KeywordKind::Forestwalk
         | v2::KeywordKind::Landwalk
         | v2::KeywordKind::Megamorph
-        | v2::KeywordKind::Fading
-        | v2::KeywordKind::Soulbond
         | v2::KeywordKind::Renown
         | v2::KeywordKind::Awaken
         | v2::KeywordKind::Surge
         | v2::KeywordKind::Escalate
         | v2::KeywordKind::Fabricate
         | v2::KeywordKind::Aftermath
-        | v2::KeywordKind::Embalm
-        | v2::KeywordKind::Eternalize
         | v2::KeywordKind::Ascend
         | v2::KeywordKind::Assist
         | v2::KeywordKind::JumpStart
         | v2::KeywordKind::Spectacle
         | v2::KeywordKind::Afterlife
         | v2::KeywordKind::Boast
-        | v2::KeywordKind::Disturb
         | v2::KeywordKind::Decayed
         | v2::KeywordKind::Daybound
         | v2::KeywordKind::Nightbound
@@ -5762,10 +6107,7 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         | v2::KeywordKind::StartYourEngines
         | v2::KeywordKind::Mobilize
         | v2::KeywordKind::Phasing
-        | v2::KeywordKind::Rampage
         | v2::KeywordKind::Bushido
-        | v2::KeywordKind::Sunburst
-        | v2::KeywordKind::Bloodthirst
         | v2::KeywordKind::Graft
         | v2::KeywordKind::Ripple
         | v2::KeywordKind::Recover
@@ -5779,12 +6121,10 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         | v2::KeywordKind::Hideaway
         | v2::KeywordKind::Reinforce
         | v2::KeywordKind::Devour
-        | v2::KeywordKind::LevelUp
         | v2::KeywordKind::UmbraArmor
         | v2::KeywordKind::BattleCry
         | v2::KeywordKind::Scavenge
         | v2::KeywordKind::Cipher
-        | v2::KeywordKind::Dethrone
         | v2::KeywordKind::HiddenAgenda
         | v2::KeywordKind::Ingest
         | v2::KeywordKind::Meld
@@ -5803,7 +6143,6 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         | v2::KeywordKind::Firebending
         | v2::KeywordKind::Replicate
         | v2::KeywordKind::Sneak
-        | v2::KeywordKind::Teamwork
         | v2::KeywordKind::Mayhem
         | v2::KeywordKind::Amplify
         | v2::KeywordKind::Gift
@@ -5811,7 +6150,6 @@ const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         | v2::KeywordKind::Increment
         | v2::KeywordKind::Paradigm
         | v2::KeywordKind::Offering
-        | v2::KeywordKind::Storied
         | v2::KeywordKind::Tiered
         | v2::KeywordKind::WebSlinging
         | v2::KeywordKind::Epic
@@ -5911,7 +6249,10 @@ pub(crate) fn lower_object_filter(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineObjectFilter> {
-    if filter.is_ability {
+    let stack_ability_ok = filter.any_spell
+        || filter.zones.iter().any(|z| z.zone == v2::ZoneKind::Stack)
+        || ctx.has_spell_target;
+    if filter.is_ability && !stack_ability_ok {
         return Err(LoweringError::Unsupported("v2:filter:is-ability"));
     }
 
@@ -6139,6 +6480,104 @@ pub(crate) fn split_at_random(filter: &v2::ObjectFilter) -> (v2::ObjectFilter, b
     (cleaned, true)
 }
 
+/// Bind `ObjectClause::bound_color_filter` on every clause of `filter` to an active `ColorLoop`
+/// slot.
+#[allow(dead_code)]
+#[must_use]
+pub(crate) fn bind_color_loop_filter(
+    filter: EngineObjectFilter,
+    color_binding: BindingId,
+) -> EngineObjectFilter {
+    let mut clauses: Vec<ObjectClause> = filter
+        .iter_clauses()
+        .copied()
+        .map(|mut c| {
+            c.bound_color_filter = Some(color_binding);
+            c
+        })
+        .collect();
+    if clauses.len() == 1 {
+        EngineObjectFilter::Clause(clauses.remove(0))
+    } else {
+        EngineObjectFilter::any_of(&clauses).unwrap_or(filter)
+    }
+}
+
+/// Lower a [`v2::ObjectFilter`] inside an active `ColorLoop` binding, stripping `OfThatColor`
+/// before lowering and setting `ObjectClause::bound_color_filter = Some(color_binding)`.
+#[allow(dead_code)]
+pub(crate) fn lower_object_filter_with_bound_color(
+    filter: &v2::ObjectFilter,
+    color_binding: BindingId,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineObjectFilter> {
+    let has_that_color = filter
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::OfThatColor));
+    if !has_that_color {
+        return lower_object_filter(filter, ctx);
+    }
+    let mut cleaned = filter.clone();
+    cleaned
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::OfThatColor));
+    let lowered = lower_object_filter(&cleaned, ctx)?;
+    Ok(bind_color_loop_filter(lowered, color_binding))
+}
+
+/// Map a non-controller target chooser [`v2::PlayerRef`] (from `OfPlayerChoice` / `OfChosenPlayer`)
+/// into an engine [`TargetChooser`] for `TargetSlotSpec.chooser`.
+#[allow(dead_code)]
+#[must_use]
+pub(crate) const fn lower_target_chooser(player: v2::PlayerRef) -> Option<TargetChooser> {
+    match player {
+        v2::PlayerRef::AnyOpponent
+        | v2::PlayerRef::EachOpponent
+        | v2::PlayerRef::TargetOpponent => Some(TargetChooser::Opponent),
+        v2::PlayerRef::ThatPlayer
+        | v2::PlayerRef::ActivePlayer
+        | v2::PlayerRef::DefendingPlayer
+        | v2::PlayerRef::EnchantedPlayer
+        | v2::PlayerRef::TargetPlayer => Some(TargetChooser::RelatedPlayer),
+        _ => None,
+    }
+}
+
+/// Extract cross-target relation predicates (`SameController`, `ControlledByDifferentPlayers`,
+/// `SharesAllCardTypes`) from a multi-target [`v2::ObjectFilter`] into
+/// [`TargetRelationConstraint`] entries for `MultiTargetSpec.constraints`.
+#[allow(dead_code)]
+#[must_use]
+pub(crate) fn extract_multi_target_constraints(
+    filter: &v2::ObjectFilter,
+) -> (v2::ObjectFilter, Vec<TargetRelationConstraint>) {
+    let mut cleaned = filter.clone();
+    let mut constraints = Vec::new();
+    cleaned.predicates.retain(|pred| match pred {
+        v2::FilterPredicate::SameController => {
+            if !constraints.contains(&TargetRelationConstraint::SameController) {
+                constraints.push(TargetRelationConstraint::SameController);
+            }
+            false
+        }
+        v2::FilterPredicate::ControlledByDifferentPlayers => {
+            if !constraints.contains(&TargetRelationConstraint::DifferentControllers) {
+                constraints.push(TargetRelationConstraint::DifferentControllers);
+            }
+            false
+        }
+        v2::FilterPredicate::SharesAllCardTypes => {
+            if !constraints.contains(&TargetRelationConstraint::SharedCardType) {
+                constraints.push(TargetRelationConstraint::SharedCardType);
+            }
+            false
+        }
+        _ => true,
+    });
+    (cleaned, constraints)
+}
+
 /// Lower a [`v2::SubjectRef`] into a battlefield-only static [`PermanentSelector`].
 pub(crate) fn lower_permanent_selector(
     subject: &v2::SubjectRef,
@@ -6177,7 +6616,8 @@ fn lower_permanent_selector_with_zone(
             controller: ControllerSelector::SourceItself,
             ..PermanentSelector::default()
         }),
-        v2::SubjectRef::BothPairedCreatures => Ok(PermanentSelector {
+        v2::SubjectRef::BothPairedCreatures
+        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThoseCreatures) => Ok(PermanentSelector {
             controller: ControllerSelector::SourcePair,
             ..PermanentSelector::default()
         }),
@@ -6207,16 +6647,27 @@ fn lower_permanent_selector_with_zone(
                 )?);
             }
             let first_scope = branches[0].zone_scope;
-            if branches.iter().any(|b| b.zone_scope != first_scope) {
+            let combined_scope = if branches.iter().all(|b| b.zone_scope == first_scope) {
+                first_scope
+            } else if allow_non_battlefield {
+                let mut mask = 0u8;
+                for b in &branches {
+                    mask |= selector_zone_scope_bits(b.zone_scope);
+                }
+                SelectorZoneScope::MultiZone {
+                    zones: mask,
+                    owner: ControllerSelector::Any,
+                }
+            } else {
                 return Err(LoweringError::Unsupported(
                     "v2:selector:non-battlefield-zone",
                 ));
-            }
+            };
             if branches.len() == 1 {
                 Ok(branches.remove(0))
             } else {
                 Ok(PermanentSelector {
-                    zone_scope: first_scope,
+                    zone_scope: combined_scope,
                     any_of: branches,
                     ..PermanentSelector::default()
                 })
@@ -6708,38 +7159,96 @@ fn lower_selector_power_anchor(
     }
 }
 
-fn lower_non_battlefield_zone_scope(zones: &[v2::ZoneRef]) -> LowerResult<SelectorZoneScope> {
-    if zones.is_empty() || zones.iter().all(|z| z.zone == v2::ZoneKind::Battlefield) {
-        return Ok(SelectorZoneScope::Battlefield);
+const ALL_NON_BATTLEFIELD_ZONES: u8 = SelectorZoneScope::ZONE_HAND
+    | SelectorZoneScope::ZONE_GRAVEYARD
+    | SelectorZoneScope::ZONE_LIBRARY
+    | SelectorZoneScope::ZONE_EXILE
+    | SelectorZoneScope::ZONE_STACK
+    | SelectorZoneScope::ZONE_COMMAND;
+
+const fn selector_zone_scope_bits(scope: SelectorZoneScope) -> u8 {
+    match scope {
+        SelectorZoneScope::Battlefield => SelectorZoneScope::ZONE_BATTLEFIELD,
+        SelectorZoneScope::Hand(_) => SelectorZoneScope::ZONE_HAND,
+        SelectorZoneScope::Graveyard(_) => SelectorZoneScope::ZONE_GRAVEYARD,
+        SelectorZoneScope::Library(_) => SelectorZoneScope::ZONE_LIBRARY,
+        SelectorZoneScope::Exile(_) => SelectorZoneScope::ZONE_EXILE,
+        SelectorZoneScope::Stack(_) => SelectorZoneScope::ZONE_STACK,
+        SelectorZoneScope::NonBattlefield(_) => ALL_NON_BATTLEFIELD_ZONES,
+        SelectorZoneScope::MultiZone { zones, .. } => zones,
     }
-    let [zr] = zones else {
-        return Err(LoweringError::Unsupported(
-            "v2:selector:non-battlefield-zone",
-        ));
-    };
-    let owner_ctrl = match zr.owner {
-        v2::ZoneOwner::You => ControllerSelector::SourceController,
-        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ControllerSelector::Opponents,
-        v2::ZoneOwner::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
+}
+
+fn lower_selector_zone_owner(owner: v2::ZoneOwner) -> LowerResult<ControllerSelector> {
+    match owner {
+        v2::ZoneOwner::You => Ok(ControllerSelector::SourceController),
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => Ok(ControllerSelector::Opponents),
+        v2::ZoneOwner::EnchantedPlayer => Ok(ControllerSelector::EnchantedPlayer),
         v2::ZoneOwner::Default
         | v2::ZoneOwner::Any
         | v2::ZoneOwner::All
-        | v2::ZoneOwner::EachPlayer => ControllerSelector::Any,
-        _ => {
-            return Err(LoweringError::Unsupported(
-                "v2:selector:non-battlefield-zone",
-            ));
-        }
-    };
-    match zr.zone {
-        v2::ZoneKind::Hand => Ok(SelectorZoneScope::Hand(owner_ctrl)),
-        v2::ZoneKind::Graveyard => Ok(SelectorZoneScope::Graveyard(owner_ctrl)),
-        v2::ZoneKind::Library => Ok(SelectorZoneScope::Library(owner_ctrl)),
-        v2::ZoneKind::Exile => Ok(SelectorZoneScope::Exile(owner_ctrl)),
+        | v2::ZoneOwner::EachPlayer => Ok(ControllerSelector::Any),
         _ => Err(LoweringError::Unsupported(
             "v2:selector:non-battlefield-zone",
         )),
     }
+}
+
+fn lower_selector_zone_bit(zone: v2::ZoneKind) -> LowerResult<u8> {
+    match zone {
+        v2::ZoneKind::Battlefield => Ok(SelectorZoneScope::ZONE_BATTLEFIELD),
+        v2::ZoneKind::Hand => Ok(SelectorZoneScope::ZONE_HAND),
+        v2::ZoneKind::Graveyard => Ok(SelectorZoneScope::ZONE_GRAVEYARD),
+        v2::ZoneKind::Library => Ok(SelectorZoneScope::ZONE_LIBRARY),
+        v2::ZoneKind::Exile => Ok(SelectorZoneScope::ZONE_EXILE),
+        v2::ZoneKind::Stack => Ok(SelectorZoneScope::ZONE_STACK),
+        v2::ZoneKind::CommandZone => Ok(SelectorZoneScope::ZONE_COMMAND),
+        _ => Err(LoweringError::Unsupported(
+            "v2:selector:non-battlefield-zone",
+        )),
+    }
+}
+
+fn lower_non_battlefield_zone_scope(zones: &[v2::ZoneRef]) -> LowerResult<SelectorZoneScope> {
+    if zones.is_empty() || zones.iter().all(|z| z.zone == v2::ZoneKind::Battlefield) {
+        return Ok(SelectorZoneScope::Battlefield);
+    }
+    if let [zr] = zones {
+        let owner_ctrl = lower_selector_zone_owner(zr.owner)?;
+        return match zr.zone {
+            v2::ZoneKind::Hand => Ok(SelectorZoneScope::Hand(owner_ctrl)),
+            v2::ZoneKind::Graveyard => Ok(SelectorZoneScope::Graveyard(owner_ctrl)),
+            v2::ZoneKind::Library => Ok(SelectorZoneScope::Library(owner_ctrl)),
+            v2::ZoneKind::Exile => Ok(SelectorZoneScope::Exile(owner_ctrl)),
+            v2::ZoneKind::Stack => Ok(SelectorZoneScope::Stack(owner_ctrl)),
+            v2::ZoneKind::CommandZone => Ok(SelectorZoneScope::MultiZone {
+                zones: SelectorZoneScope::ZONE_COMMAND,
+                owner: owner_ctrl,
+            }),
+            _ => Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            )),
+        };
+    }
+    let mut mask = 0u8;
+    let mut common_owner: Option<ControllerSelector> = None;
+    for zr in zones {
+        mask |= lower_selector_zone_bit(zr.zone)?;
+        let owner_ctrl = lower_selector_zone_owner(zr.owner)?;
+        match common_owner {
+            None => common_owner = Some(owner_ctrl),
+            Some(prev) if prev == owner_ctrl => {}
+            Some(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:non-battlefield-zone",
+                ));
+            }
+        }
+    }
+    Ok(SelectorZoneScope::MultiZone {
+        zones: mask,
+        owner: common_owner.unwrap_or(ControllerSelector::Any),
+    })
 }
 
 pub(crate) fn lower_filter_to_permanent_selector(
@@ -6747,10 +7256,59 @@ pub(crate) fn lower_filter_to_permanent_selector(
     allow_non_battlefield: bool,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<PermanentSelector> {
-    if filter.is_ability || filter.any_spell {
+    if filter.is_ability {
         return Err(LoweringError::Unsupported("v2:selector:non-permanent"));
     }
-    let zone_scope = if allow_non_battlefield {
+    let mut consumed_not_on_battlefield = false;
+    let zone_scope = if filter.any_spell {
+        if !allow_non_battlefield {
+            return Err(LoweringError::Unsupported("v2:selector:non-permanent"));
+        }
+        if !filter.zones.is_empty() && !filter.zones.iter().all(|z| z.zone == v2::ZoneKind::Stack) {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            ));
+        }
+        let spell_ctrl = match filter.controller {
+            Some(ast::ControllerRelation::You) => ControllerSelector::SourceController,
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents) => {
+                ControllerSelector::Opponents
+            }
+            Some(ast::ControllerRelation::EnchantedPlayer) => ControllerSelector::EnchantedPlayer,
+            Some(ast::ControllerRelation::OwnerYou) => ControllerSelector::OwnerIsSourceController,
+            Some(ast::ControllerRelation::OwnerOpponent) => ControllerSelector::OwnerIsOpponent,
+            None => ControllerSelector::Any,
+            Some(_) => return Err(LoweringError::Unsupported("v2:selector:controller")),
+        };
+        SelectorZoneScope::Stack(spell_ctrl)
+    } else if filter.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD) {
+        if !allow_non_battlefield {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            ));
+        }
+        if !filter.zones.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            ));
+        }
+        consumed_not_on_battlefield = true;
+        match filter.owner {
+            Some(ast::ControllerRelation::You | ast::ControllerRelation::OwnerYou) => {
+                SelectorZoneScope::NonBattlefield(OwnerSelector::SourceController)
+            }
+            Some(
+                ast::ControllerRelation::Opponent
+                | ast::ControllerRelation::Opponents
+                | ast::ControllerRelation::OwnerOpponent,
+            ) => SelectorZoneScope::NonBattlefield(OwnerSelector::Opponents),
+            None => SelectorZoneScope::MultiZone {
+                zones: ALL_NON_BATTLEFIELD_ZONES,
+                owner: ControllerSelector::Any,
+            },
+            Some(_) => return Err(LoweringError::Unsupported("v2:selector:owner")),
+        }
+    } else if allow_non_battlefield {
         lower_non_battlefield_zone_scope(&filter.zones)?
     } else {
         if filter
@@ -7067,6 +7625,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
     }
     if take(v2::FilterFlags::RENOWNED) {
         sel.renowned = true;
+    }
+    if consumed_not_on_battlefield {
+        let _ = take(v2::FilterFlags::NOT_ON_BATTLEFIELD);
     }
     let _ = take(v2::FilterFlags::BOTH_COLORS);
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
@@ -7636,11 +8197,10 @@ pub(crate) fn lower_spell_filter(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<SpellFilter> {
-    if filter.is_ability {
-        return Err(LoweringError::Unsupported("v2:spell-filter:is-ability"));
-    }
-
     let mut cleaned = filter.clone();
+    // Stack callers inspect `filter.is_ability` on the input filter to set `include_abilities`
+    // on `StackTargetSelector` / `BodyTarget`; strip it here so `lower_object_filter` succeeds.
+    cleaned.is_ability = false;
     let mut cast_zone = SpellCastZoneFilter::Any;
     let mut target_shape = SpellTargetShape::Any;
     let mut ordinal_this_turn: Option<NonZeroU32> = None;
@@ -7731,28 +8291,72 @@ pub(crate) fn lower_spell_filter(
                 ordinal_this_turn = Some(ord);
             }
             v2::FilterPredicate::TargetsSubject(subj) => {
+                let single_only = target_shape == SpellTargetShape::SingleTarget;
+                let lower_spell_target_obj = |s: &v2::SubjectRef,
+                                              ctx: &mut LowerCtx<'_>|
+                 -> LowerResult<
+                    spellwake_engine::program::SpellTargetObjectFilter,
+                > {
+                    let obj_f = match s {
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+                        ) => {
+                            EngineObjectFilter::Clause(ObjectClause::creature().attached_to_self())
+                        }
+                        other if is_self_combat_ref(other, ctx) => {
+                            EngineObjectFilter::self_object()
+                        }
+                        other if is_attached_host_combat_ref(other, ctx) => {
+                            EngineObjectFilter::Clause(ObjectClause::any().attached_to_self())
+                        }
+                        v2::SubjectRef::Group(obj_flt)
+                        | v2::SubjectRef::Each(obj_flt)
+                        | v2::SubjectRef::All(obj_flt) => lower_object_filter(obj_flt, ctx)?,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-subject",
+                            ));
+                        }
+                    };
+                    spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
+                        obj_f,
+                    )
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:spell-filter:targets-subject",
+                    ))
+                };
+                let _lower_spell_target_player = |p: v2::PlayerRef| -> Option<PlayerRelation> {
+                    match p {
+                        v2::PlayerRef::You => Some(PlayerRelation::Controller),
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            Some(PlayerRelation::Opponent)
+                        }
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                            Some(PlayerRelation::AnyParticipant)
+                        }
+                        _ => None,
+                    }
+                };
                 let shape = match subj.as_ref() {
                     s if is_self_combat_ref(s, ctx) => SpellTargetShape::TargetingOnlySource,
                     v2::SubjectRef::Anaphora(
                         v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
                     ) => {
-                        let compact =
-                            spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
-                                EngineObjectFilter::Clause(ObjectClause::creature().attached_to_self()),
-                            )
-                            .ok_or(LoweringError::Unsupported(
-                                "v2:spell-filter:targets-subject",
-                            ))?;
+                        let compact = lower_spell_target_obj(subj.as_ref(), ctx)?;
+                        if single_only {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-only-object",
+                            ));
+                        }
                         SpellTargetShape::TargetingObject(compact)
                     }
                     s if is_attached_host_combat_ref(s, ctx) => {
-                        let compact =
-                            spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
-                                EngineObjectFilter::Clause(ObjectClause::any().attached_to_self()),
-                            )
-                            .ok_or(LoweringError::Unsupported(
-                                "v2:spell-filter:targets-subject",
-                            ))?;
+                        let compact = lower_spell_target_obj(s, ctx)?;
+                        if single_only {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-only-object",
+                            ));
+                        }
                         SpellTargetShape::TargetingObject(compact)
                     }
                     v2::SubjectRef::Player(
@@ -7764,17 +8368,13 @@ pub(crate) fn lower_spell_filter(
                         | v2::PlayerRef::AnyOpponent
                         | v2::PlayerRef::ThatPlayer,
                     ) => SpellTargetShape::TargetingPlayer,
-                    v2::SubjectRef::Group(obj_flt)
-                    | v2::SubjectRef::Each(obj_flt)
-                    | v2::SubjectRef::All(obj_flt) => {
-                        let lowered_obj = lower_object_filter(obj_flt, ctx)?;
-                        let compact =
-                            spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
-                                lowered_obj,
-                            )
-                            .ok_or(LoweringError::Unsupported(
-                                "v2:spell-filter:targets-subject",
-                            ))?;
+                    v2::SubjectRef::Group(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) => {
+                        let compact = lower_spell_target_obj(subj.as_ref(), ctx)?;
+                        if single_only {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-only-object",
+                            ));
+                        }
                         SpellTargetShape::TargetingObject(compact)
                     }
                     _ => {
@@ -7786,7 +8386,7 @@ pub(crate) fn lower_spell_filter(
                 if target_shape != SpellTargetShape::Any
                     && target_shape != shape
                     && !(target_shape == SpellTargetShape::SingleTarget
-                        && shape == SpellTargetShape::TargetingOnlySource)
+                        && matches!(shape, SpellTargetShape::TargetingOnlySource))
                 {
                     return Err(LoweringError::Unsupported(
                         "v2:spell-filter:conflicting-target-shape",

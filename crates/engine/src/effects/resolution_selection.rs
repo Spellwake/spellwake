@@ -520,6 +520,9 @@ impl EffectWindow {
         cursor: Option<&ResolutionCursor>,
     ) -> Result<Vec<SeatId>, EffectError> {
         match players {
+            AffectedPlayers::BoundSlot(slot) => Ok(cursor
+                .map(|c| c.env.players(slot).to_vec())
+                .unwrap_or_default()),
             AffectedPlayers::One(role) => Ok(vec![self.resolving_player_at(role, cursor)?]),
             AffectedPlayers::EachPlayer => Ok(self.window.apnap_players()?.collect()),
             AffectedPlayers::EachOtherPlayer => Ok(self

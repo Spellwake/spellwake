@@ -6718,6 +6718,29 @@ impl EffectWindow {
             }
         };
         let zone_ok = match selector.zone_scope {
+            SelectorZoneScope::Stack(cs) => {
+                card.zone() == ObjectZone::Stack && matches_seat_selector(cs, card.owner())
+            }
+            SelectorZoneScope::NonBattlefield(os) => {
+                card.zone() != ObjectZone::Battlefield
+                    && match os {
+                        OwnerSelector::SourceController => card.owner() == rule_controller,
+                        OwnerSelector::Opponents => card.owner() != rule_controller,
+                    }
+            }
+            SelectorZoneScope::MultiZone { zones, owner } => {
+                let zone_bit = match card.zone() {
+                    ObjectZone::Battlefield => SelectorZoneScope::ZONE_BATTLEFIELD,
+                    ObjectZone::Hand(_) => SelectorZoneScope::ZONE_HAND,
+                    ObjectZone::Graveyard(_) => SelectorZoneScope::ZONE_GRAVEYARD,
+                    ObjectZone::Library(_) => SelectorZoneScope::ZONE_LIBRARY,
+                    ObjectZone::Exile => SelectorZoneScope::ZONE_EXILE,
+                    ObjectZone::Stack => SelectorZoneScope::ZONE_STACK,
+                    ObjectZone::Command => SelectorZoneScope::ZONE_COMMAND,
+                    ObjectZone::OutsideTheGame(_) => 0,
+                };
+                (zones & zone_bit) != 0 && matches_seat_selector(owner, card.owner())
+            }
             SelectorZoneScope::Battlefield => true,
             SelectorZoneScope::Hand(cs) => {
                 matches!(card.zone(), ObjectZone::Hand(s) if matches_seat_selector(cs, s))
@@ -9603,6 +9626,53 @@ impl EffectWindow {
             return false;
         }
         let combat_ok = match clause.combat {
+            CombatFilter::NotAttackingOrBlocking => self
+                .combat
+                .as_ref()
+                .is_none_or(|c| c.attacker(id).is_none() && c.blocker(id).is_none()),
+            CombatFilter::AttackingBattle => self.combat.as_ref().is_some_and(|c| {
+                c.attacker(id).is_some_and(|a| {
+                    a.defending_planeswalker().is_some_and(|def_id| {
+                        evaluated
+                            .get(def_id)
+                            .is_some_and(|view| view.has_type(CardType::Battle))
+                    })
+                })
+            }),
+            CombatFilter::AttackingOwner => {
+                let owner_seat = ability_source
+                    .and_then(|src| evaluated.get(src))
+                    .map_or(p.owner, |src| src.owner);
+                self.combat.as_ref().is_some_and(|c| {
+                    c.attacker(id).is_some_and(|a| {
+                        a.defender() == owner_seat
+                            || a.defending_planeswalker().is_some_and(|def_id| {
+                                evaluated
+                                    .get(def_id)
+                                    .is_some_and(|view| view.controller == Some(owner_seat))
+                            })
+                    })
+                })
+            }
+            CombatFilter::AttackingOpponentOrPermanent => self.combat.as_ref().is_some_and(|c| {
+                let opponents = self
+                    .combat_rules
+                    .opponents(self.window.participants(), controller)
+                    .ok();
+                c.attacker(id).is_some_and(|a| {
+                    let defender_is_opp = opponents
+                        .as_ref()
+                        .is_some_and(|opps| opps.contains(&a.defender()));
+                    let permanent_ctrl_is_opp = a.defending_planeswalker().is_some_and(|def_id| {
+                        evaluated.get(def_id).is_some_and(|view| {
+                            view.controller.is_some_and(|ctrl| {
+                                opponents.as_ref().is_some_and(|opps| opps.contains(&ctrl))
+                            })
+                        })
+                    });
+                    defender_is_opp || permanent_ctrl_is_opp
+                })
+            }),
             CombatFilter::Any => true,
             CombatFilter::Attacking => self
                 .combat
@@ -11809,6 +11879,204 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::CREWED_SOURCE_THIS_TURN)
+            && !ability_source.is_some_and(|src| {
+                self.characteristics
+                    .crewed_by_this_turn
+                    .get(&src)
+                    .is_some_and(|crewers| crewers.contains(&id))
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_LAST_MOVED)
+            && !matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if self.resolution_cursor().is_some_and(|cursor| {
+                        cursor.results.last_moved_objects.contains(&host)
+                            || cursor
+                                .results
+                                .last_action_snapshots
+                                .iter()
+                                .any(|snap| snap.object == host)
+                    })
+            )
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_ENCHANTED_PLAYER)
+            && !self
+                .enchanted_player_of(ability_source)
+                .is_some_and(|seat| p.attached_to == Some(TargetRef::Player(seat)))
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::OTHER_THAN_TARGET) {
+            let is_target = resolving_target_id() == Some(id)
+                || self.window.resolving().is_some_and(|entry| {
+                    entry.targets().targets().iter().any(|t| {
+                        match t.choice().target {
+                        TargetRef::Object(tid) => tid == id,
+                        TargetRef::Stack(entry_id) => self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|se| se.id() == entry_id)
+                            .is_some_and(|se| {
+                                matches!(se.kind(), StackKind::CardSpell(obj_id) if *obj_id == id)
+                            }),
+                        TargetRef::Player(_) => false,
+                    }
+                    })
+                });
+            if is_target {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::OTHER_THAN_CHOSEN) {
+            let is_chosen = self.resolution_cursor().is_some_and(|cursor| {
+                cursor.random_selection == Some(id) || cursor.chosen_token_equipment == Some(id)
+            }) || self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("chosen".to_owned()),
+                None,
+            );
+            if is_chosen {
+                return false;
+            }
+        }
+        // `ObjectFilterFlags::AT_RANDOM` is selection-mode metadata and does not reject candidates.
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::NOT_ENTERED_THIS_TURN)
+            && (p.entered_this_turn || self.characteristics.entered_objects_this_turn.contains(&id))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_DAMAGE_TO_SOURCE_THIS_TURN)
+            && !ability_source
+                .is_some_and(|src| self.characteristics.damaged_by_source_this_turn(id, src))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN)
+            && !resolving_target_id()
+                .is_some_and(|tid| self.characteristics.damaged_by_source_this_turn(tid, id))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::POWER_OF_CHOSEN_PARITY)
+        {
+            let chosen_parity = ability_source
+                .and_then(|src| {
+                    let is_odd_even = self
+                        .copiable_program(src)
+                        .and_then(Program::permanent)
+                        .and_then(|perm| perm.entry_tap)
+                        == Some(crate::land::EntryTap::ChooseOddOrEven);
+                    is_odd_even
+                        .then(|| self.characteristics.entry_option_choices.get(&src).copied())
+                        .flatten()
+                })
+                .or_else(|| {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.chosen_option_index.or(c.chosen_option_index))
+                });
+            let matches_parity = chosen_parity.is_some_and(|parity| {
+                p.power_toughness.as_ref().is_some_and(|pt| {
+                    let power = &pt.derived.power;
+                    let abs_power = if power.is_positive() {
+                        power.clone()
+                    } else {
+                        RulesInteger::from(0).minus(power)
+                    };
+                    let is_even =
+                        abs_power.nonnegative_half_rounded_down().times(&2.into()) == abs_power;
+                    (parity == 0 && !is_even) || (parity == 1 && is_even)
+                })
+            });
+            if !matches_parity {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DIDNT_ATTACK_EXCEPT_SUMMONING_SICK)
+        {
+            let attacked = p.attacked_this_turn
+                || self
+                    .characteristics
+                    .attacked_objects_this_turn
+                    .contains(&id);
+            let controlled_since_start = self
+                .characteristics
+                .controlled_continuously_since_turn_start
+                .contains(&id)
+                || self
+                    .window
+                    .cards()
+                    .get(id)
+                    .and_then(GameObject::has_continuous_control_since_turn_start)
+                    == Some(true);
+            let summoning_sick = !controlled_since_start && !p.has_keyword(KeywordAbility::Haste);
+            if attacked || summoning_sick {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER)
+        {
+            let mv = if p.zone == ObjectZone::Battlefield {
+                self.permanent_mana_value(id)
+            } else {
+                self.copiable_program(id).map(Program::mana_value)
+            }
+            .unwrap_or_else(|| p.defined.mana_value.clone());
+            let chosen_num = self
+                .resolution_cursor()
+                .and_then(|c| c.results.chosen_number.clone());
+            if !chosen_num.is_some_and(|num| mv == num) {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::IS_THE_COPY) {
+            let is_copy = self
+                .window
+                .cards()
+                .get(id)
+                .is_some_and(GameObject::is_spell_copy)
+                || self.characteristics.entry_copies.contains_key(&id)
+                || (p.is_token
+                    && self
+                        .resolution_cursor()
+                        .is_some_and(|c| c.last_created_tokens.contains(&id)));
+            if !is_copy {
+                return false;
+            }
+        }
+        if let Some(binding) = clause.bound_color_filter {
+            let color_ok = self
+                .resolution_cursor()
+                .and_then(|c| c.env.colors(binding))
+                .is_some_and(|mask| mask.matches_any(&p.current_colors));
+            if !color_ok {
+                return false;
+            }
+        }
         let eval_anchor = |anchor: crate::program::DynamicStatAnchor| -> Option<RulesInteger> {
             use crate::program::DynamicStatAnchor as A;
             match anchor {
@@ -12466,6 +12734,7 @@ impl EffectWindow {
     ) -> bool {
         use crate::program::SingleTargetKind;
         match single {
+            SingleTargetKind::PlayerFiltered(_) => matches!(target, TargetRef::Player(_)),
             SingleTargetKind::Object { zone, filter } => match zone {
                 TargetZone::Battlefield => {
                     let TargetRef::Object(id) = target else {

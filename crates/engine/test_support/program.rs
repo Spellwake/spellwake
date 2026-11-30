@@ -10506,6 +10506,7 @@ fn affected_players(value: AffectedPlayers) -> Value {
         AffectedPlayers::EachPlayer => json!({"tag":"EachPlayer"}),
         AffectedPlayers::EachOtherPlayer => json!({"tag":"EachOtherPlayer"}),
         AffectedPlayers::EachOpponent => json!({"tag":"EachOpponent"}),
+        AffectedPlayers::BoundSlot(b) => json!({"tag":"BoundSlot","binding":b.0}),
     }
 }
 fn permanent_type_filter(value: &PermanentTypeFilter) -> Value {
@@ -14604,7 +14605,10 @@ mod tests {
                         | ResolvingPlayer::LoopPlayer
                         | ResolvingPlayer::RandomOpponent
                         | ResolvingPlayer::SourceOwner,
-                    ) => unreachable!("role is not in this fixed fixture"),
+                    )
+                    | AffectedPlayers::BoundSlot(_) => {
+                        unreachable!("role is not in this fixed fixture")
+                    }
                 };
                 let mut instructions = vec![];
                 if matches!(

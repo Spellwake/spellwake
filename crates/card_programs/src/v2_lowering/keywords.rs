@@ -3515,10 +3515,11 @@ pub(crate) fn apply_face_keyword(
         v2::KeywordKind::Cleave => Err(LoweringError::Unsupported("v2:kw:cleave")),
         v2::KeywordKind::Companion => Err(LoweringError::Unsupported("v2:kw:companion")),
         v2::KeywordKind::Boast => Err(LoweringError::Unsupported("v2:kw:boast")),
-        v2::KeywordKind::Compleated => {
+        v2::KeywordKind::Compleated if spec.param.is_none() && !is_spell => {
             program.compleated = true;
             Ok(())
         }
+        v2::KeywordKind::Compleated => Err(LoweringError::Unsupported("v2:kw:compleated")),
         v2::KeywordKind::Craft if !is_spell => {
             let Some(v2::KeywordParam::Craft { cost, materials }) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:craft-param"));

@@ -13,12 +13,25 @@ use crate::toolbox::{
 use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary};
 use std::collections::BTreeSet;
 
+/// Cross-slot or aggregate constraint enforced across chosen targets in a [`MultiTargetSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetRelationConstraint {
+    SameController,
+    DifferentControllers,
+    DifferentManaValues,
+    DifferentCardTypes,
+    SharedCardType,
+    MaxTotalPower(Box<ValueExpr>),
+    MinTotalPower(Box<ValueExpr>),
+}
+
 /// Complete heterogeneous multi-target announcement contract (`BodyTarget::MultiTarget`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultiTargetSpec {
     pub slots: Vec<TargetSlotSpec>,
     pub division_slot: Option<(u8, ValueExpr)>,
     pub scale_additional_cost_beyond_first: bool,
+    pub constraints: Vec<TargetRelationConstraint>,
 }
 
 impl MultiTargetSpec {
@@ -29,7 +42,15 @@ impl MultiTargetSpec {
             slots,
             division_slot: None,
             scale_additional_cost_beyond_first: false,
+            constraints: Vec::new(),
         }
+    }
+
+    /// Add a cross-target relation or aggregate power constraint.
+    #[must_use]
+    pub fn with_constraint(mut self, constraint: TargetRelationConstraint) -> Self {
+        self.constraints.push(constraint);
+        self
     }
 
     /// Attach a divided-effect share slot `(slot_index, total_expr)`.
@@ -63,6 +84,13 @@ impl MultiTargetSpec {
         if let Some((_, expr)) = &mut self.division_slot {
             expr.rewrite_creature_type(from, to);
         }
+        for constraint in &mut self.constraints {
+            if let TargetRelationConstraint::MaxTotalPower(expr)
+            | TargetRelationConstraint::MinTotalPower(expr) = constraint
+            {
+                expr.rewrite_creature_type(from, to);
+            }
+        }
     }
 
     pub(crate) fn validate(
@@ -79,6 +107,9 @@ impl MultiTargetSpec {
                 return Err(DefinitionError::InvalidInstruction);
             }
             slot.kind.validate_vocabulary(vocabulary)?;
+            if let Some(widened) = &slot.kicker_widened_kind {
+                widened.validate_vocabulary(vocabulary)?;
+            }
             slot.min.validate_vocabulary(vocabulary)?;
             slot.max.validate_vocabulary(vocabulary)?;
             if let TargetBound::Fixed(0) = slot.max {
@@ -97,7 +128,9 @@ impl MultiTargetSpec {
                 if matches!(relation, TargetSlotRelation::OwnedByPlayerSlot(_))
                     && !matches!(
                         self.slots[ref_idx].kind,
-                        SingleTargetKind::Player { .. } | SingleTargetKind::AnyTarget(_)
+                        SingleTargetKind::Player { .. }
+                            | SingleTargetKind::PlayerFiltered(_)
+                            | SingleTargetKind::AnyTarget(_)
                     )
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -111,6 +144,14 @@ impl MultiTargetSpec {
             expr.validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction)?;
         }
+        for constraint in &self.constraints {
+            if let TargetRelationConstraint::MaxTotalPower(expr)
+            | TargetRelationConstraint::MinTotalPower(expr) = constraint
+            {
+                expr.validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+            }
+        }
         let mut referenced = BTreeSet::new();
         collect_instructions_bindings(instructions, &mut referenced);
         for slot in &self.slots {
@@ -122,6 +163,22 @@ impl MultiTargetSpec {
     }
 }
 
+/// Non-controller player choosing targets for a [`TargetSlotSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetChooser {
+    Opponent,
+    RelatedPlayer,
+}
+
+/// Filter applied to a targeted player slot via [`SingleTargetKind::PlayerFiltered`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerTargetFilter {
+    ExcludeTriggerController,
+    DealtCombatDamageBySourceThisTurn,
+    OpponentsOnly,
+    ExcludeRelated,
+}
+
 /// One typed slot inside a [`MultiTargetSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetSlotSpec {
@@ -131,6 +188,8 @@ pub struct TargetSlotSpec {
     pub bind_to: BindingId,
     pub relations: Vec<TargetSlotRelation>,
     pub per_player: Option<AffectedPlayers>,
+    pub chooser: Option<TargetChooser>,
+    pub kicker_widened_kind: Option<Box<SingleTargetKind>>,
 }
 
 impl TargetSlotSpec {
@@ -149,7 +208,23 @@ impl TargetSlotSpec {
             bind_to,
             relations: Vec::new(),
             per_player: None,
+            chooser: None,
+            kicker_widened_kind: None,
         }
+    }
+
+    /// Delegate choosing this target slot to `chooser` instead of the spell/ability controller.
+    #[must_use]
+    pub const fn with_chooser(mut self, chooser: TargetChooser) -> Self {
+        self.chooser = Some(chooser);
+        self
+    }
+
+    /// Widen this target slot's kind when an optional kicker/additional cost is paid.
+    #[must_use]
+    pub fn with_kicker_widened_kind(mut self, kind: SingleTargetKind) -> Self {
+        self.kicker_widened_kind = Some(Box::new(kind));
+        self
     }
 
     /// Construct a mandatory single-target slot (`min = 1`, `max = 1`).
@@ -196,6 +271,8 @@ pub enum SingleTargetKind {
     Player {
         opponents_only: bool,
     },
+    /// Target a player restricted by [`PlayerTargetFilter`].
+    PlayerFiltered(PlayerTargetFilter),
     AnyTarget(AnyTargetKind),
     Spell {
         filter: SpellFilter,
@@ -236,6 +313,9 @@ impl SingleTargetKind {
         match self {
             Self::Object { zone, filter } => BodyTarget::Object { zone, filter },
             Self::Player { opponents_only } => BodyTarget::Player { opponents_only },
+            Self::PlayerFiltered(filter) => BodyTarget::Player {
+                opponents_only: matches!(filter, PlayerTargetFilter::OpponentsOnly),
+            },
             Self::AnyTarget(kind) => BodyTarget::AnyTarget(kind),
             Self::Spell {
                 filter,
@@ -338,7 +418,10 @@ impl SingleTargetKind {
                 ..
             }) => filter.validate_vocabulary(vocabulary),
             Self::PermanentOrPlayer { permanent, .. } => permanent.validate_vocabulary(vocabulary),
-            Self::Player { .. } | Self::AnyTarget(_) | Self::StackEntry(_) => Ok(()),
+            Self::Player { .. }
+            | Self::PlayerFiltered(_)
+            | Self::AnyTarget(_)
+            | Self::StackEntry(_) => Ok(()),
         }
     }
 }
@@ -696,6 +779,9 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         PlayerSelector::Filtered { base, condition } => {
             collect_player_selector_bindings(base, out);
             collect_condition_bindings(condition, out);
+        }
+        PlayerSelector::Group(crate::program::AffectedPlayers::BoundSlot(id)) => {
+            out.insert(*id);
         }
         PlayerSelector::Resolving(_)
         | PlayerSelector::Fixed(_)
