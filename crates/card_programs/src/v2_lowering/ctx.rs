@@ -11,8 +11,8 @@ use spellwake_engine::{
     mana::ManaAbilityId,
     program::{
         ArtifactSubtype, BodyTarget, EnchantmentSubtype, EventValueKind, ExecutableBody,
-        Instruction, PlaneswalkerSubtype, ResolvingPlayer, SpellSubtype, TriggeredAbilityId,
-        ZoneReplacementAbilityId,
+        Instruction, MultiTargetSpec, PlaneswalkerSubtype, ResolvingPlayer, SpellSubtype,
+        TargetSlotSpec, TriggeredAbilityId, ValueExpr as EngineValueExpr, ZoneReplacementAbilityId,
     },
     toolbox::{BindingId, TagKey},
 };
@@ -105,6 +105,15 @@ pub(crate) struct LowerCtx<'a> {
     /// High-level event family of the enclosing trigger, if any.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
     pub trigger_event_kind: Option<TriggerEventKind>,
+    /// Ordered as-enters choice labels (`ChooseNamedOptions`) on this face, for `ChosenModeLabel`.
+    #[allow(dead_code)] // Populated in card.rs and consumed in condition.rs/replacement.rs.
+    pub entry_choice_labels: Vec<String>,
+    /// Ordered vote option labels from the most recent `Vote` effect in the current body.
+    #[allow(dead_code)] // Populated in effect.rs and consumed in condition.rs/value.rs.
+    pub vote_option_labels: Vec<String>,
+    /// Captured `(lhs, rhs)` from an enclosing comparison for `ValueExpr::PriorDifference`.
+    #[allow(dead_code)] // Populated in effect.rs and consumed in value.rs.
+    pub prior_compare_diff: Option<(EngineValueExpr, EngineValueExpr)>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -174,7 +183,30 @@ impl<'a> LowerCtx<'a> {
             last_energy_paid: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
+            entry_choice_labels: Vec::new(),
+            vote_option_labels: Vec::new(),
+            prior_compare_diff: None,
         }
+    }
+
+    /// Look up an as-enters named option label (case-insensitive) and return its 0-based index.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn lookup_entry_choice_label(&self, label: &str) -> Option<u8> {
+        self.entry_choice_labels
+            .iter()
+            .position(|l| l.eq_ignore_ascii_case(label))
+            .and_then(|idx| u8::try_from(idx).ok())
+    }
+
+    /// Look up a vote option label (case-insensitive) from the latest vote and return its 0-based index.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn lookup_vote_option_label(&self, label: &str) -> Option<u8> {
+        self.vote_option_labels
+            .iter()
+            .position(|l| l.eq_ignore_ascii_case(label))
+            .and_then(|idx| u8::try_from(idx).ok())
     }
 
     fn reset_body_target_state(&mut self) {
@@ -465,6 +497,23 @@ impl BodyAcc {
             _ => return Err(LoweringError::Unsupported("v2:invalid-target-count")),
         }
         Ok(())
+    }
+
+    /// Register a typed slot on `BodyTarget::MultiTarget(Box<MultiTargetSpec>)`, returning its slot index.
+    #[allow(dead_code)]
+    pub fn register_multi_slot(&mut self, slot: TargetSlotSpec) -> LowerResult<u8> {
+        if !self.target_set {
+            self.target = BodyTarget::multi(MultiTargetSpec::new(vec![slot]));
+            self.target_set = true;
+            return Ok(0);
+        }
+        if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            let idx = u8::try_from(spec.slots.len())
+                .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"))?;
+            spec.slots.push(slot);
+            return Ok(idx);
+        }
+        Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
     }
 
     /// Finalize this accumulator into a validated [`ExecutableBody`].

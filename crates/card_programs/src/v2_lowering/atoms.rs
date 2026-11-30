@@ -16,13 +16,14 @@ use spellwake_engine::{
         AffectedPlayers, BodyTarget, CardType, CardTypeMask as EngineCardTypeMask,
         ColorMask as EngineColorMask, Comparison, ControllerFilter, EffectManaYield,
         ImpulsePlayDuration, Instruction, ObjectFilter as EngineObjectFilter, ObjectFilterFlags,
-        ObjectStatKind, ResolvingPlayer, SourceZoneFilter, SourceZoneKind, StackTargetKind,
-        Supertype, SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr,
-        ValueZone,
+        ObjectStatKind, ResolvingPlayer, SingleTargetKind, SourceZoneFilter, SourceZoneKind,
+        StackTargetKind, Supertype, SupertypeMask as EngineSupertypeMask, TargetBound,
+        TargetSlotRelation, TargetSlotSpec, TargetZone, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{
-        BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, PromptDomain,
-        QuerySlice, QueryZone, ZoneController, ZoneDest as EngineZoneDest, ZoneSelection,
+        BindingId, ChoiceCategory, ConditionExpr as EngineConditionExpr, GraveyardSemantics,
+        LibraryOrderPos, ObjectQuery, PlayerSelector, PromptChoiceSpec, PromptDomain, QuerySlice,
+        QueryZone, ZoneController, ZoneDest as EngineZoneDest, ZoneSelection,
     },
     turn::Step,
 };
@@ -1735,6 +1736,7 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
             {
                 return Ok(ResolvedDuration::WhileTargetTapped);
             }
+            let _ = cond;
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         v2::Duration::Instant => Err(LoweringError::Unsupported("v2:duration:instant")),
@@ -1779,6 +1781,22 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         | v2::Duration::DuringAnyTurnWhenCondition(_)
         | v2::Duration::WhileRemainsOnTopOfLibrary(_)
         | v2::Duration::RestOfDraftRound => Err(LoweringError::Unsupported("v2:stage4c:duration")),
+    }
+}
+
+/// Lower a [`v2::Duration`] into an engine [`ResolvedDuration`] with context access for
+/// general world-evaluable `ForAsLongAs(cond)` (`ResolvedDuration::WhileCondition`).
+pub(crate) fn lower_duration_with_ctx(
+    dur: &v2::Duration,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ResolvedDuration> {
+    match lower_duration(dur) {
+        Ok(resolved) => Ok(resolved),
+        Err(LoweringError::Unsupported("v2:duration:for-as-long-as")) => {
+            let _ = ctx;
+            Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
+        }
+        Err(err) => Err(err),
     }
 }
 
@@ -2235,6 +2253,17 @@ pub(crate) fn lower_player_ref(
                     player, acc, ctx,
                 )?));
             }
+            if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec
+                    .slots
+                    .iter()
+                    .rev()
+                    .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
+            {
+                return Ok(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
+                    slot.bind_to,
+                ))));
+            }
             if let Some(binding) = ctx.last_moved_binding {
                 return Ok(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
                     binding,
@@ -2270,6 +2299,17 @@ pub(crate) fn lower_player_ref(
                     player, acc, ctx,
                 )?));
             }
+            if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec
+                    .slots
+                    .iter()
+                    .rev()
+                    .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
+            {
+                return Ok(PlayerSelector::OwnersOf(Box::new(ObjectQuery::Bound(
+                    slot.bind_to,
+                ))));
+            }
             if let Some(binding) = ctx.last_moved_binding {
                 return Ok(PlayerSelector::OwnersOf(Box::new(ObjectQuery::Bound(
                     binding,
@@ -2280,6 +2320,17 @@ pub(crate) fn lower_player_ref(
             )?))
         }
         v2::PlayerRef::ThatPlayer => {
+            if !ctx.in_loop_player
+                && let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                    matches!(
+                        s.kind,
+                        SingleTargetKind::Player { .. } | SingleTargetKind::AnyTarget(_)
+                    )
+                })
+            {
+                return Ok(PlayerSelector::Bound(slot.bind_to));
+            }
             if let Ok(rp) = lower_resolving_player(player, acc, ctx) {
                 return Ok(PlayerSelector::Resolving(rp));
             }
@@ -3222,6 +3273,175 @@ pub(crate) fn target_is_spell_like(target: &BodyTarget) -> bool {
     matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
 }
 
+/// Convert a [`v2::TargetCount`] into `(min, max)` [`TargetBound`]s for `BodyTarget::MultiTarget`.
+pub(crate) fn lower_target_count_bounds(
+    count: v2::TargetCount,
+) -> LowerResult<(TargetBound, TargetBound)> {
+    match count {
+        v2::TargetCount::Exact(n) if n >= 1 => Ok((TargetBound::Fixed(n), TargetBound::Fixed(n))),
+        v2::TargetCount::UpTo(n) if n >= 1 => Ok((TargetBound::Fixed(0), TargetBound::Fixed(n))),
+        v2::TargetCount::VariableX => Ok((TargetBound::ChosenX, TargetBound::ChosenX)),
+        v2::TargetCount::UpToX => Ok((TargetBound::Fixed(0), TargetBound::ChosenX)),
+        v2::TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
+        _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
+    }
+}
+
+/// Whether a [`v2::SubjectRef`] refers directly to one or more players (including filtered player selectors).
+#[must_use]
+pub(crate) fn is_player_subject(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Player(_)
+            | v2::SubjectRef::TargetPlayer { .. }
+            | v2::SubjectRef::PlayerWithCondition { .. }
+            | v2::SubjectRef::PlayerWhoControls { .. }
+            | v2::SubjectRef::PlayerOtherThanController { .. }
+    )
+}
+
+/// Lower a player-typed [`v2::SubjectRef`] (`Player`, `TargetPlayer`, `PlayerWithCondition`,
+/// `PlayerWhoControls`, `PlayerOtherThanController`) into a composable [`PlayerSelector`].
+pub(crate) fn lower_subject_to_player_selector(
+    subject: &v2::SubjectRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PlayerSelector> {
+    match subject {
+        v2::SubjectRef::Player(p) => lower_player_ref(*p, acc, ctx),
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count,
+        } => {
+            if matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                let (min, max) = lower_target_count_bounds(*count)?;
+                let slot_id = ctx.alloc_binding()?;
+                acc.register_multi_slot(TargetSlotSpec::new(
+                    SingleTargetKind::Player {
+                        opponents_only: *opponent_only,
+                    },
+                    min,
+                    max,
+                    slot_id,
+                ))?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                return Ok(PlayerSelector::Bound(slot_id));
+            }
+            acc.register_target(
+                BodyTarget::Player {
+                    opponents_only: *opponent_only,
+                },
+                *count,
+            )?;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            Ok(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
+        }
+        v2::SubjectRef::PlayerWithCondition { player, condition } => {
+            let base = match player {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerSelector::Group(AffectedPlayers::EachOpponent)
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachPlayer)
+                }
+                v2::PlayerRef::EachOtherPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachOtherPlayer)
+                }
+                v2::PlayerRef::EachOtherOpponent => {
+                    lower_player_ref(v2::PlayerRef::EachOtherOpponent, acc, ctx)?
+                }
+                other => lower_player_ref(*other, acc, ctx)?,
+            };
+            let prev_loop = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let lowered_cond = crate::v2_lowering::condition::lower_condition_expr(condition, ctx);
+            ctx.in_loop_player = prev_loop;
+            let _ = (base, lowered_cond?);
+            Err(LoweringError::Unsupported(
+                "v2:subject:player-with-condition",
+            ))
+        }
+        v2::SubjectRef::PlayerWhoControls {
+            player,
+            filter,
+            min_count,
+        } => {
+            let base = match player {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerSelector::Group(AffectedPlayers::EachOpponent)
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachPlayer)
+                }
+                v2::PlayerRef::EachOtherPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachOtherPlayer)
+                }
+                other => lower_player_ref(*other, acc, ctx)?,
+            };
+            let mut cond_filter = (**filter).clone();
+            if cond_filter.controller.is_none() {
+                cond_filter.controller = Some(ast::ControllerRelation::ThatPlayer);
+            }
+            let cond = v2::ConditionExpr::Compare {
+                lhs: Box::new(v2::ValueExpr::Count(Box::new(cond_filter))),
+                op: ast::CompareOp::Ge,
+                rhs: Box::new(v2::ValueExpr::Const(i32::from(*min_count))),
+            };
+            let prev_loop = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let lowered_cond = crate::v2_lowering::condition::lower_condition_expr(&cond, ctx);
+            ctx.in_loop_player = prev_loop;
+            let _ = (base, lowered_cond?);
+            Err(LoweringError::Unsupported(
+                "v2:subject:player-with-condition",
+            ))
+        }
+        v2::SubjectRef::PlayerOtherThanController { player, of } => {
+            if matches!(of.as_ref(), v2::SubjectRef::SelfObject) {
+                match player {
+                    v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                        return Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer));
+                    }
+                    v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                        return Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent));
+                    }
+                    _ => {}
+                }
+            }
+            let base = match player {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerSelector::Group(AffectedPlayers::EachOpponent)
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachPlayer)
+                }
+                v2::PlayerRef::EachOtherPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachOtherPlayer)
+                }
+                other => lower_player_ref(*other, acc, ctx)?,
+            };
+            let of_query = lower_subject_to_query(of, acc, ctx)?;
+            let controls_of = ObjectQuery::Intersect(
+                Box::new(of_query),
+                Box::new(ObjectQuery::zone(
+                    QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::LoopPlayer,
+                    ))),
+                    EngineObjectFilter::any(),
+                )),
+            );
+            let cond = EngineConditionExpr::Not(Box::new(EngineConditionExpr::NonEmpty(Box::new(
+                controls_of,
+            ))));
+            let _ = (base, cond);
+            Err(LoweringError::Unsupported(
+                "v2:subject:player-other-than-controller",
+            ))
+        }
+        _ => Err(LoweringError::Unsupported("v2:subject:player-as-object")),
+    }
+}
+
 /// Lower a [`v2::SubjectRef`] into a [`BodyTarget`] and [`v2::TargetCount`].
 ///
 /// Non-targeting subjects return `Ok((BodyTarget::None, TargetCount::Exact(1)))`.
@@ -3819,19 +4039,51 @@ pub(crate) fn lower_subject_to_query(
             ctx.has_object_target = true;
             Ok(ObjectQuery::Targets)
         }
-        v2::SubjectRef::AnyTargetCounted {
-            count: v2::TargetCount::Exact(1),
-            another: false,
-        } => {
-            acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
-            ctx.has_object_target = true;
-            Ok(ObjectQuery::Targets)
+        v2::SubjectRef::AnyTargetCounted { count, another } => {
+            if !acc.target_set && !*another && matches!(count, v2::TargetCount::Exact(1)) {
+                acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
+                ctx.has_object_target = true;
+                return Ok(ObjectQuery::Targets);
+            }
+            if !acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                let (min, max) = lower_target_count_bounds(*count)?;
+                let slot_id = ctx.alloc_binding()?;
+                let mut slot =
+                    TargetSlotSpec::new(SingleTargetKind::SINGLE_ANY_TARGET, min, max, slot_id);
+                if *another
+                    && let BodyTarget::MultiTarget(spec) = &acc.target
+                    && !spec.slots.is_empty()
+                {
+                    let prev_idx = u8::try_from(spec.slots.len() - 1)
+                        .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"))?;
+                    slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+                }
+                acc.register_multi_slot(slot)?;
+                ctx.has_object_target = true;
+                return Ok(ObjectQuery::Bound(slot_id));
+            }
+            Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
         }
-        v2::SubjectRef::AnyTargetCounted { .. } => {
-            Err(LoweringError::Unsupported("v2:target:any-target-counted"))
-        }
-        v2::SubjectRef::TargetObject { .. } => {
+        v2::SubjectRef::TargetObject { another, .. } => {
             let (target, count) = lower_subject_to_target(subject, ctx)?;
+            if matches!(acc.target, BodyTarget::MultiTarget(_))
+                && let Some(kind) = SingleTargetKind::from_body_target(&target)
+            {
+                let (min, max) = lower_target_count_bounds(count)?;
+                let slot_id = ctx.alloc_binding()?;
+                let mut slot = TargetSlotSpec::new(kind, min, max, slot_id);
+                if *another
+                    && let BodyTarget::MultiTarget(spec) = &acc.target
+                    && !spec.slots.is_empty()
+                {
+                    let prev_idx = u8::try_from(spec.slots.len() - 1)
+                        .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"))?;
+                    slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+                }
+                acc.register_multi_slot(slot)?;
+                ctx.has_object_target = true;
+                return Ok(ObjectQuery::Bound(slot_id));
+            }
             acc.register_target(target, count)?;
             ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
             ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
@@ -3841,19 +4093,51 @@ pub(crate) fn lower_subject_to_query(
         | v2::SubjectRef::All(filter)
         | v2::SubjectRef::Group(filter) => lower_group_filter_to_query(filter, acc, ctx),
         v2::SubjectRef::Counted { filter, count } => {
-            if count.up_to || count.any_number {
-                return Err(LoweringError::Unsupported(
-                    "v2:subject:counted-choice-query",
-                ));
-            }
             if let Some(target) = scan_value_expr_player_target(&count.count) {
                 acc.register_target(target, v2::TargetCount::Exact(1))?;
             }
             let base = lower_group_filter_to_query(filter, acc, ctx)?;
-            let take_count = lower_value_expr(&count.count, ctx)?;
+            let max_expr = if count.any_number {
+                EngineValueExpr::literal(i64::from(u16::MAX))
+            } else {
+                lower_value_expr(&count.count, ctx)?
+            };
+            if count.up_to || count.any_number {
+                let chooser = if ctx.in_loop_player
+                    && (filter.controller == Some(ast::ControllerRelation::ThatPlayer)
+                        || filter
+                            .zones
+                            .iter()
+                            .any(|z| z.owner == v2::ZoneOwner::ThatPlayer))
+                {
+                    ResolvingPlayer::LoopPlayer
+                } else {
+                    ResolvingPlayer::Controller
+                };
+                let slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(chooser),
+                    domain: PromptDomain::Objects {
+                        query: base,
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(max_expr),
+                        constraint: None,
+                        max_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                })));
+                return Ok(ObjectQuery::Bound(slot));
+            }
             Ok(ObjectQuery::Take {
                 source: Box::new(base),
-                count: Box::new(take_count),
+                count: Box::new(max_expr),
             })
         }
         v2::SubjectRef::HandOf(player) => {
@@ -4080,6 +4364,15 @@ pub(crate) fn lower_anaphora_to_query(
             if has_obj_target {
                 return Ok(ObjectQuery::Targets);
             }
+            if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec
+                    .slots
+                    .iter()
+                    .rev()
+                    .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
+            {
+                return Ok(ObjectQuery::Bound(slot.bind_to));
+            }
             if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 return Ok(ObjectQuery::Tagged {
                     key: tag_key.clone(),
@@ -4160,6 +4453,14 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::SameTarget => {
             if has_obj_target {
                 Ok(ObjectQuery::Targets)
+            } else if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec
+                    .slots
+                    .iter()
+                    .rev()
+                    .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
+            {
+                Ok(ObjectQuery::Bound(slot.bind_to))
             } else if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {

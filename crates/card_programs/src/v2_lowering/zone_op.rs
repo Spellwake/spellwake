@@ -13,11 +13,12 @@ use spellwake_engine::{
     land::LandType,
     mana::{HybridAlternative, ManaCost},
     program::{
-        AuraSearchHost, BodyTarget, CardType, DelayedReturnTiming, ExecutableBody, Instruction,
-        LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter, PlayerStatExpr,
-        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount,
-        SearchDestination, SearchExileLink, SearchPairConstraint, SearchSource, SpellFilter,
-        TargetZone, ValueExpr as EngineValueExpr,
+        AuraSearchHost, BodyTarget, CardType, ControllerFilter, DelayedReturnTiming,
+        ExecutableBody, Instruction, LibrarySearch, MoveSubjectRef,
+        ObjectFilter as EngineObjectFilter, PlayerStatExpr, ResolvingPlayer,
+        SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount, SearchDestination,
+        SearchExileLink, SearchPairConstraint, SearchSource, SingleTargetKind, SpellFilter,
+        TargetSlotRelation, TargetSlotSpec, TargetZone, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         BindingId, ChoiceCategory, ConditionExpr as EngineConditionExpr, CounterDestination,
@@ -1424,32 +1425,96 @@ fn lower_shuffle(
         return Err(LoweringError::Unsupported("v2:shuffle-non-library-dest"));
     }
 
-    let is_pure_library_shuffle = from.is_empty()
-        && except.is_none()
-        && count.is_none()
-        && matches!(
-            subject,
-            v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
-        );
+    let is_pure_library_shuffle =
+        from.is_empty() && except.is_none() && count.is_none() && atoms::is_player_subject(subject);
     if is_pure_library_shuffle {
-        let players = match subject {
-            v2::SubjectRef::Player(p) => atoms::lower_player_ref(*p, acc, ctx)?,
-            v2::SubjectRef::TargetPlayer {
-                opponent_only,
-                count: tc,
-            } => {
-                acc.register_target(
-                    BodyTarget::Player {
-                        opponents_only: *opponent_only,
-                    },
-                    *tc,
-                )?;
-                PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
-            }
-            _ => atoms::lower_player_ref(actor, acc, ctx)?,
-        };
+        let players = atoms::lower_subject_to_player_selector(subject, acc, ctx)?;
         acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::shuffle(players))));
         return Ok(());
+    }
+
+    if matches!(
+        actor,
+        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+    ) && except.is_none()
+        && count.is_none()
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let v2::SubjectRef::TargetObject {
+            filter: raw_flt,
+            count: tc,
+            another,
+        } = subject
+    {
+        let mut patched = (**raw_flt).clone();
+        if patched.zones.is_empty() && !from.is_empty() {
+            patched.zones = from.to_vec();
+        }
+        let patched_subj = v2::SubjectRef::TargetObject {
+            filter: Box::new(patched),
+            count: *tc,
+            another: *another,
+        };
+        let (bt, _) = atoms::lower_subject_to_target(&patched_subj, ctx)?;
+        if let Some(SingleTargetKind::Object { zone, mut filter }) =
+            SingleTargetKind::from_body_target(&bt)
+        {
+            if filter.any_clause(|c| {
+                matches!(
+                    c.controller,
+                    ControllerFilter::RelatedPlayer
+                        | ControllerFilter::TargetPlayer
+                        | ControllerFilter::TargetOpponent
+                )
+            }) {
+                filter = filter.map_clauses(|mut c| {
+                    if matches!(
+                        c.controller,
+                        ControllerFilter::RelatedPlayer
+                            | ControllerFilter::TargetPlayer
+                            | ControllerFilter::TargetOpponent
+                    ) {
+                        c.controller = ControllerFilter::Any;
+                    }
+                    c
+                });
+            }
+            let (min, max) = atoms::lower_target_count_bounds(*tc)?;
+            let player_slot = ctx.alloc_binding()?;
+            let obj_slot = ctx.alloc_binding()?;
+            let opponents_only = actor == v2::PlayerRef::TargetOpponent;
+            let p_idx = acc.register_multi_slot(TargetSlotSpec::single(
+                SingleTargetKind::Player { opponents_only },
+                player_slot,
+            ))?;
+            let rel = if zone == TargetZone::Battlefield {
+                TargetSlotRelation::SameControllerAsSlot(p_idx)
+            } else {
+                TargetSlotRelation::OwnedByPlayerSlot(p_idx)
+            };
+            acc.register_multi_slot(
+                TargetSlotSpec::new(
+                    SingleTargetKind::Object { zone, filter },
+                    min,
+                    max,
+                    obj_slot,
+                )
+                .with_relation(rel),
+            )?;
+            ctx.has_object_target = true;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            let mut spec = ZoneOpSpec::move_all(
+                ObjectQuery::Bound(obj_slot),
+                EngineZoneDest::Library {
+                    position: LibraryOrderPos::ShuffleInto,
+                },
+            );
+            spec.shuffle_library = Some(PlayerSelector::Bound(player_slot));
+            let moved_slot = ctx.alloc_binding()?;
+            spec.bind_moved = Some(moved_slot);
+            acc.push(Instruction::ZoneOp(Box::new(spec)));
+            ctx.last_moved_binding = Some(moved_slot);
+            return Ok(());
+        }
     }
 
     let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
@@ -1530,10 +1595,7 @@ fn lower_look_at(
         return Err(LoweringError::Unsupported("v2:look-at-with-dest"));
     }
     let viewer = atoms::lower_player_ref(actor, acc, ctx)?;
-    if matches!(
-        subject,
-        v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
-    ) {
+    if atoms::is_player_subject(subject) {
         return lower_player_zone_inspect(
             actor,
             subject,
@@ -1566,10 +1628,7 @@ fn lower_reveal(
     if to.is_some() {
         return Err(LoweringError::Unsupported("v2:reveal-with-dest"));
     }
-    if matches!(
-        subject,
-        v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
-    ) {
+    if atoms::is_player_subject(subject) {
         return lower_player_zone_inspect(
             actor,
             subject,
@@ -1612,23 +1671,7 @@ fn lower_player_zone_inspect(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let player_sel = match subject {
-        v2::SubjectRef::Player(p) => atoms::lower_player_ref(*p, acc, ctx)?,
-        v2::SubjectRef::TargetPlayer {
-            opponent_only,
-            count: tc,
-        } => {
-            acc.register_target(
-                BodyTarget::Player {
-                    opponents_only: *opponent_only,
-                },
-                *tc,
-            )?;
-            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
-            PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
-        }
-        _ => return Err(LoweringError::Unsupported("v2:subject:player-as-object")),
-    };
+    let player_sel = atoms::lower_subject_to_player_selector(subject, acc, ctx)?;
 
     let mut source = if !from.is_empty() {
         scan_zones_with_filter(from, EngineObjectFilter::any(), acc, ctx)?
@@ -2096,6 +2139,100 @@ fn build_source_and_selection(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<BuiltZoneSource> {
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
+    if matches!(
+        actor,
+        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+    ) && except.is_none()
+        && count.is_none()
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let v2::SubjectRef::TargetObject {
+            filter: raw_flt,
+            count: tc,
+            another,
+        } = subject
+    {
+        let mut patched = (**raw_flt).clone();
+        if patched.zones.is_empty() && !from.is_empty() {
+            patched.zones = from.to_vec();
+        }
+        let patched_subj = v2::SubjectRef::TargetObject {
+            filter: Box::new(patched),
+            count: *tc,
+            another: *another,
+        };
+        let (bt, _) = atoms::lower_subject_to_target(&patched_subj, ctx)?;
+        if let Some(SingleTargetKind::Object { zone, mut filter }) =
+            SingleTargetKind::from_body_target(&bt)
+        {
+            if filter.any_clause(|c| {
+                matches!(
+                    c.controller,
+                    ControllerFilter::RelatedPlayer
+                        | ControllerFilter::TargetPlayer
+                        | ControllerFilter::TargetOpponent
+                )
+            }) {
+                filter = filter.map_clauses(|mut c| {
+                    if matches!(
+                        c.controller,
+                        ControllerFilter::RelatedPlayer
+                            | ControllerFilter::TargetPlayer
+                            | ControllerFilter::TargetOpponent
+                    ) {
+                        c.controller = ControllerFilter::Any;
+                    }
+                    c
+                });
+            }
+            let (min, max) = atoms::lower_target_count_bounds(*tc)?;
+            let player_slot = ctx.alloc_binding()?;
+            let obj_slot = ctx.alloc_binding()?;
+            let opponents_only = actor == v2::PlayerRef::TargetOpponent;
+            let p_idx = acc.register_multi_slot(TargetSlotSpec::single(
+                SingleTargetKind::Player { opponents_only },
+                player_slot,
+            ))?;
+            let rel = if zone == TargetZone::Battlefield {
+                TargetSlotRelation::SameControllerAsSlot(p_idx)
+            } else {
+                TargetSlotRelation::OwnedByPlayerSlot(p_idx)
+            };
+            acc.register_multi_slot(
+                TargetSlotSpec::new(
+                    SingleTargetKind::Object { zone, filter },
+                    min,
+                    max,
+                    obj_slot,
+                )
+                .with_relation(rel),
+            )?;
+            ctx.has_object_target = true;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            let owner_zone = match zone {
+                TargetZone::Battlefield => {
+                    QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Bound(player_slot)))
+                }
+                TargetZone::OwnGraveyard
+                | TargetZone::AnyGraveyard { .. }
+                | TargetZone::RecentlyDiscardedOrFromLibrary => {
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Bound(player_slot)))
+                }
+                TargetZone::Exile { .. } => {
+                    QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Bound(player_slot)))
+                }
+            };
+            let source = ObjectQuery::Intersect(
+                Box::new(ObjectQuery::Bound(obj_slot)),
+                Box::new(ObjectQuery::zone(owner_zone, EngineObjectFilter::any())),
+            );
+            return Ok(BuiltZoneSource {
+                source,
+                selection: ZoneSelection::All,
+                prior_source_binding: None,
+                is_one_of_them: false,
+            });
+        }
+    }
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let mut source = if let Some(src_slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(src_slot)

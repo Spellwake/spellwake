@@ -1890,7 +1890,7 @@ impl EffectWindow {
                                 None,
                                 append,
                                 |previous, current, controllers| {
-                                    movements
+                                    let mut events = movements
                                         .iter()
                                         .map(|m| {
                                             zone_occurrence_at(
@@ -1901,7 +1901,14 @@ impl EffectWindow {
                                                 controllers,
                                             )
                                         })
-                                        .collect()
+                                        .collect::<Result<Vec<_>, _>>()?;
+                                    events.push(
+                                        crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                                            player: selection.player,
+                                            action: crate::program::PlayerTriggerAction::CollectedEvidence,
+                                        },
+                                    );
+                                    Ok(events)
                                 },
                             )?;
                             true

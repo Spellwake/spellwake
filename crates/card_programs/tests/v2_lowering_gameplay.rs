@@ -6700,7 +6700,7 @@ fn stage4a_mega_wave_a4_3_optional_fixed_target_colored_tax_repeatable_modal_gy_
             spell: object(&game, 1).id(),
             target: None,
             payment: CastingPayment {
-                fixed_targets: vec![TargetRef::Object(wurm_id)],
+                slot_targets: vec![vec![TargetRef::Object(wurm_id)], vec![]],
                 mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 4)]),
                 ..Default::default()
             },
