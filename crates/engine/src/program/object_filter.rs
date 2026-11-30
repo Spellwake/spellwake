@@ -14,7 +14,7 @@ use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary
 use std::collections::BTreeSet;
 
 /// Bitmask over [`CardType`] supporting any subset or union without heap allocation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CardTypeMask(u16);
 
 impl CardTypeMask {
@@ -114,7 +114,7 @@ impl CardTypeMask {
 }
 
 /// Bitmask over [`Supertype`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SupertypeMask(u8);
 
 impl SupertypeMask {
@@ -173,7 +173,7 @@ impl SupertypeMask {
 }
 
 /// 5-bit mask over [`Color`] supporting arbitrary unions and exclusions without allocation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ColorMask(u8);
 
 impl ColorMask {
@@ -242,7 +242,7 @@ impl ColorMask {
 }
 
 /// Color predicate on an object's current evaluated colors.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ObjectColorFilter {
     #[default]
     Any,

@@ -581,6 +581,9 @@ fn translate_mana_keyword(
                 PlayerProtectionQuality::OpponentCreatures => {
                     ProtectionFromQuality::OpponentCreatures
                 }
+                PlayerProtectionQuality::Clause { clause } => {
+                    ProtectionFromQuality::Clause(translate_protection_clause(clause, vocabulary)?)
+                }
             }))
         }
         PlayerManaKeyword::HexproofFrom { quality } => {
@@ -3124,6 +3127,159 @@ impl NativeScope<'_> {
     }
 }
 
+fn translate_protection_clause(
+    clause: &crate::player_wire::PlayerProtectionClause,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<spellwake_engine::characteristics::ProtectionClause, NativeBridgeError> {
+    use crate::player_wire::{
+        PlayerProtectionColorFilter, PlayerProtectionFlag, PlayerProtectionSubtype,
+    };
+    use spellwake_engine::{
+        characteristics::ProtectionClause,
+        land::LandType,
+        program::{
+            ArtifactSubtype, EnchantmentSubtype, ObjectColorFilter, PlaneswalkerSubtype,
+            SingleSubtype, SpellSubtype,
+        },
+    };
+    if clause.mana_value_min == Some(0) {
+        return Err(NativeBridgeError::InvalidIntent);
+    }
+    let mut flags = 0u32;
+    if clause.mana_value_max.is_some() {
+        flags |= ProtectionClause::FLAG_HAS_MV_MAX;
+    }
+    for flag in &clause.flags {
+        let bit = match flag {
+            PlayerProtectionFlag::OddManaValue => ProtectionClause::FLAG_ODD_MV,
+            PlayerProtectionFlag::EvenManaValue => ProtectionClause::FLAG_EVEN_MV,
+            PlayerProtectionFlag::Tapped => ProtectionClause::FLAG_TAPPED,
+            PlayerProtectionFlag::Untapped => ProtectionClause::FLAG_UNTAPPED,
+            PlayerProtectionFlag::Token => ProtectionClause::FLAG_TOKEN,
+            PlayerProtectionFlag::Nontoken => ProtectionClause::FLAG_NONTOKEN,
+            PlayerProtectionFlag::Commander => ProtectionClause::FLAG_COMMANDER,
+            PlayerProtectionFlag::Noncommander => ProtectionClause::FLAG_NONCOMMANDER,
+            PlayerProtectionFlag::Historic => ProtectionClause::FLAG_HISTORIC,
+            PlayerProtectionFlag::Modified => ProtectionClause::FLAG_MODIFIED,
+            PlayerProtectionFlag::Enchanted => ProtectionClause::FLAG_ENCHANTED,
+            PlayerProtectionFlag::Equipped => ProtectionClause::FLAG_EQUIPPED,
+            PlayerProtectionFlag::ControllerOpponent => ProtectionClause::FLAG_CONTROLLER_OPPONENT,
+            PlayerProtectionFlag::ControllerYou => ProtectionClause::FLAG_CONTROLLER_YOU,
+            PlayerProtectionFlag::ControllerNotYou => ProtectionClause::FLAG_CONTROLLER_NOT_YOU,
+            PlayerProtectionFlag::IsAbility => ProtectionClause::FLAG_IS_ABILITY,
+            PlayerProtectionFlag::IsSpell => ProtectionClause::FLAG_IS_SPELL,
+            PlayerProtectionFlag::IsPermanent => ProtectionClause::FLAG_IS_PERMANENT,
+            PlayerProtectionFlag::CommanderColor => ProtectionClause::FLAG_COMMANDER_COLOR,
+            PlayerProtectionFlag::ChosenColor => ProtectionClause::FLAG_CHOSEN_COLOR,
+            PlayerProtectionFlag::ChosenCardType => ProtectionClause::FLAG_CHOSEN_CARD_TYPE,
+            PlayerProtectionFlag::ChosenCreatureType => ProtectionClause::FLAG_CHOSEN_CREATURE_TYPE,
+            PlayerProtectionFlag::ChosenName => ProtectionClause::FLAG_CHOSEN_NAME,
+            PlayerProtectionFlag::ChosenPlayer => ProtectionClause::FLAG_CHOSEN_PLAYER,
+            PlayerProtectionFlag::ForbidSubtype => ProtectionClause::FLAG_FORBID_SUBTYPE,
+        };
+        if (flags & bit) != 0 {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        flags |= bit;
+    }
+    let color = match &clause.color {
+        PlayerProtectionColorFilter::Any => ObjectColorFilter::Any,
+        PlayerProtectionColorFilter::Colorless => ObjectColorFilter::Colorless,
+        PlayerProtectionColorFilter::Colored => ObjectColorFilter::Colored,
+        PlayerProtectionColorFilter::Multicolored => ObjectColorFilter::Multicolored,
+        PlayerProtectionColorFilter::Monocolored => ObjectColorFilter::Monocolored,
+        PlayerProtectionColorFilter::Mask { any_of, none_of } => ObjectColorFilter::Mask {
+            any_of: translate_color_mask(any_of)?,
+            none_of: translate_color_mask(none_of)?,
+        },
+    };
+    let subtype = clause
+        .subtype
+        .as_ref()
+        .map(|sub| match sub {
+            PlayerProtectionSubtype::Creature { subtype } => Ok(SingleSubtype::Creature(
+                vocabulary
+                    .resolve_label(subtype.as_str())
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Land { subtype } => Ok(SingleSubtype::Land(
+                LandType::from_wire_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Artifact { subtype } => Ok(SingleSubtype::Artifact(
+                ArtifactSubtype::from_wire_label(subtype)
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Enchantment { subtype } => Ok(SingleSubtype::Enchantment(
+                EnchantmentSubtype::from_wire_label(subtype)
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Planeswalker { subtype } => Ok(SingleSubtype::Planeswalker(
+                PlaneswalkerSubtype::from_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Spell { subtype } => Ok(SingleSubtype::Spell(
+                SpellSubtype::from_wire_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Aura => Ok(SingleSubtype::Aura),
+        })
+        .transpose()?;
+    Ok(ProtectionClause {
+        any_types: translate_card_type_mask(&clause.any_types)?,
+        required_types: translate_card_type_mask(&clause.required_types)?,
+        forbidden_types: translate_card_type_mask(&clause.forbidden_types)?,
+        required_supertypes: translate_supertype_mask(&clause.required_supertypes)?,
+        forbidden_supertypes: translate_supertype_mask(&clause.forbidden_supertypes)?,
+        color,
+        subtype,
+        mana_value_min: clause.mana_value_min.unwrap_or(0),
+        mana_value_max: clause.mana_value_max.unwrap_or(0),
+        flags,
+    })
+}
+
+fn translate_color_mask(
+    colors: &[crate::player_wire::ManaColor],
+) -> Result<spellwake_engine::program::ColorMask, NativeBridgeError> {
+    let mut mask = spellwake_engine::program::ColorMask::EMPTY;
+    for color in colors {
+        let native = translate_mana_color_from_wire(*color)?;
+        if mask.contains(native) {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.with(native);
+    }
+    Ok(mask)
+}
+
+fn translate_card_type_mask(
+    types: &[crate::player_wire::PlayerCardType],
+) -> Result<spellwake_engine::program::CardTypeMask, NativeBridgeError> {
+    let mut mask = spellwake_engine::program::CardTypeMask::EMPTY;
+    for kind in types {
+        let native = translate_card_type_from_wire(*kind);
+        if mask.contains(native) {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.with(native);
+    }
+    Ok(mask)
+}
+
+fn translate_supertype_mask(
+    supertypes: &[String],
+) -> Result<spellwake_engine::program::SupertypeMask, NativeBridgeError> {
+    use spellwake_engine::program::{Supertype, SupertypeMask};
+    let mut mask = SupertypeMask::EMPTY;
+    for label in supertypes {
+        let native = Supertype::from_wire_label(label).ok_or(NativeBridgeError::InvalidIntent)?;
+        let bit = SupertypeMask::from_supertype(native);
+        if mask.union(bit) == mask {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.union(bit);
+    }
+    Ok(mask)
+}
+
 #[cfg(test)]
 mod face_announcement_tests {
     use super::*;
@@ -3156,3 +3312,4 @@ mod face_announcement_tests {
         }
     }
 }
+

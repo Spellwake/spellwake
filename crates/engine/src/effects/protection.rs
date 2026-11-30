@@ -2,9 +2,14 @@ use super::*;
 use crate::{characteristics::Color, occurrence::SupportedAppearance, stack_window::StackEntry};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(super) struct ProtectionSource {
-    colors: BTreeSet<Color>,
+pub(in crate::effects) struct ProtectionSource {
+    pub(in crate::effects) colors: BTreeSet<Color>,
     pub creature_subtypes: BTreeSet<CreatureTypeId>,
+    pub land_subtypes: BTreeSet<crate::land::LandType>,
+    pub artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
+    pub enchantment_subtypes: BTreeSet<crate::program::EnchantmentSubtype>,
+    pub planeswalker_subtypes: BTreeSet<crate::program::PlaneswalkerSubtype>,
+    pub spell_subtypes: BTreeSet<crate::program::SpellSubtype>,
     pub card_types: BTreeSet<CardType>,
     pub supertypes: BTreeSet<crate::program::Supertype>,
     pub mana_value: Option<RulesInteger>,
@@ -12,6 +17,14 @@ pub(super) struct ProtectionSource {
     pub controller: Option<SeatId>,
     pub is_ability: bool,
     pub is_aura: bool,
+    pub object_id: Option<ObjectId>,
+    pub tapped: Option<bool>,
+    pub is_token: bool,
+    pub is_commander: bool,
+    pub is_spell: bool,
+    pub is_permanent: bool,
+    pub has_any_counter: bool,
+    pub names: Option<spellwake_contracts::names::ObjectNames>,
 }
 impl ProtectionSource {
     pub(super) fn with_controller(mut self, controller: SeatId) -> Self {
@@ -22,6 +35,7 @@ impl ProtectionSource {
     pub(super) fn with_ability_controller(mut self, controller: SeatId) -> Self {
         self.controller = Some(controller);
         self.is_ability = true;
+        self.is_spell = false;
         self
     }
 }
@@ -30,6 +44,11 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
         Self {
             colors: source.current_colors.clone(),
             creature_subtypes: source.current_creature_subtypes.clone(),
+            land_subtypes: source.current_land_subtypes.clone(),
+            artifact_subtypes: source.current_artifact_subtypes.clone(),
+            enchantment_subtypes: source.current_enchantment_subtypes.clone(),
+            planeswalker_subtypes: source.current_planeswalker_subtypes.clone(),
+            spell_subtypes: source.current_spell_subtypes.clone(),
             card_types: source.current_types.clone(),
             supertypes: source.current_supertypes.clone(),
             mana_value: Some(source.defined.mana_value.clone()),
@@ -40,6 +59,14 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
                 source.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(_))
             ),
+            object_id: Some(source.object),
+            tapped: source.tapped,
+            is_token: source.is_token,
+            is_commander: source.commander_owner.is_some(),
+            is_spell: source.zone == ObjectZone::Stack,
+            is_permanent: source.zone == ObjectZone::Battlefield,
+            has_any_counter: source.has_any_counter,
+            names: Some(source.current_names.clone()),
         }
     }
 }
@@ -48,13 +75,16 @@ impl From<&CopiableSpellTraits> for ProtectionSource {
         Self {
             colors: source.colors.clone(),
             creature_subtypes: source.creature_subtypes.clone(),
+            artifact_subtypes: source.artifact_subtypes.clone(),
+            enchantment_subtypes: source.enchantment_subtypes.clone(),
+            spell_subtypes: source.spell_subtypes.clone(),
             card_types: source.card_types.clone(),
             supertypes: source.supertypes.clone(),
             mana_value: Some(source.mana_value.clone()),
             is_creature: source.card_types.contains(&CardType::Creature),
-            controller: None,
-            is_ability: false,
-            is_aura: false,
+            is_spell: true,
+            names: Some(source.names.clone()),
+            ..Default::default()
         }
     }
 }
@@ -67,16 +97,23 @@ impl From<&Program> for ProtectionSource {
                 source.defined_colors()
             },
             creature_subtypes: source.creature_subtypes.clone(),
+            land_subtypes: source.land_subtypes.clone(),
+            artifact_subtypes: source.artifact_subtypes.clone(),
+            enchantment_subtypes: source.enchantment_subtypes.clone(),
+            planeswalker_subtypes: source.planeswalker_subtypes.clone(),
+            spell_subtypes: source.spell_subtypes.clone(),
             card_types: source.card_types.clone(),
             supertypes: source.supertypes.clone(),
             mana_value: Some(source.mana_value()),
             is_creature: source.has_type(CardType::Creature),
-            controller: None,
-            is_ability: false,
             is_aura: matches!(
                 source.permanent().and_then(|p| p.attachment),
                 Some(crate::attachment::AttachmentKind::Aura(_))
             ),
+            is_permanent: source.permanent().is_some(),
+            is_spell: !source.has_type(CardType::Land),
+            names: Some(source.names.clone()),
+            ..Default::default()
         }
     }
 }
@@ -89,6 +126,266 @@ impl EffectWindow {
             StackPayload::Permanent => None,
         }
     }
+    /// Evaluate a generalized [`crate::characteristics::ProtectionClause`] against `source`.
+    pub(in crate::effects) fn protection_clause_matches(
+        clause: &crate::characteristics::ProtectionClause,
+        source: &ProtectionSource,
+        defender_controller: Option<SeatId>,
+        defender_object: Option<&ObjectCharacteristics>,
+        current: &EvaluatedCharacteristics,
+        window: Option<&EffectWindow>,
+    ) -> bool {
+        use crate::characteristics::ProtectionClause as PC;
+
+        if !clause.any_types.matches_any(&source.card_types)
+            || !clause.required_types.matches_all(&source.card_types)
+            || !clause.forbidden_types.matches_none(&source.card_types)
+            || !clause.required_supertypes.matches_all(&source.supertypes)
+            || !clause.forbidden_supertypes.matches_none(&source.supertypes)
+            || !clause.color.matches(&source.colors)
+        {
+            return false;
+        }
+        if let Some(sub) = clause.subtype {
+            let has_sub = sub.matches_sets(
+                &source.creature_subtypes,
+                &source.land_subtypes,
+                &source.artifact_subtypes,
+                &source.enchantment_subtypes,
+                &source.planeswalker_subtypes,
+                &source.spell_subtypes,
+                source.is_aura,
+            );
+            let forbid = (clause.flags & PC::FLAG_FORBID_SUBTYPE) != 0;
+            if forbid {
+                if has_sub {
+                    return false;
+                }
+            } else if !has_sub {
+                return false;
+            }
+        }
+        if clause.mana_value_min > 0
+            && !source
+                .mana_value
+                .as_ref()
+                .is_some_and(|mv| *mv >= i64::from(clause.mana_value_min).into())
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_HAS_MV_MAX) != 0
+            && !source
+                .mana_value
+                .as_ref()
+                .is_some_and(|mv| *mv <= i64::from(clause.mana_value_max).into())
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_ODD_MV) != 0
+            && !source
+                .mana_value
+                .as_ref()
+                .and_then(RulesInteger::to_usize)
+                .is_some_and(|n| !n.is_multiple_of(2))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_EVEN_MV) != 0
+            && !source
+                .mana_value
+                .as_ref()
+                .and_then(RulesInteger::to_usize)
+                .is_some_and(|n| n.is_multiple_of(2))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_TAPPED) != 0 && source.tapped != Some(true) {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_UNTAPPED) != 0 && source.tapped != Some(false) {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_TOKEN) != 0 && !source.is_token {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_NONTOKEN) != 0 && source.is_token {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_COMMANDER) != 0 && !source.is_commander {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_NONCOMMANDER) != 0 && source.is_commander {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_HISTORIC) != 0 {
+            let is_historic = source.card_types.contains(&CardType::Artifact)
+                || source
+                    .supertypes
+                    .contains(&crate::program::Supertype::Legendary)
+                || source
+                    .enchantment_subtypes
+                    .contains(&crate::program::EnchantmentSubtype::Saga);
+            if !is_historic {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_ENCHANTED) != 0 {
+            let enchanted = source.object_id.is_some_and(|sid| {
+                current.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to == Some(TargetRef::Object(sid))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                })
+            });
+            if !enchanted {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_EQUIPPED) != 0 {
+            let equipped = source.object_id.is_some_and(|sid| {
+                current.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to == Some(TargetRef::Object(sid))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Equipment)
+                        )
+                })
+            });
+            if !equipped {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_MODIFIED) != 0 {
+            let modified = source.has_any_counter
+                || source.object_id.is_some_and(|sid| {
+                    current.objects.values().any(|att| {
+                        att.zone == ObjectZone::Battlefield
+                            && att.attached_to == Some(TargetRef::Object(sid))
+                            && (matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Equipment)
+                            ) || (matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            ) && att.controller == source.controller))
+                    })
+                });
+            if !modified {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CONTROLLER_OPPONENT) != 0
+            && !source
+                .controller
+                .is_some_and(|ctrl| defender_controller.is_some_and(|def| def != ctrl))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_CONTROLLER_YOU) != 0
+            && !source
+                .controller
+                .is_some_and(|ctrl| defender_controller == Some(ctrl))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_CONTROLLER_NOT_YOU) != 0
+            && !source
+                .controller
+                .is_some_and(|ctrl| defender_controller.is_some_and(|def| def != ctrl))
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_IS_ABILITY) != 0 && !source.is_ability {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_IS_SPELL) != 0 && (source.is_ability || !source.is_spell) {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_IS_PERMANENT) != 0
+            && (source.is_ability || !source.is_permanent)
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_COMMANDER_COLOR) != 0 {
+            let mut cmd_colors = BTreeSet::new();
+            if let Some(def) = defender_controller {
+                if let Some(id_colors) = window
+                    .and_then(|w| w.commander_color_identities.as_ref())
+                    .and_then(|m| m.get(&def))
+                {
+                    cmd_colors.extend(id_colors.iter().copied());
+                }
+                for obj in current.objects.values() {
+                    if obj.commander_owner == Some(def) {
+                        cmd_colors.extend(obj.current_colors.iter().copied());
+                    }
+                }
+            }
+            if !source.colors.iter().any(|c| cmd_colors.contains(c)) {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_COLOR) != 0 {
+            let chosen = defender_object.and_then(|o| o.entry_color).or_else(|| {
+                window
+                    .and_then(|w| w.resolution_cursor())
+                    .and_then(|c| c.chosen_effect_color)
+                    .and_then(Color::from_mana)
+            });
+            if !chosen.is_some_and(|c| source.colors.contains(&c)) {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_CARD_TYPE) != 0 {
+            let chosen = window.and_then(|w| {
+                defender_object
+                    .and_then(|o| w.entry_chosen_card_type(o.object))
+                    .or_else(|| {
+                        w.resolution_cursor()
+                            .and_then(|c| c.results.chosen_card_type)
+                    })
+            });
+            if !chosen.is_some_and(|ct| source.card_types.contains(&ct)) {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_CREATURE_TYPE) != 0 {
+            let chosen = defender_object.and_then(|o| o.entry_creature_type);
+            if !chosen.is_some_and(|st| source.creature_subtypes.contains(&st)) {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_NAME) != 0 {
+            let matched = window.is_some_and(|w| {
+                source.names.as_ref().is_some_and(|names| {
+                    w.object_matches_chosen_name(names, defender_object.map(|o| o.object))
+                })
+            });
+            if !matched {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_CHOSEN_PLAYER) != 0 {
+            let chosen = window.and_then(|w| {
+                defender_object
+                    .and_then(|o| {
+                        w.characteristics
+                            .entry_player_choices
+                            .get(&o.object)
+                            .copied()
+                    })
+                    .or_else(|| w.resolution_cursor().and_then(|c| c.chosen_opponent))
+            });
+            if !chosen.is_some_and(|seat| source.controller == Some(seat)) {
+                return false;
+            }
+        }
+        true
+    }
     /// CR 702.16c/d: Whether protection prevents `source` from remaining attached to `host`
     /// (does NOT apply targeting-only restrictions like hexproof, shroud, or `can't be targeted by spells`).
     pub(super) fn protected_from_attachment(
@@ -99,7 +396,7 @@ impl EffectWindow {
         match host {
             TargetRef::Object(id) => current.get(id).is_some_and(|object| {
                 object.zone == ObjectZone::Battlefield
-                    && object.protected_from_source(
+                    && (object.protected_from_source(
                         &source.colors,
                         &source.card_types,
                         &source.creature_subtypes,
@@ -107,7 +404,21 @@ impl EffectWindow {
                         source.mana_value.as_ref(),
                         source.is_creature,
                         source.controller,
-                    )
+                    ) || object.keywords.iter().any(|kw| {
+                        matches!(
+                            kw,
+                            KeywordAbility::ProtectionFrom(
+                                crate::characteristics::ProtectionFromQuality::Clause(clause)
+                            ) if Self::protection_clause_matches(
+                                clause,
+                                source,
+                                object.controller,
+                                Some(object),
+                                current,
+                                None,
+                            )
+                        )
+                    }))
             }),
             TargetRef::Player(player) => {
                 current
@@ -179,6 +490,16 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Opponents => {
                                         source.controller.is_some_and(|ctrl| ctrl != player)
                                     }
+                                    crate::characteristics::ProtectionFromQuality::Clause(
+                                        clause,
+                                    ) => Self::protection_clause_matches(
+                                        clause,
+                                        source,
+                                        Some(player),
+                                        None,
+                                        current,
+                                        None,
+                                    ),
                                     crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
                                         source.is_creature
                                             && source.controller.is_some_and(|ctrl| ctrl != player)
@@ -241,6 +562,21 @@ impl EffectWindow {
                             source.is_creature,
                             source.controller,
                         )
+                        || object.keywords.iter().any(|kw| {
+                            matches!(
+                                kw,
+                                KeywordAbility::ProtectionFrom(
+                                    crate::characteristics::ProtectionFromQuality::Clause(clause)
+                                ) if Self::protection_clause_matches(
+                                    clause,
+                                    source,
+                                    object.controller,
+                                    Some(object),
+                                    current,
+                                    None,
+                                )
+                            )
+                        })
                         || (!hexproof_ignored
                             && source.controller.is_some_and(|ctrl| {
                                 object.controller.is_some_and(|owner| owner != ctrl)
@@ -349,6 +685,16 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Opponents => {
                                         source.controller.is_some_and(|ctrl| ctrl != player)
                                     }
+                                    crate::characteristics::ProtectionFromQuality::Clause(
+                                        clause,
+                                    ) => Self::protection_clause_matches(
+                                        clause,
+                                        source,
+                                        Some(player),
+                                        None,
+                                        current,
+                                        None,
+                                    ),
                                     crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
                                         source.is_creature
                                             && source.controller.is_some_and(|ctrl| ctrl != player)
@@ -397,20 +743,27 @@ impl EffectWindow {
                     })
                     .unwrap_or_default();
                 s.is_ability = true;
+                s.is_spell = false;
                 s
             }
-            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => self
-                .window
-                .spell_object(entry)
-                .and_then(|id| current.get(id))
-                .map(ProtectionSource::from)
-                .or_else(|| match self.payloads.get(&entry.id()) {
-                    Some(StackPayload::Instructions(payload)) => {
-                        payload.copiable_traits.as_ref().map(ProtectionSource::from)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_default(),
+            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                let mut s = self
+                    .window
+                    .spell_object(entry)
+                    .and_then(|id| current.get(id))
+                    .map(ProtectionSource::from)
+                    .or_else(|| match self.payloads.get(&entry.id()) {
+                        Some(StackPayload::Instructions(payload)) => {
+                            payload.copiable_traits.as_ref().map(ProtectionSource::from)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                s.is_spell = true;
+                s.is_permanent = false;
+                s.is_ability = false;
+                s
+            }
             _ => ProtectionSource {
                 colors: self.targeting_entry_colors(entry, current),
                 ..Default::default()
@@ -439,6 +792,7 @@ impl EffectWindow {
                         controller: None,
                         is_ability: false,
                         is_aura: false,
+                        object_id: Some(source.object.id()),
                         ..Default::default()
                     })
             })
@@ -450,6 +804,7 @@ impl EffectWindow {
                 controller: source.object.controller(),
                 is_ability: false,
                 is_aura: false,
+                object_id: Some(source.object.id()),
                 ..Default::default()
             })
     }

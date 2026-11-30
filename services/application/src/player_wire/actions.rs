@@ -220,8 +220,193 @@ impl PlayerSpellManaClause {
         )
     }
 }
-/// Public wire protection quality inside a granted [`PlayerManaKeyword`].
+/// Public wire color filter inside a [`PlayerProtectionClause`].
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerProtectionColorFilter {
+    #[default]
+    Any,
+    Colorless,
+    Colored,
+    Multicolored,
+    Monocolored,
+    Mask {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        any_of: Vec<ManaColor>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        none_of: Vec<ManaColor>,
+    },
+}
+impl PlayerProtectionColorFilter {
+    fn is_any(&self) -> bool {
+        matches!(self, Self::Any)
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Mask { any_of, none_of } => {
+                any_of.len() <= 5
+                    && none_of.len() <= 5
+                    && !any_of.contains(&ManaColor::Colourless)
+                    && !none_of.contains(&ManaColor::Colourless)
+                    && unique(any_of.iter().copied())
+                    && unique(none_of.iter().copied())
+            }
+            _ => true,
+        }
+    }
+}
+/// Public wire single-subtype predicate inside a [`PlayerProtectionClause`].
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PlayerProtectionSubtype {
+    Creature {
+        subtype: super::views::PlayerCreatureTypeLabel,
+    },
+    Land {
+        subtype: String,
+    },
+    Artifact {
+        subtype: String,
+    },
+    Enchantment {
+        subtype: String,
+    },
+    Planeswalker {
+        subtype: String,
+    },
+    Spell {
+        subtype: String,
+    },
+    Aura,
+}
+impl PlayerProtectionSubtype {
+    pub(super) fn valid(&self) -> bool {
+        match self {
+            Self::Land { subtype }
+            | Self::Artifact { subtype }
+            | Self::Enchantment { subtype }
+            | Self::Planeswalker { subtype }
+            | Self::Spell { subtype } => !subtype.is_empty(),
+            Self::Creature { .. } | Self::Aura => true,
+        }
+    }
+
+    pub(super) fn valid_for_projection(
+        &self,
+        vocabulary: Option<&spellwake_contracts::creature_types::CreatureTypeVocabulary>,
+    ) -> bool {
+        self.valid()
+            && match self {
+                Self::Creature { subtype } => {
+                    vocabulary.is_none_or(|v| v.resolve_label(subtype.as_str()).is_some())
+                }
+                _ => true,
+            }
+    }
+}
+/// Public wire predicate flag inside a [`PlayerProtectionClause`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlayerProtectionFlag {
+    OddManaValue,
+    EvenManaValue,
+    Tapped,
+    Untapped,
+    Token,
+    Nontoken,
+    Commander,
+    Noncommander,
+    Historic,
+    Modified,
+    Enchanted,
+    Equipped,
+    ControllerOpponent,
+    ControllerYou,
+    ControllerNotYou,
+    IsAbility,
+    IsSpell,
+    IsPermanent,
+    CommanderColor,
+    ChosenColor,
+    ChosenCardType,
+    ChosenCreatureType,
+    ChosenName,
+    ChosenPlayer,
+    ForbidSubtype,
+}
+/// Public wire structured predicate for [`PlayerProtectionQuality::Clause`].
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerProtectionClause {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub any_types: Vec<PlayerCardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_types: Vec<PlayerCardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forbidden_types: Vec<PlayerCardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_supertypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forbidden_supertypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "PlayerProtectionColorFilter::is_any")]
+    pub color: PlayerProtectionColorFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtype: Option<PlayerProtectionSubtype>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_value_max: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<PlayerProtectionFlag>,
+}
+impl PlayerProtectionClause {
+    pub(super) fn valid(&self) -> bool {
+        self.any_types.len() <= 10
+            && unique(self.any_types.iter().copied())
+            && self.required_types.len() <= 10
+            && unique(self.required_types.iter().copied())
+            && self.forbidden_types.len() <= 10
+            && unique(self.forbidden_types.iter().copied())
+            && self.required_supertypes.len() <= 5
+            && unique(self.required_supertypes.iter())
+            && self.required_supertypes.iter().all(|s| !s.is_empty())
+            && self.forbidden_supertypes.len() <= 5
+            && unique(self.forbidden_supertypes.iter())
+            && self.forbidden_supertypes.iter().all(|s| !s.is_empty())
+            && self.color.valid()
+            && self
+                .subtype
+                .as_ref()
+                .is_none_or(PlayerProtectionSubtype::valid)
+            && self.mana_value_min != Some(0)
+            && self.flags.len() <= 25
+            && unique(self.flags.iter().copied())
+    }
+
+    pub(super) fn valid_for_projection(
+        &self,
+        vocabulary: Option<&spellwake_contracts::creature_types::CreatureTypeVocabulary>,
+    ) -> bool {
+        self.valid()
+            && self
+                .subtype
+                .as_ref()
+                .is_none_or(|sub| sub.valid_for_projection(vocabulary))
+    }
+}
+/// Public wire protection quality inside a granted [`PlayerManaKeyword`].
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "kebab-case",
@@ -249,11 +434,15 @@ pub enum PlayerProtectionQuality {
     LegendaryCreatures,
     Opponents,
     OpponentCreatures,
+    Clause {
+        clause: Box<PlayerProtectionClause>,
+    },
 }
 impl PlayerProtectionQuality {
     pub(super) fn valid(&self) -> bool {
         match self {
             Self::Player { seat_id } => !seat_id.is_nil(),
+            Self::Clause { clause } => clause.valid(),
             _ => true,
         }
     }
@@ -534,6 +723,13 @@ impl PlayerManaSpendRider {
                     },
                 ..
             } => roster.contains(seat_id),
+            PlayerManaSpendRiderKind::GrantKeyword {
+                keyword:
+                    PlayerManaKeyword::ProtectionFrom {
+                        quality: PlayerProtectionQuality::Clause { clause },
+                    },
+                ..
+            } => clause.valid_for_projection(vocabulary),
             _ => true,
         };
         clauses_valid && kind_valid

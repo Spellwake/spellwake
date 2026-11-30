@@ -392,6 +392,57 @@ pub enum ProtectionFromQuality {
     Opponents,
     /// Protection from creatures controlled by this permanent's controller's opponents (Crypsis).
     OpponentCreatures,
+    /// Generalized protection predicate encoded as a compact, non-recursive `Copy + Ord` clause.
+    Clause(ProtectionClause),
+}
+
+/// Compact (~24-byte), non-recursive `Copy + Ord` predicate clause for generalized protection
+/// (`ProtectionFromQuality::Clause`), avoiding `ObjectClause <-> KeywordAbility` recursion
+/// while keeping `KeywordAbility` tiny and `Copy`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ProtectionClause {
+    pub any_types: crate::program::CardTypeMask,
+    pub required_types: crate::program::CardTypeMask,
+    pub forbidden_types: crate::program::CardTypeMask,
+    pub required_supertypes: crate::program::SupertypeMask,
+    pub forbidden_supertypes: crate::program::SupertypeMask,
+    pub color: crate::program::ObjectColorFilter,
+    pub subtype: Option<crate::program::SingleSubtype>,
+    /// Inclusive minimum mana value (`0` when unconstrained).
+    pub mana_value_min: u8,
+    /// Inclusive maximum mana value (active only when `FLAG_HAS_MV_MAX` is set in `flags`).
+    pub mana_value_max: u8,
+    /// Packed boolean/tri-state protection predicate flags (`Self::FLAG_*`).
+    pub flags: u32,
+}
+
+impl ProtectionClause {
+    pub const FLAG_HAS_MV_MAX: u32 = 1 << 0;
+    pub const FLAG_ODD_MV: u32 = 1 << 1;
+    pub const FLAG_EVEN_MV: u32 = 1 << 2;
+    pub const FLAG_TAPPED: u32 = 1 << 3;
+    pub const FLAG_UNTAPPED: u32 = 1 << 4;
+    pub const FLAG_TOKEN: u32 = 1 << 5;
+    pub const FLAG_NONTOKEN: u32 = 1 << 6;
+    pub const FLAG_COMMANDER: u32 = 1 << 7;
+    pub const FLAG_NONCOMMANDER: u32 = 1 << 8;
+    pub const FLAG_HISTORIC: u32 = 1 << 9;
+    pub const FLAG_MODIFIED: u32 = 1 << 10;
+    pub const FLAG_ENCHANTED: u32 = 1 << 11;
+    pub const FLAG_EQUIPPED: u32 = 1 << 12;
+    pub const FLAG_CONTROLLER_OPPONENT: u32 = 1 << 13;
+    pub const FLAG_CONTROLLER_YOU: u32 = 1 << 14;
+    pub const FLAG_CONTROLLER_NOT_YOU: u32 = 1 << 15;
+    pub const FLAG_IS_ABILITY: u32 = 1 << 16;
+    pub const FLAG_IS_SPELL: u32 = 1 << 17;
+    pub const FLAG_IS_PERMANENT: u32 = 1 << 18;
+    pub const FLAG_COMMANDER_COLOR: u32 = 1 << 19;
+    pub const FLAG_CHOSEN_COLOR: u32 = 1 << 20;
+    pub const FLAG_CHOSEN_CARD_TYPE: u32 = 1 << 21;
+    pub const FLAG_CHOSEN_CREATURE_TYPE: u32 = 1 << 22;
+    pub const FLAG_CHOSEN_NAME: u32 = 1 << 23;
+    pub const FLAG_CHOSEN_PLAYER: u32 = 1 << 24;
+    pub const FLAG_FORBID_SUBTYPE: u32 = 1 << 25;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
