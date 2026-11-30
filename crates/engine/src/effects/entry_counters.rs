@@ -751,6 +751,99 @@ impl EffectWindow {
         &self.characteristics.charge
     }
 
+    fn granted_entry_taps(
+        &self,
+        before: &RulesSnapshot,
+        object: ObjectId,
+    ) -> Result<Vec<crate::land::EntryTap>, EffectError> {
+        let previous = before.view();
+        let has_rule = previous.evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.object != object
+                && perm.active_battlefield_rules().any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::OtherPermanentsEntryTap { .. },
+                            ..
+                        }
+                    )
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, &previous.evaluated)
+                .is_some_and(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::OtherPermanentsEntryTap { .. },
+                            ..
+                        }
+                    )
+                })
+        });
+        if !has_rule {
+            return Ok(Vec::new());
+        }
+        let evaluated_now = self.evaluated_characteristics()?;
+        let mut granted = Vec::new();
+        for perm in previous.evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.object == object {
+                continue;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::OtherPermanentsEntryTap {
+                            selector,
+                            entry_tap,
+                        },
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        &evaluated_now,
+                        perm.object,
+                        perm_ctrl,
+                        selector,
+                        object,
+                        &self.name_rules,
+                    )
+                {
+                    granted.push(*entry_tap);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::OtherPermanentsEntryTap {
+                        selector,
+                        entry_tap,
+                    },
+                ..
+            }) = self.active_temporary_static(active, &previous.evaluated)
+            else {
+                continue;
+            };
+            let src = active.source_object.unwrap_or(object);
+            if crate::characteristics::selector_matches_permanent(
+                self.window.cards(),
+                &evaluated_now,
+                src,
+                active.controller,
+                selector,
+                object,
+                &self.name_rules,
+            ) {
+                granted.push(*entry_tap);
+            }
+        }
+        Ok(granted)
+    }
+
     fn apply_entry_status(
         &mut self,
         object: ObjectId,
@@ -829,6 +922,114 @@ impl EffectWindow {
                             .ok_or(EffectError::EntryColorChoiceRequired)?;
                         if *chosen == excluded || *chosen == ManaType::Colourless {
                             return Err(EffectError::IllegalEntryColor);
+                        }
+                        false
+                    }
+                    EntryTap::ChooseProgramOptions { count } => {
+                        let label_count = self
+                            .copiable_program(object)
+                            .map_or(0, |p| p.entry_choice_labels.len());
+                        if count > 0 && label_count > 0 {
+                            let Some(crate::land::EntryChoice::OptionIndex(idx)) =
+                                self.entry_choices.get(&object).copied()
+                            else {
+                                return Err(EffectError::SelectionRequired);
+                            };
+                            if usize::from(idx) >= label_count {
+                                return Err(EffectError::IllegalTarget);
+                            }
+                            self.characteristics
+                                .entry_option_choices
+                                .insert(object, idx);
+                            for ability in &current.printed_text.entry_counter_abilities {
+                                if let EntryCounterAbility::OptionChoiceEffect(effects) = ability
+                                    && let Some(effect) = effects.get(usize::from(idx))
+                                {
+                                    match effect {
+                                        crate::program::EntryOptionEffect::ChooseColor(mana) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseCreatureType(
+                                            ct,
+                                        ) => {
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::PutCounters(_)
+                                        | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
+                                    }
+                                }
+                            }
+                        }
+                        false
+                    }
+                    EntryTap::ChoosePermanent {
+                        optional,
+                        attach_to_chosen,
+                    } => {
+                        let filter = self
+                            .copiable_program(object)
+                            .and_then(|p| p.entry_choice_filter.as_deref().copied());
+                        let excluded = BTreeSet::new();
+                        let eligible: Vec<ObjectId> = previous
+                            .evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && p.object != object
+                                    && filter.is_none_or(|f| {
+                                        self.matches_object_filter(
+                                            f,
+                                            p,
+                                            controller,
+                                            Some(object),
+                                            &excluded,
+                                            &previous.evaluated,
+                                        )
+                                    })
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                        let chosen = match self.entry_choices.get(&object).copied() {
+                            Some(crate::land::EntryChoice::Reveal(Some(id))) => {
+                                if !eligible.contains(&id) {
+                                    return Err(EffectError::IllegalTarget);
+                                }
+                                Some(id)
+                            }
+                            Some(crate::land::EntryChoice::Reveal(None)) => {
+                                if !optional && !eligible.is_empty() {
+                                    return Err(EffectError::IllegalTarget);
+                                }
+                                None
+                            }
+                            Some(crate::land::EntryChoice::OptionIndex(idx)) => {
+                                let Some(&id) = eligible.get(usize::from(idx)) else {
+                                    return Err(EffectError::IllegalTarget);
+                                };
+                                Some(id)
+                            }
+                            None if optional || eligible.is_empty() => None,
+                            _ => return Err(EffectError::SelectionRequired),
+                        };
+                        if let Some(chosen_id) = chosen {
+                            self.object_tags.set(
+                                object,
+                                crate::toolbox::TagKey::Label("as_enters_chosen".to_owned()),
+                                crate::toolbox::TagValue::Object(chosen_id),
+                            );
+                            if attach_to_chosen {
+                                self.characteristics.attach(
+                                    object,
+                                    TargetRef::Object(chosen_id),
+                                    true,
+                                )?;
+                            }
                         }
                         false
                     }
@@ -1136,6 +1337,44 @@ impl EffectWindow {
             }
         }
         if !tapped
+            && self
+                .copiable_program(object)
+                .is_some_and(|p| p.enters_tapped_independent)
+        {
+            tapped = true;
+        }
+        let granted_taps = self.granted_entry_taps(before, object)?;
+        for granted in &granted_taps {
+            match *granted {
+                EntryTap::Always
+                | EntryTap::AlwaysChooseColor
+                | EntryTap::AlwaysChooseColorExcept(_) => {
+                    tapped = true;
+                }
+                EntryTap::Tribute(_) => {
+                    if matches!(
+                        self.entry_choices.get(&object).copied(),
+                        Some(crate::land::EntryChoice::OptionIndex(0))
+                    ) {
+                        self.characteristics.tribute_paid.insert(object);
+                    }
+                }
+                EntryTap::Riot | EntryTap::Unleash => {
+                    if let Some(crate::land::EntryChoice::OptionIndex(idx)) =
+                        self.entry_choices.get(&object).copied()
+                    {
+                        if idx >= 2 {
+                            return Err(EffectError::IllegalTarget);
+                        }
+                        self.characteristics
+                            .entry_option_choices
+                            .insert(object, idx);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !tapped
             && let Some(cond) = self
                 .copiable_program(object)
                 .and_then(|p| p.entry_tap_unless.as_deref())
@@ -1392,10 +1631,14 @@ impl EffectWindow {
                     .map(crate::stack_window::StackEntry::id)
             })
             .unwrap_or_else(StackEntryId::entry_replacement_creator);
-        if let Some(entry_tap) = self
+        let granted_taps = self.granted_entry_taps(before, object)?;
+        let own_entry_tap = self
             .copiable_program(object)
             .and_then(|p| p.permanent())
-            .and_then(|p| p.entry_tap)
+            .and_then(|p| p.entry_tap);
+        for entry_tap in own_entry_tap
+            .into_iter()
+            .chain(granted_taps.iter().copied())
         {
             match (entry_tap, self.entry_choices.get(&object).copied()) {
                 (
@@ -1557,19 +1800,26 @@ impl EffectWindow {
         if let Some(current) = self.current_characteristics(object)?
             && let Some(last) = current.final_saga_chapter()
         {
-            let number = if matches!(
+            let own_read_ahead = matches!(
                 current.abilities.entry_tap,
                 Some(crate::land::EntryTap::ReadAhead { .. })
-            ) {
-                let Some(crate::land::EntryChoice::Chapter(value)) =
+            );
+            let granted_read_ahead = granted_taps
+                .iter()
+                .any(|tap| matches!(tap, crate::land::EntryTap::ReadAhead { .. }));
+            let number = if own_read_ahead || granted_read_ahead {
+                if let Some(crate::land::EntryChoice::Chapter(value)) =
                     self.entry_choices.remove(&object)
-                else {
+                {
+                    if !(1..=last).contains(&value) {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    value
+                } else if own_read_ahead {
                     return Err(EffectError::SelectionRequired);
-                };
-                if !(1..=last).contains(&value) {
-                    return Err(EffectError::IllegalTarget);
+                } else {
+                    1
                 }
-                value
             } else {
                 1
             };
@@ -1618,7 +1868,48 @@ impl EffectWindow {
             } else {
                 current.defined.printed_loyalty.unwrap_or_else(|| 0.into())
             };
-            let loyalty = base_loyalty.plus(&RulesInteger::from_usize(extra + extra_counters));
+            let mut loyalty = base_loyalty.plus(&RulesInteger::from_usize(extra + extra_counters));
+            if let Some(program) = self.copiable_program(object)
+                && program.compleated
+                && let Some(entry) = spell
+                && !entry.cast_summary().paid_alternative
+            {
+                let phyrexian_symbols = program
+                    .hybrid_symbols
+                    .iter()
+                    .filter(|sym| {
+                        matches!(
+                            sym.alternative,
+                            crate::mana::HybridAlternative::TwoLife
+                                | crate::mana::HybridAlternative::ManaOrTwoLife(_)
+                        )
+                    })
+                    .count();
+                if phyrexian_symbols > 0
+                    && let Some(printed_cost) = program.printed_mana_cost()
+                {
+                    let total_printed = printed_cost
+                        .required
+                        .values()
+                        .fold(printed_cost.generic.clone(), |acc, amt| acc.plus(amt));
+                    let missing_total = total_printed
+                        .minus(&entry.cast_summary().total_mana)
+                        .max(0.into());
+                    let max_from_life = self
+                        .characteristics
+                        .life_lost_this_turn
+                        .get(&controller)
+                        .map_or_else(|| 0.into(), RulesInteger::nonnegative_half_rounded_down);
+                    let phyrexian_life_paid_count = missing_total
+                        .min(RulesInteger::from_usize(phyrexian_symbols))
+                        .min(max_from_life);
+                    if phyrexian_life_paid_count.is_positive() {
+                        loyalty = loyalty
+                            .minus(&phyrexian_life_paid_count.times(&2.into()))
+                            .max(0.into());
+                    }
+                }
+            }
             if loyalty.is_positive() {
                 self.characteristics
                     .loyalty
@@ -1946,11 +2237,17 @@ impl EffectWindow {
                 }
             }
         }
-        if let Some(current) = self.current_characteristics(object)?
-            && let Some(crate::land::EntryTap::Tribute(n)) = current.abilities.entry_tap
-            && self.characteristics.tribute_paid.contains(&object)
-        {
-            placement.plus_one = placement.plus_one.plus(&RulesInteger::from(i64::from(n)));
+        if self.characteristics.tribute_paid.contains(&object) {
+            if let Some(current) = self.current_characteristics(object)?
+                && let Some(crate::land::EntryTap::Tribute(n)) = current.abilities.entry_tap
+            {
+                placement.plus_one = placement.plus_one.plus(&RulesInteger::from(i64::from(n)));
+            }
+            for tap in &granted_taps {
+                if let crate::land::EntryTap::Tribute(n) = *tap {
+                    placement.plus_one = placement.plus_one.plus(&RulesInteger::from(i64::from(n)));
+                }
+            }
         }
         self.apply_fading_vanishing_entry(object, &multiplier)?;
         if placement.valid_placement() {

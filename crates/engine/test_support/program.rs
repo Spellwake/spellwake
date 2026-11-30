@@ -8307,6 +8307,11 @@ pub fn decode_for_owner(
         dredge: None,
         assist: false,
         cipher: false,
+        entry_choice_labels: Vec::new(),
+        entry_choice_filter: None,
+        enters_tapped_independent: false,
+        attraction_lights: 0,
+        compleated: false,
         opening_hand_battlefield: false,
         entry_counter_abilities: raw
             .entry_counter_abilities
@@ -10023,6 +10028,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     any_type,
                 } => {
                     json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
+                }
+                StaticModifierRule::OtherPermanentsEntryTap {
+                    selector,
+                    entry_tap,
+                } => {
+                    json!({"tag":"OtherPermanentsEntryTap","id":id.0,"selector":format!("{selector:?}"),"entry_tap":format!("{entry_tap:?}")})
                 }
             };
         }

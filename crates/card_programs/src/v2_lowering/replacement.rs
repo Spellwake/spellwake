@@ -909,9 +909,7 @@ fn lower_enters_tapped(
                     perm.entry_tap = Some(EntryTap::AlwaysChooseColorExcept(excluded));
                 }
                 Some(_) => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:replacement-entry-tap-conflict",
-                    ));
+                    program.enters_tapped_independent = true;
                 }
             }
             Ok(())
@@ -1296,6 +1294,25 @@ fn lower_as_enters(
                             i += if attach_next { 2 } else { 1 };
                             continue;
                         }
+                        let attach_next = matches!(
+                            effects.get(i + 1),
+                            Some(v2::Effect::MutateObject {
+                                subject,
+                                mutation: v2::ObjectMutation::AttachTo(target),
+                                duration: v2::Duration::Permanent | v2::Duration::Instant,
+                            }) if is_self_or_entry_anaphora(subject)
+                                && matches!(target.as_ref(), v2::SubjectRef::Anaphora(_))
+                        );
+                        if try_lower_as_enters_choose_permanent(
+                            subj,
+                            false,
+                            attach_next,
+                            program,
+                            ctx,
+                        )? {
+                            i += if attach_next { 2 } else { 1 };
+                            continue;
+                        }
                         if try_lower_as_enters_body(&effects[i..], program, ctx)? {
                             return Ok(());
                         }
@@ -1328,6 +1345,13 @@ fn lower_as_enters(
                         {
                             ctx.entry_choice_labels = labels.clone();
                             EntryTap::ChooseKhansOrDragons
+                        } else if labels.len() >= 2
+                            && labels.len() <= usize::from(u8::MAX)
+                            && program.entry_choice_labels.is_empty()
+                        {
+                            program.entry_choice_labels = labels.clone();
+                            ctx.entry_choice_labels = labels.clone();
+                            EntryTap::ChooseProgramOptions { count: 1 }
                         } else {
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-named-options",
@@ -2920,6 +2944,15 @@ pub(super) fn set_entry_tap(program: &mut Program, tap: EntryTap) -> LowerResult
             Ok(())
         }
 
+        (Some(EntryTap::Always), other) => {
+            perm.entry_tap = Some(other);
+            program.enters_tapped_independent = true;
+            Ok(())
+        }
+        (Some(_), EntryTap::Always) => {
+            program.enters_tapped_independent = true;
+            Ok(())
+        }
         (Some(_), _) => Err(LoweringError::Unsupported(
             "v2:replacement-entry-tap-conflict",
         )),

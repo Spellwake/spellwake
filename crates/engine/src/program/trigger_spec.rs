@@ -228,7 +228,7 @@ pub enum StateThresholdKind {
 /// Player-scoped action trigger.
 // PlayerTriggerAction is intentionally Copy and zero-allocation; Sacrificed holds ObjectFilter inline.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerTriggerAction {
     Sacrificed(ObjectFilter),
     Discarded,
@@ -302,6 +302,8 @@ pub enum PlayerTriggerAction {
     OwnSpellCountered,
     /// Player earthbends a land.
     Earthbent,
+    /// Player created one or more tokens matching `ObjectFilter`.
+    TokenCreatedFiltered(Box<ObjectFilter>),
 }
 
 /// Status or physical-transition trigger on a permanent.
@@ -328,6 +330,8 @@ pub enum StatusTriggerKind {
     Fought,
     /// Player matching `PlayerRelation` loses control of `subject` (controller changes or leaves battlefield).
     LostControl(PlayerRelation),
+    /// Equipment or Aura becomes unattached from a permanent.
+    BecomesUnattached,
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.
@@ -523,6 +527,29 @@ pub enum TriggerEvent {
         exact: bool,
         combat_only: Option<bool>,
     },
+    /// This Attraction is visited during the visit-your-Attractions step (CR 701.49).
+    AttractionVisited,
+    /// A sticker is put on a permanent matching `subject` (CR 701.51).
+    PutSticker {
+        subject: ObjectFilter,
+    },
+    /// Counters of `kind` (or any kind when `None`) are added to (`added = true`) or removed from (`added = false`) a matching player.
+    PlayerCountersChanged {
+        player: TriggerPlayerScope,
+        kind: Option<crate::effects::CounterKind>,
+        added: bool,
+    },
+    /// `source` deals excess damage to `recipient` (CR 120.4a).
+    DealsExcessDamage {
+        source: ObjectFilter,
+        recipient: DamageTriggerRecipient,
+        combat_only: Option<bool>,
+    },
+    /// A player matching `actor` taps a permanent matching `subject`.
+    PlayerTapsPermanent {
+        actor: TriggerPlayerScope,
+        subject: ObjectFilter,
+    },
 }
 
 impl TriggerEvent {
@@ -597,10 +624,14 @@ impl TriggerEvent {
             | Self::CountersChanged { subject, .. }
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
-            | Self::EntersWithoutBeingPlayed { subject } => subject.rewrite_creature_type(from, to),
+            | Self::EntersWithoutBeingPlayed { subject }
+            | Self::PutSticker { subject }
+            | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
             Self::DealsDamage { source, .. }
             | Self::DealsNoncombatDamage { source, .. }
-            | Self::DealsAtLeastDamage { source, .. } => source.rewrite_creature_type(from, to),
+            | Self::DealsAtLeastDamage { source, .. }
+            | Self::DealsExcessDamage { source, .. } => source.rewrite_creature_type(from, to),
+            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => {}
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
@@ -705,10 +736,14 @@ impl TriggerEvent {
             | Self::CountersChanged { subject, .. }
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
-            | Self::EntersWithoutBeingPlayed { subject } => subject.validate_vocabulary(vocabulary),
+            | Self::EntersWithoutBeingPlayed { subject }
+            | Self::PutSticker { subject }
+            | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
             Self::DealsDamage { source, .. }
             | Self::DealsNoncombatDamage { source, .. }
-            | Self::DealsAtLeastDamage { source, .. } => source.validate_vocabulary(vocabulary),
+            | Self::DealsAtLeastDamage { source, .. }
+            | Self::DealsExcessDamage { source, .. } => source.validate_vocabulary(vocabulary),
+            Self::AttractionVisited | Self::PlayerCountersChanged { .. } => Ok(()),
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.validate_vocabulary(vocabulary)
             }

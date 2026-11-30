@@ -15983,18 +15983,25 @@ fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
 fn stage4b_adversarial_audit_remediation_live_gameplay() {
     let vocab = test_vocab();
 
-    // 1. A2-BLOCKER #1 + A2-HIGH #4: Unemitted triggers and `ability that targets` fail closed.
-    for (name, type_line, oracle) in [
+    // 1. A2-BLOCKER #1 + A2-HIGH #4: Collect Evidence and Exhaust triggers are now genuinely emitted
+    //    by the engine; unparsed scry-to-bottom phrasing and `ability that targets` still fail closed.
+    for (name, oracle) in [
         (
-            "Collect Evidence Trigger Guard",
-            "Enchantment",
+            "Collect Evidence Trigger Probe",
             "Whenever you collect evidence, draw a card.",
         ),
         (
-            "Exhaust Trigger Guard",
-            "Enchantment",
+            "Exhaust Trigger Probe",
             "Whenever you activate an exhaust ability, draw a card.",
         ),
+    ] {
+        let watcher = compile_card(&vocab, name, "Enchantment", Some("{1}{U}"), None, oracle);
+        assert!(
+            !watcher.triggered.is_empty(),
+            "`{name}` must compile now that engine genuinely emits its trigger event"
+        );
+    }
+    for (name, type_line, oracle) in [
         (
             "Scry To Bottom Trigger Guard",
             "Enchantment",
@@ -18299,13 +18306,16 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
             )),
         "{{G/U/P}} must lower to HybridAlternative::ManaOrTwoLife"
     );
-    // Full Tamiyo, Compleated Sage passes {2}{G}{G/U/P}{U} mana parsing and fails closed only on `Compleated`:
-    let tamiyo_err =
+    // Full Tamiyo, Compleated Sage now compiles cleanly with {G/U/P} hybrid Phyrexian mana + engine-enforced `compleated`:
+    let tamiyo_prog =
         compile_v2_with_inventory(&tamiyo_inv.cards[0], Some(&tamiyo_inv), &vocab, true)
-            .expect_err("Tamiyo, Compleated Sage currently fails closed on Compleated keyword");
+            .expect("Tamiyo, Compleated Sage must compile cleanly with Compleated + {G/U/P}");
+    assert!(
+        tamiyo_prog.compleated,
+        "Tamiyo, Compleated Sage must lower Compleated onto program.compleated"
+    );
     assert_eq!(
-        tamiyo_err.reason_code(),
-        "v2:kw:compleated",
-        "Tamiyo must pass {{G/U/P}} mana parsing and only fail closed on v2:kw:compleated"
+        tamiyo_prog.printed_loyalty,
+        Some(spellwake_contracts::RulesInteger::from(5))
     );
 }

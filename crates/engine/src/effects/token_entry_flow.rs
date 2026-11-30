@@ -30,6 +30,7 @@ pub(super) struct TokenEntryWork {
     used_battlefield_copies: BTreeMap<TokenBatchMember, BTreeSet<ObjectId>>,
     copied: BTreeMap<TokenBatchMember, entry_copy::EntryCopyResult>,
     original_definitions: BTreeMap<TokenBatchMember, Program>,
+    body_replacements: Vec<super::event_replacement::EventBodyReplacement>,
 }
 
 impl EffectWindow {
@@ -754,6 +755,30 @@ impl EffectWindow {
                         .token_aura_domain(definition, *creator, &current)
                         .is_none_or(|hosts| !hosts.is_empty()))
         });
+        let mut body_replacements: Vec<super::event_replacement::EventBodyReplacement> = Vec::new();
+        let mut replaced_groups: Vec<(SeatId, usize, Program, bool)> = Vec::new();
+        for (creator, count, definition, enters_tapped) in groups {
+            if count == 0 {
+                continue;
+            }
+            match self.apply_token_creation_replacements(&current, creator, count, &definition)? {
+                super::event_replacement::TokenCreationReplacementOutcome::Tokens(items) => {
+                    for (prog, rep_count) in items {
+                        if rep_count > 0 {
+                            replaced_groups.push((creator, rep_count, prog, enters_tapped));
+                        }
+                    }
+                }
+                super::event_replacement::TokenCreationReplacementOutcome::ReplacedByBody(
+                    Some(body_rep),
+                ) => {
+                    body_replacements.push(*body_rep);
+                }
+                super::event_replacement::TokenCreationReplacementOutcome::ReplacedByBody(None) => {
+                }
+            }
+        }
+        let mut groups = replaced_groups;
         let mut bonus_groups: Vec<(SeatId, usize, Program, bool)> = Vec::new();
         for (creator, count, definition, _) in &mut groups {
             if *count == 0 {
@@ -892,6 +917,7 @@ impl EffectWindow {
             used_battlefield_copies: BTreeMap::new(),
             copied: BTreeMap::new(),
             original_definitions: BTreeMap::new(),
+            body_replacements,
         })));
         Ok(())
     }
@@ -1229,7 +1255,26 @@ impl EffectWindow {
                 | crate::land::EntryTap::Riot
                 | crate::land::EntryTap::Tribute(_)
                 | crate::land::EntryTap::SiegeProtector
-                | crate::land::EntryTap::UnlessPayLife(_) => Vec::new(),
+                | crate::land::EntryTap::UnlessPayLife(_)
+                | crate::land::EntryTap::ChooseProgramOptions { .. } => Vec::new(),
+                crate::land::EntryTap::ChoosePermanent { .. } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let filter = member.definition.entry_choice_filter.as_deref().copied();
+                    let excluded = BTreeSet::new();
+                    evaluated
+                        .objects
+                        .values()
+                        .filter(|p| {
+                            p.zone == ObjectZone::Battlefield
+                                && filter.is_none_or(|f| {
+                                    self.matches_object_filter(
+                                        f, p, chooser, None, &excluded, &evaluated,
+                                    )
+                                })
+                        })
+                        .map(|p| p.object)
+                        .collect()
+                }
                 crate::land::EntryTap::UnlessRevealHandLandType(a, b) => {
                     let evaluated = self.evaluated_characteristics()?;
                     self.window
@@ -1356,6 +1401,18 @@ impl EffectWindow {
                     .option_labels()
                     .is_some_and(|labels| usize::from(idx) < labels.len()) => {}
             (
+                crate::land::EntryTap::ChooseProgramOptions { .. },
+                crate::land::EntryChoice::OptionIndex(idx),
+            ) if usize::from(idx) < frame.preview.definition.entry_choice_labels.len() => {}
+            (
+                crate::land::EntryTap::ChoosePermanent { optional: true, .. },
+                crate::land::EntryChoice::Reveal(None),
+            ) => {}
+            (
+                crate::land::EntryTap::ChoosePermanent { .. },
+                crate::land::EntryChoice::Reveal(Some(id)),
+            ) if frame.eligible_reveals.contains(&id) => {}
+            (
                 crate::land::EntryTap::ChooseTwoPlayers,
                 crate::land::EntryChoice::Players(players),
             ) if self.valid_distinct_players(players) => {}
@@ -1477,6 +1534,21 @@ impl EffectWindow {
         &mut self,
         append: &mut RulesJournal,
     ) -> Result<Option<EffectDecision>, EffectError> {
+        let (pending_body_reps, body_cause) = {
+            let Some(PendingWork::TokenEntry(work)) = &mut self.pending_work else {
+                return Err(EffectError::WrongPhase);
+            };
+            (
+                std::mem::take(&mut work.body_replacements),
+                crate::occurrence::EventCause::Instruction {
+                    entry: work.cursor.entry,
+                    instruction: work.cursor.instruction,
+                },
+            )
+        };
+        for rep in pending_body_reps {
+            self.execute_inline_replacement_body(&rep, body_cause.clone(), append)?;
+        }
         let Some(PendingWork::TokenEntry(work)) = &mut self.pending_work else {
             return Err(EffectError::WrongPhase);
         };

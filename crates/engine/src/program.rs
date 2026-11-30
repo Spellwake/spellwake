@@ -10279,6 +10279,16 @@ pub struct Program {
     pub assist: bool,
     /// CR 702.99 Cipher: exile this spell encoded on a creature you control as it resolves.
     pub cipher: bool,
+    /// Named option labels consumed by `EntryTap::ChooseProgramOptions`.
+    pub entry_choice_labels: Vec<String>,
+    /// Permanent filter consumed by `EntryTap::ChoosePermanent`.
+    pub entry_choice_filter: Option<Box<ObjectFilter>>,
+    /// When true, this permanent enters tapped independently of any entry-choice replacement.
+    pub enters_tapped_independent: bool,
+    /// Bitmask of lit Attraction lights (bits 1..=6 correspond to die rolls 1..=6).
+    pub attraction_lights: u8,
+    /// CR 702.150 Compleated: enters with two fewer loyalty counters per Phyrexian mana paid with life.
+    pub compleated: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefinitionError {
@@ -10525,6 +10535,11 @@ impl Program {
             dredge: None,
             assist: false,
             cipher: false,
+            entry_choice_labels: Vec::new(),
+            entry_choice_filter: None,
+            enters_tapped_independent: false,
+            attraction_lights: 0,
+            compleated: false,
         }
     }
     /// Add a fixed-price dash, warp or blitz alternative. For blitz the separate
