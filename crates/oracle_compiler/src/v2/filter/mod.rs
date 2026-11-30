@@ -8,6 +8,7 @@ use crate::v2::ir::{
     CounterKind, EntryModifiers, FilterFlags, FilterPredicate, LibraryOrder, LibraryPosition,
     ObjectFilter, PlayerRef, StatBound, ValueExpr, ZoneDest, ZoneKind, ZoneOwner, ZoneRef,
 };
+use crate::v2::ir::{PlayerTargetCount, PlayerTargetFilter, PlayerTargetScope};
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::vocab::{lookup_card_type, lookup_color, lookup_supertype};
@@ -16,8 +17,11 @@ mod post_modifiers;
 mod relatives;
 /// Parse a typed player reference.
 mod subject;
-pub(crate) use post_modifiers::parse_filter_keyword_list;
 use post_modifiers::parse_filter_post_modifiers;
+pub(crate) use post_modifiers::{
+    parse_filter_keyword_list, parse_one_proper_card_name, parse_sticker_kind,
+    parse_sticker_predicate_tail,
+};
 
 pub(crate) use subject::is_safe_compound_follow;
 pub use subject::parse_subject_ref;
@@ -118,8 +122,79 @@ pub(super) fn try_eat_of_player_choice(ts: &mut TokenStream<'_>) -> Option<Playe
 
 const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
     (
+        &[&["target", "opponent", "whose", "turn", "it", "is"]],
+        PlayerRef::Targeted {
+            scope: PlayerTargetScope::Opponent,
+            count: PlayerTargetCount::One,
+            filter: PlayerTargetFilter::WhoseTurnItIs,
+        },
+    ),
+    (
+        &[&["target", "player", "whose", "turn", "it", "is"]],
+        PlayerRef::Targeted {
+            scope: PlayerTargetScope::AnyPlayer,
+            count: PlayerTargetCount::One,
+            filter: PlayerTargetFilter::WhoseTurnItIs,
+        },
+    ),
+    (
         &[&["the", "player", "whose", "turn", "it", "is"]],
-        PlayerRef::ActivePlayer,
+        PlayerRef::PlayerWhoseTurnItIs,
+    ),
+    (
+        &[&["the", "other", "chosen", "player"]],
+        PlayerRef::OtherChosenPlayer,
+    ),
+    (
+        &[
+            &["the", "next", "player", "in", "that", "direction"],
+            &["the", "next", "player", "in", "the", "chosen", "direction"],
+        ],
+        PlayerRef::NextPlayerInChosenDirection,
+    ),
+    (
+        &[&["the", "next", "opponent", "in", "turn", "order"]],
+        PlayerRef::NextOpponentInTurnOrder,
+    ),
+    (&[&["the", "tied", "players"]], PlayerRef::TiedPlayers),
+    (
+        &[&["each", "defending", "player"]],
+        PlayerRef::EachDefendingPlayer,
+    ),
+    (
+        &[&["each", "of", "those", "opponents"]],
+        PlayerRef::ThoseOpponents,
+    ),
+    (
+        &[&["each", "of", "those", "players"]],
+        PlayerRef::ThosePlayers,
+    ),
+    (&[&["any", "other", "player"]], PlayerRef::AnyOtherPlayer),
+    (
+        &[&["you", "and", "another", "target", "player"]],
+        PlayerRef::Targeted {
+            scope: PlayerTargetScope::AnyPlayer,
+            count: PlayerTargetCount::YouAndAnother,
+            filter: PlayerTargetFilter::Any,
+        },
+    ),
+    (
+        &[&[
+            "any", "number", "of", "target", "players", "other", "than", "that", "player",
+        ]],
+        PlayerRef::Targeted {
+            scope: PlayerTargetScope::AnyPlayer,
+            count: PlayerTargetCount::AnyNumber,
+            filter: PlayerTargetFilter::OtherThanThatPlayer,
+        },
+    ),
+    (
+        &[&["any", "number", "of", "target", "players"]],
+        PlayerRef::Targeted {
+            scope: PlayerTargetScope::AnyPlayer,
+            count: PlayerTargetCount::AnyNumber,
+            filter: PlayerTargetFilter::Any,
+        },
     ),
     (
         &[&["the", "player", "to", "your", "right"]],
@@ -148,6 +223,18 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
     (
         &[&["the", "high", "bidder"], &["the", "highest", "bidder"]],
         PlayerRef::HighBidder,
+    ),
+    (
+        &[
+            &[
+                "the", "player", "with", "the", "most", "cards", "in", "hand",
+            ],
+            &["a", "player", "with", "the", "most", "cards", "in", "hand"],
+            &[
+                "the", "player", "who", "has", "the", "most", "cards", "in", "hand",
+            ],
+        ],
+        PlayerRef::EachPlayerWithHighest,
     ),
     (
         &[
@@ -724,9 +811,8 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
                 PlayerRef::ThatPlayer | PlayerRef::ChosenPlayer => Some(ZoneOwner::ThatPlayer),
                 PlayerRef::TargetPlayer => Some(ZoneOwner::TargetPlayer),
                 PlayerRef::TargetOpponent => Some(ZoneOwner::TargetOpponent),
-                PlayerRef::AnyOpponent
-                | PlayerRef::DefendingPlayer
-                | PlayerRef::EnchantedPlayer => Some(ZoneOwner::Opponent),
+                PlayerRef::AnyOpponent | PlayerRef::DefendingPlayer => Some(ZoneOwner::Opponent),
+                PlayerRef::EnchantedPlayer => Some(ZoneOwner::EnchantedPlayer),
                 PlayerRef::EachOpponent | PlayerRef::EachOtherOpponent => {
                     Some(ZoneOwner::Opponents)
                 }
@@ -748,6 +834,7 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
     const ZONE_OWNERS: &[(&[&[&str]], ZoneOwner)] = &[
         (
             &[
+                &["each", "of", "those", "opponents'"],
                 &["your", "opponents'"],
                 &["opponents'"],
                 &["other", "players'"],
@@ -790,12 +877,12 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
             ],
             ZoneOwner::ThatPlayer,
         ),
+        (&[&["enchanted", "player's"]], ZoneOwner::EnchantedPlayer),
         (
             &[
                 &["an", "opponent's"],
                 &["each", "opponent's"],
                 &["that", "opponent's"],
-                &["enchanted", "player's"],
                 &["defending", "player's"],
             ],
             ZoneOwner::Opponent,
@@ -826,6 +913,12 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         ZoneKind::Hand
     } else if ts.eat_any_phrase(&[&["library"], &["libraries"], &["starting", "deck"]]) {
         ZoneKind::Library
+    } else if ts.eat_phrase(&["planar", "deck"]) {
+        ZoneKind::PlanarDeck
+    } else if ts.eat_phrase(&["card", "pool"]) {
+        ZoneKind::DraftPool
+    } else if ts.eat_any_phrase(&[&["booster", "pack"], &["booster", "packs"]]) {
+        ZoneKind::BoosterPack
     } else {
         ts.restore(cp);
         return Err(ts.err("expected zone name"));
@@ -840,6 +933,21 @@ fn library_dest(
 ) -> ZoneDest {
     ZoneDest {
         zone: ZoneKind::Library,
+        owner,
+        library_position: Some(library_position),
+        library_order,
+        under_control: None,
+    }
+}
+
+fn positioned_zone_dest(
+    zone: ZoneKind,
+    owner: ZoneOwner,
+    library_position: LibraryPosition,
+    library_order: Option<LibraryOrder>,
+) -> ZoneDest {
+    ZoneDest {
+        zone,
         owner,
         library_position: Some(library_position),
         library_order,
@@ -872,31 +980,31 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
     }
     if ts.eat_any_phrase(&[&["the", "top", "of"], &["top", "of"]]) {
         let zref = parse_zone_ref(ts)?;
-        if zref.zone != ZoneKind::Library {
+        if !matches!(zref.zone, ZoneKind::Library | ZoneKind::PlanarDeck) {
             ts.restore(cp);
             return Err(ts.err("expected library after `top of`"));
         }
         if ts.eat_any_phrase(&[&["or", "on", "the", "bottom"], &["or", "bottom"]]) {
             return Ok((
-                library_dest(zref.owner, LibraryPosition::TopOrBottom, None),
+                positioned_zone_dest(zref.zone, zref.owner, LibraryPosition::TopOrBottom, None),
                 modifiers,
             ));
         }
         let order = parse_library_order(ts);
         return Ok((
-            library_dest(zref.owner, LibraryPosition::Top, order),
+            positioned_zone_dest(zref.zone, zref.owner, LibraryPosition::Top, order),
             modifiers,
         ));
     }
     if ts.eat_any_phrase(&[&["the", "bottom", "of"], &["bottom", "of"]]) {
         let zref = parse_zone_ref(ts)?;
-        if zref.zone != ZoneKind::Library {
+        if !matches!(zref.zone, ZoneKind::Library | ZoneKind::PlanarDeck) {
             ts.restore(cp);
             return Err(ts.err("expected library after `bottom of`"));
         }
         let order = parse_library_order(ts);
         return Ok((
-            library_dest(zref.owner, LibraryPosition::Bottom, order),
+            positioned_zone_dest(zref.zone, zref.owner, LibraryPosition::Bottom, order),
             modifiers,
         ));
     }
@@ -1005,7 +1113,7 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
 
     // Parse trailing battlefield/exile modifiers in any order
     loop {
-        if ts.eat_word("tapped") {
+        if ts.eat_any_phrase(&[&["and", "tapped"], &["tapped"]]) {
             modifiers.tapped = true;
             continue;
         }
@@ -1654,10 +1762,11 @@ fn parse_object_filter_opts(
                 flt.token = Some(false);
             }
             "tapped" => {
-                // Leave `tapped this way` and `tapped to pay ...` for `parse_filter_post_modifiers`!
+                // Leave `tapped this way`, `tapped to pay ...`, and `tapped this turn to pay ...` for `parse_filter_post_modifiers`!
                 if ts.peek_phrase(&["tapped", "this", "way"])
                     || (has_filter_head(&flt, &card_types_seen, saw_subtype)
-                        && ts.peek_phrase(&["tapped", "to", "pay"]))
+                        && (ts.peek_phrase(&["tapped", "to", "pay"])
+                            || ts.peek_phrase(&["tapped", "this", "turn"])))
                 {
                     break;
                 }
@@ -1787,6 +1896,15 @@ fn parse_object_filter_opts(
                 }
                 ts.next_word();
                 flt.predicates.push(FilterPredicate::Plotted);
+            }
+            "another" => {
+                // Leave post-nominal `another player controls` / `another opponent controls` / `another player owns`
+                // for `parse_filter_post_modifiers`!
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                ts.next_word();
+                flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
             }
             _ => {
                 if let Some(flag) = simple_filter_flag(&low) {

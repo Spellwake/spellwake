@@ -793,7 +793,9 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         let cp = ts.checkpoint();
         let subj = if ts.eat_phrase(&["when", "it", "dies"]) {
             Some(SubjectRef::Anaphora(AnaphoraRef::It))
-        } else if ts.eat_phrase(&["when", "that", "creature", "dies"]) {
+        } else if ts.eat_phrase(&["when", "that", "creature", "dies"])
+            || ts.eat_phrase(&["when", "the", "creature", "dies"])
+        {
             Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature))
         } else {
             None
@@ -835,6 +837,11 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     &["the", "end", "step", "of", "their", "next", "turn"],
                     TurnStepAst::EndStep,
                     StepOwner::ThatPlayer,
+                ),
+                (
+                    &["your", "next", "main", "phase", "this", "turn"],
+                    TurnStepAst::MainPhase,
+                    StepOwner::YourNext,
                 ),
                 (
                     &["the", "next", "main", "phase", "this", "turn"],
@@ -1259,12 +1266,48 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     return Ok(out);
                 }
                 ts.restore(cp);
+            } else if ts.eat_phrase(&["no", "longer", "goaded"]) {
+                let mut out = vec![mutate_obj(
+                    subj,
+                    ObjectMutation::StateAction(crate::v2::ir::ObjectStateAction::NoLongerGoaded),
+                    Duration::Permanent,
+                )];
+                if ts.is_eof() {
+                    return Ok(out);
+                }
+                if ts.eat_word("and")
+                    && let Ok(rest) = try_parse(ts, parse_sentence_top)
+                    && ts.is_eof()
+                {
+                    out.extend(rest);
+                    return Ok(out);
+                }
+                ts.restore(cp);
             } else if ts.eat_word("goaded") {
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilYourNextTurn);
                 let mut out = vec![mutate_obj(
                     subj,
                     ObjectMutation::StateAction(crate::v2::ir::ObjectStateAction::Goad),
                     duration,
+                )];
+                if ts.is_eof() {
+                    return Ok(out);
+                }
+                if ts.eat_word("and")
+                    && let Ok(rest) = try_parse(ts, parse_sentence_top)
+                    && ts.is_eof()
+                {
+                    out.extend(rest);
+                    return Ok(out);
+                }
+                ts.restore(cp);
+            } else if ts.eat_word("attacking")
+                && let Ok(tgt) = try_parse(ts, parse_subject_ref)
+            {
+                let mut out = vec![mutate_obj(
+                    subj,
+                    ObjectMutation::AttackingTarget(Box::new(tgt)),
+                    Duration::UntilEndOfCombat,
                 )];
                 if ts.is_eof() {
                     return Ok(out);
@@ -1302,20 +1345,39 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             if let Some(q) = ts.next_quoted() {
                                 if let Ok(compiled) = super::compile_quoted_permanent(ts, q) {
                                     inline_abilities.push(compiled);
+                                    loop {
+                                        let qcp = ts.checkpoint();
+                                        let had_comma = ts.eat_comma();
+                                        let had_and = ts.eat_word("and");
+                                        if (had_comma || had_and)
+                                            && let Some(q2) = ts.next_quoted()
+                                            && let Ok(compiled2) =
+                                                super::compile_quoted_permanent(ts, q2)
+                                        {
+                                            inline_abilities.push(compiled2);
+                                            continue;
+                                        }
+                                        ts.restore(qcp);
+                                        break;
+                                    }
                                 } else {
                                     ts.restore(wcp);
                                 }
                             } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
                                 inline_kws = kws;
-                                let qcp = ts.checkpoint();
-                                let _ = ts.eat_comma();
-                                if ts.eat_word("and")
-                                    && let Some(q) = ts.next_quoted()
-                                    && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
-                                {
-                                    inline_abilities.push(compiled);
-                                } else {
+                                loop {
+                                    let qcp = ts.checkpoint();
+                                    let had_comma = ts.eat_comma();
+                                    let had_and = ts.eat_word("and");
+                                    if (had_comma || had_and)
+                                        && let Some(q) = ts.next_quoted()
+                                        && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
+                                    {
+                                        inline_abilities.push(compiled);
+                                        continue;
+                                    }
                                     ts.restore(qcp);
+                                    break;
                                 }
                             } else {
                                 ts.restore(wcp);
@@ -3071,17 +3133,34 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 1. `<player> who does/do <verb>`
-    if (ts.eat_phrase(&["who", "does"]) || ts.eat_phrase(&["who", "do"]))
-        && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
-    {
-        return Ok((
-            vec![Effect::ForEach {
-                over: ForEachDomain::EachPlayerWhoDoes(player),
-                body,
-            }],
-            Some(player),
-        ));
+    // 1. `<player> who does/do (<verb> | can't ...)` (`The Second Doctor`, etc.)
+    if ts.eat_phrase(&["who", "does"]) || ts.eat_phrase(&["who", "do"]) {
+        if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerWhoDoes(player),
+                    body,
+                }],
+                Some(player),
+            ));
+        }
+        if ts.eat_word("can't")
+            && let Ok(body) = try_parse(ts, |s| {
+                super::subject_combat::parse_subject_cant(
+                    s,
+                    SubjectRef::Player(PlayerRef::ThatPlayer),
+                )
+            })
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerWhoDoes(player),
+                    body,
+                }],
+                Some(player),
+            ));
+        }
     }
     ts.restore(cp);
 
@@ -4883,6 +4962,51 @@ fn substitute_you_in_value(val: &mut ValueExpr, target_player: PlayerRef) -> boo
                     .as_mut()
                     .is_none_or(|f| substitute_you_in_filter(f, target_player))
         }
+        // --- Stage 4C Final 422 ---
+        ValueExpr::Pow { exp, .. } => substitute_you_in_value(exp, target_player),
+        ValueExpr::Min(a, b) => {
+            substitute_you_in_value(a, target_player) && substitute_you_in_value(b, target_player)
+        }
+        ValueExpr::CappedBy { expr, caps } => {
+            substitute_you_in_value(expr, target_player)
+                && caps
+                    .iter_mut()
+                    .all(|c| substitute_you_in_value(c, target_player))
+        }
+        ValueExpr::StickerStatTotal { filter, .. }
+        | ValueExpr::DamageDealtBySourceThisTurn { source: filter, .. } => {
+            substitute_you_in_filter(filter, target_player)
+        }
+        ValueExpr::CountersChangedThisWay { filter, .. } => filter
+            .as_mut()
+            .is_none_or(|f| substitute_you_in_filter(f, target_player)),
+        ValueExpr::LetterCountInNameStickers { subject, .. }
+        | ValueExpr::GreatestStoredResultsOfSameValue(subject)
+        | ValueExpr::LifeLostWhenEntered(subject)
+        | ValueExpr::ManaProducedBySubject(subject)
+        | ValueExpr::LifeTotalBeforeDamage(subject)
+        | ValueExpr::LoyaltyBeforeDamage(subject)
+        | ValueExpr::TimesRegeneratedThisTurn(subject)
+        | ValueExpr::StickerCountOn { subject, .. } => {
+            substitute_you_in_subject(subject, target_player)
+        }
+        ValueExpr::LifeTotalAtTurnStart(player)
+        | ValueExpr::ItemsRevealed(player)
+        | ValueExpr::NumberGuessed(player)
+        | ValueExpr::PlayerStatDifferenceFromMax { player, .. } => {
+            sub_player(player);
+            true
+        }
+        ValueExpr::UniqueVowelsOnSticker
+        | ValueExpr::DieRollResultIndex(_)
+        | ValueExpr::DieRollMatchingCount { .. }
+        | ValueExpr::CreaturesChosenBeforeIt
+        | ValueExpr::AdditionalCostPaidCount(_)
+        | ValueExpr::ThoseCardTypesCount => true,
+        ValueExpr::HighestNotedNumberForCardsNamed(_)
+        | ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
+        | ValueExpr::LastNotedLifeTotal
+        | ValueExpr::NotedTypesCount { .. } => false,
     }
 }
 
@@ -5048,7 +5172,106 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
             | Fp::BandedWithSelf
             | Fp::SplicedOntoThatSpell
             | Fp::ExactlyThoseColors
-            | Fp::IsTheCopy => {}
+            | Fp::IsTheCopy
+            // --- Stage 4C Final 422 ---
+            | Fp::OriginallyPrintedInExpansion(_)
+            | Fp::OfNotedCharacteristic { .. }
+            | Fp::ExiledWithCardsNamed(_)
+            | Fp::DraftedNotInDeck
+            | Fp::InSectorOfChoice
+            | Fp::InSameSector
+            | Fp::InPileWithChosenLabel
+            | Fp::CounterPutNotRemovedWithSelf(_)
+            | Fp::CausedGuessOrPileThisTurn
+            | Fp::NotPhasedOutWithSelf
+            | Fp::NotAttackedBySelfLastCombat
+            | Fp::DealtDamageBySelfThisGame
+            | Fp::CanBlockAdditionalCreatures
+            | Fp::ManaCostPayableBySpentX
+            | Fp::ExactColorsPlusOne
+            | Fp::PowerOfChosenQuality
+            | Fp::WithVotesAtLeast(_)
+            | Fp::DidntAttackExceptSummoningSick
+            | Fp::ChosenForOpponent
+            | Fp::PlayerCoinOutcome { .. }
+            | Fp::PlayerChoseNumber { .. }
+            | Fp::PlayerChoseOption(_)
+            | Fp::PlayerRevealedExtremeItems { .. }
+            | Fp::PlayerExiledGreatestManaValue { .. }
+            | Fp::PlayerDiscardedSharedCardType
+            | Fp::PlayerWhoDid
+            | Fp::PlayerNotedForCardsNamed(_)
+            | Fp::PlayerDraftedCardsNamed(_)
+            | Fp::AttackingSameTargetAsOpponent
+            | Fp::ManaValueEqualToChosenNumber
+            | Fp::CardOfEachColor { .. }
+            | Fp::WithNotedCounters
+            | Fp::WithFirstChosenType
+            | Fp::DraftColorsForCardsNamed(_)
+            | Fp::HasNonbasicLandType
+            | Fp::InEachSector
+            | Fp::OfChosenPlaneswalkerType
+            | Fp::OfChosenKind
+            | Fp::LoyaltyAbility
+            | Fp::OrCouldProduceMana(_)
+            | Fp::IsRingBearer
+            | Fp::IsOpponentOfThatPlayer => {}
+            Fp::WithSticker {
+                max_ticket_cost, ..
+            } => {
+                if let Some(cost) = max_ticket_cost
+                    && !substitute_you_in_value(cost, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::BlockedOrWasBlockedThisTurn { by, only_by, .. } => {
+                if let Some(f) = by
+                    && !substitute_you_in_filter(f, target_player)
+                {
+                    return false;
+                }
+                if let Some(s) = only_by
+                    && !substitute_you_in_subject(s, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::CouldProduceAnyManaOf(s)
+            | Fp::TappedToPayForAbilitiesThisTurn(s)
+            | Fp::BlockedBySubjectThisTurn(s)
+            | Fp::DealtDamageToSubjectThisTurn(s) => {
+                if !substitute_you_in_subject(s, target_player) {
+                    return false;
+                }
+            }
+            Fp::HistoricalBlockerZoneOwner {
+                controlled,
+                blocker,
+            } => {
+                if !substitute_you_in_subject(controlled, target_player)
+                    || !substitute_you_in_subject(blocker, target_player)
+                {
+                    return false;
+                }
+            }
+            Fp::CycledOrDiscardedThisTurn(p)
+            | Fp::CastBeforeThisTurn(p)
+            | Fp::PlayerStatComparison { reference: p, .. } => {
+                if *p == PlayerRef::You {
+                    *p = target_player;
+                }
+            }
+            Fp::PlayerFilterCountComparison {
+                filter, reference, ..
+            } => {
+                if *reference == PlayerRef::You {
+                    *reference = target_player;
+                }
+                if !substitute_you_in_filter(filter, target_player) {
+                    return false;
+                }
+            }
         }
     }
     true

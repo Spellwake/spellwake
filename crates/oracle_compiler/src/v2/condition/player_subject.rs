@@ -4,8 +4,8 @@ use crate::ast::{
     CardTypeMask, CombatState, CompareOp, ControllerRelation, PlayerStatKind, StatKind,
 };
 use crate::v2::filter::{
-    parse_counter_kind, parse_keyword_kind, parse_object_filter, parse_player_ref,
-    parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_keyword_kind, parse_object_filter, parse_one_proper_card_name,
+    parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
     AnaphoraRef, ConditionExpr, ConditionFlag, CounterKind, EventCheckKind, FilterConditionKind,
@@ -571,12 +571,48 @@ pub(super) fn parse_player_or_subject_condition(
                         ));
                         return Ok(if neg_dealt { not_cond(base) } else { base });
                     }
+                    {
+                        let ncp = ts.checkpoint();
+                        if let Some(n) = ts.next_number(false)
+                            && ts.eat_phrase(&["or", "more", "combat", "damage", "this", "turn"])
+                        {
+                            let base = ConditionExpr::PlayerWasDealtCombatDamageThisTurn {
+                                player,
+                                min_damage: to_min_u16(n),
+                            };
+                            return Ok(if neg_dealt { not_cond(base) } else { base });
+                        }
+                        ts.restore(ncp);
+                    }
                     let combat_only = ts.eat_word("combat");
                     if ts.eat_phrase(&["damage", "this", "turn"]) {
+                        let bcp = ts.checkpoint();
+                        if ts.eat_word("by")
+                            && let Ok(source) = try_parse(ts, parse_object_filter)
+                        {
+                            let base = ConditionExpr::DealtDamageByAnyOf {
+                                target: Box::new(SubjectRef::Player(player)),
+                                source: Box::new(source),
+                                combat_only,
+                            };
+                            return Ok(if neg_dealt { not_cond(base) } else { base });
+                        }
+                        ts.restore(bcp);
                         let base = player_check(
                             player,
                             PlayerConditionKind::DealtDamageThisTurn { combat_only },
                         );
+                        return Ok(if neg_dealt { not_cond(base) } else { base });
+                    }
+                    if ts.eat_phrase(&["damage", "by"])
+                        && let Ok(source) = try_parse(ts, parse_object_filter)
+                        && ts.eat_phrase(&["this", "turn"])
+                    {
+                        let base = ConditionExpr::DealtDamageByAnyOf {
+                            target: Box::new(SubjectRef::Player(player)),
+                            source: Box::new(source),
+                            combat_only,
+                        };
                         return Ok(if neg_dealt { not_cond(base) } else { base });
                     }
                 }
@@ -3129,6 +3165,13 @@ fn try_parse_player_extra_verb(
     }
     if ts.eat_any_word(&["guessed", "guess", "guesses"]) {
         if ts.eat_any_word(&["right", "correctly"]) {
+            let ncp = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["for", "a", "card", "named"], &["for", "cards", "named"]])
+                && let Some(name) = parse_one_proper_card_name(ts)
+            {
+                return Some(ConditionExpr::PlayerGuessedForCardsNamed { player, name });
+            }
+            ts.restore(ncp);
             return Some(player_check(player, PlayerConditionKind::GuessedCorrectly));
         }
         if ts.eat_any_word(&["wrong", "incorrectly"]) {
@@ -3170,6 +3213,33 @@ fn try_parse_you_ve_extra(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
                     },
                 ));
             }
+        }
+    }
+    ts.restore(cp);
+    if ts.eat_phrase(&["you've", "cycled"]) {
+        let ccp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["a", "card", "named"], &["cards", "named"]])
+            && let Some(name) = parse_one_proper_card_name(ts)
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "times", "this", "game"])
+        {
+            return Some(ConditionExpr::CycledCardNamedThisGame {
+                player: PlayerRef::You,
+                name,
+                min_count: to_min_u16(n),
+            });
+        }
+        ts.restore(ccp);
+        let at_least = ts.eat_phrase(&["at", "least"]);
+        if let Some(n) = ts.next_number(false)
+            && (at_least || ts.eat_phrase(&["or", "more"]))
+            && ts.eat_any_word(&["cards", "card"])
+            && ts.eat_phrase(&["this", "turn"])
+        {
+            return Some(ConditionExpr::PlayerCycledThisTurn {
+                player: PlayerRef::You,
+                min_count: to_min_u16(n),
+            });
         }
     }
     ts.restore(cp);

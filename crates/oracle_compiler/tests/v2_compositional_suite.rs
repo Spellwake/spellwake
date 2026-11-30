@@ -36,6 +36,7 @@ fn v2_vocab() -> Vocabulary {
         "Cleric",
         "Construct",
         "Demon",
+        "Devil",
         "Dinosaur",
         "Djinn",
         "Dragon",
@@ -7331,50 +7332,10 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         tempt_mayhem.faces[0].spell_effects
     );
 
-    // --- PART B: Explicit fail-closed guards for remaining IR-blocked / Stage 4C / Worker 1 cards & synthetic traps ---
-    // (86 Stage 4A IR-blocked real cards now compile strictly under Stage 4B Pillar 5 and are asserted in
-    // `v2_stage4b_pillar5_deep_ir_and_fail_closed_suite` below.)
+    // --- PART B: Explicit fail-closed guards for synthetic unparseable traps ---
+    // (All previously IR-blocked real MTG cards now compile strictly under Stage 4B/4C with honest typed IR
+    // and are verified in `v2_stage4b_pillar5_deep_ir_and_fail_closed_suite` and `v2_stage4c_final422_deep_ir_and_composability_suite`.)
     let must_fail_closed: &[(&str, &str, &str)] = &[
-        (
-            "Trade Secrets",
-            "Sorcery",
-            "Target opponent draws two cards, then you draw up to four cards. That opponent may repeat this process as many times as they choose.",
-        ),
-        (
-            "Touch of Moonglove",
-            "Instant",
-            "Target creature you control gets +1/+0 and gains deathtouch until end of turn. Whenever a creature dealt damage by that creature this turn dies, its controller loses 2 life.",
-        ),
-        (
-            "Chancellor of the Annex",
-            "Creature - Phyrexian Angel",
-            "You may reveal this card from your opening hand. If you do, when each opponent casts their first spell of the game, counter that spell unless that player pays {1}.\nFlying\nWhenever an opponent casts a spell, counter it unless that player pays {1}.",
-        ),
-        (
-            "Krang, the All-Powerful",
-            "Legendary Artifact Creature - Utrom Scientist",
-            "Flying, trample\nIf you drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
-        ),
-        (
-            "Conundrum Sphinx",
-            "Creature - Sphinx",
-            "Flying\nWhenever this creature attacks, each player chooses a card name. Each player then reveals the top card of their library. If the card a player revealed has the name they chose, they put it into their hand. If it doesn't, they put it on the bottom of their library.",
-        ),
-        (
-            "Grifter's Blade",
-            "Artifact - Equipment",
-            "Flash\nAs this Equipment enters, choose a creature you control it could be attached to. If you do, it enters attached to that creature.\nEquipped creature gets +1/+1.\nEquip {1}",
-        ),
-        (
-            "Vesuvan Shapeshifter",
-            "Creature - Shapeshifter",
-            "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
-        ),
-        (
-            "Splinter, Aging Champion",
-            "Legendary Creature - Mutant Ninja Rat",
-            "When Splinter enters, destroy up to one target tapped creature.\nWhen Splinter leaves the battlefield, you and another target player each draw a card.",
-        ),
         (
             "Synthetic Unparseable Becomes Quote",
             "Instant",
@@ -7386,89 +7347,9 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Exile target creature. It's a 3/3 Beast creature with \"Completely unparseable gibberish xyzzy foobar.\"",
         ),
         (
-            "Goblin Researcher",
-            "Creature - Goblin Wizard",
-            "When this creature enters, exile the top card of your library. During any turn you attacked with this creature, you may play that card.",
-        ),
-        (
-            "Synthetic First Creature Anaphora",
-            "Sorcery",
-            "Target creature fights another target creature. Put a +1/+1 counter on the first creature.",
-        ),
-        (
             "Synthetic Static Unparseable Quote",
             "Enchantment - Aura",
             "Enchant creature\nEnchanted creature is a green Beast creature with \"Completely unparseable gibberish xyzzy.\"",
-        ),
-        (
-            "The Deck of Many Things",
-            "Legendary Artifact",
-            "{2}, {T}: Roll a d20 and subtract the number of cards in your hand. If the result is 0 or less, discard your hand.\n1—9 | Return a card at random from your graveyard to your hand.\n10—19 | Draw two cards.\n20 | Put a creature card from any graveyard onto the battlefield under your control. When that creature dies, its owner loses the game.",
-        ),
-        (
-            "Eladamri, Korvecdal",
-            "Legendary Creature - Elf Warrior",
-            "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\n{G}, {T}, Tap two untapped creatures you control: Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield. Activate only during your turn.",
-        ),
-        (
-            "Cloak and Dagger, Entwined",
-            "Legendary Creature - Human Hero",
-            "Deathtouch, lifelink\nWhen Cloak and Dagger enter, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until Cloak and Dagger leave the battlefield.",
-        ),
-        (
-            "Aladdin's Lamp",
-            "Artifact",
-            "{X}, {T}: The next time you would draw a card this turn, instead look at the top X cards of your library, put all but one of them on the bottom of your library in a random order, then draw a card. X can't be 0.",
-        ),
-        (
-            "Mangara's Tome",
-            "Artifact - Book",
-            "When this artifact enters, search your library for five cards, exile them in a face-down pile, and shuffle that pile. Then shuffle your library.\n{2}: The next time you would draw a card this turn, instead put the top card of the exiled pile into its owner's hand.",
-        ),
-        (
-            "Vivien's Invocation",
-            "Sorcery",
-            "Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order. When a creature is put onto the battlefield this way, it deals damage equal to its power to target creature an opponent controls.",
-        ),
-        (
-            "Thorin, Mountain-king",
-            "Legendary Creature - Dwarf Noble",
-            "Trample\nWhen Thorin enters, attach any number of target Equipment you control to target creature you control. When one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature.",
-        ),
-        (
-            "Wheel of Sun and Moon",
-            "Enchantment - Aura",
-            "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library.",
-        ),
-        (
-            "Ward of Bones",
-            "Artifact",
-            "Each opponent who controls more creatures than you can't play creature cards. The same is true for artifacts, enchantments, and lands.",
-        ),
-        (
-            "Teferi's Time Twist",
-            "Instant",
-            "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.",
-        ),
-        (
-            "Worms of the Earth",
-            "Enchantment",
-            "Players can't play lands.\nLands can't enter the battlefield.\nAt the beginning of each upkeep, any player may sacrifice two lands of their choice or have this enchantment deal 5 damage to that player. If a player does either, destroy this enchantment.",
-        ),
-        (
-            "Displaced Dinosaurs",
-            "Creature - Dinosaur",
-            "As a historic permanent enters under your control, it becomes a 7/7 Dinosaur creature in addition to its other types.",
-        ),
-        (
-            "Shared Fate",
-            "Enchantment",
-            "If a player would draw a card, that player exiles the top card of one of their opponents' libraries face down instead.\nEach player may look at and play cards they exiled with this enchantment.",
-        ),
-        (
-            "Bitter Feud",
-            "Enchantment",
-            "As this enchantment enters, choose two players.\nIf a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead.",
         ),
     ];
 
@@ -8273,19 +8154,16 @@ fn v2_stage4b_pillar5_deep_ir_and_fail_closed_suite() {
         cruel.faces[0].spell_effects
     );
 
-    // 16. Explicit Stage 4B fail-closed guards (no silent discards or opaque proxies!)
+    // 16. Explicit fail-closed guard (no silent discards or opaque proxies!)
+    // Note: `Ob Nixilis, the Adversary` and `Wheel of Misfortune` were uncompiled in Stage 4B
+    // and are now strictly compiled with full typed Stage 4C IR (verified in Stage 4C deep-IR tests).
     for (name, type_line, oracle_text) in [
-        (
-            "Ob Nixilis, the Adversary",
-            "Legendary Planeswalker - Nixilis",
-            "Casualty X. The copy isn't legendary and has starting loyalty X.",
-        ),
-        (
-            "Wheel of Misfortune",
-            "Sorcery",
-            "Each player secretly chooses a number 0 or greater, then all players reveal those numbers simultaneously and determine the highest and lowest numbers revealed this way. Wheel of Misfortune deals damage equal to the highest number to each player who chose that number. Each player who didn't choose the lowest number discards their hand, then draws seven cards.",
-        ),
         ("Unknown Token Zargle", "Sorcery", "Create a Zargle token."),
+        (
+            "Unknown Keyword Flibber",
+            "Creature - Wizard",
+            "Flibber 3\nWhenever this creature flibbers, draw a card.",
+        ),
     ] {
         let card = compile_card_v2(
             &CardInput {
@@ -8306,4 +8184,2002 @@ fn v2_stage4b_pillar5_deep_ir_and_fail_closed_suite() {
         );
     }
     let _ = RuleRestrictionKind::CantBeAttackedExceptBy;
+}
+
+#[test]
+fn v2_stage4c_final422_deep_ir_and_composability_suite() {
+    use spellwake_oracle_compiler::ast::PlayerStatKind;
+    use spellwake_oracle_compiler::v2::ir::{
+        BiddingActionKind, BlockerPileStep, CastPermissionMode, CompiledFaceV2, ConditionExpr,
+        ConditionFlag, CopyException, CountSpec, DraftTiming, KeywordParam, ManaSpec, NoteKind,
+        ObjectStateAction, PlayerActionKind, PlayerConditionKind, PlayerRestrictionKind,
+        PlayerTriggerKind, PtDelta, ScaledPlayerAction, StaticFlagKind, StickerKind,
+        StickerPayload, SubjectConditionKind, TableRowPayload, VarName, VisibilityKind, ZoneDest,
+    };
+
+    // Typed recursive IR walkers so deep-IR assertions verify exact typed variants and fields
+    // without brittle dependence on intermediate control-flow wrappers.
+    fn any_effect_in_slice(effects: &[Effect], pred: &dyn Fn(&Effect) -> bool) -> bool {
+        effects.iter().any(|e| any_effect_dyn(e, pred))
+    }
+
+    fn any_effect_dyn(effect: &Effect, pred: &dyn Fn(&Effect) -> bool) -> bool {
+        if pred(effect) {
+            return true;
+        }
+        match effect {
+            Effect::Optional { body, .. }
+            | Effect::IfPrevious { body, .. }
+            | Effect::ReflexiveTrigger(body)
+            | Effect::ReplacePrevious(body)
+            | Effect::ForEach { body, .. }
+            | Effect::BindVariable { body, .. }
+            | Effect::DelayedTrigger { body, .. }
+            | Effect::ScopedDuration { body, .. }
+            | Effect::StartingWith { body, .. }
+            | Effect::RepeatAsManyTimesAsYouChoose { body }
+            | Effect::IfDidntPay { body, .. }
+            | Effect::BeforePriorFight(body)
+            | Effect::Unless { body, .. } => any_effect_in_slice(body, pred),
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => any_effect_in_slice(then_body, pred) || any_effect_in_slice(else_body, pred),
+            Effect::UnlessEffect { body, unless } => {
+                any_effect_in_slice(body, pred) || any_effect_in_slice(unless, pred)
+            }
+            Effect::FriendOrFoe {
+                friend_body,
+                foe_body,
+            } => any_effect_in_slice(friend_body, pred) || any_effect_in_slice(foe_body, pred),
+            Effect::PromptChoice { kind, .. } => match kind {
+                ChoiceKind::Modal { modes, .. }
+                | ChoiceKind::ModalConditionalUpgrade { modes, .. } => {
+                    modes.iter().any(|m| any_effect_in_slice(&m.body, pred))
+                }
+                ChoiceKind::Spree { modes } => {
+                    modes.iter().any(|m| any_effect_in_slice(&m.body, pred))
+                }
+                ChoiceKind::VillainousChoice { options } | ChoiceKind::ChooseBranch(options) => {
+                    options.iter().any(|b| any_effect_in_slice(b, pred))
+                }
+                _ => false,
+            },
+            Effect::NextTimeReplacement { instead, .. } => any_effect_in_slice(instead, pred),
+            Effect::ApplyReplacement { replacement, .. } => {
+                any_effect_in_replacement(replacement, pred)
+            }
+            Effect::ApplyContinuous { effect: sa, .. } => any_effect_in_static(sa, pred),
+            Effect::MutateObject {
+                mutation:
+                    ObjectMutation::GrantAbility(face) | ObjectMutation::LoseQuotedAbility(face),
+                ..
+            } => face_has_effect_dyn(face, pred),
+            _ => false,
+        }
+    }
+
+    fn any_effect_in_replacement(rep: &Replacement, pred: &dyn Fn(&Effect) -> bool) -> bool {
+        match rep {
+            Replacement::AsEnters(effs)
+            | Replacement::EventInstead { instead: effs, .. }
+            | Replacement::NextDrawInstead { instead: effs, .. }
+            | Replacement::RollDiceWithRider { rider: effs, .. }
+            | Replacement::PlaneswalkInstead(effs)
+            | Replacement::CyclingDrawInstead { instead: effs, .. }
+            | Replacement::EnterAsCopyWithRider { rider: effs, .. }
+            | Replacement::ExcessDamageRedirect {
+                rider: Some(effs), ..
+            } => any_effect_in_slice(effs, pred),
+            Replacement::Compound(reps) => reps.iter().any(|r| any_effect_in_replacement(r, pred)),
+            Replacement::ConditionalEnters { inner, .. } => any_effect_in_replacement(inner, pred),
+            _ => false,
+        }
+    }
+
+    fn any_effect_in_static(sa: &StaticAbility, pred: &dyn Fn(&Effect) -> bool) -> bool {
+        match sa {
+            StaticAbility::GrantAbility { ability, .. } => face_has_effect_dyn(ability, pred),
+            StaticAbility::Conditional { inner, .. }
+            | StaticAbility::BindVariable { inner, .. }
+            | StaticAbility::DeckAlsoAllowsLands { inner } => any_effect_in_static(inner, pred),
+            StaticAbility::NextSpellModifier { effect, .. } => any_effect_in_static(effect, pred),
+            StaticAbility::Compound(sas) => sas.iter().any(|s| any_effect_in_static(s, pred)),
+            StaticAbility::RevealOpeningHand { effect: effs }
+            | StaticAbility::DraftPhaseRule { body: effs, .. }
+            | StaticAbility::AsBecomesAttached(effs) => any_effect_in_slice(effs, pred),
+            StaticAbility::ConditionalReplacement { replacement, .. } => {
+                any_effect_in_replacement(replacement, pred)
+            }
+            StaticAbility::HasFullTextOf {
+                extra_ability: Some(face),
+                ..
+            } => face_has_effect_dyn(face, pred),
+            _ => false,
+        }
+    }
+
+    fn face_has_effect_dyn(face: &CompiledFaceV2, pred: &dyn Fn(&Effect) -> bool) -> bool {
+        if any_effect_in_slice(&face.spell_effects, pred) {
+            return true;
+        }
+        if face.statics.iter().any(|s| any_effect_in_static(s, pred)) {
+            return true;
+        }
+        if face
+            .replacements
+            .iter()
+            .any(|r| any_effect_in_replacement(r, pred))
+        {
+            return true;
+        }
+        face.abilities.iter().any(|ab| match ab {
+            Ability::Activated { body, .. }
+            | Ability::Triggered { body, .. }
+            | Ability::Loyalty { body, .. }
+            | Ability::SagaChapter { body, .. } => any_effect_in_slice(body, pred),
+            Ability::TableRow { payload, .. } => match payload {
+                TableRowPayload::Effects(effs) => any_effect_in_slice(effs, pred),
+                TableRowPayload::Face(inner) => face_has_effect_dyn(inner, pred),
+            },
+            Ability::StickerRow {
+                payload: StickerPayload::Face(inner),
+                ..
+            }
+            | Ability::CaseSolved(inner)
+            | Ability::InfinityHarnessed(inner) => face_has_effect_dyn(inner, pred),
+            Ability::StickerRow {
+                payload: StickerPayload::BasePt(..),
+                ..
+            }
+            | Ability::CaseSolveCondition(_) => false,
+        })
+    }
+
+    fn face_has_effect(face: &CompiledFaceV2, pred: impl Fn(&Effect) -> bool) -> bool {
+        face_has_effect_dyn(face, &pred)
+    }
+
+    fn any_static_dyn(sa: &StaticAbility, pred: &dyn Fn(&StaticAbility) -> bool) -> bool {
+        if pred(sa) {
+            return true;
+        }
+        match sa {
+            StaticAbility::GrantAbility { ability, .. } => face_has_static_dyn(ability, pred),
+            StaticAbility::Conditional { inner, .. }
+            | StaticAbility::BindVariable { inner, .. }
+            | StaticAbility::DeckAlsoAllowsLands { inner } => any_static_dyn(inner, pred),
+            StaticAbility::NextSpellModifier { effect, .. } => any_static_dyn(effect, pred),
+            StaticAbility::Compound(sas) => sas.iter().any(|s| any_static_dyn(s, pred)),
+            StaticAbility::HasFullTextOf {
+                extra_ability: Some(face),
+                ..
+            } => face_has_static_dyn(face, pred),
+            _ => false,
+        }
+    }
+
+    fn face_has_static_dyn(face: &CompiledFaceV2, pred: &dyn Fn(&StaticAbility) -> bool) -> bool {
+        if face.statics.iter().any(|s| any_static_dyn(s, pred)) {
+            return true;
+        }
+        face_has_effect_dyn(face, &|e| match e {
+            Effect::ApplyContinuous { effect: sa, .. } => any_static_dyn(sa, pred),
+            Effect::MutateObject {
+                mutation:
+                    ObjectMutation::GrantAbility(inner) | ObjectMutation::LoseQuotedAbility(inner),
+                ..
+            } => face_has_static_dyn(inner, pred),
+            _ => false,
+        })
+    }
+
+    fn face_has_static(face: &CompiledFaceV2, pred: impl Fn(&StaticAbility) -> bool) -> bool {
+        face_has_static_dyn(face, &pred)
+    }
+
+    fn any_replacement_dyn(rep: &Replacement, pred: &dyn Fn(&Replacement) -> bool) -> bool {
+        if pred(rep) {
+            return true;
+        }
+        match rep {
+            Replacement::Compound(reps) => reps.iter().any(|r| any_replacement_dyn(r, pred)),
+            Replacement::ConditionalEnters { inner, .. } => any_replacement_dyn(inner, pred),
+            _ => false,
+        }
+    }
+
+    fn face_has_replacement_dyn(
+        face: &CompiledFaceV2,
+        pred: &dyn Fn(&Replacement) -> bool,
+    ) -> bool {
+        if face
+            .replacements
+            .iter()
+            .any(|r| any_replacement_dyn(r, pred))
+        {
+            return true;
+        }
+        if face_has_static_dyn(face, &|s| {
+            matches!(
+                s,
+                StaticAbility::ConditionalReplacement { replacement, .. }
+                    if any_replacement_dyn(replacement, pred)
+            )
+        }) {
+            return true;
+        }
+        face_has_effect_dyn(face, &|e| {
+            matches!(
+                e,
+                Effect::ApplyReplacement { replacement, .. }
+                    if any_replacement_dyn(replacement, pred)
+            )
+        })
+    }
+
+    fn face_has_replacement(face: &CompiledFaceV2, pred: impl Fn(&Replacement) -> bool) -> bool {
+        face_has_replacement_dyn(face, &pred)
+    }
+
+    let vocab = v2_vocab_or_env();
+
+    // =========================================================================
+    // PART 1: All 20 previously Stage 4A/4B uncompiled real MTG cards
+    // =========================================================================
+
+    // 1. Ob Nixilis, the Adversary -> Casualty(VariableX) + CopyKeywordExceptions([NotLegendary, StartingLoyalty(Var(X))])
+    let ob_nixilis = compile_v2_strict(
+        "Ob Nixilis, the Adversary",
+        "Legendary Planeswalker — Nixilis",
+        "Casualty X. The copy isn't legendary and has starting loyalty X. (As you cast this spell, you may sacrifice a creature with power X. When you do, copy this spell. The copy becomes a token.)\n+1: Each opponent loses 2 life unless they discard a card. If you control a Demon or Devil, you gain 2 life.\n\u{2212}2: Create a 1/1 red Devil creature token with \"When this token dies, it deals 1 damage to any target.\"\n\u{2212}7: Target player draws seven cards and loses 7 life.",
+        &vocab,
+    );
+    let ob_face = &ob_nixilis.faces[0];
+    assert!(
+        ob_face.keywords.iter().any(|kw| {
+            kw.kind == KeywordKind::Casualty && kw.param == Some(KeywordParam::VariableX)
+        }),
+        "Ob Nixilis must emit Casualty(VariableX), got keywords: {:#?}",
+        ob_face.keywords
+    );
+    assert!(
+        face_has_static(ob_face, |s| matches!(
+            s,
+            StaticAbility::CopyKeywordExceptions(exs)
+                if exs.contains(&CopyException::NotLegendary)
+                    && exs.contains(&CopyException::StartingLoyalty(ValueExpr::Var(VarName::X)))
+        )),
+        "Ob Nixilis must emit CopyKeywordExceptions([NotLegendary, StartingLoyalty(Var(X))]), got statics: {:#?}",
+        ob_face.statics
+    );
+    assert_eq!(
+        ob_face
+            .abilities
+            .iter()
+            .filter(|a| matches!(a, Ability::Loyalty { .. }))
+            .count(),
+        3,
+        "Ob Nixilis must have 3 loyalty abilities, got: {:#?}",
+        ob_face.abilities
+    );
+
+    // 2. Wheel of Misfortune -> SecretlyChoose + RevealChoicesSimultaneously + DetermineHighestAndLowest + DealDamage + Discard + Draw
+    let wheel_misfortune = compile_v2_strict(
+        "Wheel of Misfortune",
+        "Sorcery",
+        "Each player secretly chooses a number 0 or greater, then all players reveal those numbers simultaneously and determine the highest and lowest numbers revealed this way. Wheel of Misfortune deals damage equal to the highest number to each player who chose that number. Each player who didn't choose the lowest number discards their hand, then draws seven cards.",
+        &vocab,
+    );
+    let wm_face = &wheel_misfortune.faces[0];
+    assert!(
+        face_has_effect(wm_face, |e| matches!(
+            e,
+            Effect::SecretlyChoose {
+                chooser: PlayerRef::EachPlayer,
+                ..
+            }
+        )),
+        "Wheel of Misfortune must emit SecretlyChoose(EachPlayer): {:#?}",
+        wm_face.spell_effects
+    );
+    assert!(
+        face_has_effect(wm_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::Action(PlayerActionKind::RevealChoicesSimultaneously),
+                ..
+            }
+        )) && face_has_effect(wm_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::Action(PlayerActionKind::DetermineHighestAndLowest),
+                ..
+            }
+        )),
+        "Wheel of Misfortune must emit RevealChoicesSimultaneously + DetermineHighestAndLowest: {:#?}",
+        wm_face.spell_effects
+    );
+    assert!(
+        face_has_effect(wm_face, |e| matches!(e, Effect::DealDamage { .. }))
+            && face_has_effect(wm_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Discard { hand: true, .. },
+                    ..
+                }
+            ))
+            && face_has_effect(wm_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Draw,
+                    count: Some(CountSpec {
+                        count: ValueExpr::Const(7),
+                        ..
+                    }),
+                    ..
+                }
+            )),
+        "Wheel of Misfortune must emit DealDamage + Discard(hand) + Draw(7): {:#?}",
+        wm_face.spell_effects
+    );
+
+    // 3. Trade Secrets -> Draw(TargetOpponent, 2) + Draw(You, up_to: 4) + Optional(ThatPlayer, [RepeatProcess { any_number: true }])
+    let trade_secrets = compile_v2_strict(
+        "Trade Secrets",
+        "Sorcery",
+        "Target opponent draws two cards, then you draw up to four cards. That opponent may repeat this process as many times as they choose.",
+        &vocab,
+    );
+    let ts_face = &trade_secrets.faces[0];
+    assert!(
+        face_has_effect(ts_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                actor: PlayerRef::TargetOpponent,
+                op: ZoneOpKind::Draw,
+                count: Some(CountSpec {
+                    count: ValueExpr::Const(2),
+                    up_to: false,
+                    ..
+                }),
+                ..
+            }
+        )) && face_has_effect(ts_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                actor: PlayerRef::You,
+                op: ZoneOpKind::Draw,
+                count: Some(CountSpec {
+                    count: ValueExpr::Const(4),
+                    up_to: true,
+                    ..
+                }),
+                ..
+            }
+        )) && face_has_effect(ts_face, |e| matches!(
+            e,
+            Effect::Optional {
+                actor: PlayerRef::ThatPlayer,
+                body,
+            } if any_effect_in_slice(body, &|inner| matches!(
+                inner,
+                Effect::RepeatProcess {
+                    any_number: true,
+                    ..
+                }
+            ))
+        )),
+        "Trade Secrets must emit Draw(TargetOpponent, 2) + Draw(You, up_to: 4) + Optional(ThatPlayer, RepeatProcess(any_number)): {:#?}",
+        ts_face.spell_effects
+    );
+
+    // 4. Touch of Moonglove -> ModifyPT(+1/+0) + Deathtouch + DelayedTrigger(CreatureDealtDamageByDiesThisTurn)
+    let moonglove = compile_v2_strict(
+        "Touch of Moonglove",
+        "Instant",
+        "Target creature you control gets +1/+0 and gains deathtouch until end of turn. Whenever a creature dealt damage by that creature dies this turn, its controller loses 2 life. (Any amount of damage a creature with deathtouch deals to a creature is enough to destroy it.)",
+        &vocab,
+    );
+    let mg_face = &moonglove.faces[0];
+    assert!(
+        face_has_effect(mg_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::ModifyPT {
+                    power: PtDelta::Fixed(1),
+                    toughness: PtDelta::Fixed(0),
+                    ..
+                },
+                duration: Duration::UntilEndOfTurn,
+                ..
+            }
+        )) && face_has_effect(mg_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::GrantKeywords(kws),
+                duration: Duration::UntilEndOfTurn,
+                ..
+            } if kws.iter().any(|k| k.kind == KeywordKind::Deathtouch)
+        )) && face_has_effect(mg_face, |e| matches!(
+            e,
+            Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Event(spec),
+                body,
+            } if spec.events.iter().any(|ev| matches!(
+                ev,
+                TriggerEvent::CreatureDealtDamageByDiesThisTurn { .. }
+            )) && any_effect_in_slice(body, &|inner| matches!(
+                inner,
+                Effect::AdjustLife {
+                    amount: ValueExpr::Const(2),
+                    op: LifeOp::Lose,
+                    ..
+                }
+            ))
+        )),
+        "Touch of Moonglove must emit +1/+0, Deathtouch, and DelayedTrigger(CreatureDealtDamageByDiesThisTurn): {:#?}",
+        mg_face.spell_effects
+    );
+
+    // 5. Chancellor of the Annex -> RevealOpeningHand + DelayedTrigger(PlayerCastsFirstSpellOfGame)
+    let chancellor = compile_v2_strict(
+        "Chancellor of the Annex",
+        "Creature — Phyrexian Angel",
+        "You may reveal this card from your opening hand. If you do, when each opponent casts their first spell of the game, counter that spell unless that player pays {1}.\nFlying\nWhenever an opponent casts a spell, counter it unless that player pays {1}.",
+        &vocab,
+    );
+    let ch_face = &chancellor.faces[0];
+    assert!(
+        face_has_static(ch_face, |s| matches!(
+            s,
+            StaticAbility::RevealOpeningHand { effect }
+                if any_effect_in_slice(effect, &|e| matches!(
+                    e,
+                    Effect::DelayedTrigger {
+                        trigger: DelayedTriggerKind::Event(spec),
+                        ..
+                    } if spec.events.iter().any(|ev| matches!(
+                        ev,
+                        TriggerEvent::PlayerCastsFirstSpellOfGame(_)
+                    ))
+                ))
+        )) && ch_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Flying),
+        "Chancellor of the Annex must emit RevealOpeningHand + DelayedTrigger(PlayerCastsFirstSpellOfGame): {ch_face:#?}"
+    );
+
+    // 6. Grifter's Blade -> Flash + AsEnters(choose creature + IfPrevious AttachTo) + Equip
+    let grifter = compile_v2_strict(
+        "Grifter's Blade",
+        "Artifact — Equipment",
+        "Flash\nAs this Equipment enters, choose a creature you control it could be attached to. If you do, it enters attached to that creature.\nEquipped creature gets +1/+1.\nEquip {1}",
+        &vocab,
+    );
+    let gr_face = &grifter.faces[0];
+    assert!(
+        gr_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Flash)
+            && gr_face
+                .keywords
+                .iter()
+                .any(|k| k.kind == KeywordKind::Equip)
+            && face_has_replacement(gr_face, |r| matches!(
+                r,
+                Replacement::AsEnters(effs)
+                    if any_effect_in_slice(effs, &|e| matches!(e, Effect::PromptChoice { .. }))
+                        && any_effect_in_slice(effs, &|e| matches!(
+                            e,
+                            Effect::MutateObject {
+                                mutation: ObjectMutation::AttachTo(_),
+                                ..
+                            }
+                        ))
+            )),
+        "Grifter's Blade must emit Flash, Equip, and AsEnters(PromptChoice + AttachTo): {gr_face:#?}"
+    );
+
+    // 7. Vesuvan Shapeshifter -> EntersOrTurnedFaceUpAsCopy + UntilTurnedFaceDown
+    let vesuvan = compile_v2_strict(
+        "Vesuvan Shapeshifter",
+        "Creature — Shapeshifter",
+        "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
+        &vocab,
+    );
+    let vs_face = &vesuvan.faces[0];
+    assert!(
+        face_has_replacement(vs_face, |r| matches!(
+            r,
+            Replacement::EntersOrTurnedFaceUpAsCopy {
+                optional: true,
+                duration: Duration::UntilTurnedFaceDown(_),
+                exceptions,
+                ..
+            } if !exceptions.is_empty()
+        )) && vs_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Morph),
+        "Vesuvan Shapeshifter must emit EntersOrTurnedFaceUpAsCopy with UntilTurnedFaceDown: {vs_face:#?}"
+    );
+
+    // 8. Splinter, Aging Champion -> YouAndAnotherTargetPlayer
+    let splinter = compile_v2_strict(
+        "Splinter, Aging Champion",
+        "Legendary Creature — Mutant Ninja Rat",
+        "When Splinter enters, destroy up to one target tapped creature.\nWhen Splinter leaves the battlefield, you and another target player each draw a card.",
+        &vocab,
+    );
+    let sp_face = &splinter.faces[0];
+    assert_eq!(sp_face.abilities.len(), 2);
+    assert!(
+        face_has_effect(sp_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                actor: PlayerRef::Targeted {
+                    scope: spellwake_oracle_compiler::v2::ir::PlayerTargetScope::AnyPlayer,
+                    count: spellwake_oracle_compiler::v2::ir::PlayerTargetCount::YouAndAnother,
+                    filter: spellwake_oracle_compiler::v2::ir::PlayerTargetFilter::Any
+                },
+                op: ZoneOpKind::Draw,
+                ..
+            } | Effect::ForEach {
+                over: ForEachDomain::Player(PlayerRef::Targeted {
+                    scope: spellwake_oracle_compiler::v2::ir::PlayerTargetScope::AnyPlayer,
+                    count: spellwake_oracle_compiler::v2::ir::PlayerTargetCount::YouAndAnother,
+                    filter: spellwake_oracle_compiler::v2::ir::PlayerTargetFilter::Any
+                }),
+                ..
+            }
+        )) && face_has_effect(sp_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                op: ZoneOpKind::Draw,
+                ..
+            }
+        )),
+        "Splinter, Aging Champion must emit YouAndAnotherTargetPlayer draw: {:#?}",
+        sp_face.abilities
+    );
+
+    // 9. Goblin Researcher -> DuringAnyTurnWhenCondition + SubjectConditionKind::AttackedThisTurn
+    let goblin_researcher = compile_v2_strict(
+        "Goblin Researcher",
+        "Creature — Goblin Wizard",
+        "When this creature enters, exile the top card of your library. During any turn you attacked with this creature, you may play that card.",
+        &vocab,
+    );
+    let gob_res_face = &goblin_researcher.faces[0];
+    assert!(
+        face_has_effect(gob_res_face, |e| matches!(
+            e,
+            Effect::ScopedDuration {
+                duration: Duration::DuringAnyTurnWhenCondition(cond),
+                ..
+            } if matches!(
+                cond.as_ref(),
+                ConditionExpr::SubjectCheck {
+                    kind: SubjectConditionKind::AttackedThisTurn,
+                    ..
+                }
+            )
+        )),
+        "Goblin Researcher must emit DuringAnyTurnWhenCondition(AttackedThisTurn): {:#?}",
+        gob_res_face.abilities
+    );
+
+    // 10. The Deck of Many Things -> RollDieAndIgnore { sides: 20, subtract: Some(...) } + 3 TableRows
+    let deck_many = compile_v2_strict(
+        "The Deck of Many Things",
+        "Legendary Artifact",
+        "{2}, {T}: Roll a d20 and subtract the number of cards in your hand. If the result is 0 or less, discard your hand.\n1\u{2014}9 | Return a card at random from your graveyard to your hand.\n10\u{2014}19 | Draw two cards.\n20 | Put a creature card from any graveyard onto the battlefield under your control. When that creature dies, its owner loses the game.",
+        &vocab,
+    );
+    let dm_face = &deck_many.faces[0];
+    assert!(
+        face_has_effect(dm_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::RollDieAndIgnore {
+                    sides: 20,
+                    subtract: Some(_),
+                    ..
+                },
+                ..
+            }
+        )) && dm_face
+            .abilities
+            .iter()
+            .filter(|a| matches!(a, Ability::TableRow { .. }))
+            .count()
+            == 3,
+        "The Deck of Many Things must emit RollDieAndIgnore(20, subtract: Some) + 3 TableRows: {:#?}",
+        dm_face.abilities
+    );
+
+    // 11. Eladamri, Korvecdal -> LookAtTop + ZoneCastPermission + Activated(DuringYourTurn, Reveal)
+    let eladamri = compile_v2_strict(
+        "Eladamri, Korvecdal",
+        "Legendary Creature — Elf Warrior",
+        "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\n{G}, {T}, Tap two untapped creatures you control: Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield. Activate only during your turn.",
+        &vocab,
+    );
+    let el_face = &eladamri.faces[0];
+    assert!(
+        face_has_static(el_face, |s| matches!(
+            s,
+            StaticAbility::VisibilityRule {
+                kind: VisibilityKind::LookAtTop(_),
+                ..
+            }
+        )) && face_has_static(el_face, |s| matches!(
+            s,
+            StaticAbility::ZoneCastPermission { .. } | StaticAbility::ZoneCastPermissionExt { .. }
+        )) && el_face.abilities.iter().any(|a| matches!(
+            a,
+            Ability::Activated {
+                restrictions,
+                body,
+                ..
+            } if restrictions.contains(&ActivationRestriction::DuringYourTurn)
+                && any_effect_in_slice(body, &|e| matches!(
+                    e,
+                    Effect::ZoneOp {
+                        op: ZoneOpKind::Reveal,
+                        ..
+                    }
+                ))
+        )),
+        "Eladamri, Korvecdal must emit LookAtTop, ZoneCastPermission, and DuringYourTurn reveal activation: {el_face:#?}"
+    );
+
+    // 12. Cloak and Dagger, Entwined -> Deathtouch + Lifelink + Reveal + Exile until source leaves
+    let cloak_dagger = compile_v2_strict(
+        "Cloak and Dagger, Entwined",
+        "Legendary Creature — Human Hero",
+        "Deathtouch, lifelink\nWhen Cloak and Dagger enter, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until Cloak and Dagger leave the battlefield.",
+        &vocab,
+    );
+    let cd_face = &cloak_dagger.faces[0];
+    assert!(
+        cd_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Deathtouch)
+            && cd_face
+                .keywords
+                .iter()
+                .any(|k| k.kind == KeywordKind::Lifelink)
+            && face_has_effect(cd_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Reveal,
+                    ..
+                }
+            ))
+            && face_has_effect(cd_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Exile { .. },
+                    ..
+                }
+            )),
+        "Cloak and Dagger, Entwined must emit Deathtouch, Lifelink, Reveal, and Exile: {cd_face:#?}"
+    );
+
+    // 13. Aladdin's Lamp -> NextDrawInstead (LookTop + Draw)
+    let aladdin = compile_v2_strict(
+        "Aladdin's Lamp",
+        "Artifact",
+        "{X}, {T}: The next time you would draw a card this turn, instead look at the top X cards of your library, put all but one of them on the bottom of your library in a random order, then draw a card. X can't be 0.",
+        &vocab,
+    );
+    let al_face = &aladdin.faces[0];
+    assert!(
+        face_has_replacement(al_face, |r| matches!(
+            r,
+            Replacement::NextDrawInstead {
+                player: PlayerRef::You,
+                instead,
+            } if any_effect_in_slice(instead, &|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::LookTop { .. },
+                    ..
+                }
+            )) && any_effect_in_slice(instead, &|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Draw,
+                    ..
+                }
+            ))
+        )),
+        "Aladdin's Lamp must emit NextDrawInstead with LookTop + Draw: {:#?}",
+        al_face.abilities
+    );
+
+    // 14. Mangara's Tome -> ETB SearchLibrary + NextDrawInstead (Move to Hand)
+    let mangara = compile_v2_strict(
+        "Mangara's Tome",
+        "Artifact — Book",
+        "When this artifact enters, search your library for five cards, exile them in a face-down pile, and shuffle that pile. Then shuffle your library.\n{2}: The next time you would draw a card this turn, instead put the top card of the exiled pile into its owner's hand.",
+        &vocab,
+    );
+    let mt_face = &mangara.faces[0];
+    assert!(
+        face_has_effect(mt_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                op: ZoneOpKind::SearchLibrary { .. },
+                ..
+            }
+        )) && face_has_replacement(mt_face, |r| matches!(
+            r,
+            Replacement::EventInstead {
+                event: TriggerEvent::PlayerAction {
+                    player: PlayerRef::You,
+                    action: PlayerTriggerKind::CardDrawn,
+                },
+                instead,
+            } if any_effect_in_slice(instead, &|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Move,
+                    to: Some(ZoneDest {
+                        zone: ZoneKind::Hand,
+                        ..
+                    }),
+                    ..
+                }
+            ))
+        )),
+        "Mangara's Tome must emit SearchLibrary + EventInstead(CardDrawn -> Move to Hand): {:#?}",
+        mt_face.abilities
+    );
+
+    // 15. Vivien's Invocation -> DelayedTrigger(ObjectPutIntoZoneThisWay)
+    let vivien = compile_v2_strict(
+        "Vivien's Invocation",
+        "Sorcery",
+        "Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order. When a creature is put onto the battlefield this way, it deals damage equal to its power to target creature an opponent controls.",
+        &vocab,
+    );
+    let vv_face = &vivien.faces[0];
+    assert!(
+        face_has_effect(vv_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                op: ZoneOpKind::LookTop { .. },
+                count: Some(CountSpec {
+                    count: ValueExpr::Const(7),
+                    ..
+                }),
+                ..
+            }
+        )) && face_has_effect(vv_face, |e| matches!(
+            e,
+            Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Event(spec),
+                body,
+            } if spec.events.iter().any(|ev| matches!(
+                ev,
+                TriggerEvent::ObjectPutIntoZoneThisWay {
+                    dest: ZoneKind::Battlefield,
+                    ..
+                }
+            )) && any_effect_in_slice(body, &|inner| matches!(inner, Effect::DealDamage { .. }))
+        )),
+        "Vivien's Invocation must emit DelayedTrigger(ObjectPutIntoZoneThisWay -> DealDamage): {:#?}",
+        vv_face.spell_effects
+    );
+
+    // 16. Thorin, Mountain-king -> DelayedTrigger(EquipmentAttachedThisWay)
+    let thorin = compile_v2_strict(
+        "Thorin, Mountain-king",
+        "Legendary Creature — Dwarf Noble",
+        "Trample\nWhen Thorin enters, attach any number of target Equipment you control to target creature you control. When one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature.",
+        &vocab,
+    );
+    let th_face = &thorin.faces[0];
+    assert!(
+        th_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Trample)
+            && face_has_effect(th_face, |e| matches!(
+                e,
+                Effect::DelayedTrigger {
+                    trigger: DelayedTriggerKind::Event(spec),
+                    body,
+                } if spec.events.iter().any(|ev| matches!(
+                    ev,
+                    TriggerEvent::EquipmentAttachedThisWay { .. }
+                )) && any_effect_in_slice(body, &|inner| matches!(
+                    inner,
+                    Effect::DealDamage { .. }
+                ))
+            )),
+        "Thorin, Mountain-king must emit DelayedTrigger(EquipmentAttachedThisWay -> DealDamage): {:#?}",
+        th_face.abilities
+    );
+
+    // 17. Wheel of Sun and Moon -> GraveyardToLibraryBottomRevealed { player: EnchantedPlayer, .. }
+    let wheel_sun = compile_v2_strict(
+        "Wheel of Sun and Moon",
+        "Enchantment — Aura",
+        "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library.",
+        &vocab,
+    );
+    let ws_face = &wheel_sun.faces[0];
+    assert!(
+        face_has_replacement(ws_face, |r| matches!(
+            r,
+            Replacement::GraveyardToLibraryBottomRevealed {
+                player: PlayerRef::EnchantedPlayer,
+                ..
+            }
+        )),
+        "Wheel of Sun and Moon must emit GraveyardToLibraryBottomRevealed(EnchantedPlayer): {:#?}",
+        ws_face.replacements
+    );
+
+    // 18. Teferi's Time Twist -> ConditionalEnters(EntersAsFilter(Creature))
+    let time_twist = compile_v2_strict(
+        "Teferi's Time Twist",
+        "Instant",
+        "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.",
+        &vocab,
+    );
+    let tt_face = &time_twist.faces[0];
+    assert!(
+        face_has_effect(tt_face, |e| matches!(
+            e,
+            Effect::BranchCondition {
+                condition: ConditionExpr::EntersAsFilter(flt),
+                then_body,
+                ..
+            } if ((flt.all_types.0 | flt.any_types.0) & CardTypeMask::CREATURE.0) != 0
+                && any_effect_in_slice(then_body, &|inner_e| matches!(
+                    inner_e,
+                    Effect::ApplyReplacement { replacement, .. }
+                        if matches!(
+                            replacement.as_ref(),
+                            Replacement::EntersWithCounters {
+                                kind: CounterKind::PlusOnePlusOne,
+                                additional: true,
+                                ..
+                            }
+                        )
+                ))
+        )),
+        "Teferi's Time Twist must emit BranchCondition(EntersAsFilter(Creature) -> ApplyReplacement(EntersWithCounters)): {:#?}",
+        tt_face.spell_effects
+    );
+
+    // 19. Worms of the Earth -> CantPlayLands + CantEnterBattlefield + PlayerDoesEither -> Destroy(Self)
+    let worms = compile_v2_strict(
+        "Worms of the Earth",
+        "Enchantment",
+        "Players can't play lands.\nLands can't enter the battlefield.\nAt the beginning of each upkeep, any player may sacrifice two lands of their choice or have this enchantment deal 5 damage to that player. If a player does either, destroy this enchantment.",
+        &vocab,
+    );
+    let wo_face = &worms.faces[0];
+    assert!(
+        face_has_static(wo_face, |s| matches!(
+            s,
+            StaticAbility::PlayerRestriction {
+                restriction: PlayerRestrictionKind::CantPlayLands,
+                ..
+            }
+        )) && face_has_static(wo_face, |s| matches!(
+            s,
+            StaticAbility::RuleRestriction {
+                rule: RuleRestrictionKind::CantEnterBattlefield { .. },
+                ..
+            }
+        )) && face_has_effect(wo_face, |e| matches!(
+            e,
+            Effect::BranchCondition {
+                condition: ConditionExpr::Flag(ConditionFlag::PlayerDoesEither),
+                then_body,
+                ..
+            } if any_effect_in_slice(then_body, &|inner| matches!(
+                inner,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Destroy { .. },
+                    subject: SubjectRef::SelfObject,
+                    ..
+                }
+            ))
+        )),
+        "Worms of the Earth must emit CantPlayLands, CantEnterBattlefield, and PlayerDoesEither -> Destroy(Self): {wo_face:#?}"
+    );
+
+    // 20. Bitter Feud -> ModifyDamage { factor: 2, .. } (NOT a hijacked special variant!)
+    let bitter_feud = compile_v2_strict(
+        "Bitter Feud",
+        "Enchantment",
+        "As this enchantment enters, choose two players.\nIf a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead.",
+        &vocab,
+    );
+    let bf_face = &bitter_feud.faces[0];
+    let bf_json = serde_json::to_string(&bf_face.replacements).unwrap();
+    assert!(
+        face_has_replacement(bf_face, |r| matches!(
+            r,
+            Replacement::ModifyDamage { factor: 2, .. }
+        )) && !bf_json.contains("DamageCombatMultiplyToOpponent"),
+        "Bitter Feud must emit Replacement::ModifyDamage(factor: 2), not a hijacked special variant: {:#?}",
+        bf_face.replacements
+    );
+
+    // =========================================================================
+    // PART 2: All 22 iconic exotic classics & audit-remediated semantics
+    // =========================================================================
+
+    // 1. Animate Dead -> LoseQuotedAbility + GrantAbility + AttachTo + DelayedTrigger sacrifice
+    let animate_dead = compile_v2_strict(
+        "Animate Dead",
+        "Enchantment — Aura",
+        "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0.",
+        &vocab,
+    );
+    let ad_face = &animate_dead.faces[0];
+    assert!(
+        face_has_effect(ad_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::LoseQuotedAbility(_),
+                ..
+            }
+        )) && face_has_effect(ad_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::GrantAbility(_),
+                ..
+            }
+        )) && face_has_effect(ad_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::AttachTo(_),
+                ..
+            }
+        )) && face_has_effect(ad_face, |e| matches!(
+            e,
+            Effect::DelayedTrigger { body, .. }
+                if any_effect_in_slice(body, &|inner| matches!(
+                    inner,
+                    Effect::ZoneOp {
+                        op: ZoneOpKind::Sacrifice,
+                        ..
+                    }
+                ))
+        )) && face_has_static(ad_face, |s| matches!(
+            s,
+            StaticAbility::ContinuousModifyPT {
+                power: PtDelta::Fixed(-1),
+                toughness: PtDelta::Fixed(0),
+                ..
+            }
+        )),
+        "Animate Dead must emit LoseQuotedAbility + GrantAbility + AttachTo + DelayedTrigger(Sacrifice) + -1/-0: {ad_face:#?}"
+    );
+
+    // 2. Illusionary Mask -> ManaCostPayableBySpentX + CastFaceDownAsCreatureWithoutPaying + TurnFaceUpBeforeEvents
+    let illusionary_mask = compile_v2_strict(
+        "Illusionary Mask",
+        "Artifact",
+        "{X}: You may choose a creature card in your hand whose mana cost could be paid by some amount of, or all of, the mana you spent on {X}. If you do, you may cast that card face down as a 2/2 creature spell without paying its mana cost. If the creature that spell becomes as it resolves has not been turned face up and would assign or deal damage, be dealt damage, or become tapped, instead it's turned face up and assigns or deals damage, is dealt damage, or becomes tapped. Activate only as a sorcery.",
+        &vocab,
+    );
+    let im_face = &illusionary_mask.faces[0];
+    assert!(
+        face_has_effect(im_face, |e| matches!(
+            e,
+            Effect::PromptChoice {
+                kind: ChoiceKind::ChooseObject(
+                    SubjectRef::Group(f)
+                    | SubjectRef::Counted { filter: f, .. }
+                    | SubjectRef::TargetObject { filter: f, .. }
+                ),
+                ..
+            } if f.predicates.contains(&FilterPredicate::ManaCostPayableBySpentX)
+        )) && face_has_effect(im_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::CastFaceDownAsCreatureWithoutPaying {
+                    power: 2,
+                    toughness: 2,
+                    ..
+                },
+                ..
+            }
+        )) && face_has_replacement(im_face, |r| matches!(
+            r,
+            Replacement::TurnFaceUpBeforeEvents {
+                on_damage: true,
+                on_dealt_damage: true,
+                on_tapped: true,
+                ..
+            }
+        )),
+        "Illusionary Mask must emit ManaCostPayableBySpentX + CastFaceDownAsCreatureWithoutPaying(2/2) + TurnFaceUpBeforeEvents(all 3 flags): {:#?}",
+        im_face.abilities
+    );
+
+    // 3. Camouflage -> DivideBlockersStep with all 4 distinct BlockerPileStep variants, zero bogus MustBeBlocked
+    let camouflage = compile_v2_strict(
+        "Camouflage",
+        "Instant",
+        "Cast this spell only during your declare attackers step.\nThis turn, instead of declaring blockers, each defending player chooses any number of creatures they control and divides them into a number of piles equal to the number of attacking creatures for whom that player is the defending player. Creatures those players control that can block additional creatures may likewise be put into additional piles. Assign each pile to a different one of those attacking creatures at random. Each creature in a pile that can block the creature that pile is assigned to does so. (Piles can be empty.)",
+        &vocab,
+    );
+    let cam_face = &camouflage.faces[0];
+    let cam_json = serde_json::to_string(cam_face).unwrap();
+    assert!(
+        face_has_effect(cam_face, |e| matches!(
+            e,
+            Effect::DivideBlockersStep {
+                step: BlockerPileStep::DivideCreaturesIntoPiles { .. },
+                ..
+            }
+        )) && face_has_effect(cam_face, |e| matches!(
+            e,
+            Effect::DivideBlockersStep {
+                step: BlockerPileStep::AdditionalPilesForMultiBlockers { .. },
+                ..
+            }
+        )) && face_has_effect(cam_face, |e| matches!(
+            e,
+            Effect::DivideBlockersStep {
+                step: BlockerPileStep::AssignPilesAtRandom { .. },
+                ..
+            }
+        )) && face_has_effect(cam_face, |e| matches!(
+            e,
+            Effect::DivideBlockersStep {
+                step: BlockerPileStep::BlockAssignedCreature { .. },
+                ..
+            }
+        )) && !cam_json.contains("MustBeBlocked"),
+        "Camouflage must emit all 4 distinct BlockerPileStep variants and ZERO bogus MustBeBlocked: {:#?}",
+        cam_face.spell_effects
+    );
+
+    // 4. Channel -> ScopedDuration(UntilEndOfTurn) containing PayLifeAnyTimeAsManaAbility { life: 1, add: {C} }
+    let channel = compile_v2_strict(
+        "Channel",
+        "Sorcery",
+        "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.",
+        &vocab,
+    );
+    let chan_face = &channel.faces[0];
+    assert!(
+        face_has_effect(chan_face, |e| matches!(
+            e,
+            Effect::ScopedDuration {
+                duration: Duration::UntilEndOfTurn,
+                body,
+            } if any_effect_in_slice(body, &|inner| matches!(
+                inner,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::PayLifeAnyTimeAsManaAbility { life: 1, add },
+                    ..
+                } if add.symbols == [ManaSymbol::Colorless]
+            ))
+        )),
+        "Channel must emit ScopedDuration(UntilEndOfTurn) containing PayLifeAnyTimeAsManaAbility(1 life -> {{C}}): {:#?}",
+        chan_face.spell_effects
+    );
+
+    // 5. Tales of the Ancestors -> Compare { lhs: PlayerStatDifferenceFromMax { .. }, op: Gt, rhs: Const(0) }
+    let tales = compile_v2_strict(
+        "Tales of the Ancestors",
+        "Sorcery",
+        "Each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference.\nForetell {1}{U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+        &vocab,
+    );
+    let ta_face = &tales.faces[0];
+    assert!(
+        face_has_effect(ta_face, |e| matches!(
+            e,
+            Effect::BranchCondition {
+                condition: ConditionExpr::Compare {
+                    lhs,
+                    op: CompareOp::Gt,
+                    rhs,
+                },
+                ..
+            } if matches!(
+                lhs.as_ref(),
+                ValueExpr::PlayerStatDifferenceFromMax {
+                    stat: PlayerStatKind::CardsInHand,
+                    ..
+                }
+            ) && matches!(rhs.as_ref(), ValueExpr::Const(0))
+        )) && ta_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Foretell),
+        "Tales of the Ancestors must emit Compare(PlayerStatDifferenceFromMax > 0) + Foretell: {ta_face:#?}"
+    );
+
+    // 6. Quarum Trench Gnomes -> TargetedLandManaColorOverride { replaced_color: Some(WHITE), .. }
+    let gnomes = compile_v2_strict(
+        "Quarum Trench Gnomes",
+        "Creature — Gnome",
+        "{T}: If target Plains is tapped for mana, it produces colorless mana instead of white mana. (This effect lasts indefinitely.)",
+        &vocab,
+    );
+    let gn_face = &gnomes.faces[0];
+    assert!(
+        face_has_replacement(gn_face, |r| matches!(
+            r,
+            Replacement::TargetedLandManaColorOverride {
+                replaced_color: Some(ColorMask::WHITE),
+                produce: ManaSpec::Exact(cost),
+                ..
+            } if cost.symbols == [ManaSymbol::Colorless]
+        )),
+        "Quarum Trench Gnomes must emit TargetedLandManaColorOverride(WHITE -> {{C}}): {:#?}",
+        gn_face.abilities
+    );
+
+    // 7. Savage Punch -> BeforePriorFight
+    let savage_punch = compile_v2_strict(
+        "Savage Punch",
+        "Sorcery",
+        "Target creature you control fights target creature you don't control.\nFerocious — The creature you control gets +2/+2 until end of turn before it fights if you control a creature with power 4 or greater.",
+        &vocab,
+    );
+    let sv_face = &savage_punch.faces[0];
+    assert!(
+        face_has_effect(sv_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::Fight(_),
+                ..
+            }
+        )) && face_has_effect(sv_face, |e| matches!(
+            e,
+            Effect::BeforePriorFight(inner)
+                if any_effect_in_slice(inner, &|b| matches!(
+                    b,
+                    Effect::MutateObject {
+                        mutation: ObjectMutation::ModifyPT {
+                            power: PtDelta::Fixed(2),
+                            toughness: PtDelta::Fixed(2),
+                            ..
+                        },
+                        duration: Duration::UntilEndOfTurn,
+                        ..
+                    }
+                ))
+        )),
+        "Savage Punch must emit Fight + BeforePriorFight(+2/+2 until EOT): {:#?}",
+        sv_face.spell_effects
+    );
+
+    // 8. Snowblind -> ContinuousModifyPT(MinusX, MinusY) + BindVariable(Y, ValueExpr::Min)
+    let snowblind = compile_v2_strict(
+        "Snowblind",
+        "Enchantment — Aura",
+        "Enchant creature\nEnchanted creature gets -X/-Y. If that creature is attacking, X is the number of snow lands defending player controls. Otherwise, X is the number of snow lands its controller controls. Y is equal to X or to enchanted creature's toughness minus 1, whichever is smaller.",
+        &vocab,
+    );
+    let sb_face = &snowblind.faces[0];
+    assert!(
+        face_has_static(sb_face, |s| matches!(
+            s,
+            StaticAbility::ContinuousModifyPT {
+                power: PtDelta::MinusX,
+                toughness: PtDelta::MinusY,
+                ..
+            }
+        )) && face_has_static(sb_face, |s| matches!(
+            s,
+            StaticAbility::BindVariable {
+                var: VarName::Y,
+                expr: ValueExpr::Min(_, _),
+                ..
+            }
+        )),
+        "Snowblind must emit ContinuousModifyPT(-X/-Y) + BindVariable(Y, ValueExpr::Min): {:#?}",
+        sb_face.statics
+    );
+
+    // 9. Mathemagics -> ValueExpr::Pow { base: 2, exp: Var(X) }
+    let mathemagics = compile_v2_strict(
+        "Mathemagics",
+        "Sorcery",
+        "Target player draws 2\u{02e3} cards. (2\u{2070} = 1, 2\u{00b9} = 2, 2\u{00b2} = 4, 2\u{00b3} = 8, 2\u{2074} = 16, 2\u{2075} = 32, and so on.)",
+        &vocab,
+    );
+    let mm_face = &mathemagics.faces[0];
+    assert!(
+        face_has_effect(mm_face, |e| matches!(
+            e,
+            Effect::ZoneOp {
+                actor: PlayerRef::TargetPlayer,
+                op: ZoneOpKind::Draw,
+                count: Some(CountSpec {
+                    count: ValueExpr::Pow { base: 2, exp },
+                    ..
+                }),
+                ..
+            } if matches!(exp.as_ref(), ValueExpr::Var(VarName::X))
+        )),
+        "Mathemagics must emit Draw(Pow(2, Var(X))): {:#?}",
+        mm_face.spell_effects
+    );
+
+    // 10. Bone Shaman -> RuleRestrictionKind::CantBeRegenerated { this_turn: true }
+    let bone_shaman = compile_v2_strict(
+        "Bone Shaman",
+        "Creature — Giant Shaman",
+        "{B}: Until end of turn, this creature gains \"Creatures dealt damage by this creature this turn can't be regenerated this turn.\"",
+        &vocab,
+    );
+    let bs_face = &bone_shaman.faces[0];
+    assert!(
+        face_has_static(bs_face, |s| matches!(
+            s,
+            StaticAbility::RuleRestriction {
+                rule: RuleRestrictionKind::CantBeRegenerated { this_turn: true },
+                ..
+            }
+        )),
+        "Bone Shaman must emit RuleRestriction(CantBeRegenerated {{ this_turn: true }}): {:#?}",
+        bs_face.abilities
+    );
+
+    // 11. Archdemon of Paliano -> DraftTiming::AfterDraftingCount(3)
+    let archdemon = compile_v2_strict(
+        "Archdemon of Paliano",
+        "Creature — Demon",
+        "Draft this card face up.\nAs long as this card is face up during the draft, you can't look at booster packs and must draft cards at random. After you draft three cards this way, turn this card face down. (You may look at cards as you draft them.)\nFlying",
+        &vocab,
+    );
+    let arch_face = &archdemon.faces[0];
+    assert!(
+        face_has_static(arch_face, |s| matches!(
+            s,
+            StaticAbility::GlobalFlag(StaticFlagKind::DraftFaceUp)
+        )) && face_has_static(arch_face, |s| matches!(
+            s,
+            StaticAbility::DraftPhaseRule {
+                timing: DraftTiming::AfterDraftingCount(3),
+                body,
+            } if any_effect_in_slice(body, &|e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::StateAction(ObjectStateAction::TurnFaceDown),
+                    ..
+                }
+            ))
+        )),
+        "Archdemon of Paliano must emit DraftFaceUp + DraftPhaseRule(AfterDraftingCount(3) -> TurnFaceDown): {:#?}",
+        arch_face.statics
+    );
+
+    // 12. Firestorm Phoenix -> EventInstead preserving s1_instead (return to hand) + RevealedAndCantBePlayed
+    let phoenix = compile_v2_strict(
+        "Firestorm Phoenix",
+        "Creature — Phoenix",
+        "Flying\nIf this creature would die, return it to its owner's hand instead. Until that player's next turn, that player plays with that card revealed in their hand and can't play it.",
+        &vocab,
+    );
+    let ph_face = &phoenix.faces[0];
+    assert!(
+        face_has_replacement(ph_face, |r| matches!(
+            r,
+            Replacement::EventInstead {
+                event: TriggerEvent::Dies { .. },
+                instead,
+            } if any_effect_in_slice(instead, &|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Move,
+                    to: Some(ZoneDest {
+                        zone: ZoneKind::Hand,
+                        ..
+                    }),
+                    ..
+                }
+            )) && any_effect_in_slice(instead, &|e| matches!(
+                e,
+                Effect::ApplyContinuous { effect: sa, .. }
+                    if matches!(
+                        sa.as_ref(),
+                        StaticAbility::RuleRestriction {
+                            rule: RuleRestrictionKind::RevealedAndCantBePlayed,
+                            ..
+                        }
+                    )
+            ) || matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::ApplyRule(RuleRestrictionKind::RevealedAndCantBePlayed),
+                    ..
+                }
+            ))
+        )),
+        "Firestorm Phoenix must emit EventInstead(Dies) preserving return-to-hand + RevealedAndCantBePlayed: {:#?}",
+        ph_face.replacements
+    );
+
+    // 13. Vedalken Squirrel-Whacker -> DieRollResultIndex(1, 2) + ExchangeDieResultWithBaseStat
+    let whacker = compile_v2_strict(
+        "Vedalken Squirrel-Whacker",
+        "Creature — Vedalken Guest",
+        "As this creature enters, roll a six-sided die twice. Its base power becomes the first result and its base toughness becomes the second result.\nIf you would roll one or more six-sided dice, instead roll them and you may exchange one result with this creature's base power or base toughness.",
+        &vocab,
+    );
+    let wh_face = &whacker.faces[0];
+    assert!(
+        face_has_effect(wh_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::SetDynamicBasePT {
+                    power: ValueExpr::DieRollResultIndex(1),
+                    toughness: ValueExpr::DieRollResultIndex(2),
+                    ..
+                },
+                ..
+            }
+        )) && face_has_effect(wh_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::ExchangeDieResultWithBaseStat { .. },
+                ..
+            }
+        )),
+        "Vedalken Squirrel-Whacker must emit DieRollResultIndex(1/2) + ExchangeDieResultWithBaseStat: {:#?}",
+        wh_face.replacements
+    );
+
+    // 14. Skyshroud Cutter -> CastPermissionMode::AlternativeCost([Cost::HavePlayerGainLife { .. }])
+    let skyshroud = compile_v2_strict(
+        "Skyshroud Cutter",
+        "Creature — Beast",
+        "If you control a Forest, rather than pay this spell's mana cost, you may have each other player gain 5 life.",
+        &vocab,
+    );
+    let sc_face = &skyshroud.faces[0];
+    assert!(
+        face_has_static(sc_face, |s| matches!(
+            s,
+            StaticAbility::ZoneCastPermission {
+                mode: CastPermissionMode::AlternativeCost(costs),
+                ..
+            } | StaticAbility::ZoneCastPermissionExt {
+                mode: CastPermissionMode::AlternativeCost(costs),
+                ..
+            } if matches!(
+                costs.as_slice(),
+                [Cost::HavePlayerGainLife {
+                    player: PlayerRef::EachOtherPlayer,
+                    amount: ValueExpr::Const(5),
+                }]
+            )
+        )),
+        "Skyshroud Cutter must emit CastPermissionMode::AlternativeCost([HavePlayerGainLife(EachOtherPlayer, 5)]): {:#?}",
+        sc_face.statics
+    );
+
+    // 15. Deification -> FilterPredicate::OfChosenPlaneswalkerType on both Hexproof static & DamageToPlaneswalkerLeavesOneLoyalty
+    let deification = compile_v2_strict(
+        "Deification",
+        "Enchantment",
+        "As this enchantment enters, choose a planeswalker type.\nPlaneswalkers you control of the chosen type have hexproof.\nAs long as you control a creature, if damage dealt to a planeswalker you control of the chosen type would result in all loyalty counters on it being removed, instead all but one of those counters are removed.",
+        &vocab,
+    );
+    let df_face = &deification.faces[0];
+    assert!(
+        face_has_static(df_face, |s| matches!(
+            s,
+            StaticAbility::GrantKeywords {
+                subject: SubjectRef::All(f) | SubjectRef::Each(f) | SubjectRef::Group(f),
+                keywords,
+                ..
+            } if f.predicates.contains(&FilterPredicate::OfChosenPlaneswalkerType)
+                && keywords.iter().any(|k| k.kind == KeywordKind::Hexproof)
+        )) && face_has_replacement(df_face, |r| matches!(
+            r,
+            Replacement::DamageToPlaneswalkerLeavesOneLoyalty { filter }
+                if filter.predicates.contains(&FilterPredicate::OfChosenPlaneswalkerType)
+        )),
+        "Deification must preserve FilterPredicate::OfChosenPlaneswalkerType on both static and replacement: {df_face:#?}"
+    );
+
+    // 16. Clockspinning -> RemoveChosenCounter AND AddChosenCounter
+    let clockspinning = compile_v2_strict(
+        "Clockspinning",
+        "Instant",
+        "Buyback {3} (You may pay an additional {3} as you cast this spell. If you do, put this card into your hand as it resolves.)\nChoose a counter on target permanent or suspended card. Remove that counter from that permanent or card or put another of those counters on it.",
+        &vocab,
+    );
+    let cs_face = &clockspinning.faces[0];
+    assert!(
+        cs_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Buyback)
+            && face_has_effect(cs_face, |e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::RemoveChosenCounter,
+                    ..
+                }
+            ))
+            && face_has_effect(cs_face, |e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::AddChosenCounter,
+                    ..
+                }
+            )),
+        "Clockspinning must emit distinct RemoveChosenCounter and AddChosenCounter: {:#?}",
+        cs_face.spell_effects
+    );
+
+    // 17. Garth One-Eye -> ChooseFromNamedOptions { unique_not_chosen: true, .. } + CreateCopyOfCardWithName
+    let garth = compile_v2_strict(
+        "Garth One-Eye",
+        "Legendary Creature — Human Wizard",
+        "{T}: Choose a card name that hasn't been chosen from among Disenchant, Braingeyser, Terror, Shivan Dragon, Regrowth, and Black Lotus. Create a copy of the card with the chosen name. You may cast the copy. (You still pay its costs.)",
+        &vocab,
+    );
+    let ga_face = &garth.faces[0];
+    assert!(
+        face_has_effect(ga_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::ChooseFromNamedOptions {
+                    options,
+                    unique_not_chosen: true,
+                    ..
+                },
+                ..
+            } if options.len() == 6
+        )) && face_has_effect(ga_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::CreateCopyOfCardWithName { noted: false, .. },
+                ..
+            }
+        )),
+        "Garth One-Eye must emit ChooseFromNamedOptions(6, unique_not_chosen: true) + CreateCopyOfCardWithName: {:#?}",
+        ga_face.abilities
+    );
+
+    // 18. Helm of Obedience -> RepeatProcess(until: PutIntoZoneUntilFilterOrCount preserving Var(X))
+    let helm = compile_v2_strict(
+        "Helm of Obedience",
+        "Artifact",
+        "{X}, {T}: Target opponent mills a card, then repeats this process until a creature card or X cards have been put into their graveyard this way, whichever comes first. If one or more creature cards were put into that graveyard this way, sacrifice this artifact and put one of them onto the battlefield under your control. X can't be 0.",
+        &vocab,
+    );
+    let ho_face = &helm.faces[0];
+    assert!(
+        face_has_effect(ho_face, |e| matches!(
+            e,
+            Effect::RepeatProcess {
+                until: Some(ConditionExpr::PutIntoZoneUntilFilterOrCount {
+                    max_cards,
+                    zone,
+                    ..
+                }),
+                ..
+            } if matches!(max_cards.as_ref(), ValueExpr::Var(VarName::X))
+                && zone.zone == ZoneKind::Graveyard
+        )),
+        "Helm of Obedience must preserve Var(X) in PutIntoZoneUntilFilterOrCount: {:#?}",
+        ho_face.abilities
+    );
+
+    // 19. Goblin Assassin -> PlayerConditionKind::CoinOutcome { heads: false }
+    let goblin_assassin = compile_v2_strict(
+        "Goblin Assassin",
+        "Creature — Goblin Assassin",
+        "Whenever this creature or another Goblin enters, each player flips a coin. Each player whose coin comes up tails sacrifices a creature of their choice.",
+        &vocab,
+    );
+    let gb_face = &goblin_assassin.faces[0];
+    assert!(
+        face_has_effect(gb_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                player: PlayerRef::EachPlayer,
+                mutation: PlayerMutation::Action(PlayerActionKind::FlipCoin),
+                ..
+            }
+        )) && face_has_effect(gb_face, |e| matches!(
+            e,
+            Effect::BranchCondition {
+                condition: ConditionExpr::PlayerCheck {
+                    kind: PlayerConditionKind::CoinOutcome { heads: false },
+                    ..
+                },
+                then_body,
+                ..
+            } if any_effect_in_slice(then_body, &|inner| matches!(
+                inner,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Sacrifice,
+                    ..
+                }
+            ))
+        )),
+        "Goblin Assassin must emit PlayerConditionKind::CoinOutcome {{ heads: false }} -> Sacrifice: {:#?}",
+        gb_face.abilities
+    );
+
+    // 20. Break the Ice -> FilterPredicate::OrCouldProduceMana(Colorless) + Overload
+    let break_ice = compile_v2_strict(
+        "Break the Ice",
+        "Sorcery",
+        "Destroy target land that is snow or could produce {C}.\nOverload {4}{B}{B} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")",
+        &vocab,
+    );
+    let bi_face = &break_ice.faces[0];
+    assert!(
+        bi_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Overload)
+            && face_has_effect(bi_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Destroy { .. },
+                    subject: SubjectRef::TargetObject { filter, .. },
+                    ..
+                } if filter
+                    .predicates
+                    .contains(&FilterPredicate::OrCouldProduceMana(ManaSymbol::Colorless))
+            )),
+        "Break the Ice must emit FilterPredicate::OrCouldProduceMana(Colorless): {bi_face:#?}"
+    );
+
+    // 21. Scrying Glass -> ConditionExpr::RevealedExactChosenCount
+    let scrying_glass = compile_v2_strict(
+        "Scrying Glass",
+        "Artifact",
+        "{3}, {T}: Choose a number greater than 0 and a color. Target opponent reveals their hand. If that opponent reveals exactly the chosen number of cards of the chosen color, you draw a card.",
+        &vocab,
+    );
+    let sg_face = &scrying_glass.faces[0];
+    assert!(
+        face_has_effect(sg_face, |e| matches!(
+            e,
+            Effect::BranchCondition {
+                condition: ConditionExpr::RevealedExactChosenCount { .. },
+                then_body,
+                ..
+            } if any_effect_in_slice(then_body, &|inner| matches!(
+                inner,
+                Effect::ZoneOp {
+                    actor: PlayerRef::You,
+                    op: ZoneOpKind::Draw,
+                    ..
+                }
+            ))
+        )),
+        "Scrying Glass must emit ConditionExpr::RevealedExactChosenCount -> Draw: {:#?}",
+        sg_face.abilities
+    );
+
+    // 22. The Temporal Anchor -> ExileFromLibraryPosition { position: LibraryPosition::Bottom, .. }
+    let temporal_anchor = compile_v2_strict(
+        "The Temporal Anchor",
+        "Legendary Artifact",
+        "At the beginning of your upkeep, scry 2.\nWhenever you choose to put one or more cards on the bottom of your library while scrying, exile that many cards from the bottom of your library.\nDuring your turn, you may play cards exiled with The Temporal Anchor.",
+        &vocab,
+    );
+    let anc_face = &temporal_anchor.faces[0];
+    assert!(
+        face_has_effect(anc_face, |e| matches!(
+            e,
+            Effect::ExileFromLibraryPosition {
+                position: LibraryPosition::Bottom,
+                ..
+            }
+        )),
+        "The Temporal Anchor must emit ExileFromLibraryPosition(Bottom): {:#?}",
+        anc_face.abilities
+    );
+
+    // =========================================================================
+    // PART 3: 8 Custom-Card Pattern Remix Tests (Compositional Generalization)
+    // =========================================================================
+
+    // Custom 1: Draftbound Chronicler (Draft Remix)
+    let custom_draft = compile_v2_strict(
+        "Draftbound Chronicler",
+        "Creature — Human Advisor",
+        "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nAs you draft an instant card, you may reveal it, note its name, then turn this card face down.",
+        &vocab,
+    );
+    let cdraft_face = &custom_draft.faces[0];
+    assert!(
+        face_has_static(cdraft_face, |s| matches!(
+            s,
+            StaticAbility::DraftPhaseRule {
+                timing: DraftTiming::RevealAsDraft,
+                body,
+            } if any_effect_in_slice(body, &|e| matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::NoteCharacteristic(NoteKind::CardsDraftedThisRound),
+                    ..
+                }
+            ))
+        )) && face_has_static(cdraft_face, |s| matches!(
+            s,
+            StaticAbility::DraftPhaseRule {
+                timing: DraftTiming::AsYouDraft(flt),
+                body,
+            } if ((flt.all_types.0 | flt.any_types.0) & CardTypeMask::INSTANT.0) != 0
+                && any_effect_in_slice(body, &|e| matches!(
+                    e,
+                    Effect::MutatePlayer {
+                        mutation: PlayerMutation::NoteCharacteristic(NoteKind::CardName),
+                        ..
+                    }
+                ))
+                && any_effect_in_slice(body, &|e| matches!(
+                    e,
+                    Effect::MutateObject {
+                        mutation: ObjectMutation::StateAction(ObjectStateAction::TurnFaceDown),
+                        ..
+                    }
+                ))
+        )),
+        "Draftbound Chronicler must generalize DraftPhaseRule(RevealAsDraft + AsYouDraft(Instant)): {:#?}",
+        cdraft_face.statics
+    );
+
+    // Custom 2: Neon Ticketmaster (Sticker/Attraction Remix)
+    let custom_ticket = compile_v2_strict(
+        "Neon Ticketmaster",
+        "Creature — Goblin Wizard",
+        "Whenever you open an Attraction, put a +1/+1 counter on target Wizard you control.\nWhenever you put an art sticker on a creature, scry 2.",
+        &vocab,
+    );
+    let ctick_face = &custom_ticket.faces[0];
+    assert_eq!(ctick_face.abilities.len(), 2);
+    assert!(
+        matches!(
+            &ctick_face.abilities[0],
+            Ability::Triggered { trigger, body }
+                if trigger.events.iter().any(|ev| matches!(
+                    ev,
+                    TriggerEvent::PlayerAction {
+                        player: PlayerRef::You,
+                        action: PlayerTriggerKind::OpenAttraction,
+                    }
+                )) && any_effect_in_slice(body, &|e| matches!(
+                    e,
+                    Effect::MutateObject {
+                        subject: SubjectRef::TargetObject { filter, .. },
+                        mutation: ObjectMutation::PutCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            ..
+                        },
+                        ..
+                    } if filter.subtypes.iter().any(|st| st.eq_ignore_ascii_case("Wizard"))
+                        && filter.controller == Some(ControllerRelation::You)
+                ))
+        ) && matches!(
+            &ctick_face.abilities[1],
+            Ability::Triggered { trigger, body }
+                if trigger.events.iter().any(|ev| matches!(
+                    ev,
+                    TriggerEvent::PutStickerOn {
+                        player: PlayerRef::You,
+                        kind: StickerKind::Art,
+                        ..
+                    }
+                )) && any_effect_in_slice(body, &|e| matches!(
+                    e,
+                    Effect::MutatePlayer {
+                        mutation: PlayerMutation::ScaledAction {
+                            kind: ScaledPlayerAction::Scry,
+                            amount: ValueExpr::Const(2),
+                        },
+                        ..
+                    }
+                ))
+        ),
+        "Neon Ticketmaster must emit OpenAttraction -> +1/+1 on Wizard and PutStickerOn(Art) -> Scry 2: {:#?}",
+        ctick_face.abilities
+    );
+
+    // Custom 3: Astral Gambler (Dice + Life Remix)
+    let custom_gambler = compile_v2_strict(
+        "Astral Gambler",
+        "Creature — Elf Shaman",
+        "{1}{R}, {T}: Roll a 20-sided die and subtract the number of cards in your hand. If the result is 0 or less, you lose 2 life.",
+        &vocab,
+    );
+    let cgam_face = &custom_gambler.faces[0];
+    assert!(
+        face_has_effect(cgam_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::RollDieAndIgnore {
+                    sides: 20,
+                    subtract: Some(_),
+                    ..
+                },
+                ..
+            }
+        )) && face_has_effect(cgam_face, |e| matches!(
+            e,
+            Effect::BranchCondition { then_body, .. }
+                if any_effect_in_slice(then_body, &|inner| matches!(
+                    inner,
+                    Effect::AdjustLife {
+                        player: PlayerRef::You,
+                        amount: ValueExpr::Const(2),
+                        op: LifeOp::Lose,
+                    }
+                ))
+        )),
+        "Astral Gambler must emit RollDieAndIgnore(20, subtract) + conditional Lose 2 life: {:#?}",
+        cgam_face.abilities
+    );
+
+    // Custom 4: Vault Broker (Auction Remix targeting an Artifact)
+    let custom_auction = compile_v2_strict(
+        "Vault Broker",
+        "Sorcery",
+        "Each player bids life for control of target artifact. You start the bidding with a bid of 0. In turn order, each player may top the high bid. The bidding ends if the high bid stands. The high bidder loses life equal to the high bid and gains control of the artifact.",
+        &vocab,
+    );
+    let cauc_face = &custom_auction.faces[0];
+    assert!(
+        face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::MutatePlayer {
+                player: PlayerRef::EachPlayer,
+                mutation: PlayerMutation::BidLife {
+                    target: Some(tgt),
+                    initial_any_number: false,
+                },
+                ..
+            } if matches!(
+                tgt.as_ref(),
+                SubjectRef::TargetObject { filter, .. }
+                    if ((filter.all_types.0 | filter.any_types.0) & CardTypeMask::ARTIFACT.0) != 0
+            )
+        )) && face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::BiddingAction(BiddingActionKind::Start {
+                player: PlayerRef::You,
+                initial_bid: 0,
+            })
+        )) && face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::BiddingAction(BiddingActionKind::TopHighBid { .. })
+        )) && face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::BiddingAction(BiddingActionKind::EndIfHighBidStands)
+        )) && face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::AdjustLife {
+                player: PlayerRef::HighBidder,
+                amount: ValueExpr::HighBid,
+                op: LifeOp::Lose,
+            }
+        )) && face_has_effect(cauc_face, |e| matches!(
+            e,
+            Effect::MutateObject {
+                mutation: ObjectMutation::GainControl {
+                    controller: PlayerRef::HighBidder,
+                },
+                ..
+            }
+        )),
+        "Vault Broker must emit full compositional auction sequence targeting Artifact: {:#?}",
+        cauc_face.spell_effects
+    );
+
+    // Custom 5: Verdant Eclipse (Mana Override Remix: Forest -> Colorless instead of Green)
+    let custom_override = compile_v2_strict(
+        "Verdant Eclipse",
+        "Artifact",
+        "{T}: If target Forest is tapped for mana, it produces colorless mana instead of green mana.",
+        &vocab,
+    );
+    let cov_face = &custom_override.faces[0];
+    assert!(
+        face_has_replacement(cov_face, |r| matches!(
+            r,
+            Replacement::TargetedLandManaColorOverride {
+                subject: SubjectRef::TargetObject { filter, .. },
+                replaced_color: Some(ColorMask::GREEN),
+                produce: ManaSpec::Exact(cost),
+            } if filter.subtypes.iter().any(|st| st.eq_ignore_ascii_case("Forest"))
+                && cost.symbols == [ManaSymbol::Colorless]
+        )),
+        "Verdant Eclipse must emit TargetedLandManaColorOverride(Forest, GREEN -> {{C}}): {:#?}",
+        cov_face.abilities
+    );
+
+    // Custom 6: Mirror Sovereign (Copy + Loyalty Remix)
+    let custom_pw = compile_v2_strict(
+        "Mirror Sovereign",
+        "Legendary Planeswalker — Sovereign",
+        "Casualty X. The copy isn't legendary and has starting loyalty X.\n+1: Draw a card.",
+        &vocab,
+    );
+    let cpw_face = &custom_pw.faces[0];
+    assert!(
+        cpw_face.keywords.iter().any(|kw| {
+            kw.kind == KeywordKind::Casualty && kw.param == Some(KeywordParam::VariableX)
+        }) && face_has_static(cpw_face, |s| matches!(
+            s,
+            StaticAbility::CopyKeywordExceptions(exs)
+                if exs.contains(&CopyException::NotLegendary)
+                    && exs.contains(&CopyException::StartingLoyalty(ValueExpr::Var(VarName::X)))
+        )) && cpw_face.abilities.iter().any(|a| matches!(
+            a,
+            Ability::Loyalty {
+                delta: LoyaltyDelta::Fixed(1),
+                body,
+            } if any_effect_in_slice(body, &|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Draw,
+                    ..
+                }
+            ))
+        )),
+        "Mirror Sovereign must emit Casualty(VariableX), CopyKeywordExceptions, and +1 Draw: {cpw_face:#?}"
+    );
+
+    // Custom 7: Blood Crucible (Channel-like Special Action Remix: 2 life -> {B})
+    let custom_channel = compile_v2_strict(
+        "Blood Crucible",
+        "Sorcery",
+        "Until end of turn, any time you could activate a mana ability, you may pay 2 life. If you do, add {B}.",
+        &vocab,
+    );
+    let cch_face = &custom_channel.faces[0];
+    assert!(
+        face_has_effect(cch_face, |e| matches!(
+            e,
+            Effect::ScopedDuration {
+                duration: Duration::UntilEndOfTurn,
+                body,
+            } if any_effect_in_slice(body, &|inner| matches!(
+                inner,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::PayLifeAnyTimeAsManaAbility { life: 2, add },
+                    ..
+                } if add.symbols == [ManaSymbol::Black]
+            ))
+        )),
+        "Blood Crucible must emit ScopedDuration(UntilEndOfTurn) containing PayLifeAnyTimeAsManaAbility(2 life -> {{B}}): {:#?}",
+        cch_face.spell_effects
+    );
+
+    // Custom 8: Fungal Revival (Aura Reanimation Remix)
+    let custom_aura = compile_v2_strict(
+        "Fungal Revival",
+        "Enchantment — Aura",
+        "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.",
+        &vocab,
+    );
+    let caur_face = &custom_aura.faces[0];
+    assert!(
+        caur_face
+            .keywords
+            .iter()
+            .any(|k| k.kind == KeywordKind::Enchant)
+            && face_has_effect(caur_face, |e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::LoseQuotedAbility(_),
+                    ..
+                }
+            ))
+            && face_has_effect(caur_face, |e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::GrantAbility(_),
+                    ..
+                }
+            ))
+            && face_has_effect(caur_face, |e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Move,
+                    to: Some(ZoneDest {
+                        zone: ZoneKind::Battlefield,
+                        under_control: Some(ZoneOwner::You),
+                        ..
+                    }),
+                    ..
+                }
+            ))
+            && face_has_effect(caur_face, |e| matches!(
+                e,
+                Effect::MutateObject {
+                    mutation: ObjectMutation::AttachTo(_),
+                    ..
+                }
+            ))
+            && face_has_effect(caur_face, |e| matches!(
+                e,
+                Effect::DelayedTrigger { body, .. }
+                    if any_effect_in_slice(body, &|inner| matches!(
+                        inner,
+                        Effect::ZoneOp {
+                            op: ZoneOpKind::Sacrifice,
+                            ..
+                        }
+                    ))
+            )),
+        "Fungal Revival must emit full compositional Aura reanimation IR: {caur_face:#?}"
+    );
+
+    // =========================================================================
+    // PART 4: Stage 4C Fail-Closed Guards
+    // =========================================================================
+
+    let stage4c_fail_closed: &[(&str, &str, &str)] = &[
+        (
+            "Malformed Draft Action",
+            "Creature — Human Scout",
+            "Reveal this card as you draft it and frobnicate the nearest booster pack.",
+        ),
+        (
+            "Malformed Sticker Trigger",
+            "Creature — Goblin Performer",
+            "Whenever you put a holographic sticker on a creature, zargle 3.",
+        ),
+        (
+            "Malformed Next Time",
+            "Artifact",
+            "{2}, {T}: The next time you would draw a card this turn, instead blorptastic three wombles.",
+        ),
+        (
+            "Malformed For Each Metric",
+            "Sorcery",
+            "For each quuxified flibbertigibbet among permanents you control, draw a card.",
+        ),
+        (
+            "Malformed Bidding Clause",
+            "Sorcery",
+            "Each player bids pineapples for control of target creature, then snarfles twice.",
+        ),
+    ];
+
+    for &(name, type_line, oracle_text) in stage4c_fail_closed {
+        let card = compile_card_v2(
+            &CardInput {
+                oracle_id: name,
+                name,
+                layout: "normal",
+                faces: vec![FaceInput {
+                    name,
+                    type_line,
+                    oracle_text,
+                }],
+            },
+            &vocab,
+        );
+        assert!(
+            !card.strictly_compiled,
+            "Stage 4C fail-closed guard `{name}` MUST NOT compile strictly, got: {card:#?}"
+        );
+    }
 }

@@ -7644,6 +7644,36 @@ fn lower_one_effect(
         v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
         v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
         v2::Effect::BiddingAction(_) => Err(LoweringError::Unsupported("v2:effect-bidding-action")),
+        v2::Effect::RestrictionNote(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-restriction-note",
+        )),
+        v2::Effect::ActivateLimitByValue { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-activate-limit-by-value",
+        )),
+        v2::Effect::ExileOrRevealUntil { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-exile-or-reveal-until",
+        )),
+        v2::Effect::SimultaneousZoneSwap { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-simultaneous-zone-swap",
+        )),
+        v2::Effect::PutAndAttachMany { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-put-and-attach-many",
+        )),
+        v2::Effect::ActivateLoyaltyMoreTimesThisTurn { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-activate-loyalty-more-times-this-turn",
+        )),
+        v2::Effect::RepeatProcessExceptCantChoose { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-repeat-process-except-cant-choose",
+        )),
+        v2::Effect::BeforePriorFight(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-before-prior-fight",
+        )),
+        v2::Effect::ExileFromLibraryPosition { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-exile-from-library-position",
+        )),
+        v2::Effect::DivideBlockersStep { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-divide-blockers-step",
+        )),
     }
 }
 
@@ -9280,6 +9310,22 @@ fn lower_prompt_choice(
                         "v2:choice-nonartifact-nonland-card-name",
                     ));
                 }
+                v2::CharacteristicKind::Letter => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:choice-letter"));
+                }
+                v2::CharacteristicKind::NumberInRange { min, max } => PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(i64::from(*min))),
+                    max: Box::new(EngineValueExpr::literal(i64::from(*max))),
+                },
+                v2::CharacteristicKind::NumberAtLeast(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:choice-number-at-least",
+                    ));
+                }
+                v2::CharacteristicKind::NumberAtMost(max) => PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(*max))),
+                },
             };
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
@@ -13061,6 +13107,39 @@ fn lower_for_each(
         v2::ForEachDomain::BasicLandTypeAmong(_) => Err(LoweringError::Unsupported(
             "v2:for-each-basic-land-type-among",
         )),
+        v2::ForEachDomain::PermanentType => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-permanent-type",
+        )),
+        v2::ForEachDomain::DifferentPowerAmong(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-different-power-among",
+        )),
+        v2::ForEachDomain::ExcessOverYourFilter { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-excess-over-your-filter",
+        )),
+        v2::ForEachDomain::PlayerWhoChoseOption(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-player-who-chose-option",
+        )),
+        v2::ForEachDomain::OpponentWhoDidntDiscard { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-opponent-who-didnt-discard",
+        )),
+        v2::ForEachDomain::CardLessThanDrawn { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-card-less-than-drawn",
+        )),
+        v2::ForEachDomain::ColoredManaSymbolInSubjectCost { .. } => Err(
+            LoweringError::Unsupported("v2:stage4c:for-each-colored-mana-symbol-in-subject-cost"),
+        ),
+        v2::ForEachDomain::ManaGroupSpentToCastSpell(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-mana-group-spent-to-cast-spell",
+        )),
+        v2::ForEachDomain::OtherDieResult => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-other-die-result",
+        )),
+        v2::ForEachDomain::ManaInActivationCost => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-mana-in-activation-cost",
+        )),
+        v2::ForEachDomain::CreatureWithVotes => Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-creature-with-votes",
+        )),
     }
 }
 
@@ -13146,7 +13225,12 @@ fn mana_spec_mentions_var(spec: &v2::ManaSpec, var: v2::VarName) -> bool {
         | v2::ManaSpec::AnyCombination { amount, .. }
         | v2::ManaSpec::DifferentColors(amount)
         | v2::ManaSpec::ChosenColor(amount)
-        | v2::ManaSpec::ThatColor(amount) => value_expr_mentions_var(amount, var),
+        | v2::ManaSpec::ThatColor(amount)
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { amount, .. }
+        | v2::ManaSpec::DistinctColorsEach {
+            count_per_color: amount,
+            ..
+        } => value_expr_mentions_var(amount, var),
         v2::ManaSpec::Either(a, b) => {
             mana_spec_mentions_var(a, var) || mana_spec_mentions_var(b, var)
         }
@@ -13155,7 +13239,9 @@ fn mana_spec_mentions_var(spec: &v2::ManaSpec, var: v2::VarName) -> bool {
         }
         v2::ManaSpec::Exact(_)
         | v2::ManaSpec::Choice(_)
-        | v2::ManaSpec::EqualToObjectManaCost(_) => false,
+        | v2::ManaSpec::EqualToObjectManaCost(_)
+        | v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. } => false,
     }
 }
 
@@ -16147,7 +16233,12 @@ fn mana_spec_uses_life_lost_this_way(spec: &v2::ManaSpec) -> bool {
         | v2::ManaSpec::AnyCombination { amount, .. }
         | v2::ManaSpec::DifferentColors(amount)
         | v2::ManaSpec::ChosenColor(amount)
-        | v2::ManaSpec::ThatColor(amount) => value_expr_uses_life_lost_this_way(amount),
+        | v2::ManaSpec::ThatColor(amount)
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { amount, .. }
+        | v2::ManaSpec::DistinctColorsEach {
+            count_per_color: amount,
+            ..
+        } => value_expr_uses_life_lost_this_way(amount),
         v2::ManaSpec::Either(a, b) => {
             mana_spec_uses_life_lost_this_way(a) || mana_spec_uses_life_lost_this_way(b)
         }
@@ -16156,7 +16247,9 @@ fn mana_spec_uses_life_lost_this_way(spec: &v2::ManaSpec) -> bool {
         }
         v2::ManaSpec::Exact(_)
         | v2::ManaSpec::Choice(_)
-        | v2::ManaSpec::EqualToObjectManaCost(_) => false,
+        | v2::ManaSpec::EqualToObjectManaCost(_)
+        | v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. } => false,
     }
 }
 
@@ -16271,7 +16364,12 @@ fn rewrite_life_lost_in_mana_spec(spec: &mut v2::ManaSpec) {
         | v2::ManaSpec::AnyCombination { amount, .. }
         | v2::ManaSpec::DifferentColors(amount)
         | v2::ManaSpec::ChosenColor(amount)
-        | v2::ManaSpec::ThatColor(amount) => rewrite_life_lost_in_value_expr(amount),
+        | v2::ManaSpec::ThatColor(amount)
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { amount, .. }
+        | v2::ManaSpec::DistinctColorsEach {
+            count_per_color: amount,
+            ..
+        } => rewrite_life_lost_in_value_expr(amount),
         v2::ManaSpec::Either(a, b) => {
             rewrite_life_lost_in_mana_spec(a);
             rewrite_life_lost_in_mana_spec(b);
@@ -16282,7 +16380,9 @@ fn rewrite_life_lost_in_mana_spec(spec: &mut v2::ManaSpec) {
         }
         v2::ManaSpec::Exact(_)
         | v2::ManaSpec::Choice(_)
-        | v2::ManaSpec::EqualToObjectManaCost(_) => {}
+        | v2::ManaSpec::EqualToObjectManaCost(_)
+        | v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. } => {}
     }
 }
 

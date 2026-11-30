@@ -1005,6 +1005,43 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
+        v2::ValueExpr::CountersChangedThisWay {
+            kind: v2::CounterKind::Any,
+            removed: true,
+            filter: None,
+        } => lower_prior_action_count(v2::PriorActionKind::CountersRemovedThisWay, ctx),
+        v2::ValueExpr::CountersChangedThisWay { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:value:counters-changed",
+        )),
+        v2::ValueExpr::Pow { .. }
+        | v2::ValueExpr::Min(_, _)
+        | v2::ValueExpr::UniqueVowelsOnSticker
+        | v2::ValueExpr::LetterCountInNameStickers { .. }
+        | v2::ValueExpr::StickerStatTotal { .. }
+        | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
+        | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
+        | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
+        | v2::ValueExpr::DieRollResultIndex(_)
+        | v2::ValueExpr::DieRollMatchingCount { .. }
+        | v2::ValueExpr::LifeTotalAtTurnStart(_)
+        | v2::ValueExpr::LifeLostWhenEntered(_)
+        | v2::ValueExpr::LastNotedLifeTotal
+        | v2::ValueExpr::ManaProducedBySubject(_)
+        | v2::ValueExpr::CappedBy { .. }
+        | v2::ValueExpr::LifeTotalBeforeDamage(_)
+        | v2::ValueExpr::LoyaltyBeforeDamage(_)
+        | v2::ValueExpr::ItemsRevealed(_)
+        | v2::ValueExpr::NumberGuessed(_)
+        | v2::ValueExpr::CreaturesChosenBeforeIt
+        | v2::ValueExpr::AdditionalCostPaidCount(_)
+        | v2::ValueExpr::TimesRegeneratedThisTurn(_)
+        | v2::ValueExpr::ThoseCardTypesCount
+        | v2::ValueExpr::NotedTypesCount { .. }
+        | v2::ValueExpr::PlayerStatDifferenceFromMax { .. }
+        | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
+        | v2::ValueExpr::StickerCountOn { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:value"))
+        }
     }
 }
 
@@ -1039,6 +1076,9 @@ fn lower_extreme_player_count(
                 v2::ZoneKind::Exile => ValueZone::Exile(Some(ResolvingPlayer::Controller)),
                 v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => {
                     return Err(LoweringError::Unsupported("v2:value:extreme-player-count"));
+                }
+                v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:zone-kind"));
                 }
             };
             cleaned.zones.clear();
@@ -1398,6 +1438,9 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::PlayedOrCastThisWay => Err(LoweringError::Unsupported(
             "v2:value:prior-action-unsupported-pillar5",
         )),
+        v2::PriorActionKind::BecameCreatureThisWay => {
+            Err(LoweringError::Unsupported("v2:stage4c:prior-action"))
+        }
     }
 }
 
@@ -1829,6 +1872,11 @@ fn lower_distinct_mana_values_count(
                     return Err(LoweringError::Unsupported(
                         "v2:value:distinct-mv-zone-owner",
                     ));
+                }
+                v2::ZoneOwner::ThoseOpponents
+                | v2::ZoneOwner::ThosePlayers
+                | v2::ZoneOwner::EnchantedPlayer => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:zone-owner"));
                 }
             };
             if let Some(req_ctrl) = zone_ctrl {
@@ -2273,6 +2321,11 @@ fn lower_count_expr(
                 | v2::ZoneOwner::TheirOwners
                 | v2::ZoneOwner::ThatCreatureOwner => {
                     Some(lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?)
+                }
+                v2::ZoneOwner::ThoseOpponents
+                | v2::ZoneOwner::ThosePlayers
+                | v2::ZoneOwner::EnchantedPlayer => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:zone-owner"));
                 }
             };
             (ValueZone::Battlefield, scope)
@@ -3134,6 +3187,11 @@ fn lower_distinct_card_types_among(
                         "v2:value:distinct-card-types-among",
                     ));
                 }
+                v2::ZoneOwner::ThoseOpponents
+                | v2::ZoneOwner::ThosePlayers
+                | v2::ZoneOwner::EnchantedPlayer => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:zone-owner"));
+                }
             };
             if let Some(req_ctrl) = zone_ctrl {
                 if let Some(existing) = cleaned.controller {
@@ -3224,6 +3282,9 @@ pub(crate) fn lower_pt_delta(
                 expr: Box::new(x),
                 factor: RulesInteger::from(factor),
             })
+        }
+        v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+            Err(LoweringError::Unsupported("v2:stage4c:pt-delta"))
         }
     }
 }

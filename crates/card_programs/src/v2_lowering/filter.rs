@@ -2498,6 +2498,61 @@ fn apply_predicates_to_clause(
                     "v2:filter:pred:unsupported-pillar5",
                 ));
             }
+            v2::FilterPredicate::WithSticker { .. }
+            | v2::FilterPredicate::OriginallyPrintedInExpansion(_)
+            | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { .. }
+            | v2::FilterPredicate::OfNotedCharacteristic { .. }
+            | v2::FilterPredicate::ExiledWithCardsNamed(_)
+            | v2::FilterPredicate::DraftedNotInDeck
+            | v2::FilterPredicate::InSectorOfChoice
+            | v2::FilterPredicate::InSameSector
+            | v2::FilterPredicate::InPileWithChosenLabel
+            | v2::FilterPredicate::CouldProduceAnyManaOf(_)
+            | v2::FilterPredicate::TappedToPayForAbilitiesThisTurn(_)
+            | v2::FilterPredicate::CycledOrDiscardedThisTurn(_)
+            | v2::FilterPredicate::CounterPutNotRemovedWithSelf(_)
+            | v2::FilterPredicate::CausedGuessOrPileThisTurn
+            | v2::FilterPredicate::NotPhasedOutWithSelf
+            | v2::FilterPredicate::NotAttackedBySelfLastCombat
+            | v2::FilterPredicate::BlockedBySubjectThisTurn(_)
+            | v2::FilterPredicate::DealtDamageBySelfThisGame
+            | v2::FilterPredicate::CanBlockAdditionalCreatures
+            | v2::FilterPredicate::ManaCostPayableBySpentX
+            | v2::FilterPredicate::ExactColorsPlusOne
+            | v2::FilterPredicate::PowerOfChosenQuality
+            | v2::FilterPredicate::WithVotesAtLeast(_)
+            | v2::FilterPredicate::DidntAttackExceptSummoningSick
+            | v2::FilterPredicate::ChosenForOpponent
+            | v2::FilterPredicate::PlayerStatComparison { .. }
+            | v2::FilterPredicate::PlayerFilterCountComparison { .. }
+            | v2::FilterPredicate::PlayerCoinOutcome { .. }
+            | v2::FilterPredicate::PlayerChoseNumber { .. }
+            | v2::FilterPredicate::PlayerChoseOption(_)
+            | v2::FilterPredicate::PlayerRevealedExtremeItems { .. }
+            | v2::FilterPredicate::PlayerExiledGreatestManaValue { .. }
+            | v2::FilterPredicate::PlayerDiscardedSharedCardType
+            | v2::FilterPredicate::PlayerWhoDid
+            | v2::FilterPredicate::PlayerNotedForCardsNamed(_)
+            | v2::FilterPredicate::PlayerDraftedCardsNamed(_)
+            | v2::FilterPredicate::AttackingSameTargetAsOpponent
+            | v2::FilterPredicate::CastBeforeThisTurn(_)
+            | v2::FilterPredicate::ManaValueEqualToChosenNumber
+            | v2::FilterPredicate::CardOfEachColor { .. }
+            | v2::FilterPredicate::WithNotedCounters
+            | v2::FilterPredicate::WithFirstChosenType
+            | v2::FilterPredicate::DraftColorsForCardsNamed(_)
+            | v2::FilterPredicate::HasNonbasicLandType
+            | v2::FilterPredicate::InEachSector
+            | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
+            | v2::FilterPredicate::OfChosenPlaneswalkerType
+            | v2::FilterPredicate::OfChosenKind
+            | v2::FilterPredicate::LoyaltyAbility
+            | v2::FilterPredicate::OrCouldProduceMana(_)
+            | v2::FilterPredicate::IsRingBearer
+            | v2::FilterPredicate::IsOpponentOfThatPlayer
+            | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
+                return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+            }
         }
     }
 
@@ -5705,6 +5760,9 @@ pub(crate) fn lower_spell_filter(
             | v2::ZoneKind::CommandZone
             | v2::ZoneKind::OutsideTheGame => {
                 return Err(LoweringError::Unsupported("v2:spell-filter:zone"));
+            }
+            v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+                return Err(LoweringError::Unsupported("v2:stage4c:spell-filter:zone"));
             }
         };
     }

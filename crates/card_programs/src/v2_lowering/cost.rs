@@ -1075,6 +1075,9 @@ pub(crate) fn lower_extra_cost_atom(
         | v2::Cost::UnattachEquipment => {
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
+        v2::Cost::HavePlayerGainLife { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:cost:have-player-gain-life",
+        )),
     }
 }
 
@@ -1464,6 +1467,9 @@ pub(crate) fn lower_activation_restrictions(
                 return Err(LoweringError::Unsupported(
                     "v2:restriction:controlled-continuously",
                 ));
+            }
+            v2::ActivationRestriction::Or(_, _) => {
+                return Err(LoweringError::Unsupported("v2:stage4c:restriction:or"));
             }
         };
         combined = Some(combine_restrictions(combined, lowered));
@@ -2794,7 +2800,11 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
-        v2::ManaSpendPurpose::UnlockDoor | v2::ManaSpendPurpose::PayMorphCost => None,
+        v2::ManaSpendPurpose::UnlockDoor
+        | v2::ManaSpendPurpose::PayMorphCost
+        | v2::ManaSpendPurpose::CastLastExiledWithSelf
+        | v2::ManaSpendPurpose::TurnManifestedFaceUp
+        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
     }
 }
 
@@ -2914,7 +2924,11 @@ fn append_purpose_to_predicate(
             pred.special_actions.insert(action);
             Some(())
         }
-        v2::ManaSpendPurpose::UnlockDoor | v2::ManaSpendPurpose::PayMorphCost => None,
+        v2::ManaSpendPurpose::UnlockDoor
+        | v2::ManaSpendPurpose::PayMorphCost
+        | v2::ManaSpendPurpose::CastLastExiledWithSelf
+        | v2::ManaSpendPurpose::TurnManifestedFaceUp
+        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
     }
 }
 

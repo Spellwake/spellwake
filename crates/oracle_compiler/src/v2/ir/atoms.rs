@@ -301,6 +301,20 @@ pub enum KeywordKind {
     Tiered,
     WebSlinging,
     Epic,
+    // --- Stage 4C Final 422 ---
+    StickerKicker,
+    SpaceSculptor,
+    BandsWithOther,
+}
+
+/// Typed sticker category (`name`, `art`, `ability`, `power and toughness`, or any).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StickerKind {
+    Any,
+    Name,
+    Art,
+    Ability,
+    PowerToughness,
 }
 
 /// Typed Bloomburrow Gift kind (`Gift a card`, `Gift a Treasure`, `Gift a tapped Fish`, etc.).
@@ -334,6 +348,9 @@ pub enum KeywordParam {
     PartnerName(String),
     // --- Stage 4B Pillar 5 ---
     FilterAndNumber(Box<ObjectFilter>, ValueExpr),
+    // --- Stage 4C Final 422 ---
+    ChosenCardType,
+    ChosenSubtype,
 }
 
 /// Typed keyword ability specification.
@@ -417,6 +434,49 @@ pub enum PlayerRef {
     EachPlayerOnYourTeam,
     AnotherOpponent,
     NextOpponentInTurnOrder,
+    // --- Stage 4C Final 422 ---
+    OtherChosenPlayer,
+    NotedPlayer,
+    AnyOtherPlayer,
+    PlayerWhoseTurnItIs,
+    NextPlayerInChosenDirection,
+    TiedPlayers,
+    EachPlayerWithFewest,
+    EachPlayerWithHighest,
+    EachPlayerNotLowest,
+    EachDefendingPlayer,
+    Targeted {
+        scope: PlayerTargetScope,
+        count: PlayerTargetCount,
+        filter: PlayerTargetFilter,
+    },
+    ThosePlayers,
+    ThoseOpponents,
+    TargetSpellController,
+}
+
+/// Scope for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetScope {
+    AnyPlayer,
+    Opponent,
+}
+
+/// Cardinality for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetCount {
+    One,
+    UpToOne,
+    AnyNumber,
+    YouAndAnother,
+}
+
+/// Additional relation/turn filter for a compositional targeted player reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerTargetFilter {
+    Any,
+    WhoseTurnItIs,
+    OtherThanThatPlayer,
 }
 
 /// Typed zone category.
@@ -430,6 +490,10 @@ pub enum ZoneKind {
     CommandZone,
     Stack,
     OutsideTheGame,
+    // --- Stage 4C Final 422 ---
+    PlanarDeck,
+    DraftPool,
+    BoosterPack,
 }
 
 /// Typed zone ownership qualifier.
@@ -449,6 +513,10 @@ pub enum ZoneOwner {
     ItsOwner,
     TheirOwners,
     ThatCreatureOwner,
+    // --- Stage 4C Final 422 ---
+    ThoseOpponents,
+    ThosePlayers,
+    EnchantedPlayer,
 }
 
 /// Typed zone reference (zone + owner).
@@ -589,6 +657,8 @@ pub enum PriorActionKind {
     PhasedOutThisWay,
     PutIntoHandThisWay,
     PlayedOrCastThisWay,
+    // --- Stage 4C Final 422 ---
+    BecameCreatureThisWay,
 }
 
 /// Shared characteristic property for relational predicates.
@@ -780,6 +850,98 @@ pub enum FilterPredicate {
     ExactlyThoseColors,
     IsTheCopy,
     FromSource(Box<ObjectFilter>),
+    // --- Stage 4C Final 422 ---
+    WithSticker {
+        kind: StickerKind,
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+        starts_with_chosen_letter: bool,
+        max_ticket_cost: Option<Box<ValueExpr>>,
+    },
+    OriginallyPrintedInExpansion(String),
+    BlockedOrWasBlockedThisTurn {
+        by: Option<Box<ObjectFilter>>,
+        only_by: Option<Box<SubjectRef>>,
+        negated_other_blocker: bool,
+    },
+    OfNotedCharacteristic {
+        kind: super::CharacteristicKind,
+        for_cards_named: Option<String>,
+    },
+    ExiledWithCardsNamed(String),
+    DraftedNotInDeck,
+    InSectorOfChoice,
+    InSameSector,
+    InPileWithChosenLabel,
+    CouldProduceAnyManaOf(Box<SubjectRef>),
+    TappedToPayForAbilitiesThisTurn(Box<SubjectRef>),
+    CycledOrDiscardedThisTurn(PlayerRef),
+    CounterPutNotRemovedWithSelf(CounterKind),
+    CausedGuessOrPileThisTurn,
+    NotPhasedOutWithSelf,
+    NotAttackedBySelfLastCombat,
+    BlockedBySubjectThisTurn(Box<SubjectRef>),
+    DealtDamageBySelfThisGame,
+    CanBlockAdditionalCreatures,
+    ManaCostPayableBySpentX,
+    ExactColorsPlusOne,
+    PowerOfChosenQuality,
+    WithVotesAtLeast(u8),
+    DidntAttackExceptSummoningSick,
+    ChosenForOpponent,
+    PlayerStatComparison {
+        stat: PlayerStatKind,
+        op: CompareOp,
+        reference: PlayerRef,
+    },
+    PlayerFilterCountComparison {
+        filter: Box<ObjectFilter>,
+        op: CompareOp,
+        reference: PlayerRef,
+        is_opponent: bool,
+    },
+    PlayerCoinOutcome {
+        heads: bool,
+    },
+    PlayerChoseNumber {
+        highest: bool,
+        lowest: bool,
+        negated: bool,
+        exact_that_number: bool,
+    },
+    PlayerChoseOption(String),
+    PlayerRevealedExtremeItems {
+        fewest: bool,
+    },
+    PlayerExiledGreatestManaValue {
+        revealed: bool,
+    },
+    PlayerDiscardedSharedCardType,
+    PlayerWhoDid,
+    PlayerNotedForCardsNamed(String),
+    PlayerDraftedCardsNamed(String),
+    AttackingSameTargetAsOpponent,
+    CastBeforeThisTurn(PlayerRef),
+    ManaValueEqualToChosenNumber,
+    CardOfEachColor {
+        nonland: bool,
+    },
+    WithNotedCounters,
+    WithFirstChosenType,
+    DraftColorsForCardsNamed(String),
+    HasNonbasicLandType,
+    InEachSector,
+    DealtDamageToSubjectThisTurn(Box<SubjectRef>),
+    OfChosenPlaneswalkerType,
+    OfChosenKind,
+    LoyaltyAbility,
+    OrCouldProduceMana(ManaSymbol),
+    IsRingBearer,
+    IsOpponentOfThatPlayer,
+    HistoricalBlockerZoneOwner {
+        controlled: Box<SubjectRef>,
+        blocker: Box<SubjectRef>,
+    },
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).
@@ -894,6 +1056,8 @@ pub enum AnaphoraRef {
     FirstCreature,
     SecondCreature,
     ChosenObject,
+    // --- Stage 4C Final 422 ---
+    ThoseTokens,
 }
 
 /// Strictly-typed subject/target reference.
@@ -1213,6 +1377,69 @@ pub enum ValueExpr {
         player: PlayerRef,
         lost: bool,
     },
+    // --- Stage 4C Final 422 ---
+    Pow {
+        base: i32,
+        exp: Box<ValueExpr>,
+    },
+    Min(Box<ValueExpr>, Box<ValueExpr>),
+    UniqueVowelsOnSticker,
+    LetterCountInNameStickers {
+        subject: Box<SubjectRef>,
+        letter: char,
+    },
+    StickerStatTotal {
+        filter: Box<ObjectFilter>,
+        stat: StatKind,
+    },
+    HighestNotedNumberForCardsNamed(String),
+    CardsRemovedFromDraftWithCardsNamed(String),
+    GreatestStoredResultsOfSameValue(Box<SubjectRef>),
+    DieRollResultIndex(u8),
+    DieRollMatchingCount {
+        parity_even: Option<bool>,
+        exact: Option<u8>,
+    },
+    LifeTotalAtTurnStart(PlayerRef),
+    LifeLostWhenEntered(Box<SubjectRef>),
+    LastNotedLifeTotal,
+    ManaProducedBySubject(Box<SubjectRef>),
+    CappedBy {
+        expr: Box<ValueExpr>,
+        caps: Vec<ValueExpr>,
+    },
+    LifeTotalBeforeDamage(Box<SubjectRef>),
+    LoyaltyBeforeDamage(Box<SubjectRef>),
+    ItemsRevealed(PlayerRef),
+    NumberGuessed(PlayerRef),
+    CreaturesChosenBeforeIt,
+    AdditionalCostPaidCount(ManaCost),
+    TimesRegeneratedThisTurn(Box<SubjectRef>),
+    ThoseCardTypesCount,
+    NotedTypesCount {
+        card_name: Option<String>,
+        subject: Option<Box<SubjectRef>>,
+    },
+    PlayerStatDifferenceFromMax {
+        player: PlayerRef,
+        stat: PlayerStatKind,
+    },
+    CountersChangedThisWay {
+        kind: CounterKind,
+        removed: bool,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    DamageDealtBySourceThisTurn {
+        source: Box<ObjectFilter>,
+        single_source: bool,
+    },
+    StickerCountOn {
+        subject: Box<SubjectRef>,
+        kind: StickerKind,
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+        starts_with_chosen_letter: bool,
+    },
 }
 
 /// Signed power/toughness delta atom (`+2`, `-1`, `+X`, `+0`).
@@ -1221,6 +1448,9 @@ pub enum PtDelta {
     Fixed(i16),
     PlusX,
     MinusX,
+    // --- Stage 4C Final 422 ---
+    PlusY,
+    MinusY,
 }
 
 /// Typed object state predicate for conditions (`~ is tapped`, `~ is untapped`, etc.).
@@ -1317,6 +1547,26 @@ pub enum ConditionFlag {
     NotDealtCombatDamageSinceLastTurn,
     StartedTurnUntapped,
     AttackedPlayerIsPoisoned,
+    // --- Stage 4C Final 422 ---
+    BothCoinsHeads,
+    BothCoinsTails,
+    WonBidding,
+    ChoicesMatch,
+    NoCreatureGotVotes,
+    IsFirstEndStepOfTurn,
+    IsYourCombatPhase,
+    BothTargetsStillLegal,
+    PlayerDoesEither,
+    FaceUpDuringDraft,
+    WasEmbalmed,
+    YouAreOneOfThosePlayers,
+    ThatPlayerIsYou,
+    PlayersTiedForFewest,
+    CardsTiedForGreatest,
+    SpellOrAbilityHasXInCost,
+    TwoCreaturesPutOntoBattlefieldThisWay,
+    TwoOrMoreExiledSameName,
+    TwoOrMorePlayersTiedForGreatest,
 }
 
 /// Player-scoped boolean condition predicate.
@@ -1392,6 +1642,10 @@ pub enum PlayerConditionKind {
     PlayedOrCastThisWay {
         land_allowed: bool,
     },
+    // --- Stage 4C Final 422 ---
+    CoinOutcome {
+        heads: bool,
+    },
 }
 
 /// Subject-scoped boolean condition predicate.
@@ -1465,6 +1719,8 @@ pub enum SubjectConditionKind {
         min_count: u8,
         directly: bool,
     },
+    // --- Stage 4C Final 422 ---
+    AttackedThisTurn,
 }
 
 /// Zone-level diversity or emptiness metric kind.
@@ -1786,6 +2042,107 @@ pub enum ConditionExpr {
         dest: ZoneDest,
     },
     CastAnotherSpellNamedThisGame(String),
+    // --- Stage 4C Final 422 ---
+    RolledExactValueCount {
+        player: PlayerRef,
+        value: u8,
+        exact_count: u8,
+    },
+    PlayerCycledThisTurn {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    CycledCardNamedThisGame {
+        player: PlayerRef,
+        name: String,
+        min_count: u16,
+    },
+    PlayerRemovedLoyaltyCountersToActivate {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    SourcesDealtNoncombatDamageThisTurn {
+        filter: Box<ObjectFilter>,
+        min_damage: u16,
+    },
+    SubjectHasAnotherActivatedAbility(Box<SubjectRef>),
+    CreatureLeftBattlefieldUnderControlThisTurn(PlayerRef),
+    PlayerWasDealtCombatDamageThisTurn {
+        player: PlayerRef,
+        min_damage: u16,
+    },
+    AnySubjectStatEqualsChosenNumber {
+        subjects: Box<SubjectRef>,
+        power: bool,
+        toughness: bool,
+    },
+    BlockingComposition {
+        target: Box<SubjectRef>,
+        required: Box<ObjectFilter>,
+        forbidden: Box<ObjectFilter>,
+    },
+    EachCouldExchangeBlockers {
+        subject: Box<SubjectRef>,
+        as_attackers: bool,
+    },
+    EachOpponentChoseOption(String),
+    SubjectAttackingOrBlockingAlone(Box<SubjectRef>),
+    EntersAsFilter(Box<ObjectFilter>),
+    SubjectBlockedOrBeenBlockedSinceLastUpkeep(Box<SubjectRef>),
+    SubjectExploited(Box<SubjectRef>, Box<SubjectRef>),
+    SubjectRegeneratedThisTurn(Box<SubjectRef>),
+    SubjectHasMinColoredManaSymbols {
+        subject: Box<SubjectRef>,
+        min_count: u8,
+    },
+    SubjectAndOthersAttackedThisCombat {
+        subject: Box<SubjectRef>,
+        min_others: u8,
+    },
+    LibraryContainsExactChosenCount {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    PlayerPaidOnlyCost {
+        player: PlayerRef,
+        cost: Box<Cost>,
+    },
+    SubjectUnattachedFrom(Box<ObjectFilter>),
+    SubjectHadFilter(Box<SubjectRef>, Box<ObjectFilter>),
+    SubjectIsOnlyControllerChosenColor(Box<SubjectRef>),
+    PlayerGuessedForCardsNamed {
+        player: PlayerRef,
+        name: String,
+    },
+    RemovedFromDraftWithCardsNamed {
+        player: PlayerRef,
+        name: String,
+        filter: Box<ObjectFilter>,
+    },
+    SubjectNotTurnedFaceUp(Box<SubjectRef>),
+    CostPaidTimesAtLeast {
+        player: PlayerRef,
+        min_times: u8,
+    },
+    RevealedExactChosenCount {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    FilteredCardsLeftGraveyardThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    PutIntoZoneUntilFilterOrCount {
+        filter: Box<ObjectFilter>,
+        max_cards: Box<ValueExpr>,
+        zone: ZoneRef,
+    },
+    CantPerformAction {
+        player: PlayerRef,
+        sacrifice: bool,
+        subject: Box<SubjectRef>,
+    },
 }
 
 /// Typed dungeon name for `ConditionExpr::CompletedNamedDungeon`.

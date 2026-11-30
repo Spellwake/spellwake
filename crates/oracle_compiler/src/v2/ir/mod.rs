@@ -38,6 +38,24 @@ pub enum Duration {
     UntilPlayersNextEndStep(PlayerRef),
     UntilEndOfThatTurn,
     DuringThatCombat,
+    // --- Stage 4C Final 422 ---
+    UntilTurnedFaceDown(Box<SubjectRef>),
+    UntilEndOfYourNextUpkeep,
+    UntilPlayerCastsSpell {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    UntilRollAtMostWhileVisitingAttractions {
+        player: PlayerRef,
+        max_roll: u8,
+    },
+    UntilEndOfTurnOrAnyPlayerRolls(u8),
+    UntilSourceFinishesResolving,
+    WhileSpellIsResolving(Box<SubjectRef>),
+    DuringNextCombatOf(PlayerRef),
+    DuringAnyTurnWhenCondition(Box<ConditionExpr>),
+    WhileRemainsOnTopOfLibrary(Box<SubjectRef>),
+    RestOfDraftRound,
 }
 
 /// Typed color domain for dynamically-restricted mana production.
@@ -77,6 +95,19 @@ pub enum ManaSpec {
     },
     // --- Stage 4B Pillar 5 ---
     EqualToObjectManaCost(Box<SubjectRef>),
+    // --- Stage 4C Final 422 ---
+    CircledColors,
+    LastNotedMana {
+        include_amount: bool,
+    },
+    AnyCombinationOfSubjectColors {
+        subject: Box<SubjectRef>,
+        amount: ValueExpr,
+    },
+    DistinctColorsEach {
+        count_per_color: ValueExpr,
+        num_colors: u8,
+    },
 }
 
 /// Typed mana spend purpose for `Spend this mana only to ...` or `Spend this mana only on ...`.
@@ -94,6 +125,10 @@ pub enum ManaSpendPurpose {
     TurnFaceUp(Option<Box<ObjectFilter>>),
     UnlockDoor,
     PayMorphCost,
+    // --- Stage 4C Final 422 ---
+    CastLastExiledWithSelf,
+    TurnManifestedFaceUp,
+    ActivateThisAbilityWithColor,
 }
 
 /// Typed mana spend restriction.
@@ -153,6 +188,19 @@ pub enum CopyException {
         types: CardTypeMask,
         keep_existing_types: bool,
     },
+    // --- Stage 4C Final 422 ---
+    DontCopyColor,
+    KeepSelfPowerToughness,
+    HalfSourcePowerToughness {
+        round_up: bool,
+    },
+    TotalPowerToughnessOf(Box<SubjectRef>),
+    StartingLoyalty(ValueExpr),
+    ConditionalExceptions {
+        condition: Box<ConditionExpr>,
+        exceptions: Vec<CopyException>,
+    },
+    EntersWithAdditionalCountersOfOtherPower,
 }
 
 /// Typed token specification.
@@ -201,6 +249,9 @@ pub enum PredefinedToken {
     Heartwood,
     Vibranium,
     Mutavault,
+    // --- Stage 4C Final 422 ---
+    Gingerbrute,
+    SpellgorgerWeird,
 }
 
 /// Typed cost atom.
@@ -310,6 +361,11 @@ pub enum Cost {
         cost: Box<Cost>,
         max: u8,
     },
+    // --- Stage 4C Final 422 ---
+    HavePlayerGainLife {
+        player: PlayerRef,
+        amount: ValueExpr,
+    },
 }
 
 /// Specific combat sub-step for timing restrictions.
@@ -337,6 +393,8 @@ pub enum ActivationRestriction {
     AllowedPlayer(PlayerRef),
     ControlledContinuously,
     DuringCombatStep(CombatStepKind),
+    // --- Stage 4C Final 422 ---
+    Or(Box<ActivationRestriction>, Box<ActivationRestriction>),
 }
 
 /// Typed life adjustment kind.
@@ -423,6 +481,10 @@ pub enum ObjectStateAction {
     RemoveAllMarkedDamage,
     AdaptIgnoringCounters,
     PreventDestruction,
+    // --- Stage 4C Final 422 ---
+    Harness,
+    PhaseIn,
+    NoLongerGoaded,
 }
 
 /// Scaled keyword actions applied to an object (`Adapt N`, `Monstrosity N`, `Endure N`, `Explore N`).
@@ -472,6 +534,7 @@ pub enum ObjectMutation {
     DistributeCounters {
         kind: CounterKind,
         count: ValueExpr,
+        up_to: bool,
     },
     DoubleCounters {
         kind: Option<CounterKind>,
@@ -516,6 +579,61 @@ pub enum ObjectMutation {
     RetargetTo(Box<SubjectRef>),
     // --- Stage 4B Pillar 5 ---
     RemoveSubtypes(Vec<String>),
+    // --- Stage 4C Final 422 ---
+    TripleStat {
+        power: bool,
+        toughness: bool,
+    },
+    PhaseOutUntil(Duration),
+    LoseQuotedAbility(Box<CompiledFaceV2>),
+    LoseAllBandsWithOther,
+    ModifyBasePTFromModalChoice,
+    PutSticker {
+        kind: StickerKind,
+        free: bool,
+        max_ticket_cost: Option<ValueExpr>,
+    },
+    DistributeStickers {
+        kind: StickerKind,
+        max_count: u8,
+        up_to: bool,
+    },
+    MoveCounterOfEachMissingKind {
+        from: Box<SubjectRef>,
+        not_on: Option<Box<SubjectRef>>,
+    },
+    MoveAnyNumberCounters {
+        from: Box<SubjectRef>,
+        to: Box<SubjectRef>,
+        min_count: u8,
+    },
+    RemoveChosenCounter,
+    AddChosenCounter,
+    BecomeFoodArtifactWithAbility(Box<CompiledFaceV2>),
+    SetBasePTFromStickers {
+        power: Box<ValueExpr>,
+        toughness: Box<ValueExpr>,
+    },
+    StopBlockingAndBlockOther {
+        old: Option<Box<SubjectRef>>,
+        new_target: Box<SubjectRef>,
+    },
+    BlockCreaturesOtherWasBlocking {
+        creatures: Box<SubjectRef>,
+    },
+    AttackingTarget(Box<SubjectRef>),
+    MustAttackTarget(Box<SubjectRef>),
+    BecomeTypeOfSecondChosen,
+    GainAbilityFromChosenAndLose {
+        from: Box<SubjectRef>,
+        to: Box<SubjectRef>,
+    },
+    EnterAsNonAuraEnchantment,
+    EnterWithNotedCounters,
+    ToggleTapUntapAll(Box<ObjectFilter>),
+    GainIndicatedAbilityFromDieTable,
+    BecomeCopyOfOriginalSpellOnStack,
+    GainThatAbility,
 }
 
 /// Zero-argument player keyword actions and game-state rules.
@@ -560,6 +678,29 @@ pub enum PlayerActionKind {
     BecomeNight,
     BecomeDay,
     ChooseHowPlayersVote,
+    // --- Stage 4C Final 422 ---
+    Planeswalk,
+    ChaosEnsues,
+    RollPlanarDie,
+    RollToVisitAttractions,
+    ClaimAttractionPrize,
+    DoubleVariableX,
+    DoubleLifeStakesWithEachFlip,
+    DecideWhetherToFlipAgain,
+    TargetsRemainUnchanged,
+    RerollStoredResults,
+    HideAtLeastOneItem,
+    RevealChoicesSimultaneously,
+    DetermineHighestAndLowest,
+    DraftAdditionalCard,
+    RemoveFromDraftFaceDown,
+    RemoveFromDraftFaceUp,
+    AddBoosterPackToDraft,
+    DraftEntireBoosterPack,
+    PassNextBoosterWithoutDrafting,
+    OfferCardInPoolExchange,
+    AcceptOneOffer,
+    CircleTwoColors,
 }
 
 /// Scaled numeric player keyword actions (`Scry N`, `Surveil N`, `Investigate N`, etc.).
@@ -638,6 +779,131 @@ pub enum PlayerMutation {
     Behold(ObjectFilter),
     XMaxBound(ValueExpr),
     GameIsDraw,
+    // --- Stage 4C Final 422 ---
+    OpenAttractions(ValueExpr),
+    ReduceSpeed {
+        amount: ValueExpr,
+        floor: u8,
+    },
+    AdjustLoyaltyInline(LoyaltyDelta),
+    NoteCharacteristic(NoteKind),
+    RollDieAndIgnore {
+        sides: u8,
+        count: ValueExpr,
+        keep_highest_only: bool,
+        ignore_lowest: bool,
+        subtract: Option<Box<ValueExpr>>,
+    },
+    RollDieAndStore {
+        sides: u8,
+        count: ValueExpr,
+        target: Box<SubjectRef>,
+    },
+    ChooseFromNamedOptions {
+        options: Vec<String>,
+        secret: bool,
+        unique_not_chosen: bool,
+    },
+    GuessCardNameOnDraft {
+        drafter: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    GuessNumberChosen,
+    RedistributeLifeTotals,
+    RepeatProcessSameWay {
+        actions: Vec<SameWayKind>,
+    },
+    PayLifeAnyTimeAsManaAbility {
+        life: u16,
+        add: ManaCost,
+    },
+    PayCostAnyTimeAsInstant {
+        cost: Box<Cost>,
+    },
+    ActivateLoyaltyAsThoughUnactivated(Box<SubjectRef>),
+    PaySuspendCostInsteadOfManaCost,
+    PlayFromOtherGraveyardsAsOwn,
+    ControlPlayerDuring {
+        target: PlayerRef,
+        duration: Duration,
+    },
+    PlaysChosenCardIfAble,
+    DivideCreaturesIntoLabeledPiles {
+        filter: Box<ObjectFilter>,
+        labels: Vec<String>,
+    },
+    ChooseOneOfTwoPiles {
+        filter: Box<ObjectFilter>,
+        only_chosen_can_block: bool,
+    },
+    TurnChosenPileFaceUp,
+    ChooseOpponentControlsPermanentRotate(Box<ObjectFilter>),
+    ChooseCreaturesOneAtATimeUntilAllChosen(Box<ObjectFilter>),
+    BalanceKeepFewest {
+        filter: Box<ObjectFilter>,
+    },
+    ChooseWhichCreaturesAttack,
+    LookAtDraftPackOrNextCard(DraftLookTarget),
+    RerollDiceWithCost {
+        cost: Box<Cost>,
+        once_each_turn: bool,
+        your_turn_only: bool,
+    },
+    SkipEachInstanceOfChosenStepOrPhase,
+    CountColors(Box<SubjectRef>),
+    RepeatProcessForKeywords(Vec<KeywordKind>),
+    PutLastLookedCardsOnTopInAnyOrder,
+    CastFaceDownAsCreatureWithoutPaying {
+        subject: Box<SubjectRef>,
+        power: i32,
+        toughness: i32,
+        turn_up_replacement: bool,
+    },
+    BidLife {
+        target: Option<Box<SubjectRef>>,
+        initial_any_number: bool,
+    },
+    CreateCopyOfCardWithName {
+        noted: bool,
+        cast_free: bool,
+    },
+    ExchangeDieResultWithBaseStat {
+        subject: Box<SubjectRef>,
+        stat: StatKind,
+    },
+    DoTheSameWith(Box<SubjectRef>),
+    LifePayMaxBound(ValueExpr),
+}
+
+/// Typed draft look-at target for `PlayerMutation::LookAtDraftPackOrNextCard`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DraftLookTarget {
+    UnopenedOrUnviewedPack,
+    NextCardFromThisPack,
+    NextCardByChosenPlayer,
+}
+
+/// Typed characteristic noted during resolution or draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoteKind {
+    LifeTotal,
+    CardName,
+    CreatureTypes,
+    NumberAndKindOfCounters,
+    ManaTypeSpent,
+    ManaTypeAndAmountSpent,
+    CardsDraftedThisRound,
+    PlayerWhoPassed,
+    UnnotedCreatureType,
+}
+
+/// Typed repeated-symmetry action for `Balance` / `Juxtapose` `the same way`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SameWayKind {
+    DiscardCards,
+    SacrificeCreatures,
+    ExchangeArtifacts,
+    ExchangeFilter(CardTypeMask),
 }
 
 /// Typed modal choice count.
@@ -696,6 +962,11 @@ pub enum CharacteristicKind {
     LandCardName,
     PermanentType,
     NonartifactNonlandCardName,
+    // --- Stage 4C Final 422 ---
+    Letter,
+    NumberInRange { min: u8, max: u8 },
+    NumberAtLeast(u8),
+    NumberAtMost(u8),
 }
 
 /// One mode in a modal spell/ability.
@@ -805,6 +1076,29 @@ pub enum ForEachDomain {
     AdditionalManaPaid(ManaCost),
     KindOfCounterOn(Box<SubjectRef>),
     BasicLandTypeAmong(Box<ObjectFilter>),
+    // --- Stage 4C Final 422 ---
+    PermanentType,
+    DifferentPowerAmong(Box<ObjectFilter>),
+    ExcessOverYourFilter {
+        target_player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    PlayerWhoChoseOption(String),
+    OpponentWhoDidntDiscard {
+        count: u8,
+        filter: Box<ObjectFilter>,
+    },
+    CardLessThanDrawn {
+        limit: u8,
+    },
+    ColoredManaSymbolInSubjectCost {
+        color: Option<ColorMask>,
+        subject: Box<SubjectRef>,
+    },
+    ManaGroupSpentToCastSpell(ManaCost),
+    OtherDieResult,
+    ManaInActivationCost,
+    CreatureWithVotes,
 }
 
 /// Step owner for step-based triggers.
@@ -1169,6 +1463,86 @@ pub enum Effect {
         body: Vec<Effect>,
     },
     BiddingAction(BiddingActionKind),
+    // --- Stage 4C Final 422 ---
+    RestrictionNote(EffectRestrictionNote),
+    ActivateLimitByValue {
+        max: ValueExpr,
+    },
+    ExileOrRevealUntil {
+        actor: PlayerRef,
+        target_player: PlayerRef,
+        reveal_only: bool,
+        until_filter: Option<Box<ObjectFilter>>,
+        until_count: Option<ValueExpr>,
+        or_total_cards: Option<ValueExpr>,
+        until_total_mv: Option<ValueExpr>,
+    },
+    SimultaneousZoneSwap {
+        player: PlayerRef,
+        sacrifice: SubjectRef,
+        return_card: SubjectRef,
+    },
+    PutAndAttachMany {
+        actor: PlayerRef,
+        target: SubjectRef,
+        from_battlefield: ObjectFilter,
+        from_zones: Vec<ZoneRef>,
+        zone_filter: ObjectFilter,
+    },
+    ActivateLoyaltyMoreTimesThisTurn {
+        subject: Option<SubjectRef>,
+        extra_times: u8,
+    },
+    RepeatProcessExceptCantChoose {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    BeforePriorFight(Vec<Effect>),
+    ExileFromLibraryPosition {
+        actor: PlayerRef,
+        zone: ZoneRef,
+        position: LibraryPosition,
+        count: CountSpec,
+    },
+    DivideBlockersStep {
+        player: PlayerRef,
+        step: BlockerPileStep,
+        duration: Duration,
+    },
+}
+
+/// Typed blocker-pile declaration step (e.g., `Camouflage` and remixes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockerPileStep {
+    DivideCreaturesIntoPiles {
+        filter: Box<ObjectFilter>,
+        pile_count: ValueExpr,
+    },
+    AdditionalPilesForMultiBlockers {
+        subject: Box<SubjectRef>,
+    },
+    AssignPilesAtRandom {
+        attackers: Box<SubjectRef>,
+    },
+    BlockAssignedCreature {
+        subject: Box<SubjectRef>,
+    },
+}
+
+/// Strictly-typed non-dropped rule/restriction note attached to an effect sequence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EffectRestrictionNote {
+    NewSubtypeCantBe(String),
+    NewTargetsCantBeYouOrControlled,
+    ChangingTargetsDoesntTriggerNamed(String),
+    OnlyCreaturesCanBeEnchanted,
+    OnlyChosenPilesCanBlockThisTurn,
+    ResolvesIfTargetBecomesIllegal,
+    CantReduceSpeedBelow(u8),
+    DamageCantBePreventedOrRedirected(SubjectRef),
+    LandManaAbilitiesOnlyForChosenCard,
+    TriggerOnceEachTurn,
+    PreventDamageInsteadThisWay { amount: ValueExpr },
 }
 
 /// Typed auction/bidding sub-action for `Effect::BiddingAction`.
@@ -1273,6 +1647,20 @@ pub enum RuleRestrictionKind {
     MustBeBlockedByExactly(u8),
     CantBeAttackedExceptBy(Box<ObjectFilter>),
     RevealedAndCantBePlayed,
+    // --- Stage 4C Final 422 ---
+    CantBeBlockedExceptByFlyingAndChosenPile,
+    BlockedOnlyBySameSector,
+    DamageToFilterCantBePreventedOrRedirected {
+        target_filter: Box<ObjectFilter>,
+        redirect_target: Option<Box<SubjectRef>>,
+    },
+    CantBeRegenerated {
+        this_turn: bool,
+    },
+    CantPlayOrCastExpansion(String),
+    CantCastSharingColorWithMostRecentSpell,
+    CantDraftRestOfRound,
+    CantLookAtPacksMustDraftRandom,
 }
 
 /// Typed player-level static restriction kind.
@@ -1928,6 +2316,76 @@ pub enum StaticAbility {
         target: Option<Box<SubjectRef>>,
         condition: Option<ConditionExpr>,
     },
+    // --- Stage 4C Final 422 ---
+    DraftPhaseRule {
+        timing: DraftTiming,
+        body: Vec<Effect>,
+    },
+    DeckMaxCopiesNamed {
+        max: u8,
+        name: String,
+    },
+    EffectsCountAsNamed {
+        spell_name: String,
+        count_as: String,
+    },
+    LoyaltyAbilitiesCostAdditionalDelta(i8),
+    FirstCardForetellCost(ManaCost),
+    FirstSpellWithManaSourceGainsKeyword {
+        source: ObjectFilter,
+        keyword: KeywordKind,
+    },
+    AsYouCascade(Vec<Effect>),
+    SpendOnlyColoredManaOnX,
+    MaxOneManaPerColorSpentThisWay,
+    HasFullTextOf {
+        subject: SubjectRef,
+        source: SubjectRef,
+        extra_ability: Option<Box<CompiledFaceV2>>,
+    },
+    HasStatsAndTypesOf {
+        subject: SubjectRef,
+        source: SubjectRef,
+        keep_subtypes: Vec<String>,
+        last_only: bool,
+    },
+    HasAbilitiesOfStickers {
+        subject: SubjectRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    LandsOfFirstChosenTypeAreSecond,
+    AssignCombatDamageFlexible {
+        subject: SubjectRef,
+        target_filter: Box<ObjectFilter>,
+        divided_among_defending_and_creatures: bool,
+        single_defending_creature: bool,
+    },
+    AttackingDoesntTapCreatures {
+        condition: Option<ConditionExpr>,
+    },
+    TapLandForManaColorOverride {
+        filter: ObjectFilter,
+        produce: ManaSpec,
+        condition: Option<ConditionExpr>,
+    },
+    DeckAlsoAllowsLands {
+        inner: Box<StaticAbility>,
+    },
+    CopyKeywordExceptions(Vec<CopyException>),
+}
+
+/// Typed draft/deckbuilding phase timing for `StaticAbility::DraftPhaseRule`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DraftTiming {
+    RevealAsDraft,
+    AsYouDraft(ObjectFilter),
+    DuringDraft,
+    AfterDraftingCount(u8),
+    BeforeShuffleToStart,
+    ImmediatelyAfterDraft,
+    InsteadOfDrafting,
+    PassLastCardToDrafter(String),
+    AsYouCreateDeck,
 }
 
 /// Scope of abilities copied in `StaticAbility::HasAbilitiesOf`.
@@ -1937,6 +2395,8 @@ pub enum AbilityCopyScope {
     ActivatedOnly,
     ActivatedAndTriggered,
     LoyaltyOnly,
+    // --- Stage 4C Final 422 ---
+    TriggeredOnly,
 }
 
 /// Token replacement rule kind.
@@ -2181,6 +2641,7 @@ pub enum Replacement {
     ExcessDamageRedirect {
         from: SubjectRef,
         target: SubjectRef,
+        rider: Option<Vec<Effect>>,
     },
     DyingDealtDamageExile {
         source: ObjectFilter,
@@ -2245,6 +2706,88 @@ pub enum Replacement {
         zone: ZoneKind,
         filter: ObjectFilter,
     },
+    // --- Stage 4C Final 422 ---
+    PlaneswalkInstead(Vec<Effect>),
+    AssembleContraptionMultiply {
+        filter: ObjectFilter,
+        count: u8,
+    },
+    RollDiceWithRider {
+        sides: u8,
+        rider: Vec<Effect>,
+    },
+    RollDicePlusOneOpponentIgnores {
+        target: PlayerRef,
+    },
+    GraveyardToLibraryBottomRevealed {
+        player: PlayerRef,
+        filter: ObjectFilter,
+    },
+    CyclingDrawInstead {
+        filter: ObjectFilter,
+        instead: Vec<Effect>,
+    },
+    LandEnterWithExcessSacrifice {
+        player: PlayerRef,
+    },
+    DamageToPlaneswalkerLeavesOneLoyalty {
+        filter: ObjectFilter,
+    },
+    DamageHealsPreviousDamage {
+        target: SubjectRef,
+    },
+    DamageCombatMultiplyToOpponent {
+        source: SubjectRef,
+        opponent: PlayerRef,
+        factor: u8,
+    },
+    DamageFromTargetingSpellPrevented {
+        target: SubjectRef,
+    },
+    OneDamageRemoveCounterInstead {
+        target: SubjectRef,
+        counter: CounterKind,
+        prevent: bool,
+    },
+    FirstExtraDrawEachTurnInstead {
+        player: PlayerRef,
+        count: u8,
+    },
+    EntersFromExileShuffleInstead {
+        filter: ObjectFilter,
+    },
+    EntersOrTurnedFaceUpAsCopy {
+        optional: bool,
+        filter: ObjectFilter,
+        exceptions: Vec<CopyException>,
+        duration: Duration,
+    },
+    SpellResolvesToHandInstead {
+        player: PlayerRef,
+        filter: ObjectFilter,
+    },
+    NextDrawInstead {
+        player: PlayerRef,
+        instead: Vec<Effect>,
+    },
+    CycledEnoughTimesEnterBattlefield {
+        name: String,
+        min_count: u8,
+    },
+    CreatureDealtDamageByDiesExile {
+        source: SubjectRef,
+    },
+    TurnFaceUpBeforeEvents {
+        subject: SubjectRef,
+        on_damage: bool,
+        on_dealt_damage: bool,
+        on_tapped: bool,
+    },
+    TargetedLandManaColorOverride {
+        subject: SubjectRef,
+        replaced_color: Option<ColorMask>,
+        produce: ManaSpec,
+    },
 }
 
 /// Single-player trigger action kind.
@@ -2295,6 +2838,12 @@ pub enum PlayerTriggerKind {
     Earthbend,
     Firebend,
     Airbend,
+    // --- Stage 4C Final 422 ---
+    OpenAttraction,
+    VisitAttraction,
+    ClaimAttractionPrize,
+    RollToVisitAttractions,
+    PlaceSticker,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -2576,6 +3125,50 @@ pub enum TriggerEvent {
         player: PlayerRef,
         batch: bool,
         filter: Option<Box<ObjectFilter>>,
+    },
+    // --- Stage 4C Final 422 ---
+    PutStickerOn {
+        player: PlayerRef,
+        kind: StickerKind,
+        subject: SubjectRef,
+    },
+    VisitSubject {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    PermanentsOnBattlefield {
+        filter: Box<ObjectFilter>,
+        min_count: Option<CountSpec>,
+    },
+    SubjectAndOthersAttackRelation {
+        subject: SubjectRef,
+        filter: ObjectFilter,
+        min_others: u8,
+        same_target: bool,
+    },
+    PayOptionalCostTimes {
+        player: PlayerRef,
+        min_times: u8,
+    },
+    CardDrawnThisWay,
+    CreatureDealtDamageByDiesThisTurn {
+        source: SubjectRef,
+    },
+    PlayerCastsFirstSpellOfGame(PlayerRef),
+    NextSpellCastTargetingSingleOpponent {
+        player: PlayerRef,
+        filter: ObjectFilter,
+    },
+    EquipmentAttachedThisWay {
+        target: SubjectRef,
+    },
+    ObjectPutIntoZoneThisWay {
+        subject: SubjectRef,
+        dest: ZoneKind,
+    },
+    SubjectPutIntoZoneThisTurn {
+        subject: SubjectRef,
+        dest: ZoneKind,
     },
 }
 

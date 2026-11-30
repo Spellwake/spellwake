@@ -7,9 +7,12 @@ use crate::v2::filter::{
     parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, CastPermissionMode, ConditionExpr, Cost, FilterFlags, FilterPredicate,
-    KeywordKind, KeywordParam, KeywordSpec, ObjectFilter, PlayerRef, RuleRestrictionKind,
-    StatBound, StaticAbility, StaticFlagKind, SubjectRef, TriggerModifierKind, ValueExpr, ZoneKind,
+    AnaphoraRef, CastPermissionMode, CharacteristicKind, ChoiceKind, ConditionExpr, Cost,
+    CountSpec, DraftLookTarget, DraftTiming, Duration, Effect, EntryModifiers, FilterFlags,
+    FilterPredicate, KeywordKind, KeywordParam, KeywordSpec, NoteKind, ObjectFilter,
+    ObjectMutation, ObjectStateAction, PlayerActionKind, PlayerMutation, PlayerRef,
+    RuleRestrictionKind, StatBound, StaticAbility, StaticFlagKind, SubjectRef, TriggerModifierKind,
+    ValueExpr, ZoneDest, ZoneKind, ZoneOpKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 
@@ -50,6 +53,24 @@ pub(super) fn parse_global_static_ability(
             subject: None,
             zone: None,
             mode: CastPermissionMode::AlternativeCost(costs),
+            condition,
+        });
+    }
+    ts.restore(cp);
+
+    // 1b. `rather than pay ~'s mana cost, you may have <player> gain <N> life` (`Skyshroud Cutter`, `Invigorate`, `Reverent Silence`)
+    if eat_rather_than_pay_self_mana_cost(ts)
+        && let Some((player, amount)) = parse_have_player_gain_life(ts)
+    {
+        return Ok(StaticAbility::ZoneCastPermission {
+            player: PlayerRef::You,
+            filter: None,
+            subject: Some(SubjectRef::SelfObject),
+            zone: None,
+            mode: CastPermissionMode::AlternativeCost(vec![Cost::HavePlayerGainLife {
+                player,
+                amount,
+            }]),
             condition,
         });
     }
@@ -632,20 +653,27 @@ fn parse_companion_restriction(ts: &mut TokenStream<'_>) -> Option<StaticAbility
             )));
         }
         ts.restore(c_cp);
-        // `only <filter>`
+        // `only <filter> [and land cards]` (`Keruga, the Macrosage`)
         if ts.eat_word("only")
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
+            let also_lands = ts.eat_phrase(&["and", "land", "cards"]);
             let deck_subj = SubjectRef::All(Box::new(ObjectFilter {
                 any_card: true,
                 ..Default::default()
             }));
-            return Some(StaticAbility::CompanionRestriction(Box::new(
-                ConditionExpr::SubjectMatches {
+            let inner =
+                StaticAbility::CompanionRestriction(Box::new(ConditionExpr::SubjectMatches {
                     subject: Box::new(deck_subj),
                     filter: Box::new(flt),
-                },
-            )));
+                }));
+            return Some(if also_lands {
+                StaticAbility::DeckAlsoAllowsLands {
+                    inner: Box::new(inner),
+                }
+            } else {
+                inner
+            });
         }
         ts.restore(cp);
         return None;
@@ -1515,13 +1543,17 @@ fn parse_wave3_global_statics(
     }
     ts.restore(cp);
 
-    // `A deck can have up to <N> cards named ~`
+    // `A deck can have up to <N> cards named (~|<Name>)` (`Relentless Rats`, `Nazgûl`, `Seven Dwarves`)
     if ts.eat_phrase(&["a", "deck", "can", "have", "up", "to"])
         && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
         && ts.eat_phrase(&["cards", "named"])
-        && ts.eat_tilde()
     {
-        return Some(StaticAbility::GlobalFlag(StaticFlagKind::DeckMaxCopies(n)));
+        if ts.eat_tilde() {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::DeckMaxCopies(n)));
+        }
+        if let Some(name) = super::cond_ext::parse_card_name_words(ts) {
+            return Some(StaticAbility::DeckMaxCopiesNamed { max: n, name });
+        }
     }
     ts.restore(cp);
 
@@ -1751,7 +1783,942 @@ fn parse_wave3_global_statics(
     }
     ts.restore(cp);
 
+    if let Some(st) = parse_stage4c_global_statics(ts) {
+        return Some(st);
+    }
+    ts.restore(cp);
+
+    if let Some(st) = parse_draft_phase_rule(ts) {
+        return Some(st);
+    }
+    ts.restore(cp);
+
     None
+}
+
+fn eat_rather_than_pay_self_mana_cost(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["rather", "than", "pay"])
+        && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+        && ts.eat_phrase(&["'s", "mana", "cost"])
+        && ts.eat_comma()
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_have_player_gain_life(ts: &mut TokenStream<'_>) -> Option<(PlayerRef, ValueExpr)> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "may", "have"])
+        && let Ok(player) = try_parse(ts, parse_player_ref)
+        && ts.eat_word("gain")
+        && let Ok(amount) = try_parse(ts, super::cond_ext::parse_static_value_expr)
+        && ts.eat_word("life")
+    {
+        return Some((player, amount));
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_stage4c_global_statics(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+
+    // `effects from spells named <Name1> count it as <card_flt> named <Name2>` (`Pardic Firecat`, `Diligent Farmhand`)
+    if ts.eat_phrase(&["effects", "from", "spells", "named"])
+        && let Some(spell_name) = super::cond_ext::parse_card_name_words(ts)
+        && ts.eat_phrase(&["count", "it", "as"])
+        && let Ok(card_flt) = try_parse(ts, parse_object_filter)
+        && card_flt.any_card
+        && ts.eat_word("named")
+        && let Some(count_as) = super::cond_ext::parse_card_name_words(ts)
+    {
+        return Some(StaticAbility::EffectsCountAsNamed {
+            spell_name,
+            count_as,
+        });
+    }
+    ts.restore(cp);
+
+    // `Planeswalkers' loyalty abilities you activate cost an additional +<N> to activate` (`Carth the Lion`)
+    if ts.eat_phrase(&["planeswalkers'", "loyalty", "abilities"])
+        && matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::You))
+        && ts.eat_phrase(&["activate", "cost", "an", "additional"])
+    {
+        let sign: i8 = match ts.peek().map(|t| &t.kind) {
+            Some(crate::v2::lexer::TokenKind::Plus) => {
+                let _ = ts.next_tok();
+                1
+            }
+            Some(crate::v2::lexer::TokenKind::Minus) => {
+                let _ = ts.next_tok();
+                -1
+            }
+            _ => 0,
+        };
+        if sign != 0
+            && let Some(n) = ts.next_number(false).and_then(|v| i8::try_from(v).ok())
+            && ts.eat_phrase(&["to", "activate"])
+        {
+            return Some(StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(
+                sign.saturating_mul(n),
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // `As you cascade, <effects>` (`Averna, the Chaos Bloom`)
+    if ts.eat_phrase(&["as", "you", "cascade"])
+        && ts.eat_comma()
+        && let Ok(body) = try_parse(ts, crate::v2::clause::parse_effect_sentence)
+        && !body.is_empty()
+    {
+        return Some(StaticAbility::AsYouCascade(body));
+    }
+    ts.restore(cp);
+
+    // `Spend only colored mana on X.` (`Emblazoned Golem`; trailing companion sentence parsed by `parse_max_mana_per_color_companion`)
+    if ts.eat_phrase(&["spend", "only", "colored", "mana", "on", "x"]) {
+        return Some(StaticAbility::SpendOnlyColoredManaOnX);
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn parse_no_more_than_count(ts: &mut TokenStream<'_>) -> Option<i32> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["no", "more", "than"])
+        && let Some(n) = ts.next_number(false)
+    {
+        return Some(n);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_spent_this_way_tail(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["may", "be", "spent", "this", "way"])
+}
+
+/// Companion sentence for `Emblazoned Golem`:
+/// `No more than one mana of each color may be spent this way.`
+pub(super) fn parse_max_mana_per_color_companion(
+    ts: &mut TokenStream<'_>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if parse_no_more_than_count(ts) == Some(1)
+        && ts.eat_phrase(&["mana", "of", "each", "color"])
+        && eat_spent_this_way_tail(ts)
+    {
+        return Some(StaticAbility::MaxOneManaPerColorSpentThisWay);
+    }
+    ts.restore(cp);
+    None
+}
+
+/// Companion sentence for `Archdemon of Paliano`:
+/// `After you draft three cards this way, turn ~ face down.`
+pub(super) fn parse_after_draft_turn_face_down(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["after", "you", "draft"])
+        && let Some(count) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+        && ts.eat_phrase(&["cards", "this", "way"])
+        && ts.eat_comma()
+        && let Some(act) = parse_draft_turn_face_down(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::AfterDraftingCount(count),
+            body: vec![act],
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_turn_face_down(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("turn") && ts.eat_tilde() && ts.eat_phrase(&["face", "down"]) {
+        return Some(Effect::MutateObject {
+            subject: SubjectRef::SelfObject,
+            mutation: ObjectMutation::StateAction(ObjectStateAction::TurnFaceDown),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_note_action(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("note") {
+        return None;
+    }
+    let kind = if ts.eat_phrase(&["its", "name"]) {
+        Some(NoteKind::CardName)
+    } else if ts.eat_phrase(&["its", "creature", "types"]) {
+        Some(NoteKind::CreatureTypes)
+    } else if ts.eat_phrase(&["the", "player", "who", "passed", "it", "to", "you"]) {
+        Some(NoteKind::PlayerWhoPassed)
+    } else if ts.eat_phrase(&["how", "many", "cards", "you've", "drafted"])
+        && ts.eat_phrase(&["this", "draft", "round"])
+    {
+        let inc_cp = ts.checkpoint();
+        if !(ts.eat_comma() && ts.eat_word("including") && ts.eat_tilde()) {
+            ts.restore(inc_cp);
+        }
+        Some(NoteKind::CardsDraftedThisRound)
+    } else {
+        None
+    };
+    if let Some(kind) = kind {
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::NoteCharacteristic(kind),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_unviewed_pack_qualifier(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["not", "being", "looked", "at"])
+        && ts.eat_phrase(&["by", "another", "player"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_draft_pack_item(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("any") {
+        return false;
+    }
+    let unopened = ts.eat_word("unopened");
+    if !ts.eat_phrase(&["booster", "pack"]) {
+        ts.restore(cp);
+        return false;
+    }
+    if unopened && ts.eat_phrase(&["in", "the", "draft"]) {
+        return true;
+    }
+    if !unopened && eat_unviewed_pack_qualifier(ts) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_draft_next_card_target(ts: &mut TokenStream<'_>) -> Option<DraftLookTarget> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["from", "this", "booster", "pack"]) {
+        return Some(DraftLookTarget::NextCardFromThisPack);
+    }
+    if ts.eat_word("by")
+        && matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::AnyPlayer))
+        && ts.eat_phrase(&["of", "your", "choice"])
+    {
+        return Some(DraftLookTarget::NextCardByChosenPlayer);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_look_at_action(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["look", "at"]) {
+        return None;
+    }
+    // `the next card drafted from this booster pack` (`Cogwork Spy`)
+    // `the next card drafted by a player of your choice` (`Illusionary Informant`)
+    if ts.eat_phrase(&["the", "next", "card", "drafted"])
+        && let Some(target) = parse_draft_next_card_target(ts)
+    {
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::LookAtDraftPackOrNextCard(target),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    if !ts.eat_phrase(&["look", "at"]) {
+        return None;
+    }
+    // `any unopened booster pack in the draft [or any booster pack not being looked at by another player]` (`Whispergear Sneak`)
+    if parse_draft_pack_item(ts) {
+        loop {
+            let sep_cp = ts.checkpoint();
+            if !ts.eat_word("or") {
+                break;
+            }
+            if !parse_draft_pack_item(ts) {
+                ts.restore(sep_cp);
+                break;
+            }
+        }
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::LookAtDraftPackOrNextCard(
+                DraftLookTarget::UnopenedOrUnviewedPack,
+            ),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_action_atom(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    let cp = ts.checkpoint();
+    if let Some(eff) = parse_draft_turn_face_down(ts) {
+        return Some(eff);
+    }
+    if let Some(eff) = parse_draft_note_action(ts) {
+        return Some(eff);
+    }
+    if let Some(eff) = parse_draft_look_at_action(ts) {
+        return Some(eff);
+    }
+    // `draft an additional card from that booster pack` (`Cogwork Librarian`, `Leovold's Operative`)
+    if ts.eat_phrase(&["draft", "an", "additional", "card"])
+        && ts.eat_phrase(&["from", "that", "booster", "pack"])
+    {
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::Action(PlayerActionKind::DraftAdditionalCard),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    // `draft each <flt> in that booster pack [, one at a time]` (`Agent of Acquisitions`)
+    if ts.eat_phrase(&["draft", "each"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+        && (flt.zones.iter().any(|z| z.zone == ZoneKind::BoosterPack)
+            || ts.eat_phrase(&["in", "that", "booster", "pack"]))
+    {
+        let ocp = ts.checkpoint();
+        if !(ts.eat_comma() && ts.eat_phrase(&["one", "at", "a", "time"])) {
+            ts.restore(ocp);
+        }
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::Action(PlayerActionKind::DraftEntireBoosterPack),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    // `put ~ into that booster pack` (`Cogwork Librarian`)
+    if ts.eat_word("put") && ts.eat_tilde() && ts.eat_phrase(&["into", "that", "booster", "pack"]) {
+        return Some(Effect::ZoneOp {
+            actor: PlayerRef::You,
+            op: ZoneOpKind::Move,
+            subject: SubjectRef::SelfObject,
+            from: Vec::new(),
+            to: Some(ZoneDest {
+                zone: ZoneKind::BoosterPack,
+                owner: ZoneOwner::Default,
+                library_position: None,
+                library_order: None,
+                under_control: None,
+            }),
+            modifiers: EntryModifiers::default(),
+            except: None,
+            count: None,
+        });
+    }
+    ts.restore(cp);
+    // `pass the next booster pack without drafting <card_flt> from it` (`Leovold's Operative`)
+    if ts.eat_phrase(&["pass", "the", "next", "booster", "pack"])
+        && ts.eat_phrase(&["without", "drafting"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+        && (flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, FilterPredicate::AmongPriorCards))
+            || ts.eat_phrase(&["from", "it"]))
+    {
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::Action(PlayerActionKind::PassNextBoosterWithoutDrafting),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    // `remove it from the draft face down/up` (`Cogwork Grinder`, `Animus of Predation`)
+    if ts.eat_phrase(&["remove", "it", "from", "the", "draft"]) {
+        if ts.eat_phrase(&["face", "down"]) {
+            return Some(Effect::MutatePlayer {
+                player: PlayerRef::You,
+                mutation: PlayerMutation::Action(PlayerActionKind::RemoveFromDraftFaceDown),
+                duration: Duration::Instant,
+            });
+        }
+        if ts.eat_phrase(&["face", "up"]) {
+            return Some(Effect::MutatePlayer {
+                player: PlayerRef::You,
+                mutation: PlayerMutation::Action(PlayerActionKind::RemoveFromDraftFaceUp),
+                duration: Duration::Instant,
+            });
+        }
+    }
+    ts.restore(cp);
+    // `add a booster pack to the draft` (`Lore Seeker`)
+    if ts.eat_phrase(&["add", "a", "booster", "pack", "to", "the", "draft"]) {
+        return Some(Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::Action(PlayerActionKind::AddBoosterPackToDraft),
+            duration: Duration::Instant,
+        });
+    }
+    ts.restore(cp);
+    // `reveal it` / `reveal the next card you draft` (`Smuggler Captain`, `Aether Searcher`, etc.)
+    if ts.eat_word("reveal") {
+        if ts.eat_word("it") {
+            return Some(Effect::ZoneOp {
+                actor: PlayerRef::You,
+                op: ZoneOpKind::Reveal,
+                subject: SubjectRef::Anaphora(AnaphoraRef::It),
+                from: Vec::new(),
+                to: None,
+                modifiers: EntryModifiers::default(),
+                except: None,
+                count: None,
+            });
+        }
+        if ts.eat_phrase(&["the", "next", "card", "you", "draft"]) {
+            return Some(Effect::ZoneOp {
+                actor: PlayerRef::You,
+                op: ZoneOpKind::Reveal,
+                subject: SubjectRef::Anaphora(AnaphoraRef::ThatCard),
+                from: Vec::new(),
+                to: None,
+                modifiers: EntryModifiers::default(),
+                except: None,
+                count: None,
+            });
+        }
+    }
+    ts.restore(cp);
+    // `<player> can't draft <cards> for the rest of this draft round` (`Agent of Acquisitions`)
+    if let Ok(player) = try_parse(ts, parse_player_ref)
+        && ts.eat_phrase(&["can't", "draft"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+        && ts.eat_phrase(&["for", "the", "rest", "of", "this", "draft", "round"])
+    {
+        return Some(Effect::ApplyContinuous {
+            effect: Box::new(StaticAbility::RuleRestriction {
+                subject: Some(SubjectRef::Player(player)),
+                rule: RuleRestrictionKind::CantDraftRestOfRound,
+                condition: None,
+            }),
+            duration: Duration::RestOfDraftRound,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_action_list(ts: &mut TokenStream<'_>) -> Vec<Effect> {
+    let mut actions = Vec::new();
+    let Some(first) = parse_draft_action_atom(ts) else {
+        return actions;
+    };
+    actions.push(first);
+    loop {
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_join = ts.eat_any_word(&["then", "and"]);
+        if !had_comma && !had_join {
+            ts.restore(sep_cp);
+            break;
+        }
+        let _ = ts.eat_word("then");
+        if let Some(act) = parse_draft_action_atom(ts) {
+            actions.push(act);
+        } else {
+            ts.restore(sep_cp);
+            break;
+        }
+    }
+    actions
+}
+
+fn parse_draft_color_choice_seq(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let cp = ts.checkpoint();
+    let parse_item = |s: &mut TokenStream<'_>| -> Option<Effect> {
+        let icp = s.checkpoint();
+        if let Ok(chooser) = try_parse(s, parse_player_ref)
+            && s.eat_any_word(&["choose", "chooses"])
+            && (s.eat_phrase(&["a", "third"]) || s.eat_any_word(&["a", "another"]))
+            && s.eat_word("color")
+        {
+            return Some(Effect::PromptChoice {
+                chooser,
+                kind: ChoiceKind::ChooseCharacteristic(CharacteristicKind::Color),
+            });
+        }
+        s.restore(icp);
+        None
+    };
+    let Some(first) = parse_item(ts) else {
+        ts.restore(cp);
+        return None;
+    };
+    let mut effects = vec![first];
+    loop {
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_then = ts.eat_any_word(&["then", "and"]);
+        if !had_comma && !had_then {
+            ts.restore(sep_cp);
+            break;
+        }
+        let _ = ts.eat_word("then");
+        if let Some(next_eff) = parse_item(ts) {
+            effects.push(next_eff);
+        } else {
+            ts.restore(sep_cp);
+            break;
+        }
+    }
+    Some(effects)
+}
+
+fn parse_draft_guess_name_sentence(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "next", "time"])
+        && let Ok(drafter) = try_parse(ts, parse_player_ref)
+        && ts.eat_word("drafts")
+        && let Ok(card_flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["from", "this", "booster", "pack"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["guess", "that", "card's", "name"])
+    {
+        let mut body = vec![Effect::MutatePlayer {
+            player: PlayerRef::You,
+            mutation: PlayerMutation::GuessCardNameOnDraft {
+                drafter,
+                filter: Box::new(card_flt.clone()),
+            },
+            duration: Duration::Instant,
+        }];
+        let s2_cp = ts.checkpoint();
+        if ts.eat_period()
+            && ts.eat_word("then")
+            && let Ok(revealer) = try_parse(ts, parse_player_ref)
+            && ts.eat_phrase(&["reveals", "the", "drafted", "card"])
+        {
+            let actor = if revealer == PlayerRef::ThatPlayer {
+                drafter
+            } else {
+                revealer
+            };
+            body.push(Effect::ZoneOp {
+                actor,
+                op: ZoneOpKind::Reveal,
+                subject: SubjectRef::Group(Box::new(card_flt)),
+                from: vec![ZoneRef {
+                    zone: ZoneKind::BoosterPack,
+                    owner: ZoneOwner::Default,
+                }],
+                to: None,
+                modifiers: EntryModifiers::default(),
+                except: None,
+                count: Some(CountSpec {
+                    count: ValueExpr::Const(1),
+                    up_to: false,
+                    any_number: false,
+                }),
+            });
+        } else {
+            ts.restore(s2_cp);
+        }
+        return Some(body);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_optional_if_you_do(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["you", "may"]) {
+        return None;
+    }
+    let actions = parse_draft_action_list(ts);
+    if actions.is_empty() {
+        ts.restore(cp);
+        return None;
+    }
+    let mut body = vec![Effect::Optional {
+        actor: PlayerRef::You,
+        body: actions,
+    }];
+    let follow_cp = ts.checkpoint();
+    if ts.eat_period() && ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
+        let follow = parse_draft_action_list(ts);
+        if !follow.is_empty() {
+            body.push(Effect::IfPrevious {
+                succeeded: true,
+                body: follow,
+            });
+            return Some(body);
+        }
+    }
+    ts.restore(follow_cp);
+    Some(body)
+}
+
+fn parse_draft_phase_rule(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+
+    // 1. `Reveal ~ as you draft it [and <actions> | . <sentence(s)>]`
+    if ts.eat_word("reveal") && ts.eat_tilde() && ts.eat_phrase(&["as", "you", "draft", "it"]) {
+        let mut body = Vec::new();
+        if ts.eat_word("and") {
+            let acts = parse_draft_action_list(ts);
+            if !acts.is_empty() {
+                body.extend(acts);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+        } else if ts.eat_period() {
+            let after_cp = ts.checkpoint();
+            if ts.eat_phrase(&["after", "you", "draft"])
+                && ts.eat_tilde()
+                && ts.eat_comma()
+                && let Some(opt_body) = parse_draft_optional_if_you_do(ts)
+            {
+                body.extend(opt_body);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+            ts.restore(after_cp);
+            if let Some(guess_body) = parse_draft_guess_name_sentence(ts) {
+                body.extend(guess_body);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+            if let Some(color_body) = parse_draft_color_choice_seq(ts) {
+                body.extend(color_body);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+            if let Some(opt_body) = parse_draft_optional_if_you_do(ts) {
+                body.extend(opt_body);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+            let acts = parse_draft_action_list(ts);
+            if !acts.is_empty() {
+                body.extend(acts);
+                return Some(StaticAbility::DraftPhaseRule {
+                    timing: DraftTiming::RevealAsDraft,
+                    body,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // 2. `As you draft <flt>, you may <actions>[. If you do, <actions>]`
+    if ts.eat_phrase(&["as", "you", "draft"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+        && ts.eat_comma()
+        && let Some(body) = parse_draft_optional_if_you_do(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::AsYouDraft(flt),
+            body,
+        });
+    }
+    ts.restore(cp);
+
+    // 3. `During the draft, you may turn ~ face down. If you do, <look_at>`
+    if ts.eat_phrase(&["during", "the", "draft"])
+        && ts.eat_comma()
+        && let Some(body) = parse_draft_optional_if_you_do(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::DuringDraft,
+            body,
+        });
+    }
+    ts.restore(cp);
+
+    // 4. `Before you shuffle your deck to start the game, you may reveal ~ from your deck and exile [<N> or more] <flt> you drafted that isn't/aren't in your deck`
+    if eat_before_shuffle_timing(ts)
+        && let Some(body) = parse_reveal_self_and_exile_drafted(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::BeforeShuffleToStart,
+            body,
+        });
+    }
+    ts.restore(cp);
+
+    // 5. `Immediately after the draft, <draft pool exchange sentences>` (`Deal Broker`)
+    if ts.eat_phrase(&["immediately", "after", "the", "draft"])
+        && ts.eat_comma()
+        && let Some(body) = parse_draft_pool_sentences(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::ImmediatelyAfterDraft,
+            body,
+        });
+    }
+    ts.restore(cp);
+
+    // 6. `Instead of drafting <flt> from a booster pack, you may draft each ...` (`Agent of Acquisitions`)
+    if ts.eat_phrase(&["instead", "of", "drafting"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+        && (flt.zones.iter().any(|z| z.zone == ZoneKind::BoosterPack)
+            || ts.eat_phrase(&["from", "a", "booster", "pack"]))
+        && ts.eat_comma()
+        && let Some(body) = parse_draft_optional_if_you_do(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::InsteadOfDrafting,
+            body,
+        });
+    }
+    ts.restore(cp);
+
+    // 7. `As you create your deck, circle <N> of the colors below` (`Cryptic Spires`)
+    if ts.eat_phrase(&["as", "you", "create", "your", "deck"])
+        && ts.eat_comma()
+        && ts.eat_word("circle")
+        && ts.next_number(false) == Some(2)
+        && ts.eat_phrase(&["of", "the", "colors", "below"])
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: DraftTiming::AsYouCreateDeck,
+            body: vec![Effect::MutatePlayer {
+                player: PlayerRef::You,
+                mutation: PlayerMutation::Action(PlayerActionKind::CircleTwoColors),
+                duration: Duration::Instant,
+            }],
+        });
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn eat_before_shuffle_timing(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["before", "you", "shuffle", "your", "deck"])
+        && ts.eat_phrase(&["to", "start", "the", "game"])
+        && ts.eat_comma()
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_drafted_not_in_deck(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "drafted"])
+        && ts.eat_any_phrase(&[
+            &["that", "isn't", "in", "your", "deck"],
+            &["that", "aren't", "in", "your", "deck"],
+        ])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_reveal_self_and_exile_drafted(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["you", "may", "reveal"])
+        || !ts.eat_tilde()
+        || !ts.eat_phrase(&["from", "your", "deck"])
+    {
+        ts.restore(cp);
+        return None;
+    }
+    if !ts.eat_phrase(&["and", "exile"]) {
+        ts.restore(cp);
+        return None;
+    }
+    let min_count = {
+        let ncp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more"])
+        {
+            Some(n)
+        } else {
+            ts.restore(ncp);
+            None
+        }
+    };
+    if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+    {
+        let already_drafted = flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, FilterPredicate::DraftedNotInDeck));
+        if already_drafted || eat_drafted_not_in_deck(ts) {
+            if !already_drafted {
+                flt.predicates.push(FilterPredicate::DraftedNotInDeck);
+            }
+            let count = min_count.map(|n| CountSpec {
+                count: ValueExpr::Const(n),
+                up_to: false,
+                any_number: false,
+            });
+            return Some(vec![Effect::Optional {
+                actor: PlayerRef::You,
+                body: vec![
+                    Effect::ZoneOp {
+                        actor: PlayerRef::You,
+                        op: ZoneOpKind::Reveal,
+                        subject: SubjectRef::SelfObject,
+                        from: vec![ZoneRef {
+                            zone: ZoneKind::Library,
+                            owner: ZoneOwner::You,
+                        }],
+                        to: None,
+                        modifiers: EntryModifiers::default(),
+                        except: None,
+                        count: None,
+                    },
+                    Effect::ZoneOp {
+                        actor: PlayerRef::You,
+                        op: ZoneOpKind::Exile {
+                            face_down: false,
+                            counters: None,
+                        },
+                        subject: SubjectRef::Group(Box::new(flt)),
+                        from: vec![ZoneRef {
+                            zone: ZoneKind::DraftPool,
+                            owner: ZoneOwner::You,
+                        }],
+                        to: None,
+                        modifiers: EntryModifiers::default(),
+                        except: None,
+                        count,
+                    },
+                ],
+            }]);
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_pool_sentence(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    let cp = ts.checkpoint();
+    let actor = try_parse(ts, parse_player_ref).ok()?;
+    if !ts.eat_word("may") {
+        ts.restore(cp);
+        return None;
+    }
+    let act_cp = ts.checkpoint();
+    // `reveal <flt> in your card pool`
+    if ts.eat_word("reveal")
+        && let Ok(card_flt) = try_parse(ts, parse_object_filter)
+        && (card_flt.zones.iter().any(|z| z.zone == ZoneKind::DraftPool)
+            || ts.eat_phrase(&["in", "your", "card", "pool"]))
+    {
+        return Some(Effect::Optional {
+            actor,
+            body: vec![Effect::ZoneOp {
+                actor,
+                op: ZoneOpKind::Reveal,
+                subject: SubjectRef::Group(Box::new(card_flt)),
+                from: vec![ZoneRef {
+                    zone: ZoneKind::DraftPool,
+                    owner: ZoneOwner::You,
+                }],
+                to: None,
+                modifiers: EntryModifiers::default(),
+                except: None,
+                count: None,
+            }],
+        });
+    }
+    ts.restore(act_cp);
+    // `offer you <N> <flt> in their card pool [in exchange]`
+    if ts.eat_phrase(&["offer", "you"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(offer_flt) = try_parse(ts, parse_object_filter)
+        && offer_flt.any_card
+        && (offer_flt
+            .zones
+            .iter()
+            .any(|z| z.zone == ZoneKind::DraftPool)
+            || ts.eat_phrase(&["in", "their", "card", "pool"]))
+    {
+        let _ = ts.eat_phrase(&["in", "exchange"]);
+        return Some(Effect::Optional {
+            actor,
+            body: vec![Effect::ForEach {
+                over: crate::v2::ir::ForEachDomain::Count(ValueExpr::Const(n)),
+                body: vec![Effect::MutatePlayer {
+                    player: actor,
+                    mutation: PlayerMutation::Action(PlayerActionKind::OfferCardInPoolExchange),
+                    duration: Duration::Instant,
+                }],
+            }],
+        });
+    }
+    ts.restore(act_cp);
+    // `accept any <N> offer`
+    if ts.eat_phrase(&["accept", "any"]) && ts.next_number(false) == Some(1) && ts.eat_word("offer")
+    {
+        return Some(Effect::Optional {
+            actor,
+            body: vec![Effect::MutatePlayer {
+                player: actor,
+                mutation: PlayerMutation::Action(PlayerActionKind::AcceptOneOffer),
+                duration: Duration::Instant,
+            }],
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draft_pool_sentences(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let mut effects = Vec::new();
+    while let Some(eff) = parse_draft_pool_sentence(ts) {
+        effects.push(eff);
+        let p_cp = ts.checkpoint();
+        if !ts.eat_period() {
+            ts.restore(p_cp);
+            break;
+        }
+    }
+    if effects.is_empty() {
+        None
+    } else {
+        Some(effects)
+    }
 }
 
 /// Parse the `Spider Climb` / `Necromancy` cycle companion sentence:

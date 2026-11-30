@@ -363,6 +363,41 @@ pub(crate) fn lower_copy_exceptions(
                     "v2:copy-exception-set-pt-colors-types",
                 ));
             }
+            v2::CopyException::DontCopyColor => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-dont-copy-color",
+                ));
+            }
+            v2::CopyException::KeepSelfPowerToughness => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-keep-self-power-toughness",
+                ));
+            }
+            v2::CopyException::HalfSourcePowerToughness { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-half-source-power-toughness",
+                ));
+            }
+            v2::CopyException::TotalPowerToughnessOf(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-total-power-toughness-of",
+                ));
+            }
+            v2::CopyException::StartingLoyalty(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-starting-loyalty",
+                ));
+            }
+            v2::CopyException::ConditionalExceptions { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-conditional-exceptions",
+                ));
+            }
+            v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:copy-exception-enters-with-additional-counters-of-other-power",
+                ));
+            }
         }
     }
     Ok(out)
@@ -1103,6 +1138,41 @@ fn apply_copy_exceptions_to_token_copy(
             v2::CopyException::SetName(_) => {
                 return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
             }
+            v2::CopyException::DontCopyColor => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-dont-copy-color",
+                ));
+            }
+            v2::CopyException::KeepSelfPowerToughness => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-keep-self-power-toughness",
+                ));
+            }
+            v2::CopyException::HalfSourcePowerToughness { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-half-source-power-toughness",
+                ));
+            }
+            v2::CopyException::TotalPowerToughnessOf(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-total-power-toughness-of",
+                ));
+            }
+            v2::CopyException::StartingLoyalty(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-starting-loyalty",
+                ));
+            }
+            v2::CopyException::ConditionalExceptions { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-conditional-exceptions",
+                ));
+            }
+            v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:token-copy-enters-with-additional-counters-of-other-power",
+                ));
+            }
         }
     }
     Ok(())
@@ -1492,6 +1562,94 @@ fn build_predefined_token_program(
         }
         v2::PredefinedToken::Mutavault => {
             Err(LoweringError::Unsupported("v2:predefined-token-mutavault"))
+        }
+        v2::PredefinedToken::Gingerbrute => {
+            let golem = vocab
+                .resolve_label("Golem")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-golem"))?;
+            let haste_filter = EngineObjectFilter::creature().with_keyword(KeywordAbility::Haste);
+            let mut p = Program::creature(
+                Some(ManaCost::generic(1.into())),
+                1.into(),
+                1.into(),
+                BTreeSet::from([golem]),
+            );
+            p.printed_keywords.insert(KeywordAbility::Haste);
+            p.card_types.insert(CardType::Artifact);
+            p.artifact_subtypes.insert(ArtifactSubtype::Food);
+            p.effect_defined_colors = Some(BTreeSet::new());
+            p.activated.push(ActivatedAbility {
+                id: ActivatedAbilityId(1),
+                mana_cost: ManaCost::generic(1.into()),
+                source_cost: SourceCost::None,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            ObjectQuery::Source,
+                            spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                                spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(
+                                    spellwake_engine::characteristics::BlockingRestriction::OnlyBlockedByMatching(
+                                        haste_filter,
+                                    ),
+                                ),
+                            ]),
+                            ResolvedDuration::UntilEndOfTurn,
+                        ),
+                    ))],
+                ),
+            });
+            p.activated.push(ActivatedAbility {
+                id: ActivatedAbilityId(2),
+                mana_cost: ManaCost::generic(2.into()),
+                source_cost: SourceCost::TapSacrifice,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        EngineValueExpr::literal(3),
+                    )))],
+                ),
+            });
+            let name = EnglishCardName::new("Gingerbrute".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
+        }
+        v2::PredefinedToken::SpellgorgerWeird => {
+            let weird = vocab
+                .resolve_label("Weird")
+                .ok_or(LoweringError::Unsupported("v2:predefined-token-no-weird"))?;
+            let (cost, _, _) = atoms::lower_mana_cost(&v2::ManaCost {
+                symbols: vec![v2::ManaSymbol::Generic(2), v2::ManaSymbol::Red],
+            })?;
+            let mut p = Program::creature(Some(cost), 2.into(), 2.into(), BTreeSet::from([weird]));
+            p.effect_defined_colors = Some(BTreeSet::from([Color::Red]));
+            p.triggered.push(TriggeredAbility {
+                id: TriggeredAbilityId(1),
+                condition: TriggerSpec::new(TriggerEvent::SpellCast {
+                    caster: spellwake_engine::program::TriggerPlayerScope::Relation(
+                        spellwake_engine::program::PlayerRelation::Controller,
+                    ),
+                    filter: spellwake_engine::program::SpellFilter::noncreature(),
+                    self_cast: false,
+                    include_copy: false,
+                    min_mana_value: None,
+                }),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Source,
+                        EngineObjectMutation::Counters(CounterOp::Add {
+                            kind: EngineCounterKind::PlusOne,
+                            amount: EngineValueExpr::literal(1),
+                        }),
+                    )))],
+                ),
+            });
+            let name = EnglishCardName::new("Spellgorger Weird".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
         }
     }
 }

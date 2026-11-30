@@ -2,7 +2,8 @@
 
 use crate::ast::{CompareOp, PlayerStatKind, Rounding};
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_object_filter, parse_one_proper_card_name, parse_player_ref,
+    parse_sticker_kind, parse_sticker_predicate_tail, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
     AnaphoraRef, ConditionExpr, CounterKind, FilterFlags, FilterPredicate, ManaSymbol,
@@ -73,6 +74,16 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     return Ok(ValueExpr::SpellsCastOutsideHandThisTurn(p));
                 }
                 if ts.eat_phrase(&["this", "turn"]) {
+                    if let Some(p) = player {
+                        let ocp = ts.checkpoint();
+                        if ts.eat_phrase(&["from", "anywhere", "other", "than"])
+                            && let Ok(hand_zone) = try_parse(ts, parse_zone_ref)
+                            && hand_zone.zone == ZoneKind::Hand
+                        {
+                            return Ok(ValueExpr::SpellsCastOutsideHandThisTurn(p));
+                        }
+                        ts.restore(ocp);
+                    }
                     let exclude_first = ts.eat_phrase(&["other", "than", "the", "first"]);
                     return Ok(ValueExpr::EventCountThisTurn {
                         event: TurnEventKind::SpellCast,
@@ -143,6 +154,111 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     }
     if ts.eat_phrase(&["different", "result"]) {
         return Ok(ValueExpr::DieRollDistinctResults);
+    }
+    if ts.eat_any_phrase(&[
+        &["unique", "vowel", "on", "that", "name", "sticker"],
+        &["unique", "vowel", "on", "that", "sticker"],
+    ]) {
+        return Ok(ValueExpr::UniqueVowelsOnSticker);
+    }
+    if ts.eat_phrase(&["even", "result"]) {
+        return Ok(ValueExpr::DieRollMatchingCount {
+            parity_even: Some(true),
+            exact: None,
+        });
+    }
+    if ts.eat_phrase(&["odd", "result"]) {
+        return Ok(ValueExpr::DieRollMatchingCount {
+            parity_even: Some(false),
+            exact: None,
+        });
+    }
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_phrase(&["result", "of"])
+            && let Some(n) = ts.next_number(false)
+            && let Ok(val) = u8::try_from(n)
+        {
+            return Ok(ValueExpr::DieRollMatchingCount {
+                parity_even: None,
+                exact: Some(val),
+            });
+        }
+        ts.restore(rcp);
+    }
+    if ts.eat_phrase(&["creature", "chosen", "before", "it"]) {
+        return Ok(ValueExpr::CreaturesChosenBeforeIt);
+    }
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_word("additional")
+            && let Some(cost) = ts.eat_mana_cost()
+            && ts.eat_phrase(&["you", "paid"])
+        {
+            return Ok(ValueExpr::AdditionalCostPaidCount(cost));
+        }
+        ts.restore(acp);
+    }
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_word("time")
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && ts.eat_phrase(&["regenerated", "this", "turn"])
+        {
+            return Ok(ValueExpr::TimesRegeneratedThisTurn(Box::new(subj)));
+        }
+        ts.restore(rcp);
+    }
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["creature", "type", "noted", "for"]) {
+            if ts.eat_any_phrase(&[&["cards", "named"], &["a", "card", "named"]])
+                && let Some(name) = parse_one_proper_card_name(ts)
+                && !name.is_empty()
+            {
+                return Ok(ValueExpr::NotedTypesCount {
+                    card_name: Some(name),
+                    subject: None,
+                });
+            }
+            if let Ok(subj) = try_parse(ts, parse_subject_ref) {
+                let named_opt = match &subj {
+                    SubjectRef::Group(flt) => flt.predicates.iter().find_map(|p| match p {
+                        FilterPredicate::Named(n) if !n.is_empty() => Some(n.clone()),
+                        _ => None,
+                    }),
+                    SubjectRef::TargetObject { filter, .. } => {
+                        filter.predicates.iter().find_map(|p| match p {
+                            FilterPredicate::Named(n) if !n.is_empty() => Some(n.clone()),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(name) = named_opt {
+                    return Ok(ValueExpr::NotedTypesCount {
+                        card_name: Some(name),
+                        subject: Some(Box::new(subj)),
+                    });
+                }
+            }
+        }
+        ts.restore(ncp);
+    }
+    {
+        let scp = ts.checkpoint();
+        let kind = parse_sticker_kind(ts);
+        if ts.eat_word("sticker")
+            && ts.eat_word("on")
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        {
+            let pred = parse_sticker_predicate_tail(ts, kind);
+            return Ok(ValueExpr::Count(Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::TargetsSubject(Box::new(subj)), pred],
+                ..Default::default()
+            })));
+        }
+        ts.restore(scp);
     }
     if ts.eat_phrase(&["mana", "spent", "to", "cast"]) && (ts.eat_tilde() || ts.eat_word("it")) {
         return Ok(ValueExpr::ManaPaidThisWay);
@@ -566,7 +682,19 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     }
     {
         let ccp = ts.checkpoint();
-        let _ = try_parse(ts, parse_counter_kind).ok();
+        if let Ok(ck) = try_parse(ts, parse_counter_kind)
+            && ts.eat_any_phrase(&[
+                &["counter", "removed", "this", "way"],
+                &["counters", "removed", "this", "way"],
+            ])
+        {
+            return Ok(ValueExpr::CountersChangedThisWay {
+                kind: ck,
+                removed: true,
+                filter: None,
+            });
+        }
+        ts.restore(ccp);
         if ts.eat_any_phrase(&[
             &["counter", "removed", "this", "way"],
             &["counters", "removed", "this", "way"],
@@ -574,6 +702,19 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             return Ok(ValueExpr::PriorActionCount(
                 PriorActionKind::CountersRemovedThisWay,
             ));
+        }
+        ts.restore(ccp);
+        let ck2 = try_parse(ts, parse_counter_kind).ok();
+        if ts.eat_any_word(&["counter", "counters"])
+            && ts.eat_phrase(&["put", "on"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["this", "way"])
+        {
+            return Ok(ValueExpr::CountersChangedThisWay {
+                kind: ck2.unwrap_or(CounterKind::Any),
+                removed: false,
+                filter: Some(Box::new(flt)),
+            });
         }
         ts.restore(ccp);
     }
@@ -749,7 +890,7 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                             opponents_only,
                         });
                     }
-                    if ts.eat_phrase(&["attacked", "this", "turn"]) {
+                    if ts.eat_phrase(&["attacked", "this", "turn"]) || ts.eat_word("attacked") {
                         return Ok(ValueExpr::PlayersAttackedThisTurn {
                             attacker: actor,
                             opponents_only,
@@ -799,7 +940,13 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                         });
                     }
                     if opponents_only
-                        && ts.eat_phrase(&["damage", "this", "way"])
+                        && (ts.eat_phrase(&["damage", "this", "way"])
+                            || (ts.eat_word("damage")
+                                && !ts.peek_word().is_some_and(|w| {
+                                    w.eq_ignore_ascii_case("this")
+                                        || w.eq_ignore_ascii_case("by")
+                                        || w.eq_ignore_ascii_case("to")
+                                })))
                         && !ts.peek_word().is_some_and(|w| {
                             w.eq_ignore_ascii_case("by") || w.eq_ignore_ascii_case("this")
                         })

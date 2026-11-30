@@ -253,6 +253,16 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             ConditionFlag::IsFirstCombatPhase,
             false,
         ),
+        (
+            &["it's", "the", "first", "end", "step", "of", "the", "turn"],
+            ConditionFlag::IsFirstEndStepOfTurn,
+            false,
+        ),
+        (
+            &["it's", "your", "combat", "phase"],
+            ConditionFlag::IsYourCombatPhase,
+            false,
+        ),
         (&["it's", "your", "turn"], ConditionFlag::IsYourTurn, false),
         (
             &["it's", "their", "turn"],
@@ -2556,6 +2566,53 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             ));
         }
         ts.restore(gcp);
+        if ts.eat_phrase(&["a", "creature", "left", "the", "battlefield", "under"]) {
+            let ctrl = if ts.eat_phrase(&["your", "control"]) {
+                Some(PlayerRef::You)
+            } else if ts.eat_phrase(&["their", "control"])
+                || ts.eat_phrase(&["that", "player's", "control"])
+            {
+                Some(PlayerRef::ThatPlayer)
+            } else if ts.eat_phrase(&["an", "opponent's", "control"]) {
+                Some(PlayerRef::AnyOpponent)
+            } else {
+                None
+            };
+            if let Some(player) = ctrl
+                && ts.eat_phrase(&["this", "turn"])
+            {
+                return Ok(ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(
+                    player,
+                ));
+            }
+        }
+        ts.restore(gcp);
+        if ts.eat_any_word(&["a", "an"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && flt.any_card
+            && ts.eat_word("left")
+            && let Ok(zref) = try_parse(ts, parse_zone_ref)
+            && zref.zone == ZoneKind::Graveyard
+            && ts.eat_phrase(&["this", "turn"])
+            && let Some(player) = zone_owner_to_player(zref.owner)
+        {
+            let bare_card = ObjectFilter {
+                any_card: true,
+                ..Default::default()
+            };
+            if flt == bare_card {
+                return Ok(ConditionExpr::CardsLeftGraveyardThisTurn {
+                    player,
+                    min_count: 1,
+                });
+            }
+            return Ok(ConditionExpr::FilteredCardsLeftGraveyardThisTurn {
+                player,
+                filter: Box::new(flt),
+                min_count: 1,
+            });
+        }
+        ts.restore(gcp);
         let at_least = ts.eat_phrase(&["at", "least"]);
         if let Some(n) = ts.next_number(false)
             && (at_least || ts.eat_phrase(&["or", "more"]))
@@ -2742,6 +2799,7 @@ fn zone_owner_to_player(owner: ZoneOwner) -> Option<PlayerRef> {
         ZoneOwner::TargetOpponent => Some(PlayerRef::TargetOpponent),
         ZoneOwner::TargetPlayer => Some(PlayerRef::TargetPlayer),
         ZoneOwner::EachPlayer | ZoneOwner::All => Some(PlayerRef::EachPlayer),
+        ZoneOwner::EnchantedPlayer => Some(PlayerRef::EnchantedPlayer),
         _ => None,
     }
 }
@@ -2752,6 +2810,7 @@ fn extract_condition_player(cond: &ConditionExpr) -> Option<PlayerRef> {
         | ConditionExpr::SacrificedPermanentThisTurn { player, .. }
         | ConditionExpr::SacrificedCountThisTurn { player, .. }
         | ConditionExpr::CardsLeftGraveyardThisTurn { player, .. }
+        | ConditionExpr::FilteredCardsLeftGraveyardThisTurn { player, .. }
         | ConditionExpr::PlayerCheck { player, .. }
         | ConditionExpr::Controls { player, .. }
         | ConditionExpr::ControlsSubject { player, .. }

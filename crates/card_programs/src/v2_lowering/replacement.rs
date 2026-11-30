@@ -310,6 +310,29 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),
+        v2::Replacement::PlaneswalkInstead(_)
+        | v2::Replacement::AssembleContraptionMultiply { .. }
+        | v2::Replacement::RollDiceWithRider { .. }
+        | v2::Replacement::RollDicePlusOneOpponentIgnores { .. }
+        | v2::Replacement::GraveyardToLibraryBottomRevealed { .. }
+        | v2::Replacement::CyclingDrawInstead { .. }
+        | v2::Replacement::LandEnterWithExcessSacrifice { .. }
+        | v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { .. }
+        | v2::Replacement::DamageHealsPreviousDamage { .. }
+        | v2::Replacement::DamageCombatMultiplyToOpponent { .. }
+        | v2::Replacement::DamageFromTargetingSpellPrevented { .. }
+        | v2::Replacement::OneDamageRemoveCounterInstead { .. }
+        | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
+        | v2::Replacement::EntersFromExileShuffleInstead { .. }
+        | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
+        | v2::Replacement::SpellResolvesToHandInstead { .. }
+        | v2::Replacement::NextDrawInstead { .. }
+        | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. }
+        | v2::Replacement::CreatureDealtDamageByDiesExile { .. }
+        | v2::Replacement::TurnFaceUpBeforeEvents { .. }
+        | v2::Replacement::TargetedLandManaColorOverride { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:temp-replacement-unsupported",
+        )),
     }
 }
 
@@ -510,6 +533,77 @@ fn lower_replacement_with_condition(
         )),
         v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-note-stat-on-zone-change",
+        )),
+        v2::Replacement::PlaneswalkInstead(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-planeswalk-instead",
+        )),
+        v2::Replacement::AssembleContraptionMultiply { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-assemble-contraption-multiply",
+        )),
+        v2::Replacement::RollDiceWithRider { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-roll-dice-with-rider",
+        )),
+        v2::Replacement::RollDicePlusOneOpponentIgnores { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-roll-dice-plus-one-opponent-ignores",
+        )),
+        v2::Replacement::GraveyardToLibraryBottomRevealed { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:replacement-graveyard-to-library-bottom-revealed",
+            ))
+        }
+        v2::Replacement::CyclingDrawInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-cycling-draw-instead",
+        )),
+        v2::Replacement::LandEnterWithExcessSacrifice { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-land-enter-with-excess-sacrifice",
+        )),
+        v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:replacement-damage-to-planeswalker-leaves-one-loyalty",
+            ))
+        }
+        v2::Replacement::DamageHealsPreviousDamage { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-damage-heals-previous-damage",
+        )),
+        v2::Replacement::DamageCombatMultiplyToOpponent { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-damage-combat-multiply-to-opponent",
+        )),
+        v2::Replacement::DamageFromTargetingSpellPrevented { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:replacement-damage-from-targeting-spell-prevented",
+            ))
+        }
+        v2::Replacement::OneDamageRemoveCounterInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-one-damage-remove-counter-instead",
+        )),
+        v2::Replacement::FirstExtraDrawEachTurnInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-first-extra-draw-each-turn-instead",
+        )),
+        v2::Replacement::EntersFromExileShuffleInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-enters-from-exile-shuffle-instead",
+        )),
+        v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-enters-or-turned-face-up-as-copy",
+        )),
+        v2::Replacement::SpellResolvesToHandInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-spell-resolves-to-hand-instead",
+        )),
+        v2::Replacement::NextDrawInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-next-draw-instead",
+        )),
+        v2::Replacement::CycledEnoughTimesEnterBattlefield { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:replacement-cycled-enough-times-enter-battlefield",
+            ))
+        }
+        v2::Replacement::CreatureDealtDamageByDiesExile { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-creature-dealt-damage-by-dies-exile",
+        )),
+        v2::Replacement::TurnFaceUpBeforeEvents { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-turn-face-up-before-events",
+        )),
+        v2::Replacement::TargetedLandManaColorOverride { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:replacement-targeted-land-mana-color-override",
         )),
     }
 }
@@ -880,7 +974,11 @@ fn lower_as_enters(
                         | v2::CharacteristicKind::InstantOrSorceryCardName
                         | v2::CharacteristicKind::LandCardName
                         | v2::CharacteristicKind::PermanentType
-                        | v2::CharacteristicKind::NonartifactNonlandCardName => {
+                        | v2::CharacteristicKind::NonartifactNonlandCardName
+                        | v2::CharacteristicKind::Letter
+                        | v2::CharacteristicKind::NumberInRange { .. }
+                        | v2::CharacteristicKind::NumberAtLeast(_)
+                        | v2::CharacteristicKind::NumberAtMost(_) => {
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-characteristic",
                             ));
@@ -2395,6 +2493,41 @@ fn lower_enter_as_copy(
             }
             v2::CopyException::SetName(_) => {
                 return Err(LoweringError::Unsupported("v2:entry-copy-set-name"));
+            }
+            v2::CopyException::DontCopyColor => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-dont-copy-color",
+                ));
+            }
+            v2::CopyException::KeepSelfPowerToughness => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-keep-self-pt",
+                ));
+            }
+            v2::CopyException::HalfSourcePowerToughness { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-half-source-pt",
+                ));
+            }
+            v2::CopyException::TotalPowerToughnessOf(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-total-pt-of",
+                ));
+            }
+            v2::CopyException::StartingLoyalty(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-starting-loyalty",
+                ));
+            }
+            v2::CopyException::ConditionalExceptions { .. } => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-conditional-exceptions",
+                ));
+            }
+            v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:entry-copy-additional-counters-other-power",
+                ));
             }
         }
     }

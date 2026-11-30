@@ -19,6 +19,13 @@ pub(super) fn parse_next_spell_modifier(
     if ts.eat_any_phrase(&[&["the", "next"], &["the", "first"]])
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
     {
+        // `The first card you foretell each turn costs {0} to foretell.` (`Ranar the Ever-Watchful`)
+        if ts.eat_phrase(&["you", "foretell", "each", "turn", "costs"])
+            && let Some(cost) = ts.eat_mana_cost()
+            && ts.eat_phrase(&["to", "foretell"])
+        {
+            return Ok(StaticAbility::FirstCardForetellCost(cost));
+        }
         let caster = if ts.eat_any_phrase(&[
             &["you", "cast", "this", "turn"],
             &["you", "cast", "each", "turn"],
@@ -97,6 +104,14 @@ pub(super) fn parse_next_spell_modifier(
                         condition,
                     }),
                 });
+            }
+            if ts.eat_phrase(&["that", "mana", "from"])
+                && let Ok(source) = try_parse(ts, parse_object_filter)
+                && !source.is_empty()
+                && ts.eat_phrase(&["was", "spent", "to", "cast", "has"])
+                && let Ok(keyword) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+            {
+                return Ok(StaticAbility::FirstSpellWithManaSourceGainsKeyword { source, keyword });
             }
             if ts.eat_word("has")
                 && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)

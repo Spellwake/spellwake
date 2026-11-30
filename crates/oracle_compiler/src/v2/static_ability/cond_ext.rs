@@ -8,9 +8,9 @@ use crate::ast::{CompareOp, ControllerRelation, StatKind};
 use crate::v2::condition::parse_condition;
 use crate::v2::filter::{parse_counter_kind, parse_object_filter};
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, ConditionFlag, FilterFlags, ObjectFilter, ObjectStateKind,
-    PlayerConditionKind, PlayerRef, SharedProperty, SubjectConditionKind, SubjectRef,
-    TurnEventKind, ValueExpr,
+    AnaphoraRef, CharacteristicKind, ConditionExpr, ConditionFlag, FilterFlags, FilterPredicate,
+    ObjectFilter, ObjectStateKind, PlayerConditionKind, PlayerRef, SharedProperty, StickerKind,
+    SubjectConditionKind, SubjectRef, TurnEventKind, ValueExpr,
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::value::{parse_for_each_expr, parse_value_expr};
@@ -831,7 +831,84 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
+    // `~ is face up during the draft` (`Archdemon of Paliano`)
+    if ts.eat_tilde() && ts.eat_phrase(&["is", "face", "up", "during", "the", "draft"]) {
+        return Ok(ConditionExpr::Flag(ConditionFlag::FaceUpDuringDraft));
+    }
+    ts.restore(cp);
+
+    // `you removed <flt> from the draft with cards named <Name>` (`Animus of Predation`)
+    if ts.eat_phrase(&["you", "removed"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+        && let Some(name) = parse_from_draft_with_cards_named(ts)
+    {
+        return Ok(ConditionExpr::RemovedFromDraftWithCardsNamed {
+            player: PlayerRef::You,
+            name,
+            filter: Box::new(flt),
+        });
+    }
+    ts.restore(cp);
+
+    // `you control [one or more] <flt> with a name you noted for cards named <Name>` (`Noble Banneret`)
+    if ts.eat_phrase(&["you", "control"]) {
+        let _ = ts.eat_phrase(&["one", "or", "more"]);
+        if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["with", "a", "name", "you", "noted"])
+            && let Some(name) = parse_cards_named_ref(ts)
+        {
+            flt.predicates.push(FilterPredicate::OfNotedCharacteristic {
+                kind: CharacteristicKind::CardName,
+                for_cards_named: Some(name),
+            });
+            return Ok(ConditionExpr::Controls {
+                player: PlayerRef::You,
+                filter: Box::new(flt),
+                min_count: 1,
+            });
+        }
+    }
+    ts.restore(cp);
+
     Err(ts.err("expected boolean condition expression"))
+}
+
+pub(crate) fn parse_cards_named_ref(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["for", "cards", "named"], &["with", "cards", "named"]])
+        && let Some(name) = parse_card_name_words(ts)
+    {
+        return Some(name);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_from_draft_with_cards_named(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["from", "the", "draft"])
+        && let Some(name) = parse_cards_named_ref(ts)
+    {
+        return Some(name);
+    }
+    ts.restore(cp);
+    None
+}
+
+pub(crate) fn parse_sticker_kind_word(ts: &mut TokenStream<'_>) -> StickerKind {
+    if ts.eat_word("name") {
+        StickerKind::Name
+    } else if ts.eat_word("art") {
+        StickerKind::Art
+    } else if ts.eat_word("ability") {
+        StickerKind::Ability
+    } else if ts.eat_phrase(&["power", "and", "toughness"]) {
+        StickerKind::PowerToughness
+    } else {
+        StickerKind::Any
+    }
 }
 
 fn parse_named_permanent_check_tail(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
@@ -894,10 +971,17 @@ pub(crate) fn parse_card_name_words(ts: &mut TokenStream<'_>) -> Option<String> 
     while parts.len() < 10 {
         let step_cp = ts.checkpoint();
         if ts.eat_comma() {
-            if ts
-                .peek_word()
-                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
-            {
+            let next_starts_name = ts.peek_word().is_some_and(|w| {
+                w.chars().next().is_some_and(char::is_uppercase)
+                    || (w == "the"
+                        && ts.peek_n(1).is_some_and(|t| match t.kind {
+                            crate::v2::lexer::TokenKind::Word(nw) => {
+                                nw.chars().next().is_some_and(char::is_uppercase)
+                            }
+                            _ => false,
+                        }))
+            });
+            if next_starts_name {
                 if let Some(last) = parts.last_mut() {
                     *last = format!("{last},");
                 }
@@ -907,7 +991,7 @@ pub(crate) fn parse_card_name_words(ts: &mut TokenStream<'_>) -> Option<String> 
             break;
         }
         if let Some(w) = ts.peek_word() {
-            let is_upper = w.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+            let is_upper = w.chars().next().is_some_and(char::is_uppercase);
             let is_connector = !parts.is_empty()
                 && matches!(
                     w,
@@ -915,7 +999,7 @@ pub(crate) fn parse_card_name_words(ts: &mut TokenStream<'_>) -> Option<String> 
                 )
                 && ts.peek_n(1).is_some_and(|t| match t.kind {
                     crate::v2::lexer::TokenKind::Word(nw) => {
-                        nw.chars().next().is_some_and(|c| c.is_ascii_uppercase()) || nw == "the"
+                        nw.chars().next().is_some_and(char::is_uppercase) || nw == "the"
                     }
                     _ => false,
                 });
@@ -1149,6 +1233,35 @@ fn parse_for_each_static_tail(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
         return Some(ValueExpr::Count(Box::new(flt)));
     }
     ts.restore(cp);
+    // `<sticker_kind> sticker on (~|it) with <N> or (more|fewer) letters` (`Fight the _____ Fight`, `Last Voyage of the _____`)
+    {
+        let kind = parse_sticker_kind_word(ts);
+        if ts.eat_phrase(&["sticker", "on"])
+            && let Some(subj) = if ts.eat_tilde() {
+                Some(SubjectRef::SelfObject)
+            } else if ts.eat_word("it") {
+                Some(SubjectRef::Anaphora(AnaphoraRef::It))
+            } else {
+                None
+            }
+            && ts.eat_word("with")
+            && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.eat_word("or")
+        {
+            let is_more = ts.eat_word("more");
+            let is_fewer = !is_more && ts.eat_word("fewer");
+            if (is_more || is_fewer) && ts.eat_any_word(&["letter", "letters"]) {
+                return Some(ValueExpr::StickerCountOn {
+                    subject: Box::new(subj),
+                    kind,
+                    min_letters: if is_more { Some(n) } else { None },
+                    max_letters: if is_fewer { Some(n) } else { None },
+                    starts_with_chosen_letter: false,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
     None
 }
 
@@ -1164,30 +1277,131 @@ pub(crate) fn parse_static_scale_expr(ts: &mut TokenStream<'_>) -> PResult<Value
     parse_for_each_expr(ts)
 }
 
-/// Parse a static value expression for dynamic P/T and hand-size rules.
-pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
+fn parse_stored_results_same_value(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
     let cp = ts.checkpoint();
-    // `the number of cards in the hand of <player_ref>`
-    if ts.eat_phrase(&["the", "number", "of", "cards", "in", "the", "hand", "of"])
-        && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+    if ts.eat_phrase(&["stored", "results", "on"])
+        && let Ok(subj) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+        && ts.eat_phrase(&["of", "the", "same", "value"])
     {
-        return Ok(ValueExpr::PlayerStat {
-            player,
-            stat: crate::ast::PlayerStatKind::CardsInHand,
-        });
+        return Some(ValueExpr::GreatestStoredResultsOfSameValue(Box::new(subj)));
     }
     ts.restore(cp);
-    // `the number of cards in <zone> that are instant cards, sorcery cards, and/or have an Adventure`
-    if ts.eat_phrase(&["the", "number", "of", "cards", "in"])
-        && let Ok(zone) = try_parse(ts, crate::v2::filter::parse_zone_ref)
-        && ts.eat_phrase(&["that", "are"])
-        && let Some(mut flt) = parse_instant_sorcery_or_adventure_filter(ts)
+    None
+}
+
+fn parse_static_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
+    let cp = ts.checkpoint();
+    // `the greatest number of stored results on <subj> of the same value` (`Centaur of Attention`)
+    if ts.eat_phrase(&["the", "greatest", "number", "of"])
+        && let Some(val) = parse_stored_results_same_value(ts)
     {
-        flt.zones = vec![zone];
-        return Ok(ValueExpr::Count(Box::new(flt)));
+        return Ok(val);
+    }
+    ts.restore(cp);
+    // `the highest number you noted for cards named <Name>` (`Lurking Automaton`, `Pyretic Hunter`)
+    if ts.eat_phrase(&["the", "highest", "number", "you", "noted"])
+        && let Some(name) = parse_cards_named_ref(ts)
+    {
+        return Ok(ValueExpr::HighestNotedNumberForCardsNamed(name));
+    }
+    ts.restore(cp);
+    // `the number of ...` static-extended forms
+    if ts.eat_phrase(&["the", "number", "of"]) {
+        let num_cp = ts.checkpoint();
+        // `those card types` (`Winter, Misanthropic Guide`)
+        if ts.eat_phrase(&["those", "card", "types"]) {
+            return Ok(ValueExpr::ThoseCardTypesCount);
+        }
+        ts.restore(num_cp);
+        // `cards in the hand of <player_ref>`
+        if ts.eat_phrase(&["cards", "in", "the", "hand", "of"])
+            && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        {
+            return Ok(ValueExpr::PlayerStat {
+                player,
+                stat: crate::ast::PlayerStatKind::CardsInHand,
+            });
+        }
+        ts.restore(num_cp);
+        // `cards in <zone> that are instant cards, sorcery cards, and/or have an Adventure`
+        if ts.eat_phrase(&["cards", "in"])
+            && let Ok(zone) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+            && ts.eat_phrase(&["that", "are"])
+            && let Some(mut flt) = parse_instant_sorcery_or_adventure_filter(ts)
+        {
+            flt.zones = vec![zone];
+            return Ok(ValueExpr::Count(Box::new(flt)));
+        }
+        ts.restore(num_cp);
+        // `<flt> you removed from the draft with cards named <Name>` (`Cogwork Grinder`)
+        if let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["you", "removed"])
+            && let Some(name) = parse_from_draft_with_cards_named(ts)
+        {
+            return Ok(ValueExpr::CardsRemovedFromDraftWithCardsNamed(name));
+        }
+        ts.restore(num_cp);
+        // `<flt> with a/an <kind> sticker` (`Roxi, Publicist to the Stars`)
+        if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_word("with")
+        {
+            let _ = ts.eat_any_word(&["a", "an"]);
+            let kind = parse_sticker_kind_word(ts);
+            if ts.eat_any_word(&["sticker", "stickers"]) {
+                flt.predicates.push(FilterPredicate::WithSticker {
+                    kind,
+                    min_letters: None,
+                    max_letters: None,
+                    starts_with_chosen_letter: false,
+                    max_ticket_cost: None,
+                });
+                return Ok(ValueExpr::Count(Box::new(flt)));
+            }
+        }
+    }
+    ts.restore(cp);
+    if let Ok(val) = try_parse(ts, parse_value_expr) {
+        return Ok(val);
+    }
+    ts.restore(cp);
+    // Leading numeric literal before `plus`/`minus` whose RHS is a static-extended value expr
+    if let Some(n) = ts.next_number(false)
+        && ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("plus") || w.eq_ignore_ascii_case("minus"))
+    {
+        return Ok(ValueExpr::Const(n));
     }
     ts.restore(cp);
     parse_value_expr(ts)
+}
+
+/// Parse a static value expression for dynamic P/T and hand-size rules.
+pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
+    let mut lhs = parse_static_value_atom(ts)?;
+    loop {
+        let op_cp = ts.checkpoint();
+        if ts.eat_word("plus") {
+            if let Ok(rhs) = try_parse(ts, parse_static_value_atom) {
+                lhs = ValueExpr::Add(Box::new(lhs), Box::new(rhs));
+                continue;
+            }
+            ts.restore(op_cp);
+            break;
+        }
+        if ts.eat_word("minus") {
+            if let Ok(rhs) = try_parse(ts, parse_static_value_atom) {
+                lhs = ValueExpr::Sub(Box::new(lhs), Box::new(rhs));
+                continue;
+            }
+            ts.restore(op_cp);
+            break;
+        }
+        break;
+    }
+    Ok(lhs)
 }
 
 fn eat_you_control_this_turn(ts: &mut TokenStream<'_>) -> bool {

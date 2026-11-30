@@ -1177,6 +1177,19 @@ pub(super) fn parse_player_static_ability(
             if let Some(st) = parse_reveal_each_card_drawn(ts, player, condition.clone()) {
                 return Ok(st);
             }
+            if let Some(st) =
+                parse_cant_look_at_packs_must_draft_random(ts, player, condition.clone())
+            {
+                return Ok(st);
+            }
+            if player == PlayerRef::You
+                && let Some(st) = parse_assign_combat_damage_flexible(ts)
+            {
+                return Ok(st);
+            }
+            if let Some(st) = parse_pass_last_card_to_drafter(ts, player) {
+                return Ok(st);
+            }
             if player == PlayerRef::You
                 && ts.eat_phrase(&["may", "reveal"])
                 && ts.eat_tilde()
@@ -1184,32 +1197,11 @@ pub(super) fn parse_player_static_ability(
             {
                 let _ = ts.eat_period();
                 if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
-                    let oh_cp = ts.checkpoint();
-                    // `at the beginning of [your] first upkeep, <sentences>` (`Devourer of Destiny`)
-                    if ts.eat_phrase(&["at", "the", "beginning", "of"]) {
-                        let owner = if ts.eat_phrase(&["your", "first", "upkeep"]) {
-                            Some(crate::v2::ir::StepOwner::YourNext)
-                        } else if ts.eat_phrase(&["the", "first", "upkeep"]) {
-                            Some(crate::v2::ir::StepOwner::Next)
-                        } else {
-                            None
-                        };
-                        if let Some(owner) = owner
-                            && ts.eat_comma()
-                            && let Some(body) = parse_opening_hand_sentences(ts)
-                        {
-                            return Ok(StaticAbility::RevealOpeningHand {
-                                effect: vec![crate::v2::ir::Effect::DelayedTrigger {
-                                    trigger: crate::v2::ir::DelayedTriggerKind::Step {
-                                        step: crate::ast::TurnStepAst::Upkeep,
-                                        owner,
-                                    },
-                                    body,
-                                }],
-                            });
-                        }
+                    if let Some(delayed) = parse_opening_hand_delayed_trigger(ts) {
+                        return Ok(StaticAbility::RevealOpeningHand {
+                            effect: vec![delayed],
+                        });
                     }
-                    ts.restore(oh_cp);
                     if let Some(effs) = parse_opening_hand_sentences(ts) {
                         return Ok(StaticAbility::RevealOpeningHand { effect: effs });
                     }
@@ -2860,28 +2852,62 @@ pub(super) fn parse_player_static_ability(
                                 condition,
                             ));
                         }
-                    } else if !filter.zones.is_empty() {
-                        let zones = drain_zones_with_top(ts, &mut filter, zone_span.0, zone_span.1);
-                        let mut mode = CastPermissionMode::PlayFromZone {
-                            top_only: zones.len() == 1 && zones[0].1,
-                            lands: false,
-                            spells: true,
+                    } else if !filter.zones.is_empty()
+                        || filter
+                            .predicates
+                            .iter()
+                            .any(|p| matches!(p, crate::v2::ir::FilterPredicate::AmongPriorCards))
+                    {
+                        let zones = if !filter.zones.is_empty() {
+                            drain_zones_with_top(ts, &mut filter, zone_span.0, zone_span.1)
+                        } else if let Some(zone) = extract_from_among_zone(&mut filter) {
+                            vec![(
+                                zone,
+                                zone_slice_is_top_of_library(ts, zone, zone_span.0, zone_span.1),
+                            )]
+                        } else {
+                            Vec::new()
                         };
-                        parse_optional_by_alt_cost(ts, &mut mode, true);
-                        let (spend_as_any_color, mana_source_filter) =
-                            match parse_and_spend_mana_as_any_color_for_spells(ts) {
-                                Some(src) => (true, src),
-                                None => (false, None),
+                        if !zones.is_empty() {
+                            if ts.eat_phrase(&["your", "opponents", "own"]) {
+                                filter.owner = Some(crate::ast::ControllerRelation::Opponent);
+                            }
+                            {
+                                let ccp = ts.checkpoint();
+                                if ts.eat_word("with")
+                                    && let Ok(kind) =
+                                        try_parse(ts, crate::v2::filter::parse_counter_kind)
+                                    && ts.eat_any_word(&["counter", "counters"])
+                                    && ts.eat_any_phrase(&[&["on", "them"], &["on", "it"]])
+                                {
+                                    filter
+                                        .predicates
+                                        .push(crate::v2::ir::FilterPredicate::HasCounterKind(kind));
+                                } else {
+                                    ts.restore(ccp);
+                                }
+                            }
+                            let mut mode = CastPermissionMode::PlayFromZone {
+                                top_only: zones.len() == 1 && zones[0].1,
+                                lands: false,
+                                spells: true,
                             };
-                        return Ok(emit_zone_cast_permission(
-                            player,
-                            Some(filter),
-                            zones,
-                            mode,
-                            spend_as_any_color,
-                            mana_source_filter,
-                            condition,
-                        ));
+                            parse_optional_by_alt_cost(ts, &mut mode, true);
+                            let (spend_as_any_color, mana_source_filter) =
+                                match parse_and_spend_mana_as_any_color_for_spells(ts) {
+                                    Some(src) => (true, src),
+                                    None => (false, None),
+                                };
+                            return Ok(emit_zone_cast_permission(
+                                player,
+                                Some(filter),
+                                zones,
+                                mode,
+                                spend_as_any_color,
+                                mana_source_filter,
+                                condition,
+                            ));
+                        }
                     }
                 }
             }
@@ -2889,7 +2915,7 @@ pub(super) fn parse_player_static_ability(
         ts.restore(cp);
     }
 
-    // Bare `Reveal ~ from your opening hand. If you do, [at the beginning of the/your first upkeep,] <effects>.`
+    // Bare `Reveal ~ from your opening hand. If you do, [at the beginning of the/your first upkeep, | when each opponent casts their first spell of the game,] <effects>.`
     {
         let rcp = ts.checkpoint();
         if ts.eat_word("reveal")
@@ -2898,31 +2924,11 @@ pub(super) fn parse_player_static_ability(
         {
             let _ = ts.eat_period();
             if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
-                let oh_cp = ts.checkpoint();
-                if ts.eat_phrase(&["at", "the", "beginning", "of"]) {
-                    let owner = if ts.eat_phrase(&["your", "first", "upkeep"]) {
-                        Some(crate::v2::ir::StepOwner::YourNext)
-                    } else if ts.eat_phrase(&["the", "first", "upkeep"]) {
-                        Some(crate::v2::ir::StepOwner::Next)
-                    } else {
-                        None
-                    };
-                    if let Some(owner) = owner
-                        && ts.eat_comma()
-                        && let Some(body) = parse_opening_hand_sentences(ts)
-                    {
-                        return Ok(StaticAbility::RevealOpeningHand {
-                            effect: vec![crate::v2::ir::Effect::DelayedTrigger {
-                                trigger: crate::v2::ir::DelayedTriggerKind::Step {
-                                    step: crate::ast::TurnStepAst::Upkeep,
-                                    owner,
-                                },
-                                body,
-                            }],
-                        });
-                    }
+                if let Some(delayed) = parse_opening_hand_delayed_trigger(ts) {
+                    return Ok(StaticAbility::RevealOpeningHand {
+                        effect: vec![delayed],
+                    });
                 }
-                ts.restore(oh_cp);
                 if let Some(effs) = parse_opening_hand_sentences(ts) {
                     return Ok(StaticAbility::RevealOpeningHand { effect: effs });
                 }
@@ -3333,6 +3339,269 @@ fn parse_and_spend_mana_as_any_color_for_spells(
         {
             return Some(source_filter);
         }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_opening_hand_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::Effect> {
+    let cp = ts.checkpoint();
+    // `at the beginning of [your|the] first upkeep, <sentences>` (`Devourer of Destiny`)
+    if ts.eat_phrase(&["at", "the", "beginning", "of"]) {
+        let owner = if ts.eat_phrase(&["your", "first", "upkeep"]) {
+            Some(crate::v2::ir::StepOwner::YourNext)
+        } else if ts.eat_phrase(&["the", "first", "upkeep"]) {
+            Some(crate::v2::ir::StepOwner::Next)
+        } else {
+            None
+        };
+        if let Some(owner) = owner
+            && ts.eat_comma()
+            && let Some(body) = parse_opening_hand_sentences(ts)
+        {
+            return Some(crate::v2::ir::Effect::DelayedTrigger {
+                trigger: crate::v2::ir::DelayedTriggerKind::Step {
+                    step: crate::ast::TurnStepAst::Upkeep,
+                    owner,
+                },
+                body,
+            });
+        }
+    }
+    ts.restore(cp);
+    // `when <player> casts their first spell of the game, <sentences>` (`Chancellor of the Annex`)
+    if ts.eat_word("when")
+        && let Ok(caster) = try_parse(ts, parse_player_ref)
+        && ts.eat_phrase(&["casts", "their", "first", "spell", "of", "the", "game"])
+        && ts.eat_comma()
+        && let Some(body) = parse_opening_hand_sentences(ts)
+    {
+        return Some(crate::v2::ir::Effect::DelayedTrigger {
+            trigger: crate::v2::ir::DelayedTriggerKind::Event(crate::v2::ir::TriggerSpec {
+                events: vec![crate::v2::ir::TriggerEvent::PlayerCastsFirstSpellOfGame(
+                    caster,
+                )],
+                intervening_if: None,
+            }),
+            body,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn extract_from_among_zone(filter: &mut ObjectFilter) -> Option<crate::v2::ir::ZoneRef> {
+    use crate::v2::ir::{FilterFlags, FilterPredicate};
+    if !filter
+        .predicates
+        .iter()
+        .any(|p| matches!(p, FilterPredicate::AmongPriorCards))
+    {
+        return None;
+    }
+    let any_idx = filter.predicates.iter().position(|p| {
+        matches!(
+            p,
+            FilterPredicate::AnyOf(branches)
+                if branches.len() == 1 && !branches[0].zones.is_empty()
+        )
+    })?;
+    let need_owner = filter.owner.is_none();
+    let need_controller = filter.controller.is_none();
+    let (zone, src_owner, src_controller, src_flags, extra_preds, remove_any) =
+        if let FilterPredicate::AnyOf(branches) = &mut filter.predicates[any_idx] {
+            let src = &mut branches[0];
+            let zone = src.zones.pop()?;
+            let src_owner = if need_owner { src.owner.take() } else { None };
+            let src_controller = if need_controller {
+                src.controller.take()
+            } else {
+                None
+            };
+            let src_flags = std::mem::replace(&mut src.flags, FilterFlags::EMPTY);
+            let extra_preds = std::mem::take(&mut src.predicates);
+            let was_any_card = std::mem::replace(&mut src.any_card, false);
+            let remove_any = src.is_empty();
+            src.any_card = was_any_card;
+            (
+                zone,
+                src_owner,
+                src_controller,
+                src_flags,
+                extra_preds,
+                remove_any,
+            )
+        } else {
+            return None;
+        };
+    if let Some(owner) = src_owner {
+        filter.owner = Some(owner);
+    }
+    if let Some(controller) = src_controller {
+        filter.controller = Some(controller);
+    }
+    filter.flags = filter.flags.union(src_flags);
+    if remove_any {
+        filter.predicates.remove(any_idx);
+    }
+    filter.predicates.extend(extra_preds);
+    filter
+        .predicates
+        .retain(|p| !matches!(p, FilterPredicate::AmongPriorCards));
+    Some(zone)
+}
+
+fn eat_must_draft_cards_at_random(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["and", "must", "draft"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+        && (flt.flags.contains(crate::v2::ir::FilterFlags::AT_RANDOM)
+            || ts.eat_phrase(&["at", "random"]))
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_cant_look_at_packs_must_draft_random(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["can't", "look", "at", "booster", "packs"])
+        && eat_must_draft_cards_at_random(ts)
+    {
+        return Some(StaticAbility::RuleRestriction {
+            subject: Some(SubjectRef::Player(player)),
+            rule: RuleRestrictionKind::CantLookAtPacksMustDraftRandom,
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_divided_among_defending_and_creatures(ts: &mut TokenStream<'_>) -> Option<ObjectFilter> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["divided", "as", "you", "choose", "among"])
+        && matches!(
+            try_parse(ts, parse_player_ref),
+            Ok(PlayerRef::DefendingPlayer)
+        )
+        && ts.eat_phrase(&["and/or", "any", "number", "of"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+    {
+        return Some(flt);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_assign_combat_damage_flexible(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    // `may assign <subj>'s combat damage divided as you choose among defending player and/or any number of <creatures>` (`Butcher Orgg`)
+    if ts.eat_phrase(&["may", "assign"])
+        && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        && ts.eat_phrase(&["'s", "combat", "damage"])
+        && let Some(flt) = parse_divided_among_defending_and_creatures(ts)
+    {
+        return Some(StaticAbility::AssignCombatDamageFlexible {
+            subject,
+            target_filter: Box::new(flt),
+            divided_among_defending_and_creatures: true,
+            single_defending_creature: false,
+        });
+    }
+    ts.restore(cp);
+    // `may have <subj> assign its combat damage to <creature_flt>` (`Cunning Giant`)
+    if ts.eat_phrase(&["may", "have"])
+        && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        && ts.eat_phrase(&["assign", "its", "combat", "damage", "to"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+    {
+        return Some(StaticAbility::AssignCombatDamageFlexible {
+            subject,
+            target_filter: Box::new(flt),
+            divided_among_defending_and_creatures: false,
+            single_defending_creature: true,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_player_who_drafted_named(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if matches!(
+        try_parse(ts, parse_player_ref),
+        Ok(PlayerRef::AnyPlayer | PlayerRef::EachPlayer)
+    ) && ts.eat_phrase(&["who", "drafted"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_card
+    {
+        if let Some(name) = flt.predicates.into_iter().find_map(|p| match p {
+            crate::v2::ir::FilterPredicate::Named(n) => Some(n),
+            _ => None,
+        }) {
+            return Some(name);
+        }
+        if ts.eat_word("named")
+            && let Some(name) = super::cond_ext::parse_card_name_words(ts)
+        {
+            return Some(name);
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_pass_last_card_to_drafter(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["passes", "the", "last"])
+        && let Ok(card_flt) = try_parse(ts, parse_object_filter)
+        && card_flt.any_card
+        && ((card_flt
+            .zones
+            .iter()
+            .any(|z| z.zone == crate::v2::ir::ZoneKind::BoosterPack)
+            && ts.eat_word("to"))
+            || ts.eat_phrase(&["from", "each", "booster", "pack", "to"]))
+        && let Some(name) = parse_player_who_drafted_named(ts)
+    {
+        return Some(StaticAbility::DraftPhaseRule {
+            timing: crate::v2::ir::DraftTiming::PassLastCardToDrafter(name),
+            body: vec![crate::v2::ir::Effect::ZoneOp {
+                actor: player,
+                op: crate::v2::ir::ZoneOpKind::Move,
+                subject: SubjectRef::Group(Box::new(card_flt)),
+                from: vec![crate::v2::ir::ZoneRef {
+                    zone: crate::v2::ir::ZoneKind::BoosterPack,
+                    owner: crate::v2::ir::ZoneOwner::Default,
+                }],
+                to: Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::DraftPool,
+                    owner: crate::v2::ir::ZoneOwner::ThatPlayer,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: crate::v2::ir::EntryModifiers::default(),
+                except: None,
+                count: Some(crate::v2::ir::CountSpec {
+                    count: crate::v2::ir::ValueExpr::Const(1),
+                    up_to: false,
+                    any_number: false,
+                }),
+            }],
+        });
     }
     ts.restore(cp);
     None
