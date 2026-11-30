@@ -206,6 +206,11 @@ pub enum SingleTargetKind {
         spell: SpellFilter,
         permanent: ObjectFilter,
     },
+    /// Target a permanent matching `permanent` or a player (or opponent when `opponents_only` is true).
+    PermanentOrPlayer {
+        permanent: ObjectFilter,
+        opponents_only: bool,
+    },
 }
 
 impl SingleTargetKind {
@@ -243,6 +248,8 @@ impl SingleTargetKind {
             Self::SpellOrPermanent { spell, permanent } => {
                 BodyTarget::SpellOrPermanent { spell, permanent }
             }
+            // PermanentOrPlayer lives on SingleTargetKind; project to AnyTarget for legacy BodyTarget callers.
+            Self::PermanentOrPlayer { .. } => BodyTarget::AnyTarget(AnyTargetKind::Any),
         }
     }
 
@@ -330,6 +337,7 @@ impl SingleTargetKind {
                 source_filter: Some(filter),
                 ..
             }) => filter.validate_vocabulary(vocabulary),
+            Self::PermanentOrPlayer { permanent, .. } => permanent.validate_vocabulary(vocabulary),
             Self::Player { .. } | Self::AnyTarget(_) | Self::StackEntry(_) => Ok(()),
         }
     }
@@ -685,6 +693,10 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             collect_object_query_bindings(q, out);
         }
+        PlayerSelector::Filtered { base, condition } => {
+            collect_player_selector_bindings(base, out);
+            collect_condition_bindings(condition, out);
+        }
         PlayerSelector::Resolving(_)
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
@@ -816,6 +828,7 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
             collect_value_expr_bindings(&rc.right, out);
         }
         ConditionExpr::Always(_)
+        | ConditionExpr::TargetIsPlayer
         | ConditionExpr::RoomDoorUnlocked(_)
         | ConditionExpr::ClassLevel { .. }
         | ConditionExpr::SelectorCount { .. }

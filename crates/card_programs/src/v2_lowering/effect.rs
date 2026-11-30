@@ -19277,7 +19277,7 @@ fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::ControlsMeldPair
         | EngineConditionExpr::ControlsSameNameCount { .. }
         | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_) => true,
-        EngineConditionExpr::HasTag { .. } => false,
+        EngineConditionExpr::HasTag { .. } | EngineConditionExpr::TargetIsPlayer => false,
     }
 }
 
@@ -20926,6 +20926,10 @@ fn rewrite_player_selector_target_refs(
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             rewrite_object_query_target_refs(q, slot, is_player_slot);
         }
+        PlayerSelector::Filtered { base, condition } => {
+            rewrite_player_selector_target_refs(base, slot, is_player_slot);
+            rewrite_condition_target_refs(condition, slot, is_player_slot);
+        }
         PlayerSelector::Bound(_)
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
@@ -21033,6 +21037,7 @@ fn rewrite_condition_target_refs(
         }
         EngineConditionExpr::Always(_)
         | EngineConditionExpr::BoundBool(_)
+        | EngineConditionExpr::TargetIsPlayer
         | EngineConditionExpr::RoomDoorUnlocked(_)
         | EngineConditionExpr::ClassLevel { .. }
         | EngineConditionExpr::SelectorCount { .. }
@@ -21232,6 +21237,9 @@ fn player_selector_references_binding(p: &PlayerSelector, target_slot: BindingId
         PlayerSelector::Bound(id) => *id == target_slot,
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             object_query_references_binding(q, target_slot)
+        }
+        PlayerSelector::Filtered { base, .. } => {
+            player_selector_references_binding(base, target_slot)
         }
         _ => false,
     }

@@ -425,7 +425,36 @@ impl EffectWindow {
                 chosen
             } else {
                 match &spec.selection {
-                    ZoneSelection::All => candidates,
+                    ZoneSelection::All => {
+                        if matches!(
+                            spec.op,
+                            ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                                optional: true,
+                                ..
+                            })
+                        ) && !candidates.is_empty()
+                        {
+                            let max_count = candidates.len();
+                            let frame = PromptChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: controller,
+                                category: crate::toolbox::ChoiceCategory::Generic,
+                                domain: ResolvedPromptDomain::Objects {
+                                    candidates,
+                                    min: 0,
+                                    max: max_count,
+                                    hidden: false,
+                                },
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_prompt_frame = Some(frame.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                        }
+                        candidates
+                    }
                     ZoneSelection::Random { count, .. } => {
                         let n = self
                             .resolve_value_expr_with_source(
@@ -1189,6 +1218,60 @@ impl EffectWindow {
                         .is_some_and(|card| card.zone() == ObjectZone::Exile)
                     {
                         self.plotted.insert(id, self.current_turn_number);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker { kind, optional: _ }) => {
+                let kind_str = match kind {
+                    crate::toolbox::StickerKind::Any => "any",
+                    crate::toolbox::StickerKind::Name => "name",
+                    crate::toolbox::StickerKind::Art => "art",
+                    crate::toolbox::StickerKind::Ability => "ability",
+                    crate::toolbox::StickerKind::PowerToughness => "power_toughness",
+                };
+                for id in selected {
+                    if self.window.cards().get(id).is_some() {
+                        let sheet_card = {
+                            let deck = self.side_decks.get_mut_or_default(
+                                Some(controller),
+                                crate::toolbox::SideDeckKind::Sticker,
+                            );
+                            deck.active.or_else(|| deck.advance_top())
+                        };
+                        let sticker_val = sheet_card
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|prog| prog.sticker_sheet.as_deref())
+                            .and_then(|sheet| match kind {
+                                crate::toolbox::StickerKind::PowerToughness => sheet
+                                    .pt_rows
+                                    .first()
+                                    .map(|pt| format!("{}/{}", pt.power, pt.toughness)),
+                                crate::toolbox::StickerKind::Ability => {
+                                    sheet.ability_rows.first().map(|row| format!("{row:?}"))
+                                }
+                                crate::toolbox::StickerKind::Any
+                                | crate::toolbox::StickerKind::Name
+                                | crate::toolbox::StickerKind::Art => sheet_card
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .and_then(|prog| prog.names.iter().next())
+                                    .map(|name| name.as_str().to_owned()),
+                            })
+                            .map_or(
+                                crate::toolbox::TagValue::Flag(true),
+                                crate::toolbox::TagValue::Text,
+                            );
+                        self.object_tags.set(
+                            id,
+                            crate::toolbox::TagKey::Label(format!("sticker:{kind_str}")),
+                            sticker_val,
+                        );
+                        self.object_tags.set(
+                            id,
+                            crate::toolbox::TagKey::Label("STICKERED".to_owned()),
+                            crate::toolbox::TagValue::Flag(true),
+                        );
                         mutated.push(id);
                         succeeded = true;
                     }

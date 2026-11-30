@@ -9,11 +9,11 @@ use crate::{
         AffectedPlayers, ColorMask, Comparison, ObjectFilter, ObjectStatKind, StatAggregate,
         ValueExpr,
     },
-    stack_window::{StackEntry, StackKind},
+    stack_window::{StackEntry, StackEntryId, StackKind},
     targets::TargetRef,
     toolbox::{
-        ConditionExpr, ExecValue, ObjectQuery, ObjectSnapshot, PlayerSelector, QuerySlice,
-        QueryZone, StateTrackKey, StateTrackKeySpec, StateTrackScope,
+        BindingId, ConditionExpr, ExecEnv, ExecValue, ObjectQuery, ObjectSnapshot, PlayerSelector,
+        QuerySlice, QueryZone, StateTrackKey, StateTrackKeySpec, StateTrackScope,
     },
 };
 use spellwake_contracts::RulesInteger;
@@ -691,6 +691,57 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
+            PlayerSelector::Filtered { base, condition } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                for seat in candidates {
+                    let mut bound = match cursor {
+                        Some(cur) => cur.clone(),
+                        None => ResolutionCursor {
+                            env: ExecEnv::new(),
+                            pending_prompt_frame: None,
+                            pending_prompt_reply: None,
+                            chosen_opponent: None,
+                            chosen_damage_recipient: None,
+                            chosen_damage_source: None,
+                            damage_offer_opponents: None,
+                            vowed_creatures: BTreeSet::new(),
+                            meld_pair: None,
+                            manifest_remaining: None,
+                            random_selection: None,
+                            results: crate::effects::ResolutionResults::default(),
+                            revealed_piles: None,
+                            chosen_effect_color: None,
+                            chosen_option_index: None,
+                            chosen_distinct_colors: Vec::new(),
+                            chosen_mana_split: None,
+                            tempting_token_offer: None,
+                            destroyed_permanents: None,
+                            chosen_loyalty_removals: None,
+                            discarded_nonland_mana_value: None,
+                            last_created_tokens: Vec::new(),
+                            chosen_token_equipment: None,
+                            found_spells: Vec::new(),
+                            largest_discard: None,
+                            impulse: crate::effects::ImpulseState::default(),
+                            exiled_target: None,
+                            remembered_permanent: None,
+                            entry: entry.map_or_else(
+                                StackEntryId::entry_replacement_creator,
+                                StackEntry::id,
+                            ),
+                            instruction: 0,
+                            values: BTreeMap::new(),
+                        },
+                    };
+                    bound
+                        .env
+                        .bind(BindingId::LOOP_PLAYER, ExecValue::Players(vec![seat]));
+                    bound.results.loop_player = Some(seat);
+                    if self.eval_condition_expr_at(controller, entry, condition, Some(&bound))? {
+                        out.push(seat);
+                    }
+                }
+            }
             PlayerSelector::Fixed(seat) => {
                 if self.window.participants().contains(seat) {
                     out.push(*seat);
@@ -1594,6 +1645,32 @@ impl EffectWindow {
         let source_id = explicit_source.or_else(|| self.entry_source_object(entry));
         match cond {
             ConditionExpr::Always(v) => Ok(*v),
+            ConditionExpr::TargetIsPlayer => {
+                if let Some(assessment) = self.window.target_assessment() {
+                    let mode = cursor.and_then(|c| self.instruction_mode(c.entry, c.instruction));
+                    return Ok(assessment.results().iter().any(|row| {
+                        row.legality == crate::targets::TargetLegality::Legal
+                            && mode.is_none_or(|m| m.targets().any(|(id, _)| id == row.choice.id))
+                            && matches!(row.choice.target, TargetRef::Player(_))
+                    }));
+                }
+                if let Some(e) = entry.or_else(|| self.window.resolving()) {
+                    let targets = e.targets().targets();
+                    if !targets.is_empty() {
+                        return Ok(targets
+                            .iter()
+                            .any(|t| matches!(t.choice().target, TargetRef::Player(_))));
+                    }
+                }
+                Ok(cursor
+                    .and_then(|c| c.env.get(BindingId(0)))
+                    .is_some_and(|val| match val {
+                        ExecValue::Targets(ts) => {
+                            ts.iter().any(|t| matches!(t, TargetRef::Player(_)))
+                        }
+                        _ => false,
+                    }))
+            }
             ConditionExpr::Compare { left, op, right } => {
                 let lhs = self.resolve_value_expr_with_source_and_step(
                     controller,

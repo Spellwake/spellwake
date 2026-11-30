@@ -11832,6 +11832,29 @@ impl EffectWindow {
                 ),
                 TargetRef::Player(_) => false,
             },
+            SingleTargetKind::PermanentOrPlayer {
+                permanent,
+                opponents_only,
+            } => match target {
+                TargetRef::Object(_) => self.legal_single_target_kind_with_source(
+                    SingleTargetKind::Object {
+                        zone: TargetZone::Battlefield,
+                        filter: permanent,
+                    },
+                    target,
+                    controller,
+                    source,
+                    evaluated,
+                ),
+                TargetRef::Player(_) => self.legal_single_target_kind_with_source(
+                    SingleTargetKind::Player { opponents_only },
+                    target,
+                    controller,
+                    source,
+                    evaluated,
+                ),
+                TargetRef::Stack(_) => false,
+            },
         }
     }
     pub(super) fn validate_multi_target_constraints(

@@ -199,7 +199,8 @@ impl EffectWindow {
                     ..
                 }
                 | SingleTargetKind::AnyTarget(_)
-                | SingleTargetKind::SpellOrPermanent { .. } => {
+                | SingleTargetKind::SpellOrPermanent { .. }
+                | SingleTargetKind::PermanentOrPlayer { .. } => {
                     evaluated.get(id).and_then(|v| v.controller) == Some(seat)
                 }
                 _ => self
@@ -465,6 +466,48 @@ impl EffectWindow {
             SingleTargetKind::Spell { .. } | SingleTargetKind::StackEntry(_) => {
                 for entry in self.window.entries() {
                     check(TargetRef::Stack(entry.id()));
+                }
+            }
+            SingleTargetKind::PermanentOrPlayer {
+                permanent,
+                opponents_only,
+            } => {
+                let player_kind = SingleTargetKind::Player { opponents_only };
+                for &seat in self.window.participants() {
+                    let cand = TargetRef::Player(seat);
+                    if !Self::protected_target(cand, protection, evaluated)
+                        && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
+                        && self.legal_single_target_kind_with_source(
+                            player_kind,
+                            cand,
+                            actor,
+                            source_ctx,
+                            evaluated,
+                        )
+                    {
+                        out.push(cand);
+                    }
+                }
+                let permanent_kind = SingleTargetKind::Object {
+                    zone: crate::program::TargetZone::Battlefield,
+                    filter: permanent,
+                };
+                for card in self.window.cards().iter() {
+                    if card.zone() == ObjectZone::Battlefield {
+                        let cand = TargetRef::Object(card.id());
+                        if !Self::protected_target(cand, protection, evaluated)
+                            && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
+                            && self.legal_single_target_kind_with_source(
+                                permanent_kind,
+                                cand,
+                                actor,
+                                source_ctx,
+                                evaluated,
+                            )
+                        {
+                            out.push(cand);
+                        }
+                    }
                 }
             }
             SingleTargetKind::SpellOrPermanent { .. } => {
@@ -1006,7 +1049,8 @@ impl EffectWindow {
                 SingleTargetKind::AnyTarget(_)
                 | SingleTargetKind::Spell { .. }
                 | SingleTargetKind::StackEntry(_)
-                | SingleTargetKind::SpellOrPermanent { .. } => {
+                | SingleTargetKind::SpellOrPermanent { .. }
+                | SingleTargetKind::PermanentOrPlayer { .. } => {
                     env.bind(slot.bind_to, ExecValue::Targets(targets));
                 }
             }

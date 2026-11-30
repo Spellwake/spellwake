@@ -2325,7 +2325,9 @@ pub(crate) fn lower_player_ref(
                 && let Some(slot) = spec.slots.iter().rev().find(|s| {
                     matches!(
                         s.kind,
-                        SingleTargetKind::Player { .. } | SingleTargetKind::AnyTarget(_)
+                        SingleTargetKind::Player { .. }
+                            | SingleTargetKind::AnyTarget(_)
+                            | SingleTargetKind::PermanentOrPlayer { .. }
                     )
                 })
             {
@@ -3356,10 +3358,10 @@ pub(crate) fn lower_subject_to_player_selector(
             ctx.in_loop_player = true;
             let lowered_cond = crate::v2_lowering::condition::lower_condition_expr(condition, ctx);
             ctx.in_loop_player = prev_loop;
-            let _ = (base, lowered_cond?);
-            Err(LoweringError::Unsupported(
-                "v2:subject:player-with-condition",
-            ))
+            Ok(PlayerSelector::Filtered {
+                base: Box::new(base),
+                condition: Box::new(lowered_cond?),
+            })
         }
         v2::SubjectRef::PlayerWhoControls {
             player,
@@ -3391,10 +3393,10 @@ pub(crate) fn lower_subject_to_player_selector(
             ctx.in_loop_player = true;
             let lowered_cond = crate::v2_lowering::condition::lower_condition_expr(&cond, ctx);
             ctx.in_loop_player = prev_loop;
-            let _ = (base, lowered_cond?);
-            Err(LoweringError::Unsupported(
-                "v2:subject:player-with-condition",
-            ))
+            Ok(PlayerSelector::Filtered {
+                base: Box::new(base),
+                condition: Box::new(lowered_cond?),
+            })
         }
         v2::SubjectRef::PlayerOtherThanController { player, of } => {
             if matches!(of.as_ref(), v2::SubjectRef::SelfObject) {
@@ -3433,10 +3435,10 @@ pub(crate) fn lower_subject_to_player_selector(
             let cond = EngineConditionExpr::Not(Box::new(EngineConditionExpr::NonEmpty(Box::new(
                 controls_of,
             ))));
-            let _ = (base, cond);
-            Err(LoweringError::Unsupported(
-                "v2:subject:player-other-than-controller",
-            ))
+            Ok(PlayerSelector::Filtered {
+                base: Box::new(base),
+                condition: Box::new(cond),
+            })
         }
         _ => Err(LoweringError::Unsupported("v2:subject:player-as-object")),
     }

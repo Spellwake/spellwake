@@ -230,6 +230,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 .any(|(&seat, amount)| seat != ctx.controller && amount >= &target)
         }
         ConditionExpr::BoundBool(_)
+        | ConditionExpr::TargetIsPlayer
         | ConditionExpr::NonEmpty(_)
         | ConditionExpr::AllMatch { .. }
         | ConditionExpr::AnyMatch { .. }

@@ -41,8 +41,8 @@ use spellwake_engine::{
         CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
         Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
         PlayerRelation, PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, RepeatLoopSpec,
-        ResolvingPlayer, Supertype, TargetZone, TemporaryRuleKind, TriggeredAbility,
-        ValueExpr as EngineValueExpr,
+        ResolvingPlayer, SingleTargetKind, Supertype, TargetSlotSpec, TargetZone,
+        TemporaryRuleKind, TriggeredAbility, ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
@@ -52,7 +52,8 @@ use spellwake_engine::{
         MutatePlayerSpec, ObjectCombatOp, ObjectMutation as EngineObjectMutation, ObjectQuery,
         ObjectStateMarkerOp, OrientationOp, PlayerDesignationOp, PlayerKeywordAction,
         PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
-        QuerySlice, QueryZone, SelectionConstraint, StackOpSpec, SubtypeChoiceKind, TapStateOp,
+        QuerySlice, QueryZone, SelectionConstraint, SideDeckKind, SideDeckOpKind, SideDeckOpSpec,
+        StackOpSpec, StickerKind as EngineStickerKind, SubtypeChoiceKind, TapStateOp,
         TokenAttachOp, ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
     },
 };
@@ -1496,8 +1497,17 @@ pub(crate) fn lower_object_mutation(
         )),
         v2::ObjectMutation::PutSticker { kind, .. } => {
             require_instant_duration(duration, "v2:put-sticker-unexpected-duration")?;
-            let _ = (subject, kind, acc, ctx);
-            Err(LoweringError::Unsupported("v2:state-action-put-sticker"))
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                    kind: lower_sticker_kind(*kind),
+                    optional: false,
+                }),
+                acc,
+                ctx,
+            )
         }
         v2::ObjectMutation::DistributeStickers { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-distribute-stickers",
@@ -1984,10 +1994,17 @@ fn lower_player_mutation_inner(
             effect::register_value_expr_player_targets(count, acc, ctx)?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             let amount = value::lower_value_expr(count, ctx)?;
-            let _ = (ps, amount);
-            Err(LoweringError::Unsupported(
-                "v2:player-action-open-attraction",
-            ))
+            let single = Instruction::SideDeckOp(Box::new(SideDeckOpSpec {
+                owner: Some(ps),
+                kind: SideDeckKind::Attraction,
+                op: SideDeckOpKind::OpenToBattlefield,
+                bind_succeeded: None,
+            }));
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                amount,
+                ExecutableBody::new(BodyTarget::None, vec![single]),
+            ))));
+            Ok(())
         }
         v2::PlayerMutation::ReduceSpeed { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-reduce-speed",
@@ -3380,7 +3397,18 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::PutSticker => {
-            Err(LoweringError::Unsupported("v2:state-action-put-sticker"))
+            require_instant_duration(duration, "v2:put-sticker-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                    kind: EngineStickerKind::Any,
+                    optional: false,
+                }),
+                acc,
+                ctx,
+            )
         }
         v2::ObjectStateAction::NoLongerSuspected => {
             require_instant_duration(duration, "v2:no-longer-suspected-unexpected-duration")?;
@@ -3904,9 +3932,17 @@ fn lower_player_action(
             )));
             Ok(())
         }
-        v2::PlayerActionKind::OpenAttraction => Err(LoweringError::Unsupported(
-            "v2:player-action-open-attraction",
-        )),
+        v2::PlayerActionKind::OpenAttraction => {
+            require_instant_duration(duration, "v2:open-attraction-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::SideDeckOp(Box::new(SideDeckOpSpec {
+                owner: Some(ps),
+                kind: SideDeckKind::Attraction,
+                op: SideDeckOpKind::OpenToBattlefield,
+                bind_succeeded: None,
+            })));
+            Ok(())
+        }
         v2::PlayerActionKind::NoMaxHandSize => {
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let draw_rule = match player {
@@ -5536,16 +5572,38 @@ fn emit_permanent_or_player_counter_branch(
     emit_player: impl FnOnce(BindingId, &mut BodyAcc) -> LowerResult<()>,
     emit_object: impl FnOnce(BindingId, &mut BodyAcc, &mut LowerCtx<'_>) -> LowerResult<()>,
 ) -> LowerResult<()> {
-    let _ = (
-        permanent,
-        opponents_only,
-        tc,
-        acc,
-        ctx,
-        emit_player,
-        emit_object,
-    );
-    Err(LoweringError::Unsupported("v2:target:permanent-or-player"))
+    let (min, max) = atoms::lower_target_count_bounds(tc)?;
+    let slot = ctx.alloc_binding()?;
+    acc.register_multi_slot(TargetSlotSpec::new(
+        SingleTargetKind::PermanentOrPlayer {
+            permanent,
+            opponents_only,
+        },
+        min,
+        max,
+        slot,
+    ))?;
+    ctx.has_object_target = true;
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::TargetIsPlayer),
+        destination: 0,
+    });
+    emit_player(slot, acc)?;
+    let jump_idx = acc.instructions.len();
+    acc.push(Instruction::Jump { destination: 0 });
+    let obj_start = acc.instructions.len();
+    emit_object(slot, acc, ctx)?;
+    let after_all = acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(branch_idx)
+    {
+        *destination = obj_start;
+    }
+    if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+        *destination = after_all;
+    }
+    Ok(())
 }
 
 fn try_apply_mana_restriction_to_instructions(
@@ -7578,4 +7636,14 @@ fn try_fold_aura_token_ability(
         *flag = true;
     }
     Ok(true)
+}
+
+fn lower_sticker_kind(kind: v2::StickerKind) -> EngineStickerKind {
+    match kind {
+        v2::StickerKind::Any => EngineStickerKind::Any,
+        v2::StickerKind::Name => EngineStickerKind::Name,
+        v2::StickerKind::Art => EngineStickerKind::Art,
+        v2::StickerKind::Ability => EngineStickerKind::Ability,
+        v2::StickerKind::PowerToughness => EngineStickerKind::PowerToughness,
+    }
 }

@@ -4684,7 +4684,7 @@ fn is_supported_inline_condition(cond: &spellwake_engine::toolbox::ConditionExpr
         | Ce::ControlsMeldPair
         | Ce::ControlsSameNameCount { .. }
         | Ce::AnyOpponentLostLifeAtLeast(_) => true,
-        Ce::HasTag { .. } => false,
+        Ce::HasTag { .. } | Ce::TargetIsPlayer => false,
     }
 }
 

@@ -3726,6 +3726,48 @@ fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
     }
 }
 
+fn validate_toolbox_condition_expr(
+    cond: &crate::toolbox::ConditionExpr,
+    context: BodyContext,
+    target: &BodyTarget,
+    definitely_exiled_target: bool,
+) -> Result<Option<OperandFamily>, DefinitionError> {
+    use crate::toolbox::ConditionExpr;
+    match cond {
+        ConditionExpr::Always(_)
+        | ConditionExpr::BoundBool(_)
+        | ConditionExpr::RoomDoorUnlocked(_)
+        | ConditionExpr::ClassLevel { .. }
+        | ConditionExpr::SelectorCount { .. }
+        | ConditionExpr::AttachedHostMatches(_)
+        | ConditionExpr::PreviousTurnCasts(_)
+        | ConditionExpr::TriggeringAbilityNotMana
+        | ConditionExpr::ControlsMeldPair
+        | ConditionExpr::ControlsSameNameCount { .. }
+        | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => Ok(None),
+        ConditionExpr::TargetIsPlayer => Ok(None),
+        ConditionExpr::Compare { .. } | ConditionExpr::Resolution(_) => Ok(None),
+        ConditionExpr::NonEmpty(q)
+        | ConditionExpr::AllMatch { query: q, .. }
+        | ConditionExpr::AnyMatch { query: q, .. }
+        | ConditionExpr::HasTag { query: q, .. } => {
+            validate_toolbox_object_query(q, context, target, definitely_exiled_target)
+        }
+        ConditionExpr::And(cs) | ConditionExpr::Or(cs) => {
+            let mut acc = None;
+            for c in cs {
+                let f =
+                    validate_toolbox_condition_expr(c, context, target, definitely_exiled_target)?;
+                acc = toolbox_merge_family(acc, f)?;
+            }
+            Ok(acc)
+        }
+        ConditionExpr::Not(c) => {
+            validate_toolbox_condition_expr(c, context, target, definitely_exiled_target)
+        }
+    }
+}
+
 fn validate_toolbox_player_selector(
     selector: &crate::toolbox::PlayerSelector,
     context: BodyContext,
@@ -3744,6 +3786,17 @@ fn validate_toolbox_player_selector(
         PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
         PlayerSelector::EachOtherOpponent => {
             ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
+        }
+        PlayerSelector::Filtered { base, condition } => {
+            let b =
+                validate_toolbox_player_selector(base, context, target, definitely_exiled_target)?;
+            let c = validate_toolbox_condition_expr(
+                condition,
+                context,
+                target,
+                definitely_exiled_target,
+            )?;
+            toolbox_merge_family(b, c)
         }
     }
 }

@@ -196,6 +196,7 @@ pub enum SideDeckKind {
     Attraction,
     Contraption,
     Dungeon,
+    Sticker,
     Custom(u16),
 }
 
@@ -280,6 +281,8 @@ pub enum SideDeckOpKind {
     CycleToBottom,
     /// Move all discarded cards back into the deck (ordered deterministically).
     RecycleDiscardToBottom,
+    /// Open the top Attraction (or side-deck permanent) directly onto the battlefield.
+    OpenToBattlefield,
 }
 
 /// Program specification for `Instruction::SideDeckOp`.
