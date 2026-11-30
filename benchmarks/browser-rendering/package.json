@@ -25,7 +25,9 @@
     "typescript-eslint": "^8.72.1"
   },
   "exports": {
+    "./card-geometry": "./src/card-geometry.ts",
     "./live-match-scene": "./src/live-match-scene.ts",
+    "./scene-lifecycle": "./src/scene-lifecycle.ts",
     "./play-area": "./src/play-area.ts",
     "./play-setup": "./src/play-setup.ts",
     "./playmats": "./src/playmats.ts",

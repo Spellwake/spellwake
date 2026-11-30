@@ -1,0 +1,457 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+/** Crop rectangle matching `PortraitCrop` in the Play app (`0..1` center + zoom `>= 1`). */
+export interface LiveSealPortraitCrop {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+}
+
+/** Per-seat 3D portrait seal state passed from the match table into the live 3D scene. */
+export interface LiveSceneSeatSeal {
+  readonly seatId: string;
+  readonly sealId: string;
+  readonly portraitUrl?: string | null | undefined;
+  readonly portraitCrop?: LiveSealPortraitCrop | null | undefined;
+  readonly isViewer: boolean;
+  readonly targetable?: boolean | undefined;
+  readonly targeted?: boolean | undefined;
+}
+
+/** Optional live gemstone overlay attachment supplied by `@spellwake/rank-emblem`. */
+export interface LiveSealGemAttachment {
+  readonly group: unknown;
+  update(t: number): void;
+  dispose(): void;
+}
+
+export interface SeatPlaymatWorldPose {
+  readonly seatId: string;
+  readonly cx: number;
+  readonly cz: number;
+  readonly mw: number;
+  readonly mh: number;
+  readonly isViewer: boolean;
+}
+
+export interface SeatSealWorldAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radiusWorld: number;
+  readonly isViewer: boolean;
+}
+
+const gltfLoader = new GLTFLoader();
+const sealTemplateCache = new Map<string, Promise<THREE.Group>>();
+const portraitSourceCache = new Map<string, Promise<CanvasImageSource | null>>();
+
+function loadSealTemplate(glbBaseUrl: string, sealId: string): Promise<THREE.Group> {
+  const url = `${glbBaseUrl.replace(/\/+$/, "")}/${sealId}.glb`;
+  const cached = sealTemplateCache.get(url);
+  if (cached) return cached;
+  const pending = gltfLoader.loadAsync(url).then((gltf) => {
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (mat && "envMapIntensity" in mat) {
+            (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.55;
+          }
+        }
+      }
+    });
+    return gltf.scene;
+  });
+  sealTemplateCache.set(url, pending);
+  pending.catch(() => {
+    sealTemplateCache.delete(url);
+  });
+  return pending;
+}
+
+function loadImageViaElement(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+/**
+ * Fetches portrait artwork with explicit CORS mode so Chromium's non-CORS `<img>`
+ * cache cannot taint WebGL textures, caching decoded sources across tabletop seats.
+ */
+function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null> {
+  const cached = portraitSourceCache.get(url);
+  if (cached) return cached;
+
+  const promise = (async (): Promise<CanvasImageSource | null> => {
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (response.ok) {
+        const blob = await response.blob();
+        if (typeof createImageBitmap === "function") {
+          return await createImageBitmap(blob);
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        try {
+          const img = await loadImageViaElement(objectUrl);
+          if (img) return img;
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      }
+    } catch {
+      // Fall back to direct CORS Image load below.
+    }
+    return loadImageViaElement(url);
+  })();
+
+  portraitSourceCache.set(url, promise);
+  void promise.then((source) => {
+    if (source === null) {
+      portraitSourceCache.delete(url);
+    }
+  });
+  return promise;
+}
+
+function imageDimensions(source: CanvasImageSource): { width: number; height: number } {
+  if ("naturalWidth" in source && typeof source.naturalWidth === "number") {
+    return {
+      width: Math.max(1, source.naturalWidth),
+      height: Math.max(1, source.naturalHeight),
+    };
+  }
+  if (
+    "width" in source &&
+    typeof source.width === "number" &&
+    "height" in source &&
+    typeof source.height === "number"
+  ) {
+    return {
+      width: Math.max(1, source.width),
+      height: Math.max(1, source.height),
+    };
+  }
+  return { width: 512, height: 512 };
+}
+
+async function loadCroppedPortraitTexture(
+  url: string,
+  crop: LiveSealPortraitCrop | null | undefined,
+): Promise<THREE.CanvasTexture | null> {
+  const source = await loadPortraitImageSource(url);
+  if (!source) return null;
+
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#161b26";
+  ctx.fillRect(0, 0, size, size);
+
+  const { width: iw, height: ih } = imageDimensions(source);
+  const zoom = Math.max(1, crop?.scale ?? 1);
+  const cx = crop?.x ?? 0.5;
+  const cy = crop?.y ?? 0.5;
+  const baseScale = Math.max(size / iw, size / ih) * zoom;
+  const drawW = iw * baseScale;
+  const drawH = ih * baseScale;
+  const dx = size * 0.5 - cx * drawW;
+  const dy = size * 0.5 - cy * drawH;
+  const clampedX = Math.min(0, Math.max(size - drawW, dx));
+  const clampedY = Math.min(0, Math.max(size - drawH, dy));
+
+  ctx.drawImage(source, clampedX, clampedY, drawW, drawH);
+
+  const vig = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.5,
+    size * 0.36,
+    size * 0.5,
+    size * 0.5,
+    size * 0.52,
+  );
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(4,7,14,0.3)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Compute safe vertical Y center for a flat-angled 3D seal so no rim vertex
+ * ever clips into the walnut tabletop (zero floor glitching, no bulky pedestal).
+ */
+function safeSealCenterY(scale: number, tiltFromFlatRad: number): number {
+  const outerRadius = 1.04 * scale;
+  const halfDepth = 0.14 * scale;
+  return outerRadius * Math.sin(Math.abs(tiltFromFlatRad)) + halfDepth + 0.06;
+}
+
+interface MountedSeatSeal {
+  readonly seatId: string;
+  signature: string;
+  readonly root: THREE.Group;
+  readonly sealHolder: THREE.Group;
+  readonly targetRing: THREE.Mesh;
+  readonly targetMat: THREE.MeshBasicMaterial;
+  gemAttachment: LiveSealGemAttachment | null;
+  portraitTex: THREE.CanvasTexture | null;
+  ownedMats: THREE.Material[];
+  targetable: boolean;
+  targeted: boolean;
+  isViewer: boolean;
+  scale: number;
+  loadToken: number;
+}
+
+/**
+ * Manages the physical 3D portrait seals resting directly on the walnut
+ * tabletop behind each opponent's playmat and in the viewer's lower-left corner.
+ */
+export class SeatSeals3DRig {
+  readonly group = new THREE.Group();
+  private readonly glbBaseUrl: string;
+  private readonly buildGems:
+    | ((sealId: string) => LiveSealGemAttachment | null)
+    | undefined;
+  private readonly onDirty: () => void;
+  private readonly mounted = new Map<string, MountedSeatSeal>();
+  private readonly targetGeo = new THREE.RingGeometry(0.96, 1.16, 48);
+  private disposed = false;
+
+  constructor(options: {
+    glbBaseUrl: string;
+    buildGems?: ((sealId: string) => LiveSealGemAttachment | null) | undefined;
+    onDirty: () => void;
+  }) {
+    this.group.name = "spellwake-seat-seals-3d";
+    this.glbBaseUrl = options.glbBaseUrl;
+    this.buildGems = options.buildGems;
+    this.onDirty = options.onDirty;
+  }
+
+  private disposeEntryVisuals(entry: MountedSeatSeal): void {
+    entry.gemAttachment?.dispose();
+    entry.gemAttachment = null;
+    entry.portraitTex?.dispose();
+    entry.portraitTex = null;
+    for (const mat of entry.ownedMats) mat.dispose();
+    entry.ownedMats = [];
+    while (entry.sealHolder.children.length > 0) {
+      entry.sealHolder.remove(entry.sealHolder.children[0]!);
+    }
+  }
+
+  private removeEntry(seatId: string): void {
+    const entry = this.mounted.get(seatId);
+    if (!entry) return;
+    entry.loadToken += 1;
+    this.disposeEntryVisuals(entry);
+    entry.targetMat.dispose();
+    entry.root.removeFromParent();
+    this.mounted.delete(seatId);
+  }
+
+  sync(
+    playmats: readonly SeatPlaymatWorldPose[],
+    seals: readonly LiveSceneSeatSeal[],
+    isOverview: boolean,
+  ): void {
+    if (this.disposed) return;
+    const sealBySeat = new Map(seals.map((s) => [s.seatId, s] as const));
+    const activeSeatIds = new Set<string>();
+
+    for (const mat of playmats) {
+      const spec = sealBySeat.get(mat.seatId);
+      if (!spec) continue;
+      activeSeatIds.add(mat.seatId);
+
+      let entry = this.mounted.get(mat.seatId);
+      if (!entry) {
+        const root = new THREE.Group();
+        const sealHolder = new THREE.Group();
+        const targetMat = new THREE.MeshBasicMaterial({
+          color: 0x5ec7c4,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+        });
+        const targetRing = new THREE.Mesh(this.targetGeo, targetMat);
+        targetRing.rotation.x = -Math.PI / 2;
+        root.add(sealHolder);
+        this.group.add(root);
+        this.group.add(targetRing);
+
+        entry = {
+          seatId: mat.seatId,
+          signature: "",
+          root,
+          sealHolder,
+          targetRing,
+          targetMat,
+          gemAttachment: null,
+          portraitTex: null,
+          ownedMats: [],
+          targetable: false,
+          targeted: false,
+          isViewer: mat.isViewer,
+          scale: 1.5,
+          loadToken: 0,
+        };
+        this.mounted.set(mat.seatId, entry);
+      }
+
+      // Proportional, restrained 3D seal scale (never bloated)
+      const scale = THREE.MathUtils.clamp(mat.mh * 0.142, 1.15, 1.65);
+      const tiltRad = isOverview ? 0.06 : 0.14;
+      const sealY = safeSealCenterY(scale, tiltRad);
+
+      // Opponents sit cleanly pushed back behind their playmat & lands on the walnut wood;
+      // Viewer sits cleanly in the lower-left corner beside their Library/Graveyard (or behind their mat in Overview).
+      let posX = mat.cx;
+      let posZ =
+        mat.cz < 0
+          ? mat.cz - mat.mh * 0.5 - scale * 1.18 - 0.36
+          : mat.cz + mat.mh * 0.5 + scale * 1.18 + 0.36;
+      if (mat.isViewer && !isOverview) {
+        posX = mat.cx - mat.mw * 0.5 - scale * 0.92 - 0.25;
+        posZ = mat.cz + mat.mh * 0.28;
+      }
+
+      entry.root.position.set(posX, sealY, posZ);
+      entry.root.rotation.set(-Math.PI / 2 + tiltRad, 0, 0);
+      entry.sealHolder.scale.setScalar(scale);
+
+      entry.targetRing.position.set(posX, 0.025, posZ);
+      entry.targetRing.scale.setScalar(scale);
+
+      entry.targetable = Boolean(spec.targetable);
+      entry.targeted = Boolean(spec.targeted);
+      entry.isViewer = mat.isViewer;
+      entry.scale = scale;
+
+      const sig = `${spec.sealId}|${spec.portraitUrl ?? ""}|${spec.portraitCrop?.x ?? 0.5}|${spec.portraitCrop?.y ?? 0.5}|${spec.portraitCrop?.scale ?? 1}`;
+      if (sig !== entry.signature) {
+        entry.signature = sig;
+        entry.loadToken += 1;
+        const myToken = entry.loadToken;
+        this.disposeEntryVisuals(entry);
+
+        const targetEntry = entry;
+        void Promise.all([
+          loadSealTemplate(this.glbBaseUrl, spec.sealId),
+          spec.portraitUrl
+            ? loadCroppedPortraitTexture(spec.portraitUrl, spec.portraitCrop)
+            : Promise.resolve(null),
+        ])
+          .then(([template, avatarTex]) => {
+            if (this.disposed || targetEntry.loadToken !== myToken) {
+              avatarTex?.dispose();
+              return;
+            }
+            targetEntry.portraitTex = avatarTex;
+            const cloned = template.clone(true);
+            cloned.traverse((obj) => {
+              if ((obj as THREE.Mesh).isMesh) {
+                const mesh = obj as THREE.Mesh;
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                if (mesh.name === "PortraitAperture") {
+                  const pMat = new THREE.MeshStandardMaterial({
+                    color: avatarTex ? 0xffffff : 0x262d3a,
+                    map: avatarTex ?? null,
+                    metalness: 0.05,
+                    roughness: 0.5,
+                    side: THREE.DoubleSide,
+                  });
+                  mesh.material = pMat;
+                  targetEntry.ownedMats.push(pMat);
+                }
+              }
+            });
+            const gems = this.buildGems?.(spec.sealId) ?? null;
+            if (gems && gems.group instanceof THREE.Object3D) {
+              cloned.add(gems.group);
+              targetEntry.gemAttachment = gems;
+            }
+            targetEntry.sealHolder.add(cloned);
+            this.onDirty();
+          })
+          .catch(() => {
+            // Keep clean fallback state if a seal GLB fails to fetch in offline/test contexts.
+          });
+      }
+    }
+
+    for (const seatId of [...this.mounted.keys()]) {
+      if (!activeSeatIds.has(seatId)) {
+        this.removeEntry(seatId);
+      }
+    }
+  }
+
+  /** Returns true while live gem shimmer or targeting pulse requires continued frames. */
+  update(t: number, reducedMotion: boolean): boolean {
+    let animating = false;
+    for (const entry of this.mounted.values()) {
+      if (!reducedMotion && entry.gemAttachment) {
+        entry.gemAttachment.update(t);
+        animating = true;
+      }
+      if (entry.targeted) {
+        entry.targetMat.color.setHex(0x7fe9e0);
+        entry.targetMat.opacity = 0.86;
+        animating = !reducedMotion;
+      } else if (entry.targetable) {
+        entry.targetMat.color.setHex(0x5ec7c4);
+        entry.targetMat.opacity = reducedMotion
+          ? 0.72
+          : 0.64 + Math.sin(t * 4.2) * 0.16;
+        animating = !reducedMotion;
+      } else {
+        entry.targetMat.opacity = 0;
+      }
+    }
+    return animating;
+  }
+
+  getAnchor(seatId: string): SeatSealWorldAnchor | null {
+    const entry = this.mounted.get(seatId);
+    if (!entry) return null;
+    return {
+      x: entry.root.position.x,
+      y: entry.root.position.y,
+      z: entry.root.position.z,
+      radiusWorld: entry.scale * 0.96,
+      isViewer: entry.isViewer,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const seatId of [...this.mounted.keys()]) {
+      this.removeEntry(seatId);
+    }
+    this.targetGeo.dispose();
+  }
+}

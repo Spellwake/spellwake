@@ -115,6 +115,33 @@
         "react": "^19.0.0",
       },
     },
+    "packages/game-scene": {
+      "name": "@spellwake/game-scene",
+      "version": "0.1.0",
+      "dependencies": {
+        "@spellwake/application-contracts": "workspace:*",
+        "spellwake-renderer-benchmark": "workspace:*",
+        "three": "0.186.0",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+        "@types/three": "^0.187.0",
+      },
+    },
+    "packages/rank-emblem": {
+      "name": "@spellwake/rank-emblem",
+      "version": "0.1.0",
+      "dependencies": {
+        "three": "0.186.0",
+      },
+      "devDependencies": {
+        "@types/three": "^0.187.0",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+      },
+    },
     "packages/sealed-products": {
       "name": "@spellwake/sealed-products",
       "version": "0.1.0",
@@ -405,7 +432,11 @@
 
     "@spellwake/deck-box": ["@spellwake/deck-box@workspace:packages/deck-box"],
 
+    "@spellwake/game-scene": ["@spellwake/game-scene@workspace:packages/game-scene"],
+
     "@spellwake/play": ["@spellwake/play@workspace:apps/play"],
+
+    "@spellwake/rank-emblem": ["@spellwake/rank-emblem@workspace:packages/rank-emblem"],
 
     "@spellwake/sealed-products": ["@spellwake/sealed-products@workspace:packages/sealed-products"],
 
