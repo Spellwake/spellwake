@@ -34,6 +34,11 @@ pub enum PlayerSelector {
     /// Every active opponent of the resolving controller other than `UniqueRelatedPlayer`
     /// (e.g. "each other opponent" on combat-damage-to-opponent triggers like Hydra Omnivore).
     EachOtherOpponent,
+    /// Filter players produced by `base` to those for whom `condition` holds.
+    Filtered {
+        base: Box<PlayerSelector>,
+        condition: Box<crate::toolbox::ConditionExpr>,
+    },
 }
 
 impl PlayerSelector {
@@ -51,6 +56,7 @@ impl PlayerSelector {
             ),
             Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
+            Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
         }
     }
 
@@ -69,6 +75,10 @@ impl PlayerSelector {
             | Self::Fixed(_)
             | Self::EachOtherOpponent => Ok(()),
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.validate_vocabulary(vocabulary),
+            Self::Filtered { base, condition } => {
+                base.validate_vocabulary(vocabulary)?;
+                condition.validate_vocabulary(vocabulary)
+            }
         }
     }
 }

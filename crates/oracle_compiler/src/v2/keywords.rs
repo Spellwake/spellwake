@@ -974,7 +974,7 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
             if ts.eat_word("among")
                 && let Ok(flt) = try_parse(ts, parse_object_filter)
             {
-                return Some(KeywordParam::Filter(Box::new(flt)));
+                return Some(KeywordParam::ColorsAmong(Box::new(flt)));
             }
             return Some(KeywordParam::Color(all_colors()));
         }

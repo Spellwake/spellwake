@@ -17,11 +17,11 @@ use spellwake_engine::{
     attachment::{AttachAbility, AttachmentKind, EnchantRestriction},
     characteristics::{
         AbilityChange, BlockingRestriction, CastPermissionRule, Color, ControllerSelector,
-        HexproofQuality, KeywordAbility, PermanentSelector, PrintedStat, ProtectionFromQuality,
-        ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticContinuousAbility,
-        StaticDamageKind, StaticDamageOp, StaticDamageRecipient, StaticDamageRule,
-        StaticModifierRule, StaticPart, StaticParts, StaticSubtypeOperand, StaticTypeChange,
-        SubtypeOperation, SubtypeProtection, TypeOperation,
+        HexproofQuality, KeywordAbility, PermanentSelector, PrintedStat, ProtectionClause,
+        ProtectionFromQuality, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
+        StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
+        StaticDamageRule, StaticModifierRule, StaticPart, StaticParts, StaticSubtypeOperand,
+        StaticTypeChange, SubtypeOperation, SubtypeProtection, TypeOperation,
     },
     combat::BandQuality,
     effects::CounterKind as EngineCounterKind,
@@ -34,13 +34,13 @@ use spellwake_engine::{
         ConditionalCastCost, ControllerFilter, CounterKeyword, DiesTriggerMode, EffectManaYield,
         EndStepCast, EntryCounterAbility, EventValueKind, ExecutableBody, ExileAction, GiftKind,
         GrowthKeyword, Instruction, LibrarySearch, LinkedExileGroup, LookTopKeepDest,
-        LookTopRestDest, MiracleCost, MoveSubjectRef, ObjectFilter, ObjectStatKind,
-        PermanentTypeFilter, PlayerRelation, Program, ProgramKind, ResolutionCondition,
-        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchDestination,
-        SearchManaValue, SpliceAbility, SpliceQuality, SubjectDestination, TokenKeyword,
-        TransferKeyword, TriggerEvent, TriggerFromZone, TriggerGrouping, TriggerKeywordEvent,
-        TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbility, UpkeepKeyword,
-        ValueExpr as EngineValueExpr, ValueObjectRef,
+        LookTopRestDest, MiracleCost, MoveSubjectRef, ObjectColorFilter, ObjectFilter,
+        ObjectStatKind, PermanentTypeFilter, PlayerRelation, Program, ProgramKind,
+        ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher,
+        SearchDestination, SearchManaValue, SingleSubtype, SpliceAbility, SpliceQuality,
+        SubjectDestination, TokenKeyword, TransferKeyword, TriggerEvent, TriggerFromZone,
+        TriggerGrouping, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone,
+        TriggeredAbility, UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
@@ -61,7 +61,10 @@ use spellwake_oracle_compiler::ast::{
 use spellwake_oracle_compiler::v2::ir as v2;
 
 use crate::v2_lowering::{
-    atoms::{lower_keyword_abilities, lower_keyword_ability},
+    atoms::{
+        lower_color_mask, lower_engine_type_mask, lower_keyword_abilities, lower_keyword_ability,
+        lower_supertype_mask,
+    },
     cost::{
         is_battlefield_only_source_cost, lower_activation_cost_parts, lower_extra_cost_atom,
         lower_v2_fixed_mana_cost, lower_v2_mana_cost, merge_mana_cost,
@@ -668,6 +671,105 @@ pub(crate) fn lower_granted_keywords(
                 out.extra_triggers
                     .push(CounterKeyword::VanishingLastCounter.ability(ctx.alloc_triggered_id()));
             }
+            (v2::KeywordKind::Vanishing, Some(v2::KeywordParam::Number(n))) => {
+                out.extra_triggers.push(
+                    CounterKeyword::Vanishing(Some(u32::from(*n)))
+                        .ability(ctx.alloc_triggered_id()),
+                );
+                out.extra_triggers
+                    .push(CounterKeyword::VanishingLastCounter.ability(ctx.alloc_triggered_id()));
+            }
+            (v2::KeywordKind::Fading, Some(v2::KeywordParam::Number(n))) => {
+                out.extra_triggers
+                    .push(CounterKeyword::Fading(u32::from(*n)).ability(ctx.alloc_triggered_id()));
+            }
+            (v2::KeywordKind::Modular, Some(v2::KeywordParam::Number(0))) => {
+                out.extra_triggers
+                    .push(TransferKeyword::Modular(0).ability(ctx.alloc_triggered_id()));
+            }
+            (v2::KeywordKind::Cascade, None) => {
+                out.extra_triggers
+                    .push(TriggeredAbility::cascade(ctx.alloc_triggered_id()));
+            }
+            (v2::KeywordKind::Storm, None) => {
+                out.extra_triggers.push(TriggeredAbility::spell_copies(
+                    ctx.alloc_triggered_id(),
+                    CastCopyKeyword::Storm,
+                ));
+            }
+            (v2::KeywordKind::Gravestorm, None) => {
+                out.extra_triggers.push(TriggeredAbility::spell_copies(
+                    ctx.alloc_triggered_id(),
+                    CastCopyKeyword::Gravestorm,
+                ));
+            }
+            (v2::KeywordKind::Demonstrate, None) => {
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::self_cast(),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::demonstrate(),
+                        ))],
+                    ),
+                });
+            }
+            (v2::KeywordKind::Ripple, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
+                let count = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:kw:ripple-param"))?;
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::self_cast(),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::ripple(count),
+                        ))],
+                    ),
+                });
+            }
+            (v2::KeywordKind::Recover, Some(v2::KeywordParam::Cost(costs))) => {
+                let mana = extract_fixed_mana_from_costs(costs, "v2:kw:recover-cost")?;
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec {
+                        event: TriggerEvent::Dies {
+                            subject: ObjectFilter::creature().controlled(),
+                            mode: DiesTriggerMode::Creature,
+                        },
+                        zone: TriggerZone::Graveyard,
+                        intervening_if: None,
+                        recheck_on_resolution: false,
+                    },
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![
+                            Instruction::PromptChoice(Box::new(
+                                PromptChoiceSpec::offer_dynamic_mana_payment(
+                                    ResolvingPlayer::Controller,
+                                    mana,
+                                    EngineValueExpr::Literal(0.into()),
+                                    1,
+                                    3,
+                                ),
+                            )),
+                            Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                                ObjectQuery::Source,
+                                ZoneDest::Hand,
+                            ))),
+                            Instruction::Jump { destination: 4 },
+                            Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                                ObjectQuery::Source,
+                                ZoneDest::exile(),
+                            ))),
+                        ],
+                    ),
+                });
+            }
             (v2::KeywordKind::Extort, None) => {
                 out.extra_triggers
                     .push(TriggeredAbility::extort(ctx.alloc_triggered_id()));
@@ -1080,6 +1182,114 @@ pub(crate) fn lower_granted_keywords(
                             ))],
                         ),
                     },
+                    None,
+                ));
+            }
+            (v2::KeywordKind::Cycling, Some(v2::KeywordParam::Cost(costs))) => {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:cycling-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:cycling-cost"));
+                }
+                out.extra_activated
+                    .push((ActivatedAbility::cycling(ActivatedAbilityId(0), mana), None));
+            }
+            (v2::KeywordKind::BasicLandcycling, Some(v2::KeywordParam::Cost(costs))) => {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:basic-landcycling-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:basic-landcycling-cost"));
+                }
+                out.extra_activated.push((
+                    ActivatedAbility::typecycling(
+                        ActivatedAbilityId(0),
+                        mana,
+                        LibrarySearch::to_hand(SearchCardMatcher::BasicLand),
+                    ),
+                    None,
+                ));
+            }
+            (v2::KeywordKind::Typecycling, Some(v2::KeywordParam::FilterAndCost(flt, costs))) => {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:typecycling-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:typecycling-cost"));
+                }
+                let matcher = lower_typecycling_search_matcher(flt, ctx)?;
+                out.extra_activated.push((
+                    ActivatedAbility::typecycling(
+                        ActivatedAbilityId(0),
+                        mana,
+                        LibrarySearch::to_hand(matcher),
+                    ),
+                    None,
+                ));
+            }
+            (v2::KeywordKind::Unearth, Some(v2::KeywordParam::Cost(costs))) => {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:unearth-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:unearth-cost"));
+                }
+                out.extra_activated.push((
+                    ActivatedAbility::unearth(ActivatedAbilityId(0), mana),
+                    Some(ActivationRestriction::Sorcery),
+                ));
+            }
+            (v2::KeywordKind::Encore, Some(v2::KeywordParam::Cost(costs))) => {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:encore-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:encore-cost"));
+                }
+                out.extra_activated.push((
+                    ActivatedAbility {
+                        id: ActivatedAbilityId(0),
+                        mana_cost: mana,
+                        source_cost: SourceCost::Exile {
+                            tap_source: false,
+                            from_graveyard: true,
+                        },
+                        body: ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::StackOp(Box::new(StackOpSpec::encore()))],
+                        ),
+                    },
+                    Some(ActivationRestriction::Sorcery),
+                ));
+            }
+            (
+                v2::KeywordKind::Ninjutsu | v2::KeywordKind::NinjutsuCommander,
+                Some(v2::KeywordParam::Cost(costs)),
+            ) => {
+                let mana = extract_fixed_mana_from_costs(costs, "v2:kw:ninjutsu-cost")?;
+                out.extra_activated.push((
+                    ActivatedAbility {
+                        id: ActivatedAbilityId(0),
+                        mana_cost: mana,
+                        source_cost: SourceCost::Ninjutsu {
+                            from_command: kw.kind == v2::KeywordKind::NinjutsuCommander,
+                        },
+                        body: ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::MutateObject(Box::new(
+                                MutateObjectSpec::ninjutsu(),
+                            ))],
+                        ),
+                    },
+                    None,
+                ));
+            }
+            (v2::KeywordKind::Reinforce, Some(v2::KeywordParam::NumberAndCost(n, costs)))
+                if *n > 0 =>
+            {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:reinforce-cost")?;
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:reinforce-cost"));
+                }
+                out.extra_activated.push((
+                    ActivatedAbility::reinforce(ActivatedAbilityId(0), mana, i64::from(*n).into()),
                     None,
                 ));
             }
@@ -4064,6 +4274,36 @@ pub(crate) fn lower_protection_param(
             ProtectionFromQuality::Everything,
         )]),
         v2::KeywordParam::Color(mask) => lower_color_mask_to_protections(*mask),
+        v2::KeywordParam::ChosenColor => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_COLOR,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::ChosenPlayer => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_PLAYER,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::ChosenCardName => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_NAME,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::ChosenCardType => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_CARD_TYPE,
+                ..ProtectionClause::default()
+            }),
+        )]),
+        v2::KeywordParam::ChosenSubtype => Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(ProtectionClause {
+                flags: ProtectionClause::FLAG_CHOSEN_CREATURE_TYPE,
+                ..ProtectionClause::default()
+            }),
+        )]),
         v2::KeywordParam::Filter(flt) => lower_protection_filter(flt, ctx),
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-protection")),
     }
@@ -4285,9 +4525,7 @@ fn lower_protection_filter(
         || flt.any_permanent
         || flt.any_card
     {
-        return Err(LoweringError::Unsupported(
-            "v2:kw:complex-protection-filter",
-        ));
+        return lower_protection_clause(flt, ctx);
     }
 
     if !flt.any_colors.is_empty()
@@ -4351,27 +4589,32 @@ fn lower_protection_filter(
         }
     }
 
-    if !flt.subtypes.is_empty() && flt.any_colors.is_empty() && flt.color_arity.is_none() {
+    if !flt.subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.color_arity.is_none()
+        && (flt.subtypes.len() == 1 || flt.subtypes_match_any)
+    {
         let types = flt.all_types.union(flt.any_types);
         let creatures_only = types == AstCardTypeMask::CREATURE;
-        if !types.is_empty() && !creatures_only {
-            return Err(LoweringError::Unsupported("v2:kw:protection-subtype-type"));
-        }
-        let mut out = Vec::new();
-        for raw_sub in &flt.subtypes {
-            let subtype = ctx
-                .lookup_creature_type(raw_sub)
-                .ok_or(LoweringError::Unsupported(
-                    "v2:kw:protection-unknown-subtype",
-                ))?;
-            out.push(KeywordAbility::ProtectionFromSubtype(SubtypeProtection {
-                subtype,
-                creatures_only,
-                exclude_subtype: false,
-            }));
-        }
-        if !out.is_empty() {
-            return Ok(out);
+        if (types.is_empty() || creatures_only)
+            && flt
+                .subtypes
+                .iter()
+                .all(|raw_sub| ctx.lookup_creature_type(raw_sub).is_some())
+        {
+            let mut out = Vec::new();
+            for raw_sub in &flt.subtypes {
+                if let Some(subtype) = ctx.lookup_creature_type(raw_sub) {
+                    out.push(KeywordAbility::ProtectionFromSubtype(SubtypeProtection {
+                        subtype,
+                        creatures_only,
+                        exclude_subtype: false,
+                    }));
+                }
+            }
+            if !out.is_empty() {
+                return Ok(out);
+            }
         }
     }
 
@@ -4382,22 +4625,377 @@ fn lower_protection_filter(
     {
         let types = flt.all_types.union(flt.any_types);
         let creatures_only = types == AstCardTypeMask::CREATURE;
-        if !types.is_empty() && !creatures_only {
-            return Err(LoweringError::Unsupported("v2:kw:protection-subtype-type"));
+        if (types.is_empty() || creatures_only)
+            && let Some(subtype) = ctx.lookup_creature_type(&flt.forbidden_subtypes[0])
+        {
+            return Ok(vec![KeywordAbility::ProtectionFromSubtype(
+                SubtypeProtection {
+                    subtype,
+                    creatures_only,
+                    exclude_subtype: true,
+                },
+            )]);
         }
-        let subtype = ctx.lookup_creature_type(&flt.forbidden_subtypes[0]).ok_or(
-            LoweringError::Unsupported("v2:kw:protection-unknown-subtype"),
-        )?;
-        return Ok(vec![KeywordAbility::ProtectionFromSubtype(
-            SubtypeProtection {
-                subtype,
-                creatures_only,
-                exclude_subtype: true,
-            },
+    }
+
+    lower_protection_clause(flt, ctx)
+}
+
+fn resolve_protection_single_subtype(
+    raw: &str,
+    type_hint: AstCardTypeMask,
+    ctx: &LowerCtx<'_>,
+) -> Option<SingleSubtype> {
+    if raw.eq_ignore_ascii_case("aura") {
+        return Some(SingleSubtype::Aura);
+    }
+    let bits = type_hint.0;
+    if (bits & AstCardTypeMask::LAND.0) != 0
+        && let Some(lt) = LowerCtx::lookup_land_type(raw)
+    {
+        return Some(SingleSubtype::Land(lt));
+    }
+    if (bits & AstCardTypeMask::ARTIFACT.0) != 0
+        && let Some(at) = LowerCtx::lookup_artifact_subtype(raw)
+    {
+        return Some(SingleSubtype::Artifact(at));
+    }
+    if (bits & AstCardTypeMask::ENCHANTMENT.0) != 0
+        && let Some(et) = LowerCtx::lookup_enchantment_subtype(raw)
+    {
+        return Some(SingleSubtype::Enchantment(et));
+    }
+    if (bits & AstCardTypeMask::PLANESWALKER.0) != 0
+        && let Some(pw) = LowerCtx::lookup_planeswalker_subtype(raw)
+    {
+        return Some(SingleSubtype::Planeswalker(pw));
+    }
+    if (bits & (AstCardTypeMask::INSTANT.0 | AstCardTypeMask::SORCERY.0)) != 0
+        && let Some(sp) = LowerCtx::lookup_spell_subtype(raw)
+    {
+        return Some(SingleSubtype::Spell(sp));
+    }
+    if (bits & (AstCardTypeMask::CREATURE.0 | AstCardTypeMask::KINDRED.0)) != 0
+        && let Some(ct) = ctx.lookup_creature_type(raw)
+    {
+        return Some(SingleSubtype::Creature(ct));
+    }
+    if let Some(ct) = ctx.lookup_creature_type(raw) {
+        return Some(SingleSubtype::Creature(ct));
+    }
+    if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+        return Some(SingleSubtype::Land(lt));
+    }
+    if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
+        return Some(SingleSubtype::Artifact(at));
+    }
+    if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
+        return Some(SingleSubtype::Enchantment(et));
+    }
+    if let Some(pw) = LowerCtx::lookup_planeswalker_subtype(raw) {
+        return Some(SingleSubtype::Planeswalker(pw));
+    }
+    LowerCtx::lookup_spell_subtype(raw).map(SingleSubtype::Spell)
+}
+
+fn is_commander_color_reference(subj: &v2::SubjectRef) -> bool {
+    let v2::SubjectRef::Group(inner) = subj else {
+        return false;
+    };
+    inner.flags == v2::FilterFlags::IS_COMMANDER
+        && matches!(inner.controller, None | Some(ControllerRelation::You))
+        && inner.all_types.is_empty()
+        && inner.any_types.is_empty()
+        && inner.forbidden_types.is_empty()
+        && inner.required_supertypes.is_empty()
+        && inner.forbidden_supertypes.is_empty()
+        && inner.subtypes.is_empty()
+        && inner.forbidden_subtypes.is_empty()
+        && inner.any_colors.is_empty()
+        && inner.forbidden_colors.is_empty()
+        && inner.color_arity.is_none()
+        && inner.owner.is_none()
+        && inner.zones.is_empty()
+        && inner.combat.is_none()
+        && inner.tapped.is_none()
+        && inner.token.is_none()
+        && inner.required_keywords.is_empty()
+        && inner.forbidden_keywords.is_empty()
+        && inner.stat_bounds.is_empty()
+        && inner.predicates.is_empty()
+        && !inner.any_permanent
+        && !inner.any_card
+        && !inner.any_spell
+        && !inner.is_ability
+}
+
+fn lower_protection_clause(
+    flt: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<Vec<KeywordAbility>> {
+    use ProtectionClause as PC;
+
+    let fail = || LoweringError::Unsupported("v2:kw:complex-protection-filter");
+
+    if flt.owner.is_some()
+        || !flt.zones.is_empty()
+        || flt.combat.is_some()
+        || !flt.required_keywords.is_empty()
+        || !flt.forbidden_keywords.is_empty()
+        || flt.any_card
+    {
+        return Err(fail());
+    }
+
+    let kind_count =
+        usize::from(flt.is_ability) + usize::from(flt.any_spell) + usize::from(flt.any_permanent);
+    if kind_count > 1 {
+        return Err(fail());
+    }
+
+    if (flt.forbidden_supertypes.0 & SupertypeMask::HISTORIC.0) != 0 {
+        return Err(fail());
+    }
+
+    let mut flags: u32 = 0;
+    if (flt.required_supertypes.0 & SupertypeMask::HISTORIC.0) != 0 {
+        flags |= PC::FLAG_HISTORIC;
+    }
+    let required_supertypes = lower_supertype_mask(flt.required_supertypes).map_err(|_| fail())?;
+    let forbidden_supertypes =
+        lower_supertype_mask(flt.forbidden_supertypes).map_err(|_| fail())?;
+
+    if flt.is_ability {
+        flags |= PC::FLAG_IS_ABILITY;
+    }
+    if flt.any_spell {
+        flags |= PC::FLAG_IS_SPELL;
+    }
+    if flt.any_permanent {
+        flags |= PC::FLAG_IS_PERMANENT;
+    }
+    match flt.tapped {
+        Some(true) => flags |= PC::FLAG_TAPPED,
+        Some(false) => flags |= PC::FLAG_UNTAPPED,
+        None => {}
+    }
+    match flt.token {
+        Some(true) => flags |= PC::FLAG_TOKEN,
+        Some(false) => flags |= PC::FLAG_NONTOKEN,
+        None => {}
+    }
+    match flt.controller {
+        None => {}
+        Some(ControllerRelation::You) => flags |= PC::FLAG_CONTROLLER_YOU,
+        Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+            flags |= PC::FLAG_CONTROLLER_OPPONENT;
+        }
+        Some(ControllerRelation::NotYou) => flags |= PC::FLAG_CONTROLLER_NOT_YOU,
+        Some(ControllerRelation::ChosenPlayer) => flags |= PC::FLAG_CHOSEN_PLAYER,
+        Some(_) => return Err(fail()),
+    }
+
+    let mut rem_flags = flt.flags.0;
+    if (rem_flags & v2::FilterFlags::MODIFIED.0) != 0 {
+        flags |= PC::FLAG_MODIFIED;
+        rem_flags &= !v2::FilterFlags::MODIFIED.0;
+    }
+    if (rem_flags & v2::FilterFlags::EQUIPPED.0) != 0 {
+        flags |= PC::FLAG_EQUIPPED;
+        rem_flags &= !v2::FilterFlags::EQUIPPED.0;
+    }
+    if (rem_flags & v2::FilterFlags::ENCHANTED.0) != 0 {
+        flags |= PC::FLAG_ENCHANTED;
+        rem_flags &= !v2::FilterFlags::ENCHANTED.0;
+    }
+    if (rem_flags & v2::FilterFlags::IS_COMMANDER.0) != 0 {
+        flags |= PC::FLAG_COMMANDER;
+        rem_flags &= !v2::FilterFlags::IS_COMMANDER.0;
+    }
+    if (rem_flags & v2::FilterFlags::NOT_COMMANDER.0) != 0 {
+        flags |= PC::FLAG_NONCOMMANDER;
+        rem_flags &= !v2::FilterFlags::NOT_COMMANDER.0;
+    }
+    if rem_flags != 0 {
+        return Err(fail());
+    }
+
+    let color = match flt.color_arity {
+        None => {
+            if flt.any_colors.is_empty() && flt.forbidden_colors.is_empty() {
+                ObjectColorFilter::Any
+            } else {
+                ObjectColorFilter::Mask {
+                    any_of: lower_color_mask(flt.any_colors),
+                    none_of: lower_color_mask(flt.forbidden_colors),
+                }
+            }
+        }
+        Some(ColorArity::Colorless)
+            if flt.any_colors.is_empty() && flt.forbidden_colors.is_empty() =>
+        {
+            ObjectColorFilter::Colorless
+        }
+        Some(ColorArity::Colored)
+            if flt.any_colors.is_empty() && flt.forbidden_colors.is_empty() =>
+        {
+            ObjectColorFilter::Colored
+        }
+        Some(ColorArity::Colored) if !flt.any_colors.is_empty() => ObjectColorFilter::Mask {
+            any_of: lower_color_mask(flt.any_colors),
+            none_of: lower_color_mask(flt.forbidden_colors),
+        },
+        Some(ColorArity::Monocolored)
+            if flt.any_colors.is_empty() && flt.forbidden_colors.is_empty() =>
+        {
+            ObjectColorFilter::Monocolored
+        }
+        Some(ColorArity::Multicolored)
+            if flt.any_colors.is_empty() && flt.forbidden_colors.is_empty() =>
+        {
+            ObjectColorFilter::Multicolored
+        }
+        _ => return Err(fail()),
+    };
+
+    let mut mv_min: u8 = 0;
+    let mut mv_max: Option<u8> = None;
+    for bound in &flt.stat_bounds {
+        if bound.stat != StatKind::ManaValue {
+            return Err(fail());
+        }
+        let v2::ValueExpr::Const(n) = bound.value.as_ref() else {
+            return Err(fail());
+        };
+        match bound.op {
+            CompareOp::Ge => {
+                if *n > 0 {
+                    let v = u8::try_from(*n).map_err(|_| fail())?;
+                    mv_min = mv_min.max(v);
+                }
+            }
+            CompareOp::Gt => {
+                let next = n.checked_add(1).ok_or_else(fail)?;
+                if next > 0 {
+                    let v = u8::try_from(next).map_err(|_| fail())?;
+                    mv_min = mv_min.max(v);
+                }
+            }
+            CompareOp::Le => {
+                let v = u8::try_from(*n).map_err(|_| fail())?;
+                mv_max = Some(mv_max.map_or(v, |prev| prev.min(v)));
+            }
+            CompareOp::Lt => {
+                let prev_n = n.checked_sub(1).ok_or_else(fail)?;
+                let v = u8::try_from(prev_n).map_err(|_| fail())?;
+                mv_max = Some(mv_max.map_or(v, |prev| prev.min(v)));
+            }
+            CompareOp::Eq => {
+                let v = u8::try_from(*n).map_err(|_| fail())?;
+                mv_min = mv_min.max(v);
+                mv_max = Some(mv_max.map_or(v, |prev| prev.min(v)));
+            }
+        }
+    }
+    let mana_value_max = if let Some(max_v) = mv_max {
+        if mv_min > max_v {
+            return Err(fail());
+        }
+        flags |= PC::FLAG_HAS_MV_MAX;
+        max_v
+    } else {
+        0
+    };
+
+    for pred in &flt.predicates {
+        match pred {
+            v2::FilterPredicate::ManaValueParity { odd: true } => flags |= PC::FLAG_ODD_MV,
+            v2::FilterPredicate::ManaValueParity { odd: false } => flags |= PC::FLAG_EVEN_MV,
+            v2::FilterPredicate::OfChosenColor => flags |= PC::FLAG_CHOSEN_COLOR,
+            v2::FilterPredicate::OfChosenCreatureType => flags |= PC::FLAG_CHOSEN_CREATURE_TYPE,
+            v2::FilterPredicate::OfChosenName => flags |= PC::FLAG_CHOSEN_NAME,
+            v2::FilterPredicate::OfChosenPlayer(v2::PlayerRef::ChosenPlayer) => {
+                flags |= PC::FLAG_CHOSEN_PLAYER;
+            }
+            v2::FilterPredicate::ControlledByPlayerRef(v2::PlayerRef::You) => {
+                flags |= PC::FLAG_CONTROLLER_YOU;
+            }
+            v2::FilterPredicate::ControlledByPlayerRef(
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
+            ) => {
+                flags |= PC::FLAG_CONTROLLER_OPPONENT;
+            }
+            v2::FilterPredicate::ControlledByPlayerRef(v2::PlayerRef::ChosenPlayer) => {
+                flags |= PC::FLAG_CHOSEN_PLAYER;
+            }
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::Color,
+                reference,
+                negated: false,
+            } if is_commander_color_reference(reference) => {
+                flags |= PC::FLAG_COMMANDER_COLOR;
+            }
+            _ => return Err(fail()),
+        }
+    }
+
+    let base = ProtectionClause {
+        any_types: lower_engine_type_mask(flt.any_types),
+        required_types: lower_engine_type_mask(flt.all_types),
+        forbidden_types: lower_engine_type_mask(flt.forbidden_types),
+        required_supertypes,
+        forbidden_supertypes,
+        color,
+        subtype: None,
+        mana_value_min: mv_min,
+        mana_value_max,
+        flags,
+    };
+
+    let type_hint = flt.all_types.union(flt.any_types);
+    if !flt.subtypes.is_empty() && !flt.forbidden_subtypes.is_empty() {
+        return Err(fail());
+    }
+    if !flt.subtypes.is_empty() {
+        if flt.subtypes.len() > 1 && !flt.subtypes_match_any {
+            return Err(fail());
+        }
+        let mut out = Vec::with_capacity(flt.subtypes.len());
+        for raw_sub in &flt.subtypes {
+            let sub = resolve_protection_single_subtype(raw_sub, type_hint, ctx).ok_or(
+                LoweringError::Unsupported("v2:kw:protection-unknown-subtype"),
+            )?;
+            let mut clause = base;
+            clause.subtype = Some(sub);
+            out.push(KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Clause(clause),
+            ));
+        }
+        return Ok(out);
+    }
+    if !flt.forbidden_subtypes.is_empty() {
+        if flt.forbidden_subtypes.len() > 1 {
+            return Err(fail());
+        }
+        let sub = resolve_protection_single_subtype(&flt.forbidden_subtypes[0], type_hint, ctx)
+            .ok_or(LoweringError::Unsupported(
+                "v2:kw:protection-unknown-subtype",
+            ))?;
+        let mut clause = base;
+        clause.subtype = Some(sub);
+        clause.flags |= PC::FLAG_FORBID_SUBTYPE;
+        return Ok(vec![KeywordAbility::ProtectionFrom(
+            ProtectionFromQuality::Clause(clause),
         )]);
     }
 
-    Err(LoweringError::Unsupported("v2:kw:unsupported-protection"))
+    if base == ProtectionClause::default() {
+        return Err(fail());
+    }
+
+    Ok(vec![KeywordAbility::ProtectionFrom(
+        ProtectionFromQuality::Clause(base),
+    )])
 }
 
 pub(crate) fn lower_hexproof_from_param(

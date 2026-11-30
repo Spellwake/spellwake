@@ -212,6 +212,18 @@ pub enum ObjectStateMarkerOp {
     AdvanceClassLevel(u8),
     /// Remember the targeted permanent in resolution cursor state for later instructions.
     RememberPermanentTarget,
+    /// Put a sticker of `kind` onto each selected permanent (CR 701.51).
+    PutSticker { kind: StickerKind, optional: bool },
+}
+
+/// Category of sticker placed on an object (CR 123 / 701.51).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StickerKind {
+    Any,
+    Name,
+    Art,
+    Ability,
+    PowerToughness,
 }
 
 /// Keyword zone-transition actions executed by [`ObjectMutation::KeywordZoneAction`].
@@ -305,7 +317,8 @@ impl ObjectMutation {
                 ability.is_some() || host.uses_target()
             }
             Self::Attach(AttachOp::ToPlayer { player }) => player.uses_target(),
-            Self::Attach(AttachOp::Unattach) => false,
+            Self::Attach(AttachOp::Unattach)
+            | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
             Self::Counters(CounterOp::Add { amount, .. } | CounterOp::Remove { amount, .. })
@@ -376,7 +389,8 @@ impl ObjectMutation {
             Self::Goad { by, .. } => by.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToObject { host, .. }) => host.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToPlayer { player }) => player.validate_vocabulary(vocabulary),
-            Self::Attach(AttachOp::Unattach) => Ok(()),
+            Self::Attach(AttachOp::Unattach)
+            | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => Ok(()),
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)
             }

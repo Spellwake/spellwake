@@ -353,6 +353,9 @@ pub enum KeywordParam {
     // --- Stage 4C Final 422 ---
     ChosenCardType,
     ChosenSubtype,
+    /// `from each color among <filter>` (distinct from `Filter` so e.g. Empty-Shrine Kannushi
+    /// is never conflated with "protection from permanents you control").
+    ColorsAmong(Box<ObjectFilter>),
     /// Structured payload for `Craft with <materials> <cost>` (CR 702.167).
     Craft {
         cost: Vec<Cost>,

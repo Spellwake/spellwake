@@ -337,6 +337,7 @@ fn rewrite_condition_expr(
     match cond {
         crate::toolbox::ConditionExpr::Always(_)
         | crate::toolbox::ConditionExpr::BoundBool(_)
+        | crate::toolbox::ConditionExpr::TargetIsPlayer
         | crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
         | crate::toolbox::ConditionExpr::ClassLevel { .. }
         | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)

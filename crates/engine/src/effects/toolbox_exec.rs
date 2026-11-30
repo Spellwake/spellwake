@@ -1018,11 +1018,134 @@ impl EffectWindow {
                         .next(),
                     None => None,
                 };
-                let deck = self.side_decks.get_mut_or_default(owner_seat, kind);
                 let succeeded = match op {
-                    SideDeckOpKind::AdvanceTop => deck.advance_top().is_some(),
-                    SideDeckOpKind::CycleToBottom => deck.cycle_to_bottom().is_some(),
+                    SideDeckOpKind::AdvanceTop => self
+                        .side_decks
+                        .get_mut_or_default(owner_seat, kind)
+                        .advance_top()
+                        .is_some(),
+                    SideDeckOpKind::CycleToBottom => self
+                        .side_decks
+                        .get_mut_or_default(owner_seat, kind)
+                        .cycle_to_bottom()
+                        .is_some(),
+                    SideDeckOpKind::OpenToBattlefield => {
+                        let popped = {
+                            let deck = self.side_decks.get_mut_or_default(owner_seat, kind);
+                            if deck.cards.is_empty() {
+                                None
+                            } else {
+                                Some(deck.cards.remove(0))
+                            }
+                        };
+                        if let Some(card_id) = popped {
+                            let target_controller = owner_seat.unwrap_or(controller);
+                            let existing_obj = self
+                                .window
+                                .cards()
+                                .iter()
+                                .find(|c| {
+                                    c.card_id() == Some(card_id)
+                                        && c.zone() != ObjectZone::Battlefield
+                                        && c.owner() == target_controller
+                                })
+                                .or_else(|| {
+                                    self.window.cards().iter().find(|c| {
+                                        c.card_id() == Some(card_id)
+                                            && c.zone() != ObjectZone::Battlefield
+                                    })
+                                })
+                                .map(GameObject::id);
+                            if let Some(obj_id) = existing_obj {
+                                let before = self.rules_snapshot(None)?;
+                                let (window, movements) =
+                                    self.window.record_linked_return_moves(&[(
+                                        obj_id,
+                                        ObjectDestination::Battlefield {
+                                            controller: target_controller,
+                                        },
+                                    )])?;
+                                self.window = window;
+                                for mv in &movements {
+                                    if mv.after.zone() == ObjectZone::Battlefield {
+                                        self.characteristics
+                                            .register_battlefield_entry(mv.after.id())?;
+                                    }
+                                }
+                                let moved_ids: Vec<ObjectId> =
+                                    movements.iter().map(|m| m.after.id()).collect();
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |before_snap, after_snap, _| {
+                                        let mut occs = Vec::with_capacity(movements.len());
+                                        for mv in &movements {
+                                            if let (Some(b), Some(a)) = (
+                                                before_snap.appearance(mv.before.id()),
+                                                after_snap.appearance(mv.after.id()),
+                                            ) {
+                                                occs.push(RulesOccurrence::ZoneChange(Box::new(
+                                                    crate::occurrence::ZoneOccurrence {
+                                                        additional_arrivals: Vec::new(),
+                                                        madness: false,
+                                                        before: b,
+                                                        after: a,
+                                                        reason: crate::occurrence::ZoneReason::ExileToBattlefield,
+                                                    },
+                                                )));
+                                            }
+                                        }
+                                        Ok(occs)
+                                    },
+                                )?;
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_moved_objects = moved_ids;
+                                    cur.results.last_action_succeeded = true;
+                                }
+                            } else if let Some(prog) = self
+                                .programs
+                                .get(&card_id)
+                                .filter(|prog| prog.permanent().is_some())
+                                .cloned()
+                            {
+                                let before = self.rules_snapshot(None)?;
+                                let (window, objects) = self.window.record_token_creations(
+                                    self.window.revision(),
+                                    vec![(target_controller, prog)],
+                                    &self.creature_vocabulary,
+                                )?;
+                                self.window = window;
+                                let ids: Vec<ObjectId> =
+                                    objects.iter().map(GameObject::id).collect();
+                                self.characteristics.register_battlefield_entries(&ids)?;
+                                for &id in &ids {
+                                    self.apply_entry_counters(
+                                        &before,
+                                        id,
+                                        PowerToughnessCounters::default(),
+                                        0,
+                                    )?;
+                                }
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_moved_objects = ids;
+                                    cur.results.last_action_succeeded = true;
+                                }
+                            } else {
+                                self.side_decks.get_mut_or_default(owner_seat, kind).active =
+                                    Some(card_id);
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     SideDeckOpKind::RecycleDiscardToBottom => {
+                        let deck = self.side_decks.get_mut_or_default(owner_seat, kind);
                         if deck.discard.is_empty() {
                             false
                         } else {

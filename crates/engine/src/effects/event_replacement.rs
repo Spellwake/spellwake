@@ -80,6 +80,7 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
     match cond {
         crate::toolbox::ConditionExpr::Always(_)
         | crate::toolbox::ConditionExpr::BoundBool(_)
+        | crate::toolbox::ConditionExpr::TargetIsPlayer
         | crate::toolbox::ConditionExpr::Resolution(_)
         | crate::toolbox::ConditionExpr::Compare { .. } => true,
         crate::toolbox::ConditionExpr::NonEmpty(q)
@@ -1129,6 +1130,7 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         match cond {
             crate::toolbox::ConditionExpr::Always(b) => Ok(*b),
+            crate::toolbox::ConditionExpr::TargetIsPlayer => Ok(false),
             crate::toolbox::ConditionExpr::BoundBool(b) => {
                 Ok(inline_env.bool_bindings.get(b).copied().unwrap_or(false))
             }

@@ -91,6 +91,8 @@ pub enum ConditionExpr {
     },
     /// True while any single active opponent lost at least `minimum` life this turn.
     AnyOpponentLostLifeAtLeast(u8),
+    /// True when the resolving spell or ability's chosen target is a player.
+    TargetIsPlayer,
 }
 
 impl ConditionExpr {
@@ -640,6 +642,7 @@ impl ConditionExpr {
             | Self::TriggeringAbilityNotMana
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => false,
+            Self::TargetIsPlayer => true,
             Self::Compare { left, right, .. } => left.uses_target() || right.uses_target(),
             Self::Resolution(cond) => cond.left.uses_target() || cond.right.uses_target(),
             Self::NonEmpty(q) | Self::HasTag { query: q, .. } => q.uses_target(),
@@ -658,6 +661,7 @@ impl ConditionExpr {
         match self {
             Self::Always(_)
             | Self::BoundBool(_)
+            | Self::TargetIsPlayer
             | Self::PreviousTurnCasts(_)
             | Self::TriggeringAbilityNotMana
             | Self::ControlsMeldPair
@@ -701,6 +705,7 @@ impl ConditionExpr {
             }
             Self::Resolution(cond) => cond.is_world_evaluable(),
             Self::BoundBool(_)
+            | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
@@ -905,6 +910,7 @@ impl ConditionExpr {
             Self::Not(c) => c.rewrite_creature_type(from, to),
             Self::Always(_)
             | Self::BoundBool(_)
+            | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::HasTag { .. }
             | Self::RoomDoorUnlocked(_)
@@ -926,6 +932,7 @@ impl ConditionExpr {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::Always(_)
+            | Self::TargetIsPlayer
             | Self::BoundBool(_)
             | Self::RoomDoorUnlocked(_)
             | Self::ClassLevel { .. }
@@ -1021,6 +1028,7 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => Ok(()),
             Self::BoundBool(_)
+            | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
@@ -1071,6 +1079,7 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => Ok(()),
             Self::BoundBool(_)
+            | Self::TargetIsPlayer
             | Self::NonEmpty(_)
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
