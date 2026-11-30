@@ -1988,34 +1988,10 @@ impl EffectWindow {
                 let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 Ok(Some(RulesInteger::from_usize(items.len())))
             }
-            ValueExpr::QueryAggregate { query, stat, op } => {
+            ValueExpr::QueryAggregate { query, op } => {
                 let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 let eval = self.evaluated_characteristics()?;
-                let values: Vec<RulesInteger> = items
-                    .into_iter()
-                    .filter_map(|(id, lki, snap)| {
-                        if let Some(oid) = id
-                            && let Some(live) = eval.get(oid)
-                        {
-                            let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
-                                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
-                                && live.zone != ObjectZone::Battlefield;
-                            if left_bf {
-                                return snap
-                                    .and_then(|s| snapshot_stat(s, *stat))
-                                    .or_else(|| lki.and_then(|c| live_stat(c, *stat)));
-                            }
-                            return if *stat == ObjectStatKind::Loyalty {
-                                Some(self.counters_of_kind(oid, CounterKind::Loyalty))
-                            } else {
-                                live_stat(live, *stat)
-                            };
-                        }
-                        snap.and_then(|s| snapshot_stat(s, *stat))
-                            .or_else(|| lki.and_then(|c| live_stat(c, *stat)))
-                    })
-                    .collect();
-                Ok(Some(aggregate_stats(values, *op)))
+                Ok(Some(self.eval_query_aggregate_op(&items, &eval, *op)))
             }
             ValueExpr::StateTrackInt(spec) => {
                 let keys = self.eval_state_track_keys(controller, entry, spec, cursor)?;
@@ -2049,6 +2025,287 @@ impl EffectWindow {
                 Ok(Some(RulesInteger::from_usize(count)))
             }
             _ => Ok(None),
+        }
+    }
+    fn eval_query_aggregate_op<'a>(
+        &self,
+        items: &[(
+            Option<ObjectId>,
+            Option<&'a crate::characteristics::ObjectCharacteristics>,
+            Option<&'a ObjectSnapshot>,
+        )],
+        eval: &'a crate::characteristics::EvaluatedCharacteristics,
+        op: crate::program::QueryAggregateOp,
+    ) -> RulesInteger {
+        use crate::characteristics::Color;
+        use crate::mana::{HybridAlternative, ManaType};
+        use crate::program::{CardType, QueryAggregateOp};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let resolve_live = |id: Option<ObjectId>,
+                            lki: Option<&'a crate::characteristics::ObjectCharacteristics>,
+                            snap: Option<&'a ObjectSnapshot>|
+         -> Option<&'a crate::characteristics::ObjectCharacteristics> {
+            if let Some(oid) = id
+                && let Some(live) = eval.get(oid)
+            {
+                let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                    || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                    && live.zone != ObjectZone::Battlefield;
+                if left_bf {
+                    return lki;
+                }
+                return Some(live);
+            }
+            lki
+        };
+
+        let mana_matches_mask = |mt: ManaType, mask: crate::program::ColorMask| -> bool {
+            let color = match mt {
+                ManaType::White => Color::White,
+                ManaType::Blue => Color::Blue,
+                ManaType::Black => Color::Black,
+                ManaType::Red => Color::Red,
+                ManaType::Green => Color::Green,
+                ManaType::Colourless => return false,
+            };
+            mask.contains(color)
+        };
+
+        match op {
+            QueryAggregateOp::Stat { stat, op: agg } => {
+                let values: Vec<RulesInteger> = items
+                    .iter()
+                    .filter_map(|&(id, lki, snap)| {
+                        if let Some(oid) = id
+                            && let Some(live) = eval.get(oid)
+                        {
+                            let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                                && live.zone != ObjectZone::Battlefield;
+                            if left_bf {
+                                return snap
+                                    .and_then(|s| snapshot_stat(s, stat))
+                                    .or_else(|| lki.and_then(|c| live_stat(c, stat)));
+                            }
+                            return if stat == ObjectStatKind::Loyalty {
+                                Some(self.counters_of_kind(oid, CounterKind::Loyalty))
+                            } else {
+                                live_stat(live, stat)
+                            };
+                        }
+                        snap.and_then(|s| snapshot_stat(s, stat))
+                            .or_else(|| lki.and_then(|c| live_stat(c, stat)))
+                    })
+                    .collect();
+                aggregate_stats(values, agg)
+            }
+            QueryAggregateOp::DistinctCardTypes => {
+                let mut types: BTreeSet<CardType> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        types.extend(ch.current_types.iter().copied());
+                    } else if let Some(s) = snap {
+                        types.extend(s.card_types.iter().copied());
+                    }
+                }
+                RulesInteger::from_usize(types.len())
+            }
+            QueryAggregateOp::DistinctSubtypes(filter_ct) => {
+                let mut count = 0usize;
+                let mut creatures = BTreeSet::new();
+                let mut lands = BTreeSet::new();
+                let mut artifacts = BTreeSet::new();
+                let mut enchantments = BTreeSet::new();
+                let mut planeswalkers = BTreeSet::new();
+                let mut spells = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Creature) {
+                            creatures.extend(ch.current_creature_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Land) {
+                            lands.extend(ch.current_land_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Artifact) {
+                            artifacts.extend(ch.current_artifact_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Enchantment) {
+                            enchantments.extend(ch.current_enchantment_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none() || filter_ct == Some(CardType::Planeswalker) {
+                            planeswalkers.extend(ch.current_planeswalker_subtypes.iter().copied());
+                        }
+                        if filter_ct.is_none()
+                            || matches!(filter_ct, Some(CardType::Instant | CardType::Sorcery))
+                        {
+                            spells.extend(ch.current_spell_subtypes.iter().copied());
+                        }
+                    }
+                }
+                count += creatures.len()
+                    + lands.len()
+                    + artifacts.len()
+                    + enchantments.len()
+                    + planeswalkers.len()
+                    + spells.len();
+                RulesInteger::from_usize(count)
+            }
+            QueryAggregateOp::DistinctCounterKinds => {
+                let mut kinds: BTreeSet<CounterKind> = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id {
+                        kinds.extend(self.characteristics.present_permanent_counter_kinds(oid));
+                    }
+                }
+                RulesInteger::from_usize(kinds.len())
+            }
+            QueryAggregateOp::DistinctColors => {
+                let mut colors: BTreeSet<Color> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        colors.extend(ch.current_colors.iter().copied());
+                    } else if let Some(s) = snap {
+                        for c in [
+                            Color::White,
+                            Color::Blue,
+                            Color::Black,
+                            Color::Red,
+                            Color::Green,
+                        ] {
+                            if s.colors.contains(c) {
+                                colors.insert(c);
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(colors.len())
+            }
+            QueryAggregateOp::DistinctColorPairs => {
+                let mut pairs: BTreeSet<(Color, Color)> = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    let cols: Vec<Color> = if let Some(ch) = resolve_live(id, lki, snap) {
+                        ch.current_colors.iter().copied().collect()
+                    } else if let Some(s) = snap {
+                        [
+                            Color::White,
+                            Color::Blue,
+                            Color::Black,
+                            Color::Red,
+                            Color::Green,
+                        ]
+                        .into_iter()
+                        .filter(|&c| s.colors.contains(c))
+                        .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    for i in 0..cols.len() {
+                        for j in (i + 1)..cols.len() {
+                            let (a, b) = if cols[i] < cols[j] {
+                                (cols[i], cols[j])
+                            } else {
+                                (cols[j], cols[i])
+                            };
+                            pairs.insert((a, b));
+                        }
+                    }
+                }
+                RulesInteger::from_usize(pairs.len())
+            }
+            QueryAggregateOp::DistinctManaCosts => {
+                let mut costs = BTreeSet::new();
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        costs.insert(format!("{mc:?}"));
+                    }
+                }
+                RulesInteger::from_usize(costs.len())
+            }
+            QueryAggregateOp::DistinctNames => {
+                let mut names = BTreeSet::new();
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        for n in ch.current_names.iter() {
+                            names.insert(n.as_str().to_owned());
+                        }
+                    }
+                }
+                RulesInteger::from_usize(names.len())
+            }
+            QueryAggregateOp::MaxSharedCreatureType => {
+                let mut counts: BTreeMap<
+                    spellwake_contracts::creature_types::CreatureTypeId,
+                    usize,
+                > = BTreeMap::new();
+                let mut changelings = 0usize;
+                for &(id, lki, snap) in items {
+                    if let Some(ch) = resolve_live(id, lki, snap) {
+                        if ch.has_keyword(crate::characteristics::KeywordAbility::Changeling) {
+                            changelings += 1;
+                        } else {
+                            for &st in &ch.current_creature_subtypes {
+                                *counts.entry(st).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+                let best = counts.values().copied().max().unwrap_or(0) + changelings;
+                RulesInteger::from_usize(best)
+            }
+            QueryAggregateOp::TotalTypesAndSubtypes => {
+                let types =
+                    self.eval_query_aggregate_op(items, eval, QueryAggregateOp::DistinctCardTypes);
+                let subs = self.eval_query_aggregate_op(
+                    items,
+                    eval,
+                    QueryAggregateOp::DistinctSubtypes(None),
+                );
+                types.plus(&subs)
+            }
+            QueryAggregateOp::GenericManaInCost => {
+                let mut total = RulesInteger::from(0);
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        total = total.plus(&mc.generic);
+                    }
+                }
+                total
+            }
+            QueryAggregateOp::Chroma(mask) => {
+                let mut total = RulesInteger::from(0);
+                for &(id, _, _) in items {
+                    if let Some(oid) = id
+                        && let Some(prog) = self.copiable_program(oid)
+                        && let Some(mc) = prog.printed_mana_cost()
+                    {
+                        for (&mt, qty) in &mc.required {
+                            if mana_matches_mask(mt, mask) {
+                                total = total.plus(qty);
+                            }
+                        }
+                        for sym in &prog.hybrid_symbols {
+                            let second_matches = match sym.alternative {
+                                HybridAlternative::Mana(mt)
+                                | HybridAlternative::ManaOrTwoLife(mt) => {
+                                    mana_matches_mask(mt, mask)
+                                }
+                                HybridAlternative::TwoGeneric | HybridAlternative::TwoLife => false,
+                            };
+                            if mana_matches_mask(sym.first, mask) || second_matches {
+                                total = total.plus(&RulesInteger::from(1));
+                            }
+                        }
+                    }
+                }
+                total
+            }
         }
     }
 }

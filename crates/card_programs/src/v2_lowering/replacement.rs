@@ -503,22 +503,36 @@ pub(crate) fn lower_temporary_replacement(
             }
             Ok(())
         }
+        v2::Replacement::Rule(_)
+        | v2::Replacement::DyingDealtDamageExile { .. }
+        | v2::Replacement::CounterSpellExileInstead { .. }
+        | v2::Replacement::ColoredManaOverride { .. }
+        | v2::Replacement::TriggerOnPlayerDrawAdditional { .. }
+        | v2::Replacement::ConniveInstead { .. }
+        | v2::Replacement::EntersWithFewerCounters { .. } => {
+            if let Ok(static_ability) = lower_replacement_to_static_ability(rep, ctx) {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(static_ability),
+                        duration,
+                    ),
+                )));
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:temp-replacement-unsupported",
+                ))
+            }
+        }
         v2::Replacement::EntersTapped { .. }
         | v2::Replacement::EntersWithCounters { subject: None, .. }
         | v2::Replacement::AsEnters(_)
         | v2::Replacement::EnterAsCopy { .. }
         | v2::Replacement::EnterAsCopyWithRider { .. }
-        | v2::Replacement::Rule(_)
         | v2::Replacement::ExcessDamageRedirect { .. }
-        | v2::Replacement::DyingDealtDamageExile { .. }
         | v2::Replacement::CommanderTaxLifeInstead { .. }
-        | v2::Replacement::CounterSpellExileInstead { .. }
         | v2::Replacement::UntapRemoveCountersInstead { .. }
-        | v2::Replacement::ColoredManaOverride { .. }
-        | v2::Replacement::TriggerOnPlayerDrawAdditional { .. }
-        | v2::Replacement::ConniveInstead { .. }
         | v2::Replacement::ModularCounterPlusOne { .. }
-        | v2::Replacement::EntersWithFewerCounters { .. }
         | v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),

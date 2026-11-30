@@ -360,6 +360,56 @@ impl ObjectQuery {
     ///
     /// # Errors
     /// Returns [`DefinitionError::InvalidInstruction`] if any nested filter or expression is invalid.
+    /// Whether this query can be evaluated purely from a static world snapshot without resolution bindings or targets.
+    #[must_use]
+    pub(crate) fn is_world_evaluable(&self) -> bool {
+        let player_ok = |sel: &PlayerSelector| {
+            matches!(
+                sel,
+                PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller | ResolvingPlayer::SourceOwner
+                ) | PlayerSelector::Group(
+                    AffectedPlayers::EachPlayer
+                        | AffectedPlayers::EachOpponent
+                        | AffectedPlayers::EachOtherPlayer
+                )
+            )
+        };
+        match self {
+            Self::Empty | Self::Source | Self::AttachedHost => true,
+            Self::ZoneScan {
+                zone,
+                filter,
+                slice: QuerySlice::All,
+            } => {
+                let zone_ok = match zone {
+                    QueryZone::Battlefield
+                    | QueryZone::Exile
+                    | QueryZone::Stack
+                    | QueryZone::Command => true,
+                    QueryZone::BattlefieldControlledBy(ps)
+                    | QueryZone::Hand(ps)
+                    | QueryZone::Graveyard(ps)
+                    | QueryZone::ExileOwnedBy(ps) => player_ok(ps),
+                    QueryZone::Library(_) | QueryZone::OutsideTheGame(_) | QueryZone::AllZones => {
+                        false
+                    }
+                };
+                zone_ok && !self.uses_target() && filter.chosen_type_slot().is_none()
+            }
+            Self::Filtered { source, filter } => {
+                source.is_world_evaluable()
+                    && !self.uses_target()
+                    && filter.chosen_type_slot().is_none()
+            }
+            Self::Union(qs) => qs.iter().all(Self::is_world_evaluable),
+            Self::Intersect(a, b) | Self::Difference(a, b) => {
+                a.is_world_evaluable() && b.is_world_evaluable()
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn validate_vocabulary(
         &self,
         vocabulary: &CreatureTypeVocabulary,
