@@ -397,8 +397,7 @@ pub struct ZoneReplacementBatch {
     copies: BTreeMap<ObjectId, entry_copy::EntryCopyResult>,
     entry_opponents: BTreeMap<SeatId, Vec<SeatId>>,
     entry_history: Vec<(ObjectId, ZoneReplacementReply)>,
-    regeneration_prohibited: bool,
-    ordered_library_placement: Option<crate::program::LibraryPlacement>,
+    pub(super) ordered_library_placement: Option<crate::program::LibraryPlacement>,
     cause: EventCause,
     intents: Vec<ZoneMoveIntent>,
     window_revision: u64,
@@ -545,37 +544,6 @@ impl ZoneReplacementBatch {
             .iter()
             .find(|(id, _)| *id == object)
             .map(|(_, seat)| *seat)
-    }
-    // Exposed for Wave 7 discard-to-battlefield commit callers outside this module.
-    #[allow(dead_code)]
-    pub(super) fn entering_controller_for(&self, object: ObjectId) -> Option<SeatId> {
-        self.entry_controller(object).or_else(|| {
-            self.candidates
-                .values()
-                .find(|candidate| candidate.before.id() == object)
-                .and_then(|candidate| candidate.entering_controller)
-        })
-    }
-    // Exposed for Wave 7 zone-move commit callers handling replaced Hand/Battlefield moves.
-    #[allow(dead_code)]
-    pub(super) fn physical_destination(
-        &self,
-        object: ObjectId,
-    ) -> Result<ObjectDestination, EffectError> {
-        let destination = self.destination(object)?;
-        let controller = if destination == PublicZoneDestination::Battlefield {
-            self.entering_controller_for(object).or_else(|| {
-                self.candidates
-                    .values()
-                    .find(|candidate| candidate.before.id() == object)
-                    .map(|candidate| candidate.before.owner())
-            })
-        } else {
-            None
-        };
-        destination
-            .physical(controller)
-            .ok_or(ZoneReplacementError::InconsistentBatch.into())
     }
     pub(super) fn entry_controllers(&self) -> impl Iterator<Item = (ObjectId, SeatId)> + '_ {
         self.selected_controllers
@@ -833,15 +801,13 @@ impl ZoneReplacementBatch {
             let prohibited = matches!(
                 source.instance.created,
                 Some(CreatedZoneEffect::Regenerate { .. })
-            ) && (self.regeneration_prohibited
-                || self
-                    .evaluated
-                    .get(candidate.before.id())
-                    .is_some_and(|view| {
-                        view.blocking_restrictions.contains(
-                            &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
-                        )
-                    }));
+            ) && self
+                .evaluated
+                .get(candidate.before.id())
+                .is_some_and(|view| {
+                    view.blocking_restrictions
+                        .contains(&crate::characteristics::BlockingRestriction::CannotBeRegenerated)
+                });
             if prohibited || !destroyed {
                 return false;
             }
@@ -1143,8 +1109,7 @@ impl ZoneReplacementBatch {
             replay = initial;
             &replay.sources
         };
-        if self.regeneration_prohibited != fresh.regeneration_prohibited
-            || self.ordered_library_placement != fresh.ordered_library_placement
+        if self.ordered_library_placement != fresh.ordered_library_placement
             || self.cause != fresh.cause
             || self.intents != fresh.intents
             || self.window_revision != fresh.window_revision
@@ -1521,10 +1486,22 @@ impl EffectWindow {
             }
             if before.zone() == ObjectZone::Battlefield {
                 for active in &self.temporary_rules {
-                    if matches!(
+                    let matches_leave = matches!(
                         active.rule,
-                        crate::program::TemporaryRuleKind::ExileIfLeavesBattlefield { .. }
-                    ) && active.resolved_objects.contains(&before.id())
+                        crate::program::TemporaryRuleKind::ExileReplacement {
+                            trigger: crate::program::TemporaryExileTrigger::LeavesBattlefield,
+                            ..
+                        }
+                    );
+                    let matches_dies = matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::ExileReplacement {
+                            trigger: crate::program::TemporaryExileTrigger::Dies,
+                            ..
+                        }
+                    );
+                    if (matches_leave || matches_dies)
+                        && active.resolved_objects.contains(&before.id())
                     {
                         let instance = ZoneEffectInstance {
                             source: before.id(),
@@ -1655,67 +1632,22 @@ impl EffectWindow {
         selections: Vec<ResolutionAcceptedSelection>,
     ) -> Result<ZoneReplacementBatch, EffectError> {
         let action = match operation {
-            ResolutionSelectionOperation::ShuffleAnnouncedTargets { .. }
-            | ResolutionSelectionOperation::PutInLibrary { .. }
-            | ResolutionSelectionOperation::PutHandCardOnBottom => {
-                ZoneActionKind::EffectPutIntoLibrary
-            }
-            ResolutionSelectionOperation::ReturnAnnouncedTargets { .. }
-            | ResolutionSelectionOperation::ReturnSingle { .. } => {
+            ResolutionSelectionOperation::ReturnSingle { .. } => {
                 ZoneActionKind::EffectReturnSelected
             }
-            ResolutionSelectionOperation::ChooseVow
-            | ResolutionSelectionOperation::ChooseCreaturesToKeep
-            | ResolutionSelectionOperation::AttachToSource { .. }
-            | ResolutionSelectionOperation::EnterAurasAttachedToSource { .. }
-            | ResolutionSelectionOperation::CopyDifferentlyNamedTokens
-            | ResolutionSelectionOperation::Populate
+            ResolutionSelectionOperation::Populate
             | ResolutionSelectionOperation::Bolster { .. }
             | ResolutionSelectionOperation::Amass { .. }
-            | ResolutionSelectionOperation::Untap { .. }
-            | ResolutionSelectionOperation::TapOrUntapControlled { .. }
             | ResolutionSelectionOperation::Blight { .. }
-            | ResolutionSelectionOperation::CollectEvidence { .. }
-            | ResolutionSelectionOperation::SelectZoneCards { .. }
-            | ResolutionSelectionOperation::ChooseObjects { .. } => {
+            | ResolutionSelectionOperation::CollectEvidence { .. } => {
                 return Err(EffectError::InconsistentSelectionWork);
             }
-            ResolutionSelectionOperation::DestroyAnnouncedTargets { .. }
-            | ResolutionSelectionOperation::DestroySingle { .. } => ZoneActionKind::EffectDestroy,
             ResolutionSelectionOperation::ExileAnnouncedTargets { .. }
-            | ResolutionSelectionOperation::ExileLibrarySegment { .. }
-            | ResolutionSelectionOperation::ExileGraveyardTargets { .. }
-            | ResolutionSelectionOperation::ExileChosenGraveyardCards { .. }
             | ResolutionSelectionOperation::ExileLinkedTargets { .. }
-            | ResolutionSelectionOperation::ExileChosen { .. }
-            | ResolutionSelectionOperation::ExileFromZone { .. }
-            | ResolutionSelectionOperation::ExileFromHand { .. }
             | ResolutionSelectionOperation::ExileSingle { .. } => ZoneActionKind::EffectExile,
-            ResolutionSelectionOperation::WholeGroup { destination, .. } => match destination {
-                PublicZoneDestination::Hand => ZoneActionKind::EffectReturnSelected,
-                PublicZoneDestination::Exile => ZoneActionKind::EffectExile,
-                PublicZoneDestination::Graveyard => ZoneActionKind::EffectDestroy,
-                PublicZoneDestination::Battlefield => ZoneActionKind::EffectEnterBattlefield,
-                PublicZoneDestination::Command => {
-                    return Err(EffectError::InconsistentSelectionWork);
-                }
-                PublicZoneDestination::Library => ZoneActionKind::EffectShuffleGraveyard,
-            },
-            ResolutionSelectionOperation::OtherControlledCreature {
-                sacrifice: true, ..
-            }
-            | ResolutionSelectionOperation::SacrificeExceptVowed { .. }
-            | ResolutionSelectionOperation::SacrificeContributor { .. }
-            | ResolutionSelectionOperation::SacrificeColored
-            | ResolutionSelectionOperation::Sacrifice { .. }
-            | ResolutionSelectionOperation::SacrificeMatching { .. }
-            | ResolutionSelectionOperation::RandomSacrifice { .. }
-            | ResolutionSelectionOperation::PayLifeToSaveCreatures { .. } => {
+            ResolutionSelectionOperation::Sacrifice { .. }
+            | ResolutionSelectionOperation::RandomSacrifice { .. } => {
                 ZoneActionKind::EffectSacrifice
-            }
-            ResolutionSelectionOperation::MillEachPlayer { .. } => ZoneActionKind::EffectMill,
-            ResolutionSelectionOperation::LibraryCohortToGraveyard { .. } => {
-                ZoneActionKind::EffectRevealedToGraveyard
             }
             ResolutionSelectionOperation::RevealedHand {
                 action: crate::program::ChosenHandAction::Exile,
@@ -1725,21 +1657,9 @@ impl EffectWindow {
                 action: crate::program::ChosenHandAction::Discard,
                 ..
             }
-            | ResolutionSelectionOperation::DiscardUpTo
-            | ResolutionSelectionOperation::Discard
-            | ResolutionSelectionOperation::DiscardFiltered { .. }
-            | ResolutionSelectionOperation::RandomDiscard { .. } => ZoneActionKind::EffectDiscard,
-            ResolutionSelectionOperation::OtherControlledCreature {
-                sacrifice: false, ..
-            }
-            | ResolutionSelectionOperation::OwnedCommandersToHand
-            | ResolutionSelectionOperation::ReturnToHand { .. }
-            | ResolutionSelectionOperation::GraveyardCreatureToHand
-            | ResolutionSelectionOperation::ReturnGraveyardCardsToHand { .. } => {
-                ZoneActionKind::EffectReturnSelected
-            }
+            | ResolutionSelectionOperation::Discard => ZoneActionKind::EffectDiscard,
         };
-        let mut batch = self.begin_zone_replacements(AuthorizedZoneBatch {
+        self.begin_zone_replacements(AuthorizedZoneBatch {
             cause: EventCause::Instruction {
                 entry: cursor.entry,
                 instruction: cursor.instruction,
@@ -1756,11 +1676,7 @@ impl EffectWindow {
                     })
                 })
                 .collect::<Result<Vec<_>, EffectError>>()?,
-        })?;
-        if let ResolutionSelectionOperation::PutInLibrary { placement, .. } = operation {
-            batch.ordered_library_placement = Some(*placement);
-        }
-        Ok(batch)
+        })
     }
     pub(super) fn begin_zone_replacements(
         &self,
@@ -2194,26 +2110,6 @@ impl EffectWindow {
                 }
             }
         }
-        let regeneration_prohibited = match &input.cause {
-            EventCause::Instruction { entry, instruction } => matches!(
-                self.payloads
-                    .get(entry)
-                    .and_then(StackPayload::instructions)
-                    .and_then(|ops| ops.get(*instruction)),
-                Some(
-                    Instruction::DestroyGroupWithoutRegeneration(_)
-                        | Instruction::DestroyTargetWithoutRegeneration
-                        | Instruction::DestroySubject {
-                            no_regeneration: true,
-                            ..
-                        }
-                        | Instruction::DestroyCapturedCombatCreature {
-                            no_regeneration: true
-                        }
-                )
-            ),
-            _ => false,
-        };
         let mut controller_domains = BTreeMap::new();
         for candidate in candidates.values() {
             if let Some(controller) = candidate.entering_controller
@@ -2405,12 +2301,10 @@ impl EffectWindow {
                                     applied_effects: Vec::new(),
                                 });
                             } else if !self.characteristics.bestowed_spells.contains(&cid)
-                                && self.linked_return_work.as_ref().is_some_and(|work| {
-                                    matches!(
-                                        work.origin,
-                                        LinkedReturnOrigin::GraveyardTransformed { .. }
-                                    ) && work.objects.contains(&cid)
-                                })
+                                && self
+                                    .linked_return_work
+                                    .as_ref()
+                                    .is_some_and(|work| false && work.objects.contains(&cid))
                                 && let Some(face) = self.prospective_entry_face(cid)
                             {
                                 entry_view.current_types = face.card_types.clone();
@@ -2479,7 +2373,6 @@ impl EffectWindow {
             entry_history: Vec::new(),
             controller_domains,
             selected_controllers: Vec::new(),
-            regeneration_prohibited,
             ordered_library_placement: None,
             cause: input.cause,
             intents: input.intents,
@@ -2694,8 +2587,52 @@ impl EffectWindow {
         Ok(plan)
     }
 
-    // Exposed for Wave 7 zone-move commit hooks outside this module.
-    #[allow(dead_code)]
+    /// Resolve the explicit library placement (e.g. `Bottom` or `Top`, without shuffling) for an
+    /// object whose zone move was replaced into `PublicZoneDestination::Library`.
+    pub(super) fn library_placement_for(
+        &self,
+        batch: &ZoneReplacementBatch,
+        id: ObjectId,
+    ) -> Option<crate::program::LibraryPlacement> {
+        for step in batch.history().iter().rev() {
+            if step.optional == Some(ZoneOptionalAnswer::Decline)
+                || step.application.event.before() != id
+            {
+                continue;
+            }
+            let Some(source) = batch.sources().get(&step.application.effect) else {
+                continue;
+            };
+            if source.instance.unearth
+                || source.instance.madness
+                || source.instance.created.is_some()
+            {
+                continue;
+            }
+            let placement = batch
+                .evaluated()
+                .get(source.instance.source)
+                .and_then(|view| {
+                    view.printed_text
+                        .zone_replacement_extras
+                        .get(&source.instance.ability)
+                })
+                .or_else(|| {
+                    self.copiable_program(source.instance.source)
+                        .and_then(|program| {
+                            program
+                                .zone_replacement_extras
+                                .get(&source.instance.ability)
+                        })
+                })
+                .and_then(|extra| extra.library_placement);
+            if placement.is_some() {
+                return placement;
+            }
+        }
+        batch.ordered_library_placement
+    }
+
     pub(super) fn apply_zone_replacement_extras_from_movements(
         &mut self,
         batch: Option<&ZoneReplacementBatch>,
@@ -2715,8 +2652,6 @@ impl EffectWindow {
 
     /// Apply `Program.zone_replacement_extras` (exile/battlefield counters and inline followup bodies)
     /// for every zone replacement ability that actually applied in `batch`.
-    // Exposed for Wave 7 zone-move commit hooks outside this module.
-    #[allow(dead_code)]
     pub(super) fn apply_zone_replacement_extras(
         &mut self,
         batch: &ZoneReplacementBatch,
@@ -2801,8 +2736,6 @@ impl EffectWindow {
         Ok(())
     }
 
-    // Helper for apply_zone_replacement_extras (Wave 7 commit hooks outside this module).
-    #[allow(dead_code)]
     fn place_zone_replacement_counters(
         &mut self,
         object: ObjectId,

@@ -6,7 +6,6 @@ use crate::{
     combat::CombatRules,
     effects::SeedCard,
     land::BasicLandType,
-    life::LifeAdjustment,
     mana::{ManaAbilityRef, ManaCost, ManaPayment, ManaSpend, ManaType},
     object_identity::{CardId, ObjectDestination, ObjectId},
     program::{
@@ -31,14 +30,16 @@ fn object(state: &GameState, id: u64) -> ObjectId {
         .unwrap()
 }
 fn gain(amount: i64) -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(amount.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::Literal(amount.into()),
+    )))
 }
 fn target_gain(amount: i64) -> Instruction {
-    Instruction::AdjustTargetLife {
-        adjustment: LifeAdjustment::Gain(amount.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::TargetPlayer),
+        crate::program::ValueExpr::Literal(amount.into()),
+    )))
 }
 fn original_spell() -> Program {
     Program::instant(
@@ -82,13 +83,22 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
     if !three {
         let (target, mut body) = if case == "TR4" {
             (
-                BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(crate::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    crate::toolbox::StackOpSpec::counter_targeted(
+                        crate::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             )
         } else {
             (
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand,
+                    ),
+                ))],
             )
         };
         if matches!(case, "TR1" | "TR5") {
@@ -125,8 +135,13 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
             program: Program::instant(
                 ManaCost::one(ManaType::Blue),
                 ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![crate::program::Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Targets,
+                            crate::toolbox::ZoneDest::Hand,
+                        ),
+                    ))],
                 ),
             ),
         });
@@ -137,7 +152,7 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
         watcher.triggered.push(ability(
             1,
             watcher_condition(),
-            BodyTarget::SinglePlayer,
+            BodyTarget::SINGLE_PLAYER,
             vec![target_gain(2), gain(1)],
         ));
         cards.push(SeedCard {
@@ -161,7 +176,7 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
             watcher.triggered.push(ability(
                 2,
                 watcher_condition(),
-                BodyTarget::SinglePlayer,
+                BodyTarget::SINGLE_PLAYER,
                 vec![target_gain(2)],
             ));
             cards.push(SeedCard {

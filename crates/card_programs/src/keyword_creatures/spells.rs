@@ -69,7 +69,7 @@ pub(super) fn compile(
         && effect=="Counter target spell or ability that targets a permanent you control."
         && let Some((cost,power))=reduction.strip_prefix("This spell costs {").and_then(|line|line.strip_suffix(" or greater.")).and_then(|line|line.split_once("} less to cast if it targets a spell or ability that targets a creature you control with power "))
     {
-        let mut program=Program::instant(fixed_cost(face.mana_cost.as_deref()?)?,ExecutableBody::new(BodyTarget::StackEntryTargetingControlledPermanent,vec![Instruction::CounterSpell]));
+        let mut program=Program::instant(fixed_cost(face.mana_cost.as_deref()?)?,ExecutableBody::new(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT,vec![Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::counter_targeted(spellwake_engine::toolbox::CounterDestination::Graveyard)))]));
         program.card_types.insert(CardType::Kindred);
         program.creature_subtypes.insert(vocabulary.resolve_label(subtype)?);
         program.cast_reductions.push(spellwake_engine::program::CastReduction::StackTargetThreatensCreature {minimum_power:power.parse().ok()?,discount:cost.parse().ok()?});
@@ -87,35 +87,6 @@ pub(super) fn compile(
         return None;
     }
     if profile == Profile::Current
-        && card.name == "Decimate"
-        && kind == "Sorcery"
-        && face.mana_cost.as_deref() == Some("{2}{R}{G}")
-        && super::without_reminder(face.oracle_text.as_deref()?)?.trim()
-            == "Destroy target artifact, target creature, target enchantment, and target land."
-    {
-        use spellwake_engine::program::ObjectFilter;
-        let targets = [
-            BodyTarget::FilteredPermanent(ObjectFilter::artifact()),
-            BodyTarget::SingleCreature,
-            BodyTarget::FilteredPermanent(ObjectFilter::enchantment()),
-            BodyTarget::FilteredPermanent(ObjectFilter::land()),
-        ];
-        let mut instructions = targets
-            .into_iter()
-            .map(|target| {
-                Instruction::FixedTargetClause(Box::new(ExecutableBody::new(
-                    target,
-                    vec![Instruction::DestroyTarget],
-                )))
-            })
-            .collect::<Vec<_>>();
-        instructions.push(Instruction::DestroyFixedTargets);
-        return Some(Program::sorcery(
-            fixed_cost("{2}{R}{G}")?,
-            ExecutableBody::new(BodyTarget::None, instructions),
-        ));
-    }
-    if profile == Profile::Current
         && card.name == "Rise of the Eldrazi"
         && kind == "Sorcery"
         && face.mana_cost.as_deref() == Some("{9}{C}{C}{C}")
@@ -128,17 +99,31 @@ pub(super) fn compile(
                 BodyTarget::None,
                 vec![
                     Instruction::FixedTargetClause(Box::new(ExecutableBody::new(
-                        BodyTarget::SinglePermanent,
-                        vec![Instruction::DestroyTarget],
+                        BodyTarget::SINGLE_PERMANENT,
+                        vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics:
+                                        spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                            allow_regenerate: true,
+                                        },
+                                },
+                            ),
+                        )],
                     ))),
                     Instruction::FixedTargetClause(Box::new(ExecutableBody::new(
-                        BodyTarget::SinglePlayer,
-                        vec![Instruction::DrawTargetPlayer {
-                            amount: spellwake_engine::program::ValueExpr::Literal(4.into()),
-                        }],
+                        BodyTarget::SINGLE_PLAYER,
+                        vec![crate::keyword_creatures::toolbox_emit::draw_target_player(
+                            spellwake_engine::program::ValueExpr::Literal(4.into()),
+                        )],
                     ))),
-                    Instruction::TakeExtraTurn,
-                    Instruction::ExileResolvingSpell,
+                    crate::keyword_creatures::toolbox_emit::take_extra_turn(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::exile_resolving_spell(),
                 ],
             ),
         );
@@ -155,23 +140,11 @@ pub(super) fn compile(
             fixed_cost(face.mana_cost.as_deref()?)?,
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::WatchNextSpellOrLoyaltyTwice],
+                vec![Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::watch_next_spell_or_loyalty(false),
+                ))],
             ),
         ));
-    }
-    if profile == Profile::Current && let Some(effect) = rules.trim().strip_prefix("As an additional cost to cast this spell, reveal a colorless creature card from your hand.\n") {
-        let (target,operation) = match effect {
-            "Exile target creature if its power is less than or equal to the revealed card's power." => (BodyTarget::SingleCreature,Instruction::ExileCreatureAtMostRevealedPower),
-            "Exile each creature and planeswalker with mana value less than the revealed card's mana value." => (BodyTarget::None,Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue),
-            _ => return None,
-        };
-        let body=ExecutableBody::new(target,vec![operation]);
-        let cost=fixed_cost(face.mana_cost.as_deref()?)?;
-        let mut program = match kind {
-            "Instant" => Program::instant(cost,body), "Sorcery" => Program::sorcery(cost,body), _ => return None,
-        };
-        program.reveal_colorless_creature_cast_cost=true;
-        return Some(program);
     }
     if profile == Profile::Current
         && let Some((text, price)) = rules.trim().split_once("\nOverload ")
@@ -179,13 +152,16 @@ pub(super) fn compile(
         use spellwake_engine::program::{ConditionalCastCost, ObjectFilter, PublicZoneDestination};
         let each = match text {
             "Destroy target artifact you don't control." => {
-                Instruction::DestroyGroup(Box::new(ObjectFilter::artifact().not_controlled()))
+                crate::keyword_creatures::toolbox_emit::destroy_group(
+                    ObjectFilter::artifact().not_controlled(),
+                    true,
+                )
             }
             "Return target nonland permanent you don't control to its owner's hand." => {
-                Instruction::MoveGroup {
-                    group: Box::new(ObjectFilter::nonland().not_controlled()),
-                    destination: PublicZoneDestination::Hand,
-                }
+                crate::keyword_creatures::toolbox_emit::move_group(
+                    ObjectFilter::nonland().not_controlled(),
+                    PublicZoneDestination::Hand,
+                )
             }
             _ => return None,
         };
@@ -462,59 +438,29 @@ pub(super) fn compile(
             })
     };
     let body = match text {
-        "For each creature your opponents control, create a 4/4 green Phyrexian Beast creature token. Each of those tokens fights a different one of those creatures."
-            if profile == Profile::Current =>
-        {
-            let Instruction::CreateTokens { mut creations } = ordinary_text::create_tokens(
-                "a 4/4 green Phyrexian Beast creature token",
-                vocabulary,
-            )?
-            else {
-                return None;
-            };
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::CreateTokensToFight(
-                    creations.pop()?.definition,
-                )],
-            )
-        }
-        "Tempting offer — Create X 1/1 red Elemental creature tokens with haste. Each opponent may create X 1/1 red Elemental creature tokens with haste. For each opponent who does, create X 1/1 red Elemental creature tokens with haste."
-            if profile == Profile::Current =>
-        {
-            let Instruction::CreateTokens { mut creations } = ordinary_text::create_tokens(
-                "a 1/1 red Elemental creature token with haste",
-                vocabulary,
-            )?
-            else {
-                return None;
-            };
-            let mut creation = creations.pop()?;
-            creation.amount = spellwake_engine::program::ValueExpr::chosen_x();
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::TemptWithTokens {
-                    creation,
-                    phase: spellwake_engine::token::TemptingTokenPhase::Initial,
-                }],
-            )
-        }
         // A spell whose only printed ability is cascade resolves without doing anything.
         "" if !cascades.is_empty() => {
             ExecutableBody::new(BodyTarget::None, vec![Instruction::Jump { destination: 1 }])
         }
         "You gain 4 life." if !cascades.is_empty() => ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(4.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(4),
+            )],
         ),
         text if !cascades.is_empty()
             && text.strip_prefix(&card.name) == Some(" deals 4 damage to target creature.") =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 4.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(4),
+                    false,
+                )],
             )
         }
 
@@ -522,22 +468,30 @@ pub(super) fn compile(
             if kindred && matches!(conditional, Some(ConditionalCastCost::Prowl(_))) =>
         {
             ExecutableBody::new(
-                BodyTarget::SinglePlayer,
+                BodyTarget::SINGLE_PLAYER,
                 vec![
-                    Instruction::AdjustTargetLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Lose(3.into()),
-                    },
-                    Instruction::AdjustControllerLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Gain(3.into()),
-                    },
-                    Instruction::BranchIfFalse {
-                        condition: ResolutionCondition {
-                            left: spellwake_engine::program::ValueExpr::event(
-                                spellwake_engine::program::EventValueKind::PaidAlternative,
-                            ),
-                            comparison: Comparison::Equal,
-                            right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                        },
+                    crate::keyword_creatures::toolbox_emit::lose_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
+                    Instruction::BranchCondition {
+                        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                            Box::new(ResolutionCondition {
+                                left: spellwake_engine::program::ValueExpr::event(
+                                    spellwake_engine::program::EventValueKind::PaidAlternative,
+                                ),
+                                comparison: Comparison::Equal,
+                                right: spellwake_engine::program::ValueExpr::Literal(1.into()),
+                            }),
+                        )),
                         destination: 4,
                     },
                     draw(1),
@@ -547,22 +501,30 @@ pub(super) fn compile(
         "Target creature gets -5/-5 until end of turn."
             if matches!(conditional, Some(ConditionalCastCost::Mayhem(_))) =>
         {
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![pump(-5, -5, None)])
+            ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![pump(-5, -5, None)])
         }
         line if matches!(conditional, Some(ConditionalCastCost::Mayhem(_)))
             && line.strip_prefix(&card.name) == Some(" deals 4 damage to target creature.") =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 4.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(4),
+                    false,
+                )],
             )
         }
         "Counter target spell [that wasn't cast from its owner's hand]." if cleave.is_some() => {
             use spellwake_engine::program::ConditionalCastCost;
             let counter = |filter| {
                 ExecutableBody::new(
-                    BodyTarget::SingleSpell(filter),
-                    vec![Instruction::CounterSpell],
+                    BodyTarget::single_spell(filter),
+                    vec![Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                            spellwake_engine::toolbox::CounterDestination::Graveyard,
+                        ),
+                    ))],
                 )
             };
             if conditional
@@ -579,31 +541,40 @@ pub(super) fn compile(
         _ if cleave.is_some() => return None,
         "You gain 20 life." if exile_action.is_some() => ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Gain(20.into()),
-            }],
+            vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+                spellwake_engine::program::ValueExpr::literal(20),
+            )],
         ),
         "Target creature gets +1/+1 and gains double strike until end of turn."
             if exile_action.is_some() =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![pump(1, 1, Some(KeywordAbility::DoubleStrike))],
             )
         }
         "Counter target spell." if !cascades.is_empty() || exile_action.is_some() => {
             ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             )
         }
         "Scry 2, then draw two cards." if exile_action.is_some() => ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::Scry {
-                    player: spellwake_engine::program::ResolvingPlayer::Controller,
-                    amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-                },
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                        spellwake_engine::program::ValueExpr::Literal(2.into()),
+                    ),
+                )),
                 draw(2),
             ],
         ),
@@ -611,28 +582,37 @@ pub(super) fn compile(
             && line.strip_prefix(&card.name) == Some(" deals 13 damage to target creature.") =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 13.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(13),
+                    false,
+                )],
             )
         }
         "Target player loses 2 life." if escaped => ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::AdjustTargetLife {
-                adjustment: spellwake_engine::life::LifeAdjustment::Lose(2.into()),
-            }],
+            BodyTarget::SINGLE_PLAYER,
+            vec![crate::keyword_creatures::toolbox_emit::lose_life(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                ),
+                spellwake_engine::program::ValueExpr::literal(2),
+            )],
         ),
         "Target player mills four cards." if escaped => ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::Mill {
-                player: spellwake_engine::program::ResolvingPlayer::TargetPlayer,
-                amount: spellwake_engine::program::ValueExpr::Literal(4.into()),
-            }],
+            BodyTarget::SINGLE_PLAYER,
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                    spellwake_engine::program::ValueExpr::Literal(4.into()),
+                ),
+            ))],
         ),
         "Target creature gets -3/-3 until end of turn. If this spell was bargained, that creature gets -5/-5 until end of turn instead."
             if keywords.contains(&KeywordAbility::Bargain) =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
                     if_not_bargained(3),
                     pump(-5, -5, None),
@@ -648,24 +628,25 @@ pub(super) fn compile(
                 AbilityChange, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
             };
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
                     pump(2, 2, None),
                     if_not_bargained(3),
-                    Instruction::CreateContinuousEffect {
-                        duration: ResolvedDuration::UntilEndOfTurn,
-                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
                             AbilityChange::grant_keywords([
                                 KeywordAbility::Flying,
                                 KeywordAbility::Lifelink,
                             ]),
                         )]),
-                    },
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
                 ],
             )
         }
         "Target creature gets -3/-3 until end of turn." if madness.is_some() => {
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![pump(-3, -3, None)])
+            ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![pump(-3, -3, None)])
         }
         "Create two 2/2 black Zombie creature tokens." if madness.is_some() => {
             let mut create = rebound::creature_token(
@@ -682,12 +663,16 @@ pub(super) fn compile(
             ExecutableBody::new(BodyTarget::None, vec![create])
         }
         "Counter target spell." if madness.is_some() => ExecutableBody::new(
-            BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-            vec![Instruction::CounterSpell],
+            BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+            vec![Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                    spellwake_engine::toolbox::CounterDestination::Graveyard,
+                ),
+            ))],
         ),
         "Target creature gets +2/+2 and gains trample until end of turn." if madness.is_some() => {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![pump(2, 2, Some(KeywordAbility::Trample))],
             )
         }
@@ -695,8 +680,12 @@ pub(super) fn compile(
             && text.strip_prefix(&card.name) == Some(" deals 4 damage to target creature.") =>
         {
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 4.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(4),
+                    false,
+                )],
             )
         }
         source if !copy_triggers.is_empty() => {
@@ -761,93 +750,101 @@ pub(super) fn compile(
 }
 
 fn if_not_bargained(destination: usize) -> Instruction {
-    Instruction::BranchIfFalse {
-        condition: ResolutionCondition {
-            left: spellwake_engine::program::ValueExpr::event(
-                spellwake_engine::program::EventValueKind::Bargained,
-            ),
-            comparison: Comparison::Equal,
-            right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-        },
+    Instruction::BranchCondition {
+        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+            Box::new(ResolutionCondition {
+                left: spellwake_engine::program::ValueExpr::event(
+                    spellwake_engine::program::EventValueKind::Bargained,
+                ),
+                comparison: Comparison::Equal,
+                right: spellwake_engine::program::ValueExpr::Literal(1.into()),
+            }),
+        )),
         destination,
     }
 }
 
 fn draw(amount: i64) -> Instruction {
-    Instruction::DrawController {
-        amount: spellwake_engine::program::ValueExpr::Literal(amount.into()),
-    }
+    crate::keyword_creatures::toolbox_emit::draw_controller(
+        spellwake_engine::program::ValueExpr::Literal(amount.into()),
+    )
 }
 
 fn spell_effect(line: &str, name: &str, kicker: Option<usize>) -> Option<ExecutableBody> {
-    let if_kicked = |index, destination| Instruction::BranchIfFalse {
-        condition: ResolutionCondition {
-            left: spellwake_engine::program::ValueExpr::event(
-                spellwake_engine::program::EventValueKind::KickerCount(index),
-            ),
-            comparison: Comparison::Greater,
-            right: spellwake_engine::program::ValueExpr::Literal(0.into()),
-        },
+    let if_kicked = |index, destination| Instruction::BranchCondition {
+        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+            Box::new(ResolutionCondition {
+                left: spellwake_engine::program::ValueExpr::event(
+                    spellwake_engine::program::EventValueKind::KickerCount(index),
+                ),
+                comparison: Comparison::Greater,
+                right: spellwake_engine::program::ValueExpr::Literal(0.into()),
+            }),
+        )),
         destination,
     };
     let (target, effects) = match line {
-        "Return target permanent card with mana value 3 or less from your graveyard to the battlefield. If this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy." => {
-            (
-                BodyTarget::FilteredOwnGraveyardCard(
-                    spellwake_engine::program::ObjectFilter::permanent()
-                        .with_mana_value(spellwake_engine::program::ManaValueFilter::AtMost(3)),
-                ),
-                vec![
-                    Instruction::ReturnOwnGraveyardPermanentToBattlefield { tapped: false },
-                    Instruction::RequireCondition(
-                        spellwake_engine::program::InterveningCondition::CastFromGraveyard,
-                    ),
-                    Instruction::OptionalEffect {
-                        chooser: spellwake_engine::program::ResolvingPlayer::Controller,
-                    },
-                    Instruction::CopyResolvingSpell,
-                ],
-            )
-        }
         "Target creature gets +4/+4 until end of turn." => {
-            (BodyTarget::SingleCreature, vec![pump(4, 4, None)])
+            (BodyTarget::SINGLE_CREATURE, vec![pump(4, 4, None)])
         }
         "Target creature gets +1/+1 and gains flying until end of turn." => (
-            BodyTarget::SingleCreature,
+            BodyTarget::SINGLE_CREATURE,
             vec![pump(1, 1, Some(KeywordAbility::Flying))],
         ),
         "Target creature gets +1/+1 and gains haste until end of turn." => (
-            BodyTarget::SingleCreature,
+            BodyTarget::SINGLE_CREATURE,
             vec![pump(1, 1, Some(KeywordAbility::Haste))],
         ),
         "Draw a card." => (BodyTarget::None, vec![draw(1)]),
         "Draw two cards." => (BodyTarget::None, vec![draw(2)]),
         "Draw three cards." => (BodyTarget::None, vec![draw(3)]),
         "Return target creature to its owner's hand." => (
-            BodyTarget::SingleCreature,
-            vec![Instruction::ReturnToOwnersHand],
+            BodyTarget::SINGLE_CREATURE,
+            vec![crate::keyword_creatures::toolbox_emit::return_to_owners_hand()],
         ),
         "Return target permanent to its owner's hand." => (
-            BodyTarget::SinglePermanent,
-            vec![Instruction::ReturnToOwnersHand],
+            BodyTarget::SINGLE_PERMANENT,
+            vec![crate::keyword_creatures::toolbox_emit::return_to_owners_hand()],
         ),
-        "Destroy target creature." => {
-            (BodyTarget::SingleCreature, vec![Instruction::DestroyTarget])
-        }
+        "Destroy target creature." => (
+            BodyTarget::SINGLE_CREATURE,
+            vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                        semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                            allow_regenerate: true,
+                        },
+                    },
+                ),
+            )],
+        ),
         "Destroy target permanent." => (
-            BodyTarget::SinglePermanent,
-            vec![Instruction::DestroyTarget],
+            BodyTarget::SINGLE_PERMANENT,
+            vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                        semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                            allow_regenerate: true,
+                        },
+                    },
+                ),
+            )],
         ),
         "Return target creature to its owner's hand. Draw a card. If this spell was kicked, you gain 3 life." => {
             (
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    Instruction::ReturnToOwnersHand,
+                    crate::keyword_creatures::toolbox_emit::return_to_owners_hand(),
                     draw(1),
                     if_kicked(kicker?, 4),
-                    Instruction::AdjustControllerLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Gain(3.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
                 ],
             )
         }
@@ -857,12 +854,20 @@ fn spell_effect(line: &str, name: &str, kicker: Option<usize>) -> Option<Executa
             ) =>
         {
             (
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
                     if_kicked(kicker?, 3),
-                    Instruction::Damage { amount: 4.into() },
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(4),
+                        false,
+                    ),
                     Instruction::Jump { destination: 4 },
-                    Instruction::Damage { amount: 2.into() },
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(2),
+                        false,
+                    ),
                 ],
             )
         }
@@ -884,8 +889,9 @@ fn pump(power: i64, toughness: i64, keyword: Option<KeywordAbility>) -> Instruct
             [keyword],
         )));
     }
-    Instruction::CreateContinuousEffect {
-        parts: ResolvedPartsSpec(parts),
-        duration: ResolvedDuration::UntilEndOfTurn,
-    }
+    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+        spellwake_engine::toolbox::ObjectQuery::Targets,
+        ResolvedPartsSpec(parts),
+        ResolvedDuration::UntilEndOfTurn,
+    )
 }

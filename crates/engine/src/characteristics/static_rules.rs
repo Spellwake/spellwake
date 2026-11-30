@@ -2,9 +2,10 @@
 //! damage/draw/untap rules, restrictions, battlefield modifiers, and Conspiracy command-zone agendas.
 use super::{
     BlockingRestriction, CharacteristicDefinitionError, CreatureTypeTextChange,
-    DefiningCreatureTypes, DefiningPart, DefiningParts, PermanentSelector, StaticAbilityId,
-    StaticPart, StaticParts, StaticSubtypeOperand, StaticTypeChange, SubtypeOperation,
-    TypeOperation, validate_battlefield_types, validate_buckets, validate_subtypes,
+    DefiningCreatureTypes, DefiningPart, DefiningParts, PermanentSelector, SelectorSubtype,
+    StaticAbilityId, StaticPart, StaticParts, StaticSubtypeOperand, StaticTypeChange,
+    SubtypeOperation, TypeOperation, validate_battlefield_types, validate_buckets,
+    validate_subtypes,
 };
 use crate::{
     land::NonlandCardNames,
@@ -15,12 +16,13 @@ use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary
 use std::{collections::BTreeSet, num::NonZeroU8, sync::Arc};
 
 /// Magnitude of a generic spell cost reduction granted by a permanent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpellDiscount {
     SourcePlusOneCounters,
     PerExperienceCounter(NonZeroU8),
     Fixed(NonZeroU8),
     ControlledCreaturesWithPlusOneCounters,
+    Dynamic(Box<crate::program::ValueExpr>),
 }
 
 /// Which kinds of cards a permission lets its controller play from their library.
@@ -83,6 +85,21 @@ pub enum SpellCostModifier {
         matching: SpellFilter,
         amount: NonZeroU8,
     },
+    /// Increase cost of qualifying spells by an arbitrary mana cost (colored and/or generic).
+    IncreaseMana {
+        any_player: bool,
+        opponents_only: bool,
+        matching: SpellFilter,
+        mana: crate::mana::ManaCost,
+    },
+    /// Reduce cost of qualifying spells by a mana cost (colored and/or generic).
+    /// When `colored_only` is true, colored symbols reduce only matching colored pips (CR 118.7b exception: Ragemonger, Edgewalker, Bard Class).
+    DiscountMana {
+        any_player: bool,
+        matching: SpellFilter,
+        mana: crate::mana::ManaCost,
+        colored_only: bool,
+    },
     /// Reduce cost of other spells of `subtype` from battlefield or command zone (eminence).
     SubtypeDiscountFromCommandOrBattlefield {
         subtype: CreatureTypeId,
@@ -112,12 +129,14 @@ pub enum SpellCostModifier {
         pay_life_mv: bool,
         discount: u8,
     },
-    /// Alternative mana cost for spells matching `filter` (e.g. Omniscience, Jodah, Fist of Suns).
+    /// Alternative mana cost (or pay life equal to mana value) for spells matching `filter` (e.g. Omniscience, Jodah, Fist of Suns, Bolas's Citadel, Aluren).
     AlternativeForMatching {
         filter: SpellFilter,
         mana: crate::mana::ManaCost,
         once_each_turn: bool,
         own_turn_only: bool,
+        pay_life_mv: bool,
+        each_player: bool,
     },
     /// Modify the generic mana cost of spells cast using `keyword`.
     KeywordCastCost {
@@ -379,7 +398,7 @@ pub enum StaticDamageRule {
     },
     /// Generalized static damage modification gated by a rule-local world condition (works in TemporaryStatic & emblems).
     ConditionalModifyDamage {
-        condition: Box<super::StaticSourceCondition>,
+        condition: Box<crate::toolbox::ConditionExpr>,
         source: Option<crate::program::ObjectFilter>,
         source_controller: crate::program::PlayerRelation,
         recipient: StaticDamageRecipient,
@@ -419,6 +438,10 @@ pub enum ReplaceableEvent {
         player: crate::program::AffectedPlayers,
     },
     ExtraTurn {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Player would lose the game (CR 104.3 / 614.1, e.g. Exquisite Archangel, Stunning Reversal).
+    LoseGame {
         player: crate::program::AffectedPlayers,
     },
 }
@@ -479,6 +502,12 @@ pub enum StaticUntapRule {
     SourceSkipsUntap,
     /// CR 502.3: Controller may choose not to untap this permanent during their untap step.
     MayChooseNotToUntapSource,
+    /// Players matching `player` can't untap more than `max` permanents matching `filter` during their untap steps (Static Orb, Winter Orb, Smoke, Imi Statue, Damping Field, Dovin Baan).
+    UntapCap {
+        player: crate::program::PlayerRelation,
+        max: u8,
+        filter: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Static prohibition, cast limit, targeting restriction, or transform restriction.
@@ -506,6 +535,7 @@ pub enum StaticRestriction {
     ControllerHasShroud,
     /// Controller cannot lose the game and opponents cannot win the game (Platinum Angel).
     ControllerCantLoseOpponentsCantWin,
+    ControllerCantLoseGame,
     /// Controller does not lose the game for having 0 or less life (Phyrexian Unlife, Lich's Mastery).
     ControllerCantLoseForZeroLife,
     /// Controller cannot win the game and opponents cannot lose the game (Abyssal Persecutor).
@@ -551,10 +581,20 @@ pub enum StaticRestriction {
         auras_only: bool,
         colors: crate::program::ColorMask,
     },
+    /// Extended targeting/enchantment restriction on matching permanents (Gaea's Revenge, Spectral Shield, Fiendslayer Paladin, Anti-Magic Aura).
+    CantBeTargetedByExtended {
+        selector: Box<PermanentSelector>,
+        any_spell: bool,
+        non_colors: crate::program::ColorMask,
+        opponent_spells_of_colors: crate::program::ColorMask,
+        other_auras: bool,
+    },
     /// Source controller can't cast more than one spell each turn (Moderation).
     ControllerOneSpellPerTurn,
     /// Opponents of source controller can't cast spells during combat (Marisi).
     OpponentsCantCastDuringCombat,
+    /// Opponents of source controller can cast spells only any time they could cast a sorcery (Teferi).
+    OpponentsSorceryOnly,
     /// Source controller's life total can't change (Platinum Emperion, Teferi's Protection, Flare of Fortitude).
     ControllerLifeTotalCantChange,
     /// Players matching this relation can't search libraries (Stranglehold, Ashiok, Shadow of Doubt).
@@ -685,9 +725,17 @@ pub enum StaticModifierRule {
         less: bool,
         scale: Option<Box<crate::program::ValueExpr>>,
         minimum_total_mana: u8,
+        /// When true, mana abilities are excluded from this cost modifier ("unless they're mana abilities").
+        except_mana: bool,
     },
     Ascend,
     AdditionalBlockWhileMonarch,
+    /// Players matching `player` may spend mana as though it were mana of any color (or any type when `any_type` is true), optionally restricted to spells matching `filter` (Chromatic Orrery, Vizier of the Menagerie).
+    SpendManaAsAnyColor {
+        player: crate::program::PlayerRelation,
+        filter: Option<Box<SpellFilter>>,
+        any_type: bool,
+    },
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -709,6 +757,23 @@ pub enum ActivatedCostScope {
     Unearth,
     /// Encore abilities (CR 702.141).
     Encore,
+    /// Planeswalker loyalty abilities (CR 606).
+    Loyalty,
+    /// Activated abilities that target a permanent matching `ObjectFilter`.
+    Targeting(Box<crate::program::ObjectFilter>),
+    /// Equip abilities targeting a creature matching `ObjectFilter` (e.g. Strong Back, Dwarven Mauler).
+    EquipTargeting(Box<crate::program::ObjectFilter>),
+    /// Activated abilities of permanents matching `source` that target a permanent matching `target`.
+    PermanentAndTargeting {
+        source: Box<crate::program::ObjectFilter>,
+        target: Box<crate::program::ObjectFilter>,
+    },
+    /// Exhaust abilities (`ActivationRestriction::Exhaust`, e.g. Boom Scholar).
+    Exhaust,
+    /// Power-up abilities (`ActivationRestriction::PowerUp`, e.g. Hulk, Gamma Goliath).
+    PowerUp,
+    /// Activated abilities of cards in controller's graveyard matching `ObjectFilter` (e.g. Embalmer's Tools).
+    GraveyardCardFilter(Box<crate::program::ObjectFilter>),
 }
 
 /// Event predicate matched by a generalized trigger multiplier (CR 603.2d).
@@ -730,6 +795,7 @@ pub enum TriggerMultiplierEvent {
     DealsDamage {
         combat_only: bool,
         to_player_only: bool,
+        source_controller: crate::program::ControllerFilter,
     },
     /// Disjunction of multiplier cause events (Gandalf the White: enters OR leaves).
     AnyOf(Vec<TriggerMultiplierEvent>),
@@ -851,7 +917,7 @@ pub enum StaticContinuousAbility {
     EventReplacement {
         id: StaticAbilityId,
         event: ReplaceableEvent,
-        condition: Option<Box<crate::characteristics::StaticSourceCondition>>,
+        condition: Option<Box<crate::toolbox::ConditionExpr>>,
         action: StaticReplacementAction,
     },
 }
@@ -1001,8 +1067,10 @@ impl StaticContinuousAbility {
                         | StaticRestriction::CannotBeSacrificed(_)
                         | StaticRestriction::CannotBeUntapped(_)
                         | StaticRestriction::CantBeTargetedBy { .. }
+                        | StaticRestriction::CantBeTargetedByExtended { .. }
                         | StaticRestriction::ControllerOneSpellPerTurn
                         | StaticRestriction::OpponentsCantCastDuringCombat
+                        | StaticRestriction::OpponentsSorceryOnly
                         | StaticRestriction::ControllerLifeTotalCantChange
                         | StaticRestriction::PlayersCantSearchLibraries(_)
                         | StaticRestriction::SkipStep { .. }
@@ -1011,6 +1079,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::ControllerHasHexproof
                         | StaticRestriction::ControllerHasShroud
                         | StaticRestriction::ControllerCantLoseOpponentsCantWin
+                        | StaticRestriction::ControllerCantLoseGame
                         | StaticRestriction::ControllerCantLoseForZeroLife
                         | StaticRestriction::ControllerCantWinOpponentsCantLose
                         | StaticRestriction::CantPlayLands(_)
@@ -1052,7 +1121,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::BecomesDayIfNeither
                         | StaticModifierRule::ExtraEntryLoyalty
                         | StaticModifierRule::AdditionalCreatureDeathTrigger
-                        | StaticModifierRule::AdditionalTrigger(_),
+                        | StaticModifierRule::AdditionalTrigger(_)
+                        | StaticModifierRule::SpendManaAsAnyColor { .. },
                     ..
                 }
         )
@@ -1067,7 +1137,17 @@ impl StaticContinuousAbility {
         };
         match self {
             Self::CostModifier { modifier, .. } => match modifier {
-                SpellCostModifier::Discount { matching, .. } => {
+                SpellCostModifier::Discount {
+                    matching, amount, ..
+                } => {
+                    matching.rewrite_creature_type(change.from, change.to);
+                    if let SpellDiscount::Dynamic(expr) = amount {
+                        expr.rewrite_creature_type(change.from, change.to);
+                    }
+                }
+                SpellCostModifier::Increase { matching, .. }
+                | SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountMana { matching, .. } => {
                     matching.rewrite_creature_type(change.from, change.to);
                 }
                 SpellCostModifier::FirstSpellRule { filter, .. }
@@ -1171,6 +1251,7 @@ impl StaticContinuousAbility {
                 | StaticRestriction::CannotBeSacrificed(sel)
                 | StaticRestriction::CannotBeUntapped(sel)
                 | StaticRestriction::CantBeTargetedBy { selector: sel, .. }
+                | StaticRestriction::CantBeTargetedByExtended { selector: sel, .. }
                 | StaticRestriction::EnterUntapped(sel)
                 | StaticRestriction::ProhibitEntering(sel) => {
                     if let Some(st) = &mut sel.creature_subtype {
@@ -1182,6 +1263,15 @@ impl StaticContinuousAbility {
                     if sel.any_creature_subtypes.remove(&change.from) {
                         sel.any_creature_subtypes.insert(change.to);
                     }
+                    for set in [
+                        &mut sel.required_subtypes,
+                        &mut sel.any_subtypes,
+                        &mut sel.forbidden_subtypes,
+                    ] {
+                        if set.remove(&SelectorSubtype::Creature(change.from)) {
+                            set.insert(SelectorSubtype::Creature(change.to));
+                        }
+                    }
                 }
                 _ => {}
             },
@@ -1191,7 +1281,9 @@ impl StaticContinuousAbility {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
                 StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
-                    if let ActivatedCostScope::PermanentFilter(filter) = scope {
+                    if let ActivatedCostScope::PermanentFilter(filter)
+                    | ActivatedCostScope::Targeting(filter) = scope
+                    {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
                     if let Some(expr) = scale {
@@ -1209,6 +1301,15 @@ impl StaticContinuousAbility {
                         }
                         if sel.any_creature_subtypes.remove(&change.from) {
                             sel.any_creature_subtypes.insert(change.to);
+                        }
+                        for set in [
+                            &mut sel.required_subtypes,
+                            &mut sel.any_subtypes,
+                            &mut sel.forbidden_subtypes,
+                        ] {
+                            if set.remove(&SelectorSubtype::Creature(change.from)) {
+                                set.insert(SelectorSubtype::Creature(change.to));
+                            }
                         }
                     }
                 }
@@ -1228,8 +1329,27 @@ impl StaticContinuousAbility {
     ) -> Result<(), CharacteristicDefinitionError> {
         let (selector, parts) = match self {
             Self::CostModifier { modifier, .. } => match modifier {
-                SpellCostModifier::Discount { matching, .. }
-                | SpellCostModifier::Increase { matching, .. } => {
+                SpellCostModifier::Discount {
+                    matching, amount, ..
+                } => {
+                    if let SpellDiscount::Dynamic(expr) = amount {
+                        expr.validate_world_expr(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    return matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
+                SpellCostModifier::Increase { matching, .. } => {
+                    return matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
+                SpellCostModifier::IncreaseMana { matching, mana, .. }
+                | SpellCostModifier::DiscountMana { matching, mana, .. } => {
+                    if !mana.valid() || mana.total() == 0.into() {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
                     return matching
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
@@ -1336,9 +1456,7 @@ impl StaticContinuousAbility {
                         ..
                     } => {
                         if let StaticDamageRule::ConditionalModifyDamage { condition, .. } = rule {
-                            crate::characteristics::validate_static_source_condition(
-                                condition, vocabulary,
-                            )?;
+                            condition.validate_static_world(vocabulary)?;
                         }
                         if let Some(filter) = source {
                             filter
@@ -1422,11 +1540,11 @@ impl StaticContinuousAbility {
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 }
                 if let Some(cond) = condition {
-                    crate::characteristics::validate_static_source_condition(cond, vocabulary)?;
+                    cond.validate_static_world(vocabulary)?;
                 }
                 match action {
                     StaticReplacementAction::ModifyAmount { add, multiply } => {
-                        if *multiply == 0 {
+                        if *multiply == 0 || matches!(event, ReplaceableEvent::LoseGame { .. }) {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
                         add.validate_world_condition(vocabulary)
@@ -1465,8 +1583,16 @@ impl StaticContinuousAbility {
                 return Ok(());
             }
             Self::UntapRule { rule, .. } => {
-                if let StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) = rule {
-                    return selector.validate(vocabulary);
+                match rule {
+                    StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
+                        return selector.validate(vocabulary);
+                    }
+                    StaticUntapRule::UntapCap { filter, .. } => {
+                        return filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                    }
+                    _ => {}
                 }
                 return Ok(());
             }
@@ -1577,6 +1703,14 @@ impl StaticContinuousAbility {
                     StaticModifierRule::ModifyMaxHandSize { delta: 0, .. } => {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
+                    StaticModifierRule::SpendManaAsAnyColor {
+                        filter: Some(filter),
+                        ..
+                    } => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
                     StaticModifierRule::ActivatedAbilityCost {
                         scope,
                         delta,
@@ -1586,7 +1720,9 @@ impl StaticContinuousAbility {
                         if *delta == 0 {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
-                        if let ActivatedCostScope::PermanentFilter(filter) = scope {
+                        if let ActivatedCostScope::PermanentFilter(filter)
+                        | ActivatedCostScope::Targeting(filter) = scope
+                        {
                             filter
                                 .validate_vocabulary(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
@@ -1728,7 +1864,8 @@ impl StaticContinuousAbility {
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 }
                 StaticPart::GrantActivated(ability)
-                | StaticPart::GrantActivatedRestricted { ability, .. } => {
+                | StaticPart::GrantActivatedRestricted { ability, .. }
+                | StaticPart::GrantLoyalty { ability, .. } => {
                     if let StaticPart::GrantActivatedRestricted { restriction, .. } = part {
                         restriction
                             .validate(vocabulary)
@@ -1774,6 +1911,10 @@ impl StaticContinuousAbility {
                                 }
                                 | crate::activated::SourceCost::ExileGraveyard { .. }
                                 | crate::activated::SourceCost::Power { .. }
+                                | crate::activated::SourceCost::HandDiscardSelf(
+                                    crate::activated::HandDiscardKeyword::Cycling,
+                                )
+                                | crate::activated::SourceCost::GraveyardSelf { unearth: true }
                         )
                     {
                         return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
@@ -1781,7 +1922,11 @@ impl StaticContinuousAbility {
                     if is_grantor_sac
                         != matches!(
                             ability.body.instructions.as_slice(),
-                            [crate::program::Instruction::DamageFromGrantingPermanent { .. }]
+                            [crate::program::Instruction::DealDamage(spec)]
+                                if matches!(
+                                    spec.recipients,
+                                    crate::toolbox::DamageTargetQuery::FromGrantingPermanent
+                                )
                         )
                     {
                         return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
@@ -1873,11 +2018,18 @@ impl StaticContinuousAbility {
                         expression.validate(vocabulary)?;
                     }
                 }
+                StaticPart::SetPower(expression) | StaticPart::SetToughness(expression) => {
+                    expression.validate(vocabulary)?;
+                }
                 StaticPart::GrantRestriction(restriction) => {
                     validate_static_restriction(restriction, vocabulary)?;
                 }
+                StaticPart::GrantStatic(ability) => {
+                    super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
+                }
                 StaticPart::Names(_)
                 | StaticPart::InheritCounteredCreatureAbilities
+                | StaticPart::InheritZoneAbilities { .. }
                 | StaticPart::InheritExiledCreatureAbilities
                 | StaticPart::ControlSourceController
                 | StaticPart::Color(_)
@@ -1890,6 +2042,8 @@ impl StaticContinuousAbility {
                 | StaticPart::SetPTToOwnManaValue
                 | StaticPart::GrantProtectionChosenColor
                 | StaticPart::GrantProtectionChosenPlayer
+                | StaticPart::RetainSourceAttachmentOnProtection
+                | StaticPart::GrantProtectionControlledColors
                 | StaticPart::ModifyPTPerOwnColor { .. }
                 | StaticPart::SwitchPT => {}
             }
@@ -1926,6 +2080,7 @@ fn validate_static_restriction(
         | StaticRestriction::CannotBeSacrificed(selector)
         | StaticRestriction::CannotBeUntapped(selector)
         | StaticRestriction::CantBeTargetedBy { selector, .. }
+        | StaticRestriction::CantBeTargetedByExtended { selector, .. }
         | StaticRestriction::EnterUntapped(selector)
         | StaticRestriction::ProhibitEntering(selector) => selector.validate(vocabulary),
         StaticRestriction::PreventCounters {

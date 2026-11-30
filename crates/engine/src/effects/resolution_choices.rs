@@ -245,7 +245,6 @@ pub enum PendingWorkKind {
     ZoneMove,
     LandPlay,
     ActivationCost,
-    ImpulseReplacement,
     LibraryTop,
     LookTop,
     /// One cursor owns frozen choices, owner orders and a resolving batch.
@@ -280,7 +279,6 @@ impl EffectWindow {
             | PendingWork::SelectedActivationCost(_)
             | PendingWork::GraveyardExile(_)
             | PendingWork::GraveyardShuffle(_) => PendingWorkKind::ActivationCost,
-            PendingWork::ImpulseReplacement(_) => PendingWorkKind::ImpulseReplacement,
             PendingWork::LibraryTop(_) => PendingWorkKind::LibraryTop,
             PendingWork::LookTop(_) => PendingWorkKind::LookTop,
             PendingWork::ResolutionSelection(_) => PendingWorkKind::ResolutionSelection,
@@ -349,25 +347,17 @@ impl EffectWindow {
                     token_offer: work.cursor.tempting_token_offer.clone(),
                 }))
             }
-            Some(PendingWork::Resolution(_)) => match self.current_instruction().ok()? {
-                Instruction::TransformSubtype(kind) => self
-                    .resolution_transform_order(*kind)
-                    .ok()
-                    .flatten()
-                    .map(EffectDecision::TransformOrder),
-                _ => None,
-            },
             Some(PendingWork::ResolutionPayment(work)) => {
                 Some(EffectDecision::ResolutionPayment(work.frame(self.revision)))
             }
             None
             | Some(
-                PendingWork::TokenEntry(_)
+                PendingWork::Resolution(_)
+                | PendingWork::TokenEntry(_)
                 | PendingWork::PermanentEntry(_)
                 | PendingWork::BattlefieldEntry(_)
                 | PendingWork::SearchEntry(_)
                 | PendingWork::LandPlay(_)
-                | PendingWork::ImpulseReplacement(_)
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
                 | PendingWork::Damage(_)
@@ -408,7 +398,6 @@ impl EffectWindow {
                 | PendingWork::SelectedActivationCost(_)
                 | PendingWork::GraveyardExile(_)
                 | PendingWork::GraveyardShuffle(_)
-                | PendingWork::ImpulseReplacement(_)
                 | PendingWork::ResolutionSelection(_)
                 | PendingWork::TokenEntry(_)
                 | PendingWork::Checks(_)
@@ -979,7 +968,6 @@ impl EffectWindow {
             return Ok(());
         }
         let count = match self.optional_instruction(&work.cursor)? {
-            Instruction::OptionalEffect { .. } => 1,
             Instruction::OptionalSequence { instructions, .. } => *instructions,
             _ => return Err(EffectError::WrongPhase),
         };
@@ -989,13 +977,19 @@ impl EffectWindow {
                 .resolving()
                 .ok_or(EffectError::WrongResolutionFrame)?
                 .controller();
-            let unpaid_cost = matches!(
-                self.optional_following_instruction(&work.cursor)?,
-                Instruction::PayControllerLife(_)
-                    | Instruction::PayControllerEnergy(_)
-                    | Instruction::PayLife { .. }
-                    | Instruction::PayEnergy { .. }
-            ) && !self.window.participants().contains(&controller);
+            let next_instr = self.optional_following_instruction(&work.cursor)?;
+            let is_payment = matches!(
+                next_instr,
+                Instruction::AdjustLife(spec) if matches!(spec.op, crate::toolbox::LifeOp::Pay(_))
+            ) || matches!(
+                next_instr,
+                Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::PlayerMutation::Counter { pay: true, .. }
+                    )
+            );
+            let unpaid_cost = is_payment && !self.window.participants().contains(&controller);
             if !unpaid_cost {
                 return Ok(());
             }
@@ -1060,7 +1054,7 @@ impl EffectWindow {
             }
             let general = matches!(
                 self.optional_instruction(&work.cursor)?,
-                Instruction::OptionalEffect { .. } | Instruction::OptionalSequence { .. }
+                Instruction::OptionalSequence { .. }
             );
             if !general && self.window.participants().contains(&work.chooser) {
                 return Ok(());
@@ -1070,7 +1064,7 @@ impl EffectWindow {
             }
             let is_sequence = matches!(
                 self.optional_instruction(&work.cursor)?,
-                Instruction::OptionalSequence { .. }
+                Instruction::OptionalSequence { instructions, .. } if *instructions > 1
             );
             let available = self.optional_effect_available(
                 self.optional_following_instruction(&work.cursor)?,
@@ -1119,690 +1113,592 @@ impl EffectWindow {
         instruction: &Instruction,
         is_sequence: bool,
     ) -> Result<bool, EffectError> {
-        let allowed_sequence_head = is_sequence
+        let allowed_sequence_head = matches!(
+            instruction,
+            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some()
+        ) || (is_sequence
             && matches!(
                 instruction,
-                Instruction::OfferManaPayment { .. }
-                    | Instruction::OfferDynamicManaPayment { .. }
-                    | Instruction::BranchIfFalse { .. }
-                    | Instruction::Jump { .. }
-            );
+                Instruction::BranchCondition { .. } | Instruction::Jump { .. }
+            ));
         if !instruction.is_optional_primitive() && !allowed_sequence_head {
             return Err(EffectError::InconsistentProgram);
         }
         match instruction {
-            Instruction::LookTopCreatureSharingAttachedSubtype { .. } => {
-                let player =
-                    self.resolving_player_identity_at(ResolvingPlayer::Controller, None)?;
-                Ok(!self.window.cards().library(player).is_empty())
-            }
-            Instruction::SacrificeMatching(filter) => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let controller = entry.controller();
-                let source = match entry.kind() {
-                    StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => Some(source.id()),
-                    _ => None,
-                };
-                let evaluated = self.evaluated_characteristics()?;
-                Ok(evaluated.objects.values().any(|permanent| {
-                    permanent.zone == ObjectZone::Battlefield
-                        && permanent.controller == Some(controller)
-                        && filter.matches(permanent, source)
-                        && !evaluated.sacrifice_prohibited(permanent.object)
-                }))
-            }
-
-            Instruction::AffectPermanentTargets { .. }
-            | Instruction::ModifyAnyNumberOfPermanents { .. }
-            | Instruction::DoubleCountersOnTargets
-            | Instruction::ReturnOneNonlandPerOpponent
-            | Instruction::ExileForSubtypeToken(_) => Ok(self.window.target_assessment().is_some()
-                && !self.legal_permanent_targets()?.is_empty()),
-            Instruction::TransformSource => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                Ok(self.available_transform_source(entry)?.is_some())
-            }
-            Instruction::AdvanceClassLevel(_)
-            | Instruction::SolveSourceCase
-            | Instruction::BecomePreparedSource => Ok(true),
-            Instruction::ChangeAbilitySource { .. } | Instruction::GiveControlOfAbilitySource => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                Ok(
-                    matches!(entry.kind(), StackKind::TriggeredAbility { source } | StackKind::ActivatedAbility { source }
-                    if self.window.cards().get(source.id()).is_some_and(|card| card.zone() == ObjectZone::Battlefield)),
-                )
-            }
-
-            Instruction::ReturnDelayedGraveyardToHand(_)
-            | Instruction::LoseLifeAndScryForSubtype(_)
-            | Instruction::ExileForBlackToken { .. }
-            | Instruction::CopyCreatureExiledForAbility
-            | Instruction::DamageFromGrantingPermanent { .. }
-            | Instruction::CopyEntrantAsArtifact
-            | Instruction::ReplaceSourceCreatedTokens => Err(EffectError::InconsistentProgram),
-            Instruction::ChooseTypeThenDestroyUnchosen
-            | Instruction::ChooseCreatureTypeForPlayer { .. } => {
-                Err(EffectError::InconsistentProgram)
-            }
-            Instruction::MoveLoyaltyCounterToEnteringPermanent => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                Ok(self.loyalty_transfer_pair(entry)?.is_some())
-            }
-            Instruction::ReturnSourceGraveyardToBattlefield { .. } => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                Ok(self.keyword_entry_candidate(instruction, entry)?.is_some())
-            }
-            Instruction::GiveEquippedCreatureToUpkeepPlayer => {
-                Ok(self.equipped_creature_for_control()?.is_some())
-            }
-            Instruction::CopyEntrantOnceEachTurn => Ok(self.entering_copy_candidate()?.is_some()),
-            Instruction::ReturnDyingCreatureAsForest => {
-                Ok(self.captured_graveyard_card()?.is_some())
-            }
-            Instruction::ReturnDelayedGraveyardCardTransformed(object) => {
-                Ok(self.delayed_transformed_return_player(*object).is_some())
-            }
-            Instruction::ReturnDelayedGraveyardCard(object) => {
-                Ok(self.delayed_graveyard_return_player(*object).is_some())
-            }
-            Instruction::SacrificeCombatContributor => Ok(!self.combat_contributors()?.is_empty()),
-            Instruction::ScheduleCreatedTokenExile(_)
-            | Instruction::ScheduleCreatedTokenSacrifice
-            | Instruction::ExileDelayedObjects(_)
-            | Instruction::ExileRelatedPermanents(_)
-            | Instruction::TransformSubtype(_)
-            | Instruction::TapTargetWhileControllingSource
-            | Instruction::GrantFlashback(_)
-            | Instruction::DestroyAttachedEnchantmentSubtype(_)
-            | Instruction::ReflectAttachedCreatureDamage
-            | Instruction::DestroyCapturedCombatCreature { .. }
-            | Instruction::TargetDamagesItsControllersOtherCreatures
-            | Instruction::OtherCreaturesReturnPowerDamage
-            | Instruction::ChooseAndReturnOwnGraveyardCardsByType
-            | Instruction::ReturnCardsExiledWithLink(_) => Err(EffectError::InconsistentProgram),
-            Instruction::ExileOrderedPermanent(position) => {
-                Ok(self.ordered_permanent(*position)?.is_some())
-            }
-            Instruction::DamageGroup { group, .. } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                Ok(!self.group_damage_recipients(*group, controller)?.is_empty())
-            }
-            Instruction::TransformSourceAndAttachToTarget => Ok(self
-                .available_transform_source(
-                    self.window
+            Instruction::AdjustLife(spec) => {
+                if let crate::toolbox::LifeOp::Pay(amount) = &spec.op {
+                    let entry = self
+                        .window
                         .resolving()
-                        .ok_or(EffectError::WrongResolutionFrame)?,
-                )?
-                .is_some()),
-            Instruction::AttachOnEntry { entering_equipment } => {
-                let (id, host) = self.entry_attachment(*entering_equipment)?;
-                let current = self.evaluated_characteristics()?;
-                Ok(current.get(id).is_some_and(|object| {
-                    object.zone == ObjectZone::Battlefield
-                        && self.attachment_permitted(object, Some(host), &current)
-                }))
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let evaluated = self.evaluated_characteristics()?;
+                    let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
+                    if !cost.is_positive() {
+                        return Ok(true);
+                    }
+                    if evaluated.life_and_creature_costs_prohibited() {
+                        return Ok(false);
+                    }
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        &spec.players,
+                        self.resolution_cursor(),
+                    )?;
+                    Ok(!seats.is_empty()
+                        && seats
+                            .iter()
+                            .all(|s| self.life.get(*s).is_some_and(|total| *total >= cost)))
+                } else if spec.players.uses_target() {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        &spec.players,
+                        self.resolution_cursor(),
+                    )?;
+                    Ok(seats.iter().any(|s| self.window.participants().contains(s)))
+                } else if matches!(
+                    spec.players,
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                    ) | crate::toolbox::PlayerSelector::Group(
+                        crate::program::AffectedPlayers::One(
+                            crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                        )
+                    )
+                ) {
+                    Ok(self
+                        .window
+                        .participants()
+                        .contains(&self.captured_related_player()?))
+                } else {
+                    Ok(true)
+                }
             }
-            Instruction::PayControllerLife(n) => {
-                let actor = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                Ok(self
-                    .life
-                    .get(actor)
-                    .is_some_and(|total| *total >= i64::from(*n).into()))
-            }
-            Instruction::PayControllerEnergy(n) => {
-                let actor = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                Ok(
-                    self.player_counters_of_kind(actor, CounterKind::Energy)
-                        >= i64::from(*n).into(),
+            Instruction::MutatePlayer(spec) => match &spec.op {
+                crate::toolbox::PlayerMutation::Counter {
+                    kind,
+                    amount,
+                    pay: true,
+                } => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
+                    if !cost.is_positive() {
+                        return Ok(true);
+                    }
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        &spec.players,
+                        self.resolution_cursor(),
+                    )?;
+                    Ok(!seats.is_empty()
+                        && seats
+                            .iter()
+                            .all(|s| self.player_counters_of_kind(*s, *kind) >= cost))
+                }
+                crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::CollectEvidence { minimum },
+                ) => {
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let player = spec
+                        .resolving_player()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let needed = self.resolve_value_expr(controller, minimum)?.max(0.into());
+                    let total_mv = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|c| {
+                            c.zone() == ObjectZone::Graveyard(actor) && c.card_id().is_some()
+                        })
+                        .fold(RulesInteger::from(0), |acc, c| {
+                            acc.plus(
+                                &self
+                                    .permanent_mana_value(c.id())
+                                    .unwrap_or_else(|| 0.into()),
+                            )
+                        });
+                    Ok(total_mv >= needed)
+                }
+                crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::Blight { .. },
+                ) => {
+                    let player = spec
+                        .resolving_player()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    Ok(evaluated.objects.values().any(|v| {
+                        v.zone == ObjectZone::Battlefield
+                            && v.controller == Some(actor)
+                            && v.is_creature()
+                            && self.window.cards().phased_out_under(v.object).is_none()
+                    }))
+                }
+                crate::toolbox::PlayerMutation::LibraryTop(
+                    crate::toolbox::LibraryTopAction::Mill(amount),
+                ) => {
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let player = spec
+                        .resolving_player()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let player = self.resolving_player_identity_at(player, None)?;
+                    Ok(self.window.participants().contains(&player)
+                        && (!requested.is_positive()
+                            || !self.window.cards().library(player).is_empty()))
+                }
+                crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::Populate,
                 )
-            }
-            Instruction::PayLife { player, amount } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let actor = self.resolving_player_identity_at(*player, None)?;
-                let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
-                let evaluated = self.evaluated_characteristics()?;
-                Ok(!cost.is_positive()
-                    || (!evaluated.life_and_creature_costs_prohibited()
-                        && self.life.get(actor).is_some_and(|total| *total >= cost)))
-            }
-            Instruction::PayEnergy { player, amount } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let actor = self.resolving_player_identity_at(*player, None)?;
-                let cost = self.resolve_value_expr(controller, amount)?.max(0.into());
-                Ok(self.player_counters_of_kind(actor, CounterKind::Energy) >= cost)
-            }
-            Instruction::ExileFromZone {
-                players: crate::program::AffectedPlayers::One(role),
-                zone,
-                amount,
-                filter,
-            } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
-                let matching_count = self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|card| {
-                        let in_zone = match zone {
-                            crate::activated::CostExileZone::Hand => {
-                                card.zone() == ObjectZone::Hand(player) && card.card_id().is_some()
-                            }
-                            crate::activated::CostExileZone::Graveyard => {
-                                card.zone() == ObjectZone::Graveyard(player)
-                                    && card.card_id().is_some()
-                            }
-                            crate::activated::CostExileZone::Battlefield => {
-                                card.zone() == ObjectZone::Battlefield
-                                    && evaluated
-                                        .get(card.id())
-                                        .is_some_and(|v| v.controller == Some(player))
-                                    && self.window.cards().phased_out_under(card.id()).is_none()
-                            }
-                        };
-                        in_zone
-                            && evaluated.get(card.id()).is_some_and(|view| {
-                                filter.matches_static_characteristics(view, &excluded, || {
-                                    self.permanent_mana_value(card.id())
-                                })
-                            })
-                    })
-                    .count();
-                Ok(!requested.is_positive()
-                    || RulesInteger::from_usize(matching_count) >= requested)
-            }
-            Instruction::TapOrUntapControlled {
-                players: crate::program::AffectedPlayers::One(role),
-                tap,
-                amount,
-                filter,
-            } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
-                let matching_count = evaluated
-                    .objects
-                    .values()
-                    .filter(|view| {
-                        view.zone == ObjectZone::Battlefield
-                            && view.controller == Some(player)
-                            && self.window.cards().phased_out_under(view.object).is_none()
-                            && self
+                | crate::toolbox::PlayerMutation::ExileOnePerPlayerUntilSourceLeaves
+                | crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                | crate::toolbox::PlayerMutation::OfferSourceCounters { .. } => {
+                    Err(EffectError::InconsistentProgram)
+                }
+                crate::toolbox::PlayerMutation::LibraryTop(
+                    crate::toolbox::LibraryTopAction::MayRevealTop,
+                )
+                | crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::ExtortDrain,
+                )
+                | crate::toolbox::PlayerMutation::ChooseRevealedHandCard { .. } => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                }
+                _ => Ok(true),
+            },
+            Instruction::FixedTargetClause(_) => Ok(true),
+            Instruction::PromptChoice(spec) => match &spec.domain {
+                crate::toolbox::PromptDomain::Subtype {
+                    kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                    excluding,
+                    ..
+                } => Ok(excluding.len() < self.creature_vocabulary.len()),
+                _ => Ok(true),
+            },
+            Instruction::DrawCards(_)
+            | Instruction::BranchCondition { .. }
+            | Instruction::ForEach { .. }
+            | Instruction::ForEachPlayerQuery { .. }
+            | Instruction::BindEnv { .. }
+            | Instruction::SetObjectTag { .. }
+            | Instruction::UpdateStateTrack { .. }
+            | Instruction::SideDeckOp(_)
+            | Instruction::ScheduleDelayedEventTrigger { .. }
+            | Instruction::RepeatLoop { .. } => Ok(true),
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                crate::toolbox::ContinuousPayload::DamageMultiplier { .. } => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                }
+                crate::toolbox::ContinuousPayload::ModifyAnyNumber { .. } => {
+                    Ok(self.window.target_assessment().is_some()
+                        && !self.legal_permanent_targets()?.is_empty())
+                }
+                crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                    let receiver_is_source = matches!(
+                        spec.selector.as_ref(),
+                        Some(crate::toolbox::ObjectQuery::Source)
+                    ) || matches!(
+                        spec.selector.as_ref(),
+                        Some(crate::toolbox::ObjectQuery::EffectSubject(s))
+                            if **s == crate::program::EffectSubject::AbilitySource
+                    );
+                    if receiver_is_source && **donor == crate::toolbox::ObjectQuery::Targets {
+                        let entry = self
+                            .window
+                            .resolving()
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        let source_live = match entry.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => self
                                 .window
                                 .cards()
-                                .get(view.object)
-                                .and_then(GameObject::tapped)
-                                == Some(!*tap)
-                            && filter.matches_static_characteristics(view, &excluded, || {
-                                self.permanent_mana_value(view.object)
-                            })
-                    })
-                    .count();
-                Ok(!requested.is_positive()
-                    || RulesInteger::from_usize(matching_count) >= requested)
+                                .get(source.id())
+                                .is_some_and(|card| card.zone() == ObjectZone::Battlefield),
+                            _ => false,
+                        };
+                        if !source_live {
+                            return Ok(false);
+                        }
+                        let bound = self.instruction_target(entry)?;
+                        let TargetRef::Object(donor_id) = bound.choice().target else {
+                            return Ok(false);
+                        };
+                        return Ok(self
+                            .window
+                            .cards()
+                            .get(donor_id)
+                            .is_some_and(|card| card.zone() == ObjectZone::Battlefield));
+                    }
+                    Ok(true)
+                }
+                _ => Ok(true),
+            },
+            Instruction::StackOp(spec) => {
+                if matches!(
+                    spec.op,
+                    crate::toolbox::StackOpKind::ChooseFoundSpell
+                        | crate::toolbox::StackOpKind::Encore
+                        | crate::toolbox::StackOpKind::CastFoundSpell(_)
+                ) {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                } else if !spec.requires_stack_target()
+                    || matches!(
+                        spec.op,
+                        crate::toolbox::StackOpKind::Retarget {
+                            single_target_only: false
+                        }
+                    )
+                {
+                    Ok(true)
+                } else {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                }
             }
-            Instruction::CollectEvidence { player, minimum } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let actor = self.resolving_player_identity_at(*player, None)?;
-                let needed = self.resolve_value_expr(controller, minimum)?.max(0.into());
-                let total_mv = self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|c| c.zone() == ObjectZone::Graveyard(actor) && c.card_id().is_some())
-                    .fold(RulesInteger::from(0), |acc, c| {
-                        acc.plus(
-                            &self
-                                .permanent_mana_value(c.id())
-                                .unwrap_or_else(|| 0.into()),
-                        )
-                    });
-                Ok(total_mv >= needed)
-            }
-            Instruction::Blight { player, .. } => {
-                let actor = self.resolving_player_identity_at(*player, None)?;
-                let evaluated = self.evaluated_characteristics()?;
-                Ok(evaluated.objects.values().any(|v| {
-                    v.zone == ObjectZone::Battlefield
-                        && v.controller == Some(actor)
-                        && v.is_creature()
-                        && self.window.cards().phased_out_under(v.object).is_none()
-                }))
-            }
-            Instruction::Discard {
-                players: crate::program::AffectedPlayers::One(role),
-                amount,
-            } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let hand_count = self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|card| {
-                        card.zone() == ObjectZone::Hand(player) && card.card_id().is_some()
-                    })
-                    .count();
-                Ok(!requested.is_positive() || RulesInteger::from_usize(hand_count) >= requested)
-            }
-            Instruction::DiscardFiltered {
-                players: crate::program::AffectedPlayers::One(role),
-                amount,
-                filter,
-            } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
-                let matching_count = self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|card| {
-                        card.zone() == ObjectZone::Hand(player)
-                            && card.card_id().is_some()
-                            && evaluated.get(card.id()).is_some_and(|view| {
-                                filter.matches_static_characteristics(view, &excluded, || {
-                                    self.copiable_program(card.id()).map(Program::mana_value)
+            Instruction::ZoneOp(spec) => {
+                if let Some((players, amount)) = spec.as_group_discard() {
+                    let crate::program::AffectedPlayers::One(role) = players else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let player = self.resolving_player_identity_at(role, None)?;
+                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let hand_count = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|card| {
+                            card.zone() == ObjectZone::Hand(player) && card.card_id().is_some()
+                        })
+                        .count();
+                    return Ok(!requested.is_positive()
+                        || RulesInteger::from_usize(hand_count) >= requested);
+                }
+                if let Some((players, amount, primary, secondary)) = spec.as_group_sacrifice() {
+                    let crate::program::AffectedPlayers::One(role) = players else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let player = self.resolving_player_identity_at(role, None)?;
+                    let requested = self.resolve_value_expr(controller, amount)?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let matching_count = evaluated
+                        .objects
+                        .values()
+                        .filter(|view| {
+                            view.zone == ObjectZone::Battlefield
+                                && view.controller == Some(player)
+                                && self.window.cards().phased_out_under(view.object).is_none()
+                                && primary.matches_static_characteristics(view, &excluded, || {
+                                    self.permanent_mana_value(view.object)
                                 })
-                            })
+                                && secondary.as_ref().is_none_or(|f| {
+                                    f.matches_static_characteristics(view, &excluded, || {
+                                        self.permanent_mana_value(view.object)
+                                    })
+                                })
+                        })
+                        .count();
+                    return Ok(!requested.is_positive()
+                        || RulesInteger::from_usize(matching_count) >= requested);
+                }
+                if let crate::toolbox::ZoneDest::Delayed(action) = &spec.destination {
+                    return match action {
+                        crate::toolbox::DelayedZoneAction::ReturnGraveyardToHand(_)
+                        | crate::toolbox::DelayedZoneAction::ExileObjects(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnExiledTargetCohort { .. } => {
+                            Err(EffectError::InconsistentProgram)
+                        }
+                        crate::toolbox::DelayedZoneAction::ReturnGraveyardCard(object) => {
+                            Ok(self.delayed_graveyard_return_player(*object).is_some())
+                        }
+                        crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures => {
+                            let entry = self
+                                .window
+                                .resolving()
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            let bound = self.instruction_target(entry)?;
+                            self.operation_available(instruction, bound.choice().target)
+                        }
+                        crate::toolbox::DelayedZoneAction::PutHandPermanentsOntoBattlefield {
+                            ..
+                        }
+                        | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnPermanentToHand(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnExile(_) => Ok(true),
+                    };
+                }
+                if matches!(spec.source, crate::toolbox::ObjectQuery::DestroyedThisWay) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                if matches!(
+                    spec.destination,
+                    crate::toolbox::ZoneDest::Graveyard {
+                        semantics: crate::toolbox::GraveyardSemantics::Sacrifice
+                    }
+                ) && let crate::toolbox::ObjectQuery::ZoneScan {
+                    zone: crate::toolbox::QueryZone::BattlefieldControlledBy(player_sel),
+                    filter,
+                    ..
+                } = &spec.source
+                    && let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr(controller, min)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        player_sel,
+                        self.resolution_cursor(),
+                    )?;
+                    let source = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        _ => None,
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    Ok(!seats.is_empty()
+                        && seats.iter().all(|player| {
+                            let matching_count = evaluated
+                                .objects
+                                .values()
+                                .filter(|permanent| {
+                                    permanent.zone == ObjectZone::Battlefield
+                                        && permanent.controller == Some(*player)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .phased_out_under(permanent.object)
+                                            .is_none()
+                                        && self.matches_object_filter(
+                                            **filter, permanent, controller, source, &excluded,
+                                            &evaluated,
+                                        )
+                                        && !evaluated.sacrifice_prohibited(permanent.object)
+                                })
+                                .count();
+                            RulesInteger::from_usize(matching_count) >= requested
+                        }))
+                } else {
+                    Ok(true)
+                }
+            }
+            Instruction::DealDamage(spec) => match &spec.recipients {
+                crate::toolbox::DamageTargetQuery::FromGrantingPermanent => {
+                    Err(EffectError::InconsistentProgram)
+                }
+                crate::toolbox::DamageTargetQuery::Targets => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    Ok(match self.instruction_target(entry)?.choice().target {
+                        TargetRef::Player(player) => self.window.participants().contains(&player),
+                        TargetRef::Object(card) => evaluated
+                            .get(card)
+                            .and_then(ObjectCharacteristics::damage_recipient)
+                            .is_some(),
+                        TargetRef::Stack(_) => false,
                     })
-                    .count();
-                Ok(!requested.is_positive()
-                    || RulesInteger::from_usize(matching_count) >= requested)
-            }
-            Instruction::EndControllerTurn
-            | Instruction::ChooseNewTargets
-            | Instruction::OfferManaPayment { .. }
-            | Instruction::OfferDynamicManaPayment { .. }
-            | Instruction::ReturnOwnGraveyardCardsOfTypeToHand(_) => Ok(true),
-            Instruction::DiscardOneAtRandom(role) => {
-                let player = self.resolving_player_identity_at(*role, None)?;
-                Ok(self.window.cards().iter().any(|card| {
-                    card.zone() == ObjectZone::Hand(player) && card.card_id().is_some()
-                }))
-            }
-            Instruction::FightSourceWithTarget => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let source_ok = matches!(
-                    entry.kind(),
-                    StackKind::TriggeredAbility { source } | StackKind::ActivatedAbility { source }
-                        if self.window.cards().get(source.id()).is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-                );
-                let target_ok = self.instruction_target(entry).is_ok_and(|bound| {
-                    matches!(bound.choice().target, TargetRef::Object(id) if self.window.cards().get(id).is_some_and(|card| card.zone() == ObjectZone::Battlefield))
-                });
-                Ok(source_ok && target_ok)
-            }
-            Instruction::ExileCardsFromGraveyard {
-                player: role,
-                count,
-            } => {
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let matching_count = self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|card| {
-                        card.zone() == ObjectZone::Graveyard(player) && card.card_id().is_some()
+                }
+                crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
+                    crate::program::DamageRecipientsRef::Group(group) => {
+                        let controller = self
+                            .window
+                            .resolving()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .controller();
+                        Ok(!self.group_damage_recipients(*group, controller)?.is_empty())
+                    }
+                    _ => Ok(true),
+                },
+                crate::toolbox::DamageTargetQuery::TargetControllersCreatures { .. }
+                | crate::toolbox::DamageTargetQuery::FromPower(_)
+                | crate::toolbox::DamageTargetQuery::CreaturePowerToOther { .. }
+                | crate::toolbox::DamageTargetQuery::DivideThree
+                | crate::toolbox::DamageTargetQuery::OrderedTargets { .. } => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                }
+                _ => Ok(true),
+            },
+            Instruction::MutateObject(spec) => {
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::KeywordZoneAction(
+                        crate::toolbox::KeywordZoneOp::ReturnEarthbentCard
+                    )
+                ) {
+                    Err(EffectError::InconsistentProgram)
+                } else if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::Earthbend { .. }
+                        | crate::toolbox::ObjectMutation::Combat(
+                            crate::toolbox::ObjectCombatOp::SoulbondPair { .. }
+                        )
+                        | crate::toolbox::ObjectMutation::StateMarker(
+                            crate::toolbox::ObjectStateMarkerOp::RememberPermanentTarget
+                        )
+                        | crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::ExileDefeatedSiege
+                                | crate::toolbox::KeywordZoneOp::SacrificeEvoked
+                        )
+                        | crate::toolbox::ObjectMutation::ResolveGrowth(_)
+                        | crate::toolbox::ObjectMutation::ResolveCounterKeyword(_)
+                        | crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToObject {
+                                ability: Some(_),
+                                ..
+                            }
+                        )
+                ) {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let bound = self.instruction_target(entry)?;
+                    self.operation_available(instruction, bound.choice().target)
+                } else if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::StateMarker(
+                        crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
+                            | crate::toolbox::ObjectStateMarkerOp::SolveCase
+                            | crate::toolbox::ObjectStateMarkerOp::SetPrepared
+                            | crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { .. }
+                            | crate::toolbox::ObjectStateMarkerOp::UnlockDoor { .. }
+                    ) | crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Distribute { .. }
+                    ) | crate::toolbox::ObjectMutation::Combat(
+                        crate::toolbox::ObjectCombatOp::Enlist
+                            | crate::toolbox::ObjectCombatOp::ReselectAttackDefender
+                    ) | crate::toolbox::ObjectMutation::Explore
+                        | crate::toolbox::ObjectMutation::Connive { .. }
+                        | crate::toolbox::ObjectMutation::TokenAttach(_)
+                        | crate::toolbox::ObjectMutation::ResolveKeywordTrigger(_)
+                        | crate::toolbox::ObjectMutation::Ninjutsu
+                        | crate::toolbox::ObjectMutation::Unearth
+                        | crate::toolbox::ObjectMutation::Myriad
+                        | crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::ScheduleArtifactReturn(_)
+                                | crate::toolbox::KeywordZoneOp::ExileUnearthed(_)
+                                | crate::toolbox::KeywordZoneOp::SacrificeStateTriggerSource
+                        )
+                        | crate::toolbox::ObjectMutation::ResolveTransfer(_)
+                        | crate::toolbox::ObjectMutation::ResolvePowerAbility(_)
+                ) {
+                    Ok(true)
+                } else if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    Ok(match self.instruction_target(entry)?.choice().target {
+                        TargetRef::Object(card) => {
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::Combat(
+                                    crate::toolbox::ObjectCombatOp::RemoveFromCombat
+                                )
+                            ) {
+                                self.combat.as_ref().is_some_and(|combat| {
+                                    combat.attacker(card).is_some()
+                                        || combat.blocker(card).is_some()
+                                })
+                            } else {
+                                self.window
+                                    .cards()
+                                    .get(card)
+                                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                            }
+                        }
+                        _ => true,
                     })
-                    .count();
-                Ok(matching_count >= usize::from(count.get()))
+                } else if matches!(spec.source, crate::toolbox::ObjectQuery::Source) {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    Ok(matches!(
+                        entry.kind(),
+                        StackKind::TriggeredAbility { source }
+                            | StackKind::ActivatedAbility { source }
+                            if self
+                                .window
+                                .cards()
+                                .get(source.id())
+                                .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                    ))
+                } else {
+                    Ok(true)
+                }
             }
-            Instruction::Sacrifice {
-                players: crate::program::AffectedPlayers::One(role),
-                amount,
-                filter,
-            }
-            | Instruction::ReturnControlledPermanents {
-                players: crate::program::AffectedPlayers::One(role),
-                amount,
-                filter,
-            }
-            | Instruction::ExileChosenPermanents {
-                players: crate::program::AffectedPlayers::One(role),
-                amount,
-                filter,
-            } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let player = self.resolving_player_identity_at(*role, None)?;
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let evaluated = self.evaluated_characteristics()?;
-                let excluded = BTreeSet::new();
-                let matching_count = evaluated
-                    .objects
-                    .values()
-                    .filter(|view| {
-                        view.zone == ObjectZone::Battlefield
-                            && view.controller == Some(player)
-                            && self.window.cards().phased_out_under(view.object).is_none()
-                            && filter.matches_view(view, &excluded, || {
-                                self.permanent_mana_value(view.object)
-                            })
-                    })
-                    .count();
-                Ok(!requested.is_positive()
-                    || RulesInteger::from_usize(matching_count) >= requested)
-            }
-            Instruction::ExertAbilitySource
-            | Instruction::ExileAbilitySource
-            | Instruction::ReturnSourceToHand
-            | Instruction::UntapAbilitySource
-            | Instruction::TapAbilitySource
-            | Instruction::RegenerateSource
-            | Instruction::PutChargeCounterOnSource
-            | Instruction::PutBlessingCounterOnSource
-            | Instruction::PutNamedCounterOnSource { .. }
-            | Instruction::PutStorageCounterOnSource => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                Ok(matches!(
-                    entry.kind(),
-                    StackKind::TriggeredAbility { source } | StackKind::ActivatedAbility { source }
-                        if self.window.cards().get(source.id()).is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-                ))
-            }
-            Instruction::Scry { .. }
-            | Instruction::Surveil { .. }
-            | Instruction::ShuffleOwnLibrary
-            | Instruction::ShufflePlayerLibrary(_)
-            | Instruction::ShuffleTargetIntoLibrary
-            | Instruction::RevealPlayerHand(_)
-            | Instruction::ShuffleOwnGraveyardIntoLibrary
-            | Instruction::ExileAllGraveyards
-            | Instruction::ExilePlayerGraveyards(_)
-            | Instruction::RemoveCountersFromPermanent { .. }
-            | Instruction::Proliferate
-            | Instruction::AddMana(_)
-            | Instruction::ExileTopForPlay { .. }
-            | Instruction::ExileLibraryTop { .. }
-            | Instruction::ExileTopFaceDown
-            | Instruction::UntapControlledLands
-            | Instruction::UntapControlledCreatures
-            | Instruction::SetGroupTapped { .. }
-            | Instruction::SetSubjectTapped { .. }
-            | Instruction::PutCountersOnSubject { .. }
-            | Instruction::ChangeGroup { .. }
-            | Instruction::DestroyGroup(_)
-            | Instruction::DestroyGroupWithoutRegeneration(_)
-            | Instruction::MoveGroup { .. }
-            | Instruction::Bolster(_)
-            | Instruction::Amass { .. }
-            | Instruction::ExploreSource
-            | Instruction::ManifestTop { .. }
-            | Instruction::AddPlayerCounter { .. }
-            | Instruction::ExileTopPlay { .. }
-            | Instruction::LookTopChoose { .. }
-            | Instruction::MoveSubject { .. }
-            | Instruction::SelectZoneCardsToZone { .. }
-            | Instruction::ChooseObjects { .. }
-            | Instruction::ChooseOption { .. }
-            | Instruction::DealDamageFrom { .. }
-            | Instruction::DivideDamageAmongTargets { .. }
-            | Instruction::GainControlOfPermanent { .. }
-            | Instruction::GiveFixedTargetControl { .. }
-            | Instruction::BecomeCopy { .. }
-            | Instruction::BecomeCopyFixedTargets { .. }
-            | Instruction::DoublePowerToughnessSubject { .. }
-            | Instruction::DoubleCountersOnSubject { .. }
-            | Instruction::ShuffleSubjectIntoLibrary { .. }
-            | Instruction::WinGame(_)
-            | Instruction::LoseGame(_)
-            | Instruction::DistributeCountersAmongTargets { .. }
-            | Instruction::RollDie { .. }
-            | Instruction::FlipCoins { .. }
-            | Instruction::ChooseValue { .. }
-            | Instruction::ChooseOptionForPlayers { .. }
-            | Instruction::Vote { .. }
-            | Instruction::Incubate { .. }
-            | Instruction::Connive { .. }
-            | Instruction::ConniveFinalize { .. }
-            | Instruction::Discover { .. }
-            | Instruction::Clash { .. }
-            | Instruction::RingTemptsYou
-            | Instruction::VentureIntoDungeon { .. }
-            | Instruction::TakeInitiative { .. }
-            | Instruction::UnlockDoor { .. }
-            | Instruction::Behold { .. }
-            | Instruction::ManifestDread
-            | Instruction::Monstrosity { .. }
-            | Instruction::Fight { .. }
-            | Instruction::Exchange(_)
-            | Instruction::CopyStackObject { .. }
-            | Instruction::ExileGroupFromZone { .. }
-            | Instruction::SacrificeSubject { .. }
-            | Instruction::DestroyChosen { .. }
-            | Instruction::CastLinkedFaceDownFree
-            | Instruction::Ripple(_)
-            | Instruction::Demonstrate
-            | Instruction::Enlist
-            | Instruction::AttachPermanent { .. }
-            | Instruction::SkipNextUntap { .. }
-            | Instruction::RequireCombatAction { .. }
-            | Instruction::CreateTemporaryRule { .. }
-            | Instruction::DestroySubject { .. }
-            | Instruction::GrantCardPlayPermission { .. }
-            | Instruction::CreateTokenCopy { .. }
-            | Instruction::BindResolutionX(_)
-            | Instruction::PutResolvingSpellInLibrary(_)
-            | Instruction::PutSubjectIntoLibraryFromTop { .. }
-            | Instruction::SetDayNight(_)
-            | Instruction::CreateAuraTokenAttached { .. }
-            | Instruction::ExploreSubject(_)
-            | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::MoveGraveyardGroup { .. }
-            | Instruction::PutHandPermanentFiltered { .. }
-            | Instruction::RepeatLoop { .. }
-            | Instruction::RevealUntilMatch { .. }
-            | Instruction::MillEachPlayer(_) => Ok(true),
-            Instruction::Mill { player, amount } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let requested = self.resolve_value_expr(controller, amount)?;
-                let player = self.resolving_player_identity_at(*player, None)?;
-                Ok(self.window.participants().contains(&player)
-                    && (!requested.is_positive()
-                        || !self.window.cards().library(player).is_empty()))
-            }
-            Instruction::ExileFromZone {
-                players:
-                    crate::program::AffectedPlayers::EachPlayer
-                    | crate::program::AffectedPlayers::EachOpponent
-                    | crate::program::AffectedPlayers::EachOtherPlayer,
-                ..
-            }
-            | Instruction::TapOrUntapControlled {
-                players:
-                    crate::program::AffectedPlayers::EachPlayer
-                    | crate::program::AffectedPlayers::EachOpponent
-                    | crate::program::AffectedPlayers::EachOtherPlayer,
-                ..
-            }
-            | Instruction::TakeExtraTurn
-            | Instruction::CreateEmblem(_)
-            | Instruction::CreateOpponentEmblems(_)
-            | Instruction::UntapUpTo { .. }
-            | Instruction::DiscardUpTo { .. }
-            | Instruction::DiscardUpToExt { .. }
-            | Instruction::RegenerateSubject { .. }
-            | Instruction::AddManaForPlayer { .. }
-            | Instruction::SkipNextTurns { .. }
-            | Instruction::SelectExtremeLifePlayer { .. }
-            | Instruction::AttachFixedTargets
-            | Instruction::AttachPermanentToPlayer { .. }
-            | Instruction::AttachChoosingPermanent { .. }
-            | Instruction::PreventDamageThisTurn(_)
-            | Instruction::ExileCapturedGraveyardCard
-            | Instruction::PutCounterOnRelatedPermanent
-            | Instruction::PutCountersOnControlledCreatures
-            | Instruction::PutCountersOnControlledSubtype(_)
-            | Instruction::PutCountersOnControlledCreaturesAndGrant(_)
-            | Instruction::PutCountersOnOtherCreatures
-            | Instruction::PutCreatureAndOtherPlaneswalkerCounters
-            | Instruction::ClearSourceCounters(_)
-            | Instruction::OpponentsLoseAndControllerGains(_)
-            | Instruction::AdjustEachOpponentLife { .. }
-            | Instruction::AdjustPlayersLife { .. }
-            | Instruction::ResolveKeywordTrigger(_)
-            | Instruction::PutHandPermanentsOntoBattlefield { .. }
-            | Instruction::ShuffleAbilitySourceIntoLibrary
-            | Instruction::IncreaseSpeed
-            | Instruction::BecomeMonarch(_)
-            | Instruction::TapEnchantedCreature
-            | Instruction::RequireCondition(_)
-            | Instruction::RequireAttackSourceNextTurn
-            | Instruction::ChooseAttackDirection
-            | Instruction::ReselectAttackDefender
-            | Instruction::SetBlockDeclarations(_)
-            | Instruction::AdditionalLoyaltyActivation
-            | Instruction::PhaseOut(
-                crate::program::PhasingSubject::Source
-                | crate::program::PhasingSubject::ControlledLands,
-            )
-            | Instruction::PhaseOutObjects(_)
-            | Instruction::ScheduleDelayedStepTrigger { .. }
+            Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }
-            | Instruction::DamageOpponentsAmount(_)
-            | Instruction::DamageRelatedPlayerAmount(_)
-            | Instruction::DamageGroupAmount { .. }
-            | Instruction::DoublePowerToughness {
-                target_self: true, ..
-            }
-            | Instruction::Ninjutsu
-            | Instruction::Unearth
-            | Instruction::Cascade
-            | Instruction::CascadeBottom
-            | Instruction::Myriad
-            | Instruction::CopyForOtherCreatures
-            | Instruction::WatchNextSpellOrLoyaltyTwice
-            | Instruction::WatchNextLoyaltyCopy
-            | Instruction::ChoosePlaneswalkerTypeForCopies
-            | Instruction::CopyCapturedAbility
-            | Instruction::CopyOnCast(_)
-            | Instruction::MadnessCast
-            | Instruction::MiracleCast(_)
-            | Instruction::CastDefeatedSiege
-            | Instruction::CastTargetGraveyardInstant
-            | Instruction::ReboundCast(_)
-            | Instruction::EndStepCast { .. }
-            | Instruction::SacrificeDelayedObjects(_)
-            | Instruction::ScheduleArtifactReturn(_)
-            | Instruction::ScheduleGraveyardReturnAtEndStep(_)
-            | Instruction::ReturnSacrificedCardToBattlefield
-            | Instruction::ReturnDyingSourceTapped
-            | Instruction::ReturnDelayedPermanentToHand(_)
-            | Instruction::ReturnDelayedExileWithCounters(_)
-            | Instruction::ReturnDelayedExile(_)
-            | Instruction::ExileUnearthed(_)
-            | Instruction::DrainOpponents(_)
-            | Instruction::SacrificeStateTriggerSource
-            | Instruction::CounterWardSource
-            | Instruction::CounterTriggeringStackObject
-            | Instruction::BoostSourceByCastManaValue
-            | Instruction::BoostLoneAttacker => Ok(true),
-            Instruction::AdditionalCombat { .. }
-            | Instruction::AdditionalCombatAfterUntappingAttackers => Ok(true),
-            Instruction::PutLibraryCohortIntoGraveyard(_)
-            | Instruction::ExileOnePerPlayerUntilSourceLeaves
-            | Instruction::AttachControlledToSource { .. }
-            | Instruction::AttachBattlefieldAurasToSource
-            | Instruction::EnterHandOrGraveyardAurasAttachedToSource
-            | Instruction::CopyCreatureAsToken
-            | Instruction::CopyDifferentlyNamedTokens
-            | Instruction::Populate
-            | Instruction::CopyOtherControlledNontokensAsEntryHost
-            | Instruction::CreateArmyIfAbsent { .. }
-            | Instruction::ChooseVowedCreatures
-            | Instruction::ChooseCreaturesToKeep
-            | Instruction::DestroyOtherCreatures
-            | Instruction::SacrificeOtherCreatures
-            | Instruction::SacrificeColoredPermanents
-            | Instruction::ExileChosenPermanents { .. }
-            | Instruction::ExileFromHandOrBattlefield(_)
-            | Instruction::ExileRelatedHandCardForPlay
-            | Instruction::PayLifeOrSacrificeCreatures
-            | Instruction::ReturnControlledPermanents { .. }
-            | Instruction::ChooseOtherControlledCreature { .. }
-            | Instruction::Sacrifice { .. }
-            | Instruction::SacrificeRandomUntilLand
-            | Instruction::SacrificeToContinue { .. }
-            | Instruction::Discard { .. }
-            | Instruction::DiscardFiltered { .. } => Err(EffectError::InconsistentProgram),
+            | Instruction::CreateTokens { .. } => Ok(true),
             Instruction::SearchLibrary { filter } => {
                 if let Some(host) = filter.curse_host() {
                     Ok(self.searched_curse_host(host)?.is_some())
@@ -1810,351 +1706,8 @@ impl EffectWindow {
                     Ok(self.resolving_player(filter.searcher).is_ok())
                 }
             }
-            Instruction::AbilitySourceControllerLosesLife(_) => {
-                Err(EffectError::InconsistentProgram)
-            }
-            Instruction::RelatedPlayerLosesLife(_) => Ok(self
-                .window
-                .participants()
-                .contains(&self.captured_related_player()?)),
-            Instruction::PutQuestCounterOnSource => {
-                let source = self.trigger_source_for_counters()?;
-                Ok(self
-                    .window
-                    .cards()
-                    .get(source)
-                    .is_some_and(|card| card.zone() == ObjectZone::Battlefield))
-            }
-            Instruction::OfferVariablePayment { .. }
-            | Instruction::DrawEachPlayerForPayments
-            | Instruction::CreateReflexiveGraveyardReturn
-            | Instruction::ReturnGraveyardCreatureWithCorpse(_) => {
-                Err(EffectError::InconsistentProgram)
-            }
-            Instruction::ReturnRandomLinkedExile | Instruction::ReturnLinkedSearchCards => {
-                Ok(!self.exiled_search_results()?.is_empty())
-            }
-            Instruction::ReturnSourceGraveyardToHand => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let StackKind::TriggeredAbility { source } = entry.kind() else {
-                    return Err(EffectError::InconsistentProgram);
-                };
-                Ok(self
-                    .window
-                    .cards()
-                    .get(source.id())
-                    .is_some_and(|card| card.zone() == ObjectZone::Graveyard(card.owner())))
-            }
-            Instruction::CopyResolvingSpell => Ok(self.window.resolving().is_some_and(|entry| {
-                matches!(
-                    entry.kind(),
-                    StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
-                )
-            })),
-            Instruction::ResolveTransfer(_) => Ok(true),
-            Instruction::DrawTargetPlayer { .. } => {
-                Ok(self.resolving_player(ResolvingPlayer::TargetPlayer).is_ok())
-            }
-            Instruction::DrawPlayer { players, .. } => match *players {
-                crate::program::AffectedPlayers::One(p) => {
-                    Ok(self.resolving_player_identity_at(p, None).is_ok())
-                }
-                _ => Ok(true),
-            },
-            Instruction::DrawHighestEntrantController
-            | Instruction::DrawRelatedPlayer
-            | Instruction::DrawCombatDamageSourceController
-            | Instruction::DrawAndLoseLifeForTargetGraveyardCreatures
-            | Instruction::DrawControllerAndTarget { .. }
-            | Instruction::DrawEachPlayer { .. }
-            | Instruction::DrawPlayersControllingName(_)
-            | Instruction::DrawController { .. }
-            | Instruction::GainControllerLife { .. }
-            | Instruction::DrainTargetAndGain(_)
-            | Instruction::AdjustControllerLife { .. }
-            | Instruction::ExchangeLifeWithSourceToughness
-            | Instruction::BoostSaddledAttacker { .. }
-            | Instruction::SetControlledCreatureSizeToHand
-            | Instruction::ModifyGroupByAmount { .. }
-            | Instruction::AddExperienceCounter
-            | Instruction::ControlManaSourceThroughNextTurn
-            | Instruction::GrantControllerFlashUntilCleanup
-            | Instruction::RequireOpponentsCreaturesBlockThisTurn
-            | Instruction::RequireBlocksAgainstTargetThisTurn
-            | Instruction::SuppressGroupKeywords { .. }
-            | Instruction::ModifyGroupUntilEndOfTurn { .. }
-            | Instruction::BoostSource { .. }
-            | Instruction::ResolvePowerAbility(_)
-            | Instruction::Adapt(_)
-            | Instruction::PutCountersOnSource { .. }
-            | Instruction::UnattachEquipmentAndProtectHost
-            | Instruction::Unattach
-            | Instruction::CreateTokenAndAttach { .. }
-            | Instruction::CreateTokensToFight(_)
-            | Instruction::FightPairedCreatures(_)
-            | Instruction::OfferOpponentsDamage
-            | Instruction::TemptWithTokens { .. }
-            | Instruction::CreateTokens { .. }
-            | Instruction::CreateAttackingTokens { .. }
-            | Instruction::ForEachPlayer { .. }
-            | Instruction::OfferAnyPlayer { .. }
-            | Instruction::DealDamageToAnnouncedTargets { .. }
-            | Instruction::GrantChosenProtection { .. }
-            | Instruction::RemoveCountersFromSubject { .. }
-            | Instruction::MoveGroupToLibrary { .. }
-            | Instruction::ExileLibraryTopLinked { .. }
-            | Instruction::UntapOrTapSelect { .. }
-            | Instruction::MoveGraveyardGroupOwned { .. }
-            | Instruction::LookTopChooseExt { .. }
-            | Instruction::RevealTopTwoPiles { .. }
-            | Instruction::RevealUntilMatchExt { .. }
-            | Instruction::CreateTokenCopyExt { .. }
-            | Instruction::MoveCounters { .. }
-            | Instruction::ExileSubjectUntilSourceLeaves { .. }
-            | Instruction::ReturnCardsExiledWithLinkExt { .. }
-            | Instruction::DrawGame
-            | Instruction::TurnFaceUpSubject { .. }
-            | Instruction::ExileResolvingSpell
-            | Instruction::ReturnResolvingSpellToHand => Ok(true),
-            Instruction::ChooseCreatureType { excluding, .. } => {
-                Ok(excluding.len() < self.creature_vocabulary.len())
-            }
-            Instruction::CopyTargetToSource { .. } => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let StackKind::ActivatedAbility { source } = entry.kind() else {
-                    return Err(EffectError::InconsistentProgram);
-                };
-                if !self
-                    .window
-                    .cards()
-                    .get(source.id())
-                    .is_some_and(|object| object.zone() == ObjectZone::Battlefield)
-                {
-                    return Ok(false);
-                }
-                let bound = self.instruction_target(entry)?;
-                let TargetRef::Object(donor) = bound.choice().target else {
-                    return Err(EffectError::InconsistentProgram);
-                };
-                Ok(
-                    self.operation_available(instruction, bound.choice().target)?
-                        && self.copiable_program(donor).is_some_and(|program| {
-                            matches!(program.kind, ProgramKind::Permanent(_))
-                        }),
-                )
-            }
-            Instruction::AdjustTargetLife { .. }
-            | Instruction::DamageTargetControllersCreatures { .. }
-            | Instruction::DamageFromPower(_)
-            | Instruction::CreatureDealsPowerDamageToOther { .. }
-            | Instruction::DamageAmount(_)
-            | Instruction::DamageAmountThenExileIfDies(_)
-            | Instruction::DamageCreatureAtSpellMastery { .. }
-            | Instruction::Damage { .. }
-            | Instruction::RememberPermanentTarget
-            | Instruction::ControllerLosesRememberedManaValue
-            | Instruction::ExiledTargetControllerGainsPower
-            | Instruction::GoadOtherPlayersCreatures
-            | Instruction::DisallowDamagePreventionThisTurn
-            | Instruction::GrantNoMaxHandSizeRestOfGame
-            | Instruction::PutTargetInLibrary(_)
-            | Instruction::PutOwnHandCardOnLibraryBottom
-            | Instruction::PutGroupOnLibraryBottom(_)
-            | Instruction::ExileGraveyardTarget
-            | Instruction::GrantGraveyardCastAndWatchAbilities
-            | Instruction::GainCastCardAbilities { .. }
-            | Instruction::ExileDefeatedSiege
-            | Instruction::ExileSourceAndGainLife(_)
-            | Instruction::LinkedPlayerLosesDamageAmount
-            | Instruction::RelatedPlayerLosesHalfLife
-            | Instruction::RegenerateControlledSubtype(_)
-            | Instruction::RegenerateTarget
-            | Instruction::ExileCombatDamagedCreature
-            | Instruction::DestroyCapturedDamageSource
-            | Instruction::RemoveCreatureCounters { .. }
-            | Instruction::TapAttackersAndSkipNextUntap
-            | Instruction::ControlledSubtypeDamagesAttacker(_)
-            | Instruction::RevealTopAndRemoveAttackerIfForest
-            | Instruction::DamageCapturedBlocker(_)
-            | Instruction::ChangeControlledPlaneswalkers { .. }
-            | Instruction::UntapAndControlCreatures
-            | Instruction::DamagePlayersHalfLife
-            | Instruction::DrawAndDamageOpponents { .. }
-            | Instruction::RepeatOpponentLifeLoss
-            | Instruction::CreatePreventionShield { .. }
-            | Instruction::CreateReflectingShield
-            | Instruction::CreateDamageMultiplier { .. }
-            | Instruction::ReturnChosenXGraveyardCreatures
-            | Instruction::ReturnGraveyardTargetsTapped(_)
-            | Instruction::ReturnCapturedDyingCreature
-            | Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { .. }
-            | Instruction::ReturnGraveyardCreatureWithSubtypeCounters { .. }
-            | Instruction::ReturnGraveyardCohort(_)
-            | Instruction::DivideThreeDamageAmongTargets
-            | Instruction::DistributePlusOneCounters { .. }
-            | Instruction::DamageOrderedTargets { .. }
-            | Instruction::ExileUntilOtherTargetLeaves
-            | Instruction::CopyOtherTargetAsArtifact
-            | Instruction::FixedTargetClause(_)
-            | Instruction::Ascend
-            | Instruction::DestroyFixedTargets
-            | Instruction::DestroyTargetAndAttachedEquipment
-            | Instruction::ReturnFixedTargets
-            | Instruction::FightFixedTargets
-            | Instruction::BindOrderedPermanents { .. }
-            | Instruction::PutTargetOwnedExiledLandsOntoBattlefield
-            | Instruction::LookOpponentExileForCast { .. }
-            | Instruction::ExileFromTargetLibrary
-            | Instruction::RevealSharedTypeCreatureCastOrBottom
-            | Instruction::RevealOddCastOrDraw
-            | Instruction::MayTurnControlledCreatureFaceUp
-            | Instruction::MayRevealLibraryTop
-            | Instruction::ExileNonlandsToHandAndDamage { .. }
-            | Instruction::RevealTopHandLoseManaValue { .. }
-            | Instruction::RevealUntilLandKind
-            | Instruction::RevealOpponentChoosesCreature
-            | Instruction::RevealToNameAfterSourceShuffle(_)
-            | Instruction::WatchSmallCreatureCombatDraw(_)
-            | Instruction::WatchTargetCombatDamageDraw
-            | Instruction::ChooseOwnCommanderToCast
-            | Instruction::ChooseMatchingHandSpellToCast
-            | Instruction::SearchEachLibraryForFreeCast
-            | Instruction::ChooseFoundSpell
-            | Instruction::LookTopOneRestGraveyard { .. }
-            | Instruction::RevealTopHandRestGraveyard { .. }
-            | Instruction::LookTopOneRestBottom { .. }
-            | Instruction::RevealTopCreaturesAndLandsRestBottom { .. }
-            | Instruction::RevealHandAndBottomPiles
-            | Instruction::RevealDividePiles
-            | Instruction::DivideTargetPermanentsAndSacrificePile
-            | Instruction::DrawToChosenOpponentHandSize
-            | Instruction::LookTopPlaneswalkers
-            | Instruction::RevealTopPermanentOrHand
-            | Instruction::LookTopLandBattlefieldTapped
-            | Instruction::LookTopReveal { .. }
-            | Instruction::LookTopTakeOne { .. }
-            | Instruction::PutEquipmentFromHandOrGraveyard
-            | Instruction::EquipNewToken
-            | Instruction::Encore
-            | Instruction::GrantNewTokensHaste
-            | Instruction::AbandonSourceScheme
-            | Instruction::TabletopHonorAction { .. }
-            | Instruction::CreateNonlegendaryLoyaltyCopy
-            | Instruction::WeakenOpposingAttackersUntilNextTurn
-            | Instruction::PhaseOtherPlaneswalkersNextEndStep
-            | Instruction::ChooseMeldPartner(_)
-            | Instruction::ExileMeldPair
-            | Instruction::MeldExiledPair(_)
-            | Instruction::PairWithCreature { .. }
-            | Instruction::PhaseOut(crate::program::PhasingSubject::Target)
-            | Instruction::WeakenDelayedAttacker(_)
-            | Instruction::DrawRevealRemoveLoyalty
-            | Instruction::CreateReflexiveDiscardDamage
-            | Instruction::RemoveLoyaltyExileTopForPlay
-            | Instruction::DamageDamagedPlayersCreatures
-            | Instruction::DoublePowerToughness {
-                target_self: false, ..
-            }
-            | Instruction::FlipCoin { .. }
-            | Instruction::CastFoundSpell(_)
-            | Instruction::ExtortDrain
-            | Instruction::ResolveGrowth(_)
-            | Instruction::ResolveCounterKeyword(_)
-            | Instruction::SacrificeEvoked
-            | Instruction::SacrificeUpkeepSource(_)
-            | Instruction::Attach(_)
-            | Instruction::GoadTarget
-            | Instruction::RequireTargetAttack
-            | Instruction::RemoveTargetFromCombat
-            | Instruction::DestroyTarget
-            | Instruction::DestroyTargetWithoutRegeneration
-            | Instruction::ExileTargetWithLink(_)
-            | Instruction::ReturnUpToOneRecentGraveyardCard
-            | Instruction::ExileUpToTwoGraveyardTargetsGainLife
-            | Instruction::ReturnTargetGraveyardCreatureToHand
-            | Instruction::ReturnRandomGraveyardCards { .. }
-            | Instruction::ChooseRevealedHandCard { .. }
-            | Instruction::ReturnUpToOneOwnGraveyardCreatureToHand
-            | Instruction::ReturnOwnedCommandersToHand
-            | Instruction::ExileTopForFreePlay
-            | Instruction::ExileTargetUntilNonlandForFreeCast
-            | Instruction::ExileTopRepeatOnPermanentEntry
-            | Instruction::ShuffleEachHandAndGraveyard
-            | Instruction::ShuffleTargetGraveyardCards { .. }
-            | Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue
-            | Instruction::CastLinkedSpellMatchingX
-            | Instruction::DestroyDamagedPlayersNonlandsAtX
-            | Instruction::PutChosenXChargeCounters
-            | Instruction::DestroyNonlandsAtSourceChargeCount
-            | Instruction::AddCounterAndDischargeOnResolution(_)
-            | Instruction::ExileCreatureAtMostRevealedPower
-            | Instruction::ExileTarget
-            | Instruction::ImprintTargetLand
-            | Instruction::ImprintTargetCreature
-            | Instruction::ExileTargetAsAbilityDonor
-            | Instruction::ExileTargetUntilSourceLeaves
-            | Instruction::ExileUntilNextEndStep
-            | Instruction::ExileTargetUntilOpponentMonarch
-            | Instruction::ReturnToOwnersHand
-            | Instruction::ReturnOwnGraveyardCreatureToBattlefield
-            | Instruction::ReturnAnyGraveyardCreatureBlackSubtype(_)
-            | Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker
-            | Instruction::ReturnOwnGraveyardPermanentToBattlefield { .. }
-            | Instruction::CounterSpellToExile
-            | Instruction::CounterSpellToLibrary { .. }
-            | Instruction::CounterSpell
-            | Instruction::GainControlOfSpell
-            | Instruction::ChangeOnlyTarget
-            | Instruction::LoseLifeEqualToTargetSpellManaValue
-            | Instruction::CopyAbility
-            | Instruction::CopySpell
-            | Instruction::CreateContinuousEffect { .. }
-            | Instruction::WeakenTargetByChosenX
-            | Instruction::BoostTargetPower { .. }
-            | Instruction::AnimateTargetAsCountedCreature { .. }
-            | Instruction::Earthbend { .. }
-            | Instruction::GrantProtectionChosenColor(_)
-            | Instruction::PutIndestructibleCounter
-            | Instruction::PutLoyaltyCounter
-            | Instruction::PutNamedCounterOnTarget { .. }
-            | Instruction::PutPowerToughnessCounters { .. } => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let bound = self.instruction_target(entry)?;
-                self.operation_available(instruction, bound.choice().target)
-            }
-            Instruction::ReturnCardsDestroyedThisWay
-            | Instruction::RegisterTokenLinkedExile
-            | Instruction::ReturnTokenLinkedExile
-            | Instruction::ReturnEarthbentCard
-            | Instruction::RevealCreatureOfSacrificedType
-            | Instruction::ExileNonlandForFormerControllers
-            | Instruction::ExileMilledCreatures { .. }
-            | Instruction::VoteForGraveyardCards { .. }
-            | Instruction::ShuffleOnePermanentPerPlayer
-            | Instruction::ReturnExiledTargetCohort { .. }
-            | Instruction::RevealCreatureForEachTargetController
-            | Instruction::ReturnOddGraveyardPermanentIfPaid { .. }
-            | Instruction::PutGraveyardCreatureAtMostX
-            | Instruction::PutLandFromExiledCohort
-            | Instruction::ExileTopForEachSpellType(_)
-            | Instruction::ExileTopFreeNoncreatureSpells(_)
-            | Instruction::ExileRelatedTopForCastThisTurn
-            | Instruction::ExileRelatedTopForPlay
-            | Instruction::ImpulseCastOrDamage(_)
-            | Instruction::OrderArtifactCreatureLandSacrifices
-            | Instruction::OptionalSequence { .. }
-            | Instruction::OptionalEffect { .. }
-            | Instruction::OfferSourceCounters { .. } => Err(EffectError::InconsistentProgram),
-            Instruction::BranchIfFalse { .. } | Instruction::Jump { .. } => {
+            Instruction::OptionalSequence { .. } => Err(EffectError::InconsistentProgram),
+            Instruction::Jump { .. } => {
                 if is_sequence {
                     Ok(true)
                 } else {
@@ -2174,10 +1727,18 @@ impl EffectWindow {
         if !entry.bought_back()
             || (!entry.exiles_if_put_into_graveyard() && !entry.cast_from_controllers_hand())
             || !matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback.is_none() && !payload.exile_on_resolve)
-            || (!entry.exiles_if_put_into_graveyard()
-                && !self
-                    .current_characteristics(*object)?
-                    .is_some_and(|c| c.has_keyword(KeywordAbility::Rebound)))
+            || (!entry.exiles_if_put_into_graveyard() && {
+                let eval = self.evaluated_characteristics()?;
+                !eval.get(*object).is_some_and(|c| {
+                    c.has_keyword(KeywordAbility::Rebound)
+                        || self.spell_has_granted_keyword(
+                            &eval,
+                            c,
+                            entry.controller(),
+                            KeywordAbility::Rebound,
+                        )
+                })
+            })
         {
             return Ok(None);
         }
@@ -2199,149 +1760,59 @@ impl EffectWindow {
         instruction: &Instruction,
         append: &mut RulesJournal,
     ) -> Result<bool, EffectError> {
-        if matches!(
-            instruction,
-            Instruction::RevealSharedTypeCreatureCastOrBottom
-                | Instruction::RevealOddCastOrDraw
-                | Instruction::ImpulseCastOrDamage(_)
-        ) && self
-            .resolution_cursor()
-            .is_some_and(|cursor| cursor.impulse.decided)
-        {
-            return Ok(false);
-        }
         match instruction {
-            Instruction::TemptWithTokens { creation, phase } => {
-                self.progress_token_offer(creation, *phase)?
-            }
-            Instruction::ChooseAndReturnOwnGraveyardCardsByType => {
-                let cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                let chooser = self.resolving_player(ResolvingPlayer::Controller)?;
-                self.pending_work =
-                    Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
-                        cursor,
-                        chooser,
-                        options: [
-                            CardType::Artifact,
-                            CardType::Battle,
-                            CardType::Creature,
-                            CardType::Enchantment,
-                            CardType::Land,
-                            CardType::Planeswalker,
-                        ]
-                        .into_iter()
-                        .map(OptionalEffectChoice::PermanentType)
-                        .collect(),
-                        rebound_or_buyback: false,
-                        cast: None,
-                    })));
-            }
-            Instruction::OrderArtifactCreatureLandSacrifices => {
-                use CardType::{Artifact, Creature, Land};
-                let cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                let chooser = self.resolving_player(ResolvingPlayer::Controller)?;
-                self.pending_work =
-                    Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
-                        cursor,
-                        chooser,
-                        options: [
-                            [Artifact, Creature, Land],
-                            [Artifact, Land, Creature],
-                            [Creature, Artifact, Land],
-                            [Creature, Land, Artifact],
-                            [Land, Artifact, Creature],
-                            [Land, Creature, Artifact],
-                        ]
-                        .into_iter()
-                        .map(OptionalEffectChoice::PermanentTypeOrder)
-                        .collect(),
-                        rebound_or_buyback: false,
-                        cast: None,
-                    })));
-            }
-            Instruction::OfferOpponentsDamage => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let mut cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                if cursor.damage_offer_opponents.is_none() {
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), entry.controller())?;
-                    cursor.damage_offer_opponents = Some(
-                        self.window
-                            .apnap_players()?
-                            .filter(|p| opponents.contains(p))
-                            .collect(),
-                    );
-                }
-                if let Some(chooser) = cursor
-                    .damage_offer_opponents
-                    .as_ref()
-                    .and_then(|players| players.front())
-                    .copied()
-                {
-                    self.pending_work =
-                        Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
-                            cursor,
-                            chooser,
-                            options: [OptionalEffectChoice::Take, OptionalEffectChoice::Decline]
-                                .into(),
-                            rebound_or_buyback: false,
-                            cast: None,
-                        })));
-                } else {
-                    self.set_instruction(cursor.instruction + 3)?;
-                }
-            }
-            Instruction::RevealSharedTypeCreatureCastOrBottom
-            | Instruction::RevealOddCastOrDraw
-            | Instruction::ImpulseCastOrDamage(_)
-            | Instruction::ResolveCounterKeyword(
-                crate::program::CounterKeyword::SuspendLastCounter,
-            )
-            | Instruction::FlipCoin { .. }
-            | Instruction::Cascade
-            | Instruction::CascadeBottom
-            | Instruction::MadnessCast
-            | Instruction::MiracleCast(_)
-            | Instruction::CastFoundSpell(_)
-            | Instruction::CastDefeatedSiege
-            | Instruction::CastTargetGraveyardInstant
-            | Instruction::ReboundCast(_)
-            | Instruction::OptionalSequence { .. }
-            | Instruction::OptionalEffect { .. }
-            | Instruction::OfferSourceCounters { .. } => {
+            op if matches!(op, Instruction::OptionalSequence { .. })
+                || matches!(
+                    op,
+                    Instruction::MutateObject(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::ResolveCounterKeyword(
+                                crate::program::CounterKeyword::SuspendLastCounter
+                            )
+                        )
+                )
+                || matches!(
+                    op,
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::Cascade
+                                | crate::toolbox::StackOpKind::CascadeBottom
+                                | crate::toolbox::StackOpKind::MadnessCast
+                                | crate::toolbox::StackOpKind::MiracleCast(_)
+                                | crate::toolbox::StackOpKind::CastFoundSpell(_)
+                                | crate::toolbox::StackOpKind::CastDefeatedSiege
+                                | crate::toolbox::StackOpKind::ReboundCast(_)
+                        )
+                )
+                || matches!(
+                    op,
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::PlayerMutation::OfferSourceCounters { .. }
+                        )
+                ) =>
+            {
                 let cursor = self
                     .resolution_cursor()
                     .ok_or(EffectError::WrongResolutionFrame)?
                     .clone();
                 let (chooser, available, cast) = match instruction {
-                    Instruction::OptionalEffect { chooser }
-                    | Instruction::OptionalSequence { chooser, .. } => {
+                    Instruction::OptionalSequence {
+                        chooser,
+                        instructions,
+                    } => {
                         if (*chooser == ResolvingPlayer::CombatDamageSourceController
                             && self.combat_damage_source_controller()?.is_none())
                             || (*chooser == ResolvingPlayer::HighestEntrantController
                                 && self.highest_entrant_controller()?.is_none())
                         {
-                            let count = match instruction {
-                                Instruction::OptionalSequence { instructions, .. } => *instructions,
-                                _ => 1,
-                            };
                             let next = cursor
                                 .instruction
                                 .checked_add(1)
-                                .and_then(|n| n.checked_add(count))
+                                .and_then(|n| n.checked_add(*instructions))
                                 .ok_or(EffectError::InconsistentProgram)?;
                             self.resolution_cursor_mut()
                                 .ok_or(EffectError::WrongResolutionFrame)?
@@ -2350,13 +1821,17 @@ impl EffectWindow {
                         }
 
                         let player = self.resolving_player_identity_at(*chooser, Some(&cursor))?;
-                        let is_sequence =
-                            matches!(instruction, Instruction::OptionalSequence { .. });
+                        let is_sequence = *instructions > 1;
                         let operation = self.optional_following_instruction(&cursor)?;
                         let available = self.optional_effect_available(operation, is_sequence)?;
                         (player, available, None)
                     }
-                    Instruction::OfferSourceCounters { .. } => {
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::PlayerMutation::OfferSourceCounters { .. }
+                        ) =>
+                    {
                         let source = self.trigger_source_for_counters()?;
                         let available = self
                             .window
@@ -2370,19 +1845,11 @@ impl EffectWindow {
                         )
                     }
                     _ => {
-                        if matches!(instruction, Instruction::FlipCoin { .. }) {
-                            let chooser = self.resolving_player(ResolvingPlayer::Controller)?;
-                            self.pending_work =
-                                Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
-                                    rebound_or_buyback: false,
-                                    cast: None,
-                                    cursor,
-                                    chooser,
-                                    options: BTreeSet::new(),
-                                })));
-                            return Ok(true);
-                        }
-                        if matches!(instruction, Instruction::CascadeBottom) {
+                        if matches!(
+                            instruction,
+                            Instruction::StackOp(spec)
+                                if matches!(spec.op, crate::toolbox::StackOpKind::CascadeBottom)
+                        ) {
                             let ids = self.cascade_remaining(cursor.entry)?;
                             if ids.len() <= 1 {
                                 self.return_cascade_cards(&cursor, &ids, append)?;
@@ -2400,44 +1867,19 @@ impl EffectWindow {
                             }
                             return Ok(true);
                         }
-                        if matches!(instruction, Instruction::Cascade) {
-                            self.exile_for_cascade(&cursor, append)?;
-                        }
                         if matches!(
                             instruction,
-                            Instruction::RevealSharedTypeCreatureCastOrBottom
-                                | Instruction::RevealOddCastOrDraw
+                            Instruction::StackOp(spec)
+                                if matches!(spec.op, crate::toolbox::StackOpKind::Cascade)
                         ) {
-                            let player = self.resolving_player(ResolvingPlayer::Controller)?;
-                            if let Some(&id) = self.window.cards().library(player).first() {
-                                self.resolution_cursor_mut()
-                                    .ok_or(EffectError::WrongResolutionFrame)?
-                                    .impulse
-                                    .revealed_library_card = Some(id);
-                                let object = self
-                                    .window
-                                    .cards()
-                                    .get(id)
-                                    .ok_or(EffectError::UnknownObject)?
-                                    .clone();
-                                let before = self.rules_snapshot(None)?;
-                                self.emit_from(crate::occurrence::EventCause::Instruction {entry:cursor.entry,instruction:cursor.instruction},&before,None,append,|_,_,_|Ok(vec![crate::occurrence::RulesOccurrence::LibraryCardRevealed {object}]))?;
-                            }
+                            self.exile_for_cascade(&cursor, append)?;
                         }
                         let Some(cast) = self.exiled_cast_offer(instruction)? else {
                             if matches!(
                                 instruction,
-                                Instruction::RevealSharedTypeCreatureCastOrBottom
-                                    | Instruction::RevealOddCastOrDraw
-                                    | Instruction::ImpulseCastOrDamage(_)
+                                Instruction::StackOp(spec)
+                                    if matches!(spec.op, crate::toolbox::StackOpKind::MadnessCast)
                             ) {
-                                self.resolution_cursor_mut()
-                                    .ok_or(EffectError::WrongResolutionFrame)?
-                                    .impulse
-                                    .decided = true;
-                                return Ok(true);
-                            }
-                            if matches!(instruction, Instruction::MadnessCast) {
                                 self.finish_declined_madness(&cursor, append)?;
                             }
                             self.advance_instruction()?;
@@ -2460,77 +1902,34 @@ impl EffectWindow {
                     })));
                 self.skip_unpayable_optional_after_departure()?;
             }
-            Instruction::OfferVariablePayment { each_player } => {
-                let controller = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let mut cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                if cursor.impulse.contribution_seats.is_none() {
-                    let mut seats = self.window.apnap_players()?.collect::<Vec<_>>();
-                    let start = seats
-                        .iter()
-                        .position(|player| *player == controller)
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    seats.rotate_left(start);
-                    if !each_player {
-                        seats.truncate(1);
-                    }
-                    cursor.impulse.contribution_seats = Some(seats.into());
-                }
-                let payer = *cursor
-                    .impulse
-                    .contribution_seats
-                    .as_ref()
-                    .and_then(|seats| seats.front())
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let index = cursor.instruction;
-                self.start_resolution_payment(
-                    ResolutionPaymentWork {
-                        variable: true,
-                        defines_x: false,
-                        x_factor: 1.into(),
-                        record_last_action: false,
-                        restricted_colors: None,
-                        cursor,
-                        payer,
-                        cost: ManaCost::generic(0.into()),
-                        paid_destination: index + 1,
-                        declined_destination: if *each_player { index + 1 } else { index + 2 },
-                    },
-                    append,
-                )?;
-            }
-            Instruction::OfferDynamicManaPayment {
-                payer,
-                fixed,
-                extra_generic,
-                paid_destination,
-                declined_destination,
-            } => {
+            Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some() => {
+                let Some((payer, fixed, extra_generic, paid_destination, declined_destination)) =
+                    spec.as_mana_payment()
+                else {
+                    unreachable!();
+                };
                 let cursor = self
                     .resolution_cursor()
                     .ok_or(EffectError::WrongResolutionFrame)?
                     .clone();
-                let controller = self
+                let resolving = self
                     .window
                     .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let (defines_x, x_factor) = if *extra_generic == ValueExpr::chosen_x() {
-                    (true, RulesInteger::from(1))
-                } else if let ValueExpr::Scale { expr, factor } = extra_generic
-                    && **expr == ValueExpr::chosen_x()
-                    && factor.is_positive()
-                {
-                    (true, factor.clone())
-                } else {
-                    (false, RulesInteger::from(1))
-                };
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                let controller = resolving.controller();
+                let x_already_bound = resolving.chosen_x().is_some();
+                let (defines_x, x_factor) =
+                    if !x_already_bound && *extra_generic == ValueExpr::chosen_x() {
+                        (true, RulesInteger::from(1))
+                    } else if !x_already_bound
+                        && let ValueExpr::Scale { expr, factor } = extra_generic
+                        && **expr == ValueExpr::chosen_x()
+                        && factor.is_positive()
+                    {
+                        (true, factor.clone())
+                    } else {
+                        (false, RulesInteger::from(1))
+                    };
                 let mut cost = fixed.clone();
                 if !defines_x {
                     let extra = self
@@ -2538,576 +1937,66 @@ impl EffectWindow {
                         .max(0.into());
                     cost.generic = cost.generic.plus(&extra);
                 }
-                let payer = self.resolving_player_identity_at(*payer, Some(&cursor))?;
+                let payer = self.resolving_player_identity_at(payer, Some(&cursor))?;
+                let restricted_colors = self
+                    .payloads
+                    .get(&cursor.entry)
+                    .and_then(StackPayload::instructions)
+                    .and_then(|ops| ops.get(cursor.instruction + 1))
+                    .is_some_and(|op| {
+                        matches!(
+                            op,
+                            Instruction::MutatePlayer(spec)
+                                if matches!(
+                                    spec.op,
+                                    crate::toolbox::PlayerMutation::KeywordAction(
+                                        crate::toolbox::PlayerKeywordAction::ExtortDrain
+                                    )
+                                )
+                        )
+                    })
+                    .then_some([ManaType::White, ManaType::Black]);
                 self.start_resolution_payment(
                     ResolutionPaymentWork {
                         variable: defines_x,
                         defines_x,
                         x_factor,
                         record_last_action: true,
-                        restricted_colors: None,
-                        cursor,
-                        payer,
-                        cost,
-                        paid_destination: *paid_destination,
-                        declined_destination: *declined_destination,
-                    },
-                    append,
-                )?;
-            }
-            Instruction::OfferManaPayment {
-                payer,
-                cost,
-                paid_destination,
-                declined_destination,
-            } => {
-                let cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .clone();
-                let payer = self.resolving_player_identity_at(*payer, Some(&cursor))?;
-                let restricted_colors = self
-                    .payloads
-                    .get(&cursor.entry)
-                    .and_then(StackPayload::instructions)
-                    .and_then(|ops| ops.get(cursor.instruction + 1))
-                    .is_some_and(|op| matches!(op, Instruction::ExtortDrain))
-                    .then_some([ManaType::White, ManaType::Black]);
-                self.start_resolution_payment(
-                    ResolutionPaymentWork {
-                        variable: false,
-                        defines_x: false,
-                        x_factor: 1.into(),
-                        record_last_action: false,
                         restricted_colors,
                         cursor,
                         payer,
-                        cost: cost.clone(),
-                        paid_destination: *paid_destination,
-                        declined_destination: *declined_destination,
+                        cost,
+                        paid_destination,
+                        declined_destination,
                     },
                     append,
                 )?;
             }
-            Instruction::Myriad
-            | Instruction::CopyForOtherCreatures
-            | Instruction::CopyResolvingSpell
-            | Instruction::WatchNextSpellOrLoyaltyTwice
-            | Instruction::WatchNextLoyaltyCopy
-            | Instruction::ChoosePlaneswalkerTypeForCopies
-            | Instruction::CopyCapturedAbility
-            | Instruction::CopyOnCast(_)
-            | Instruction::BranchIfFalse { .. }
-            | Instruction::Jump { .. }
-            | Instruction::ModifyAnyNumberOfPermanents { .. }
-            | Instruction::AffectPermanentTargets { .. }
-            | Instruction::MillEachPlayer(_)
-            | Instruction::PutLibraryCohortIntoGraveyard(_)
-            | Instruction::ExileOnePerPlayerUntilSourceLeaves
-            | Instruction::AttachControlledToSource { .. }
-            | Instruction::AttachBattlefieldAurasToSource
-            | Instruction::EnterHandOrGraveyardAurasAttachedToSource
-            | Instruction::ReturnDelayedGraveyardToHand(_)
-            | Instruction::LoseLifeAndScryForSubtype(_)
-            | Instruction::ExileForBlackToken { .. }
-            | Instruction::ExileForSubtypeToken(_)
-            | Instruction::GiveEquippedCreatureToUpkeepPlayer
-            | Instruction::CopyCreatureExiledForAbility
-            | Instruction::DamageFromGrantingPermanent { .. }
-            | Instruction::CopyEntrantAsArtifact
-            | Instruction::ReplaceSourceCreatedTokens
-            | Instruction::CopyEntrantOnceEachTurn
-            | Instruction::CopyCreatureAsToken
-            | Instruction::CopyDifferentlyNamedTokens
-            | Instruction::Populate
-            | Instruction::CopyOtherControlledNontokensAsEntryHost
-            | Instruction::Bolster(_)
-            | Instruction::CreateArmyIfAbsent { .. }
-            | Instruction::Amass { .. }
-            | Instruction::UntapUpTo { .. }
-            | Instruction::ChooseVowedCreatures
-            | Instruction::ChooseCreaturesToKeep
-            | Instruction::DestroyOtherCreatures
-            | Instruction::SacrificeOtherCreatures
-            | Instruction::SacrificeColoredPermanents
-            | Instruction::ExileChosenPermanents { .. }
-            | Instruction::ExileFromHandOrBattlefield(_)
-            | Instruction::ExileRelatedHandCardForPlay
-            | Instruction::PayLifeOrSacrificeCreatures
-            | Instruction::ReturnControlledPermanents { .. }
-            | Instruction::ChooseOtherControlledCreature { .. }
-            | Instruction::Sacrifice { .. }
-            | Instruction::DiscardOneAtRandom(_)
-            | Instruction::SacrificeRandomUntilLand
-            | Instruction::DiscardUpTo { .. }
-            | Instruction::SacrificeToContinue { .. }
-            | Instruction::SacrificeMatching(_)
-            | Instruction::Discard { .. }
-            | Instruction::DiscardFiltered { .. }
-            | Instruction::BoostSaddledAttacker { .. }
-            | Instruction::SetControlledCreatureSizeToHand
-            | Instruction::ModifyGroupByAmount { .. }
-            | Instruction::AddExperienceCounter
-            | Instruction::AddPlayerCounter { .. }
-            | Instruction::ExileTopPlay { .. }
-            | Instruction::LookTopChoose { .. }
-            | Instruction::MoveSubject { .. }
-            | Instruction::SelectZoneCardsToZone { .. }
-            | Instruction::ChooseObjects { .. }
-            | Instruction::ChooseOption { .. }
-            | Instruction::DealDamageFrom { .. }
-            | Instruction::DivideDamageAmongTargets { .. }
-            | Instruction::GainControlOfPermanent { .. }
-            | Instruction::GiveFixedTargetControl { .. }
-            | Instruction::BecomeCopy { .. }
-            | Instruction::BecomeCopyFixedTargets { .. }
-            | Instruction::DoublePowerToughnessSubject { .. }
-            | Instruction::DoubleCountersOnSubject { .. }
-            | Instruction::ShuffleSubjectIntoLibrary { .. }
-            | Instruction::WinGame(_)
-            | Instruction::LoseGame(_)
-            | Instruction::DistributeCountersAmongTargets { .. }
-            | Instruction::RollDie { .. }
-            | Instruction::FlipCoins { .. }
-            | Instruction::ChooseValue { .. }
-            | Instruction::ChooseOptionForPlayers { .. }
-            | Instruction::Vote { .. }
-            | Instruction::Incubate { .. }
-            | Instruction::Connive { .. }
-            | Instruction::ConniveFinalize { .. }
-            | Instruction::Discover { .. }
-            | Instruction::Clash { .. }
-            | Instruction::RingTemptsYou
-            | Instruction::VentureIntoDungeon { .. }
-            | Instruction::TakeInitiative { .. }
-            | Instruction::UnlockDoor { .. }
-            | Instruction::Behold { .. }
-            | Instruction::ManifestDread
-            | Instruction::Monstrosity { .. }
-            | Instruction::Fight { .. }
-            | Instruction::Exchange(_)
-            | Instruction::CopyStackObject { .. }
-            | Instruction::ExileGroupFromZone { .. }
-            | Instruction::SacrificeSubject { .. }
-            | Instruction::DestroyChosen { .. }
-            | Instruction::CastLinkedFaceDownFree
-            | Instruction::Ripple(_)
-            | Instruction::Demonstrate
-            | Instruction::Enlist
-            | Instruction::AttachPermanent { .. }
-            | Instruction::SkipNextUntap { .. }
-            | Instruction::RequireCombatAction { .. }
-            | Instruction::CreateTemporaryRule { .. }
-            | Instruction::DestroySubject { .. }
-            | Instruction::GrantCardPlayPermission { .. }
-            | Instruction::CreateTokenCopy { .. }
-            | Instruction::BindResolutionX(_)
-            | Instruction::PutResolvingSpellInLibrary(_)
-            | Instruction::PutSubjectIntoLibraryFromTop { .. }
-            | Instruction::SetDayNight(_)
-            | Instruction::CreateAuraTokenAttached { .. }
-            | Instruction::ExploreSubject(_)
+            Instruction::Jump { .. }
+            | Instruction::ZoneOp(_)
+            | Instruction::DrawCards(_)
+            | Instruction::MutateObject(_)
+            | Instruction::AdjustLife(_)
+            | Instruction::DealDamage(_)
+            | Instruction::MutatePlayer(_)
+            | Instruction::ApplyContinuous(_)
+            | Instruction::PromptChoice(_)
+            | Instruction::BranchCondition { .. }
+            | Instruction::ForEach { .. }
+            | Instruction::ForEachPlayerQuery { .. }
+            | Instruction::BindEnv { .. }
+            | Instruction::SetObjectTag { .. }
+            | Instruction::UpdateStateTrack { .. }
+            | Instruction::SideDeckOp(_)
+            | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::MoveGraveyardGroup { .. }
-            | Instruction::PutHandPermanentFiltered { .. }
             | Instruction::RepeatLoop { .. }
-            | Instruction::PayLife { .. }
-            | Instruction::PayEnergy { .. }
-            | Instruction::ExileFromZone { .. }
-            | Instruction::TapOrUntapControlled { .. }
-            | Instruction::ExertAbilitySource
-            | Instruction::CollectEvidence { .. }
-            | Instruction::Blight { .. }
-            | Instruction::RevealUntilMatch { .. }
-            | Instruction::ControlManaSourceThroughNextTurn
-            | Instruction::GrantControllerFlashUntilCleanup
-            | Instruction::RequireOpponentsCreaturesBlockThisTurn
-            | Instruction::RequireBlocksAgainstTargetThisTurn
-            | Instruction::SuppressGroupKeywords { .. }
-            | Instruction::ModifyGroupUntilEndOfTurn { .. }
-            | Instruction::BoostSource { .. }
-            | Instruction::ResolvePowerAbility(_)
-            | Instruction::Adapt(_)
-            | Instruction::PutCountersOnSource { .. }
-            | Instruction::UnattachEquipmentAndProtectHost
-            | Instruction::Unattach
-            | Instruction::CreateTokenAndAttach { .. }
-            | Instruction::CreateTokensToFight(_)
-            | Instruction::FightPairedCreatures(_)
             | Instruction::CreateTokens { .. }
-            | Instruction::CreateAttackingTokens { .. }
-            | Instruction::GainControllerLife { .. }
-            | Instruction::DrainTargetAndGain(_)
-            | Instruction::AdjustControllerLife { .. }
-            | Instruction::ExchangeLifeWithSourceToughness
-            | Instruction::AdjustTargetLife { .. }
-            | Instruction::ChooseTypeThenDestroyUnchosen
-            | Instruction::ChooseCreatureTypeForPlayer { .. }
-            | Instruction::ChooseCreatureType { .. }
-            | Instruction::DamageFromPower(_)
-            | Instruction::CreatureDealsPowerDamageToOther { .. }
-            | Instruction::DamageAmount(_)
-            | Instruction::DamageAmountThenExileIfDies(_)
-            | Instruction::DamageCreatureAtSpellMastery { .. }
-            | Instruction::Damage { .. }
-            | Instruction::RememberPermanentTarget
-            | Instruction::ControllerLosesRememberedManaValue
-            | Instruction::ExiledTargetControllerGainsPower
-            | Instruction::GoadOtherPlayersCreatures
-            | Instruction::AdditionalCombat { .. }
-            | Instruction::AdditionalCombatAfterUntappingAttackers
-            | Instruction::TakeExtraTurn
-            | Instruction::DisallowDamagePreventionThisTurn
-            | Instruction::GrantNoMaxHandSizeRestOfGame
-            | Instruction::PreventDamageThisTurn(_)
-            | Instruction::MoveGroup { .. }
-            | Instruction::PutTargetInLibrary(_)
-            | Instruction::PutOwnHandCardOnLibraryBottom
-            | Instruction::PutGroupOnLibraryBottom(_)
-            | Instruction::ExileGraveyardTarget
-            | Instruction::ExileCapturedGraveyardCard
-            | Instruction::GrantGraveyardCastAndWatchAbilities
-            | Instruction::GainCastCardAbilities { .. }
-            | Instruction::ExileDefeatedSiege
-            | Instruction::ExileSourceAndGainLife(_)
-            | Instruction::ExileAbilitySource
-            | Instruction::ReturnSourceToHand
-            | Instruction::PutCounterOnRelatedPermanent
-            | Instruction::PutCountersOnControlledCreatures
-            | Instruction::PutCountersOnControlledSubtype(_)
-            | Instruction::PutCountersOnControlledCreaturesAndGrant(_)
-            | Instruction::PutCountersOnOtherCreatures
-            | Instruction::PutCreatureAndOtherPlaneswalkerCounters
-            | Instruction::PutChargeCounterOnSource
-            | Instruction::PutBlessingCounterOnSource
-            | Instruction::PutNamedCounterOnSource { .. }
-            | Instruction::PutCountersOnSubject { .. }
-            | Instruction::SetGroupTapped { .. }
-            | Instruction::SetSubjectTapped { .. }
-            | Instruction::PutQuestCounterOnSource
-            | Instruction::PutStorageCounterOnSource
-            | Instruction::AbilitySourceControllerLosesLife(_)
-            | Instruction::RelatedPlayerLosesLife(_)
-            | Instruction::LinkedPlayerLosesDamageAmount
-            | Instruction::RelatedPlayerLosesHalfLife
-            | Instruction::ClearSourceCounters(_)
-            | Instruction::TransformSource
-            | Instruction::AdvanceClassLevel(_)
-            | Instruction::SolveSourceCase
-            | Instruction::BecomePreparedSource
-            | Instruction::TransformSubtype(_)
-            | Instruction::UntapAbilitySource
-            | Instruction::TapAbilitySource
-            | Instruction::RegenerateSource
-            | Instruction::RegenerateControlledSubtype(_)
-            | Instruction::RegenerateTarget
-            | Instruction::DestroyGroupWithoutRegeneration(_)
-            | Instruction::DestroyGroup(_)
-            | Instruction::DoubleCountersOnTargets
-            | Instruction::ExileCombatDamagedCreature
-            | Instruction::DestroyCapturedDamageSource
-            | Instruction::RemoveCreatureCounters { .. }
-            | Instruction::UntapControlledLands
-            | Instruction::UntapControlledCreatures
-            | Instruction::TapAttackersAndSkipNextUntap
-            | Instruction::AttachOnEntry { .. }
-            | Instruction::ControlledSubtypeDamagesAttacker(_)
-            | Instruction::RevealTopAndRemoveAttackerIfForest
-            | Instruction::DamageCapturedBlocker(_)
-            | Instruction::ChangeControlledPlaneswalkers { .. }
-            | Instruction::ChangeGroup { .. }
-            | Instruction::UntapAndControlCreatures
-            | Instruction::Proliferate
-            | Instruction::DamagePlayersHalfLife
-            | Instruction::DamageGroup { .. }
-            | Instruction::DamageTargetControllersCreatures { .. }
-            | Instruction::DrawAndDamageOpponents { .. }
-            | Instruction::RepeatOpponentLifeLoss
-            | Instruction::OpponentsLoseAndControllerGains(_)
-            | Instruction::AdjustEachOpponentLife { .. }
-            | Instruction::AdjustPlayersLife { .. }
-            | Instruction::CreatePreventionShield { .. }
-            | Instruction::CreateReflectingShield
-            | Instruction::CreateDamageMultiplier { .. }
-            | Instruction::ResolveKeywordTrigger(_)
-            | Instruction::ReturnChosenXGraveyardCreatures
-            | Instruction::ReturnGraveyardTargetsTapped(_)
-            | Instruction::ReturnCapturedDyingCreature
-            | Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { .. }
-            | Instruction::ReturnGraveyardCreatureWithSubtypeCounters { .. }
-            | Instruction::ReturnGraveyardCohort(_)
-            | Instruction::DivideThreeDamageAmongTargets
-            | Instruction::DistributePlusOneCounters { .. }
-            | Instruction::DamageOrderedTargets { .. }
-            | Instruction::ExileUntilOtherTargetLeaves
-            | Instruction::CopyOtherTargetAsArtifact
             | Instruction::FixedTargetClause(_)
-            | Instruction::ExileResolvingSpell
-            | Instruction::ReturnResolvingSpellToHand
-            | Instruction::Ascend
-            | Instruction::DestroyFixedTargets
-            | Instruction::DestroyTargetAndAttachedEquipment
-            | Instruction::ReturnFixedTargets
-            | Instruction::FightFixedTargets
-            | Instruction::BindOrderedPermanents { .. }
-            | Instruction::ExileOrderedPermanent(_)
-            | Instruction::ExileLibraryTop { .. }
-            | Instruction::PutTargetOwnedExiledLandsOntoBattlefield
-            | Instruction::LookOpponentExileForCast { .. }
-            | Instruction::ExileFromTargetLibrary
-            | Instruction::PutHandPermanentsOntoBattlefield { .. }
-            | Instruction::MayTurnControlledCreatureFaceUp
-            | Instruction::ExploreSource
-            | Instruction::MayRevealLibraryTop
-            | Instruction::ManifestTop { .. }
-            | Instruction::ExileNonlandsToHandAndDamage { .. }
-            | Instruction::RevealTopHandLoseManaValue { .. }
-            | Instruction::RevealUntilLandKind
-            | Instruction::RevealOpponentChoosesCreature
-            | Instruction::ShuffleAbilitySourceIntoLibrary
-            | Instruction::RevealToNameAfterSourceShuffle(_)
-            | Instruction::WatchSmallCreatureCombatDraw(_)
-            | Instruction::WatchTargetCombatDamageDraw
-            | Instruction::ChooseOwnCommanderToCast
-            | Instruction::ChooseMatchingHandSpellToCast
-            | Instruction::SearchEachLibraryForFreeCast
-            | Instruction::ChooseFoundSpell
-            | Instruction::LookTopOneRestGraveyard { .. }
-            | Instruction::RevealTopHandRestGraveyard { .. }
-            | Instruction::LookTopOneRestBottom { .. }
-            | Instruction::LookTopCreatureSharingAttachedSubtype { .. }
-            | Instruction::RevealTopCreaturesAndLandsRestBottom { .. }
-            | Instruction::RevealHandAndBottomPiles
-            | Instruction::RevealDividePiles
-            | Instruction::DivideTargetPermanentsAndSacrificePile
-            | Instruction::DrawToChosenOpponentHandSize
-            | Instruction::LookTopPlaneswalkers
-            | Instruction::RevealTopPermanentOrHand
-            | Instruction::LookTopLandBattlefieldTapped
-            | Instruction::LookTopReveal { .. }
-            | Instruction::LookTopTakeOne { .. }
-            | Instruction::IncreaseSpeed
-            | Instruction::BecomeMonarch(_)
-            | Instruction::TapEnchantedCreature
-            | Instruction::RequireCondition(_)
-            | Instruction::PayControllerLife(_)
-            | Instruction::PayControllerEnergy(_)
-            | Instruction::PutEquipmentFromHandOrGraveyard
-            | Instruction::EquipNewToken
-            | Instruction::Encore
-            | Instruction::GrantNewTokensHaste
-            | Instruction::RequireAttackSourceNextTurn
-            | Instruction::ChooseAttackDirection
-            | Instruction::ReselectAttackDefender
-            | Instruction::SetBlockDeclarations(_)
-            | Instruction::AdditionalLoyaltyActivation
-            | Instruction::MoveLoyaltyCounterToEnteringPermanent
-            | Instruction::CreateEmblem(_)
-            | Instruction::CreateOpponentEmblems(_)
-            | Instruction::SacrificeCombatContributor
-            | Instruction::RevealCreatureOfSacrificedType
-            | Instruction::ExileNonlandForFormerControllers
-            | Instruction::ExileMilledCreatures { .. }
-            | Instruction::VoteForGraveyardCards { .. }
-            | Instruction::ShuffleOnePermanentPerPlayer
-            | Instruction::ReturnExiledTargetCohort { .. }
-            | Instruction::ReturnCardsDestroyedThisWay
-            | Instruction::RevealCreatureForEachTargetController
-            | Instruction::ReturnOddGraveyardPermanentIfPaid { .. }
-            | Instruction::PutGraveyardCreatureAtMostX
-            | Instruction::PutLandFromExiledCohort
-            | Instruction::ExileTopForEachSpellType(_)
-            | Instruction::ExileTopFreeNoncreatureSpells(_)
-            | Instruction::ExileRelatedTopForCastThisTurn
-            | Instruction::ExileRelatedTopForPlay
-            | Instruction::ExileTopForPlay { .. }
-            | Instruction::ExileTopFaceDown
-            | Instruction::ScheduleCreatedTokenExile(_)
-            | Instruction::ScheduleCreatedTokenSacrifice
-            | Instruction::ExileDelayedObjects(_)
-            | Instruction::ExileRelatedPermanents(_)
-            | Instruction::ExileTargetWithLink(_)
-            | Instruction::ReturnCardsExiledWithLink(_)
-            | Instruction::ReturnOwnGraveyardCardsOfTypeToHand(_)
-            | Instruction::TargetDamagesItsControllersOtherCreatures
-            | Instruction::OtherCreaturesReturnPowerDamage
-            | Instruction::DestroyCapturedCombatCreature { .. }
-            | Instruction::ReflectAttachedCreatureDamage
-            | Instruction::DestroyAttachedEnchantmentSubtype(_)
-            | Instruction::GrantFlashback(_)
-            | Instruction::TapTargetWhileControllingSource
-            | Instruction::RegisterTokenLinkedExile
-            | Instruction::ReturnTokenLinkedExile
-            | Instruction::ReturnEarthbentCard
-            | Instruction::AddMana(_)
-            | Instruction::AbandonSourceScheme
-            | Instruction::TabletopHonorAction { .. }
-            | Instruction::CreateNonlegendaryLoyaltyCopy
-            | Instruction::WeakenOpposingAttackersUntilNextTurn
-            | Instruction::PhaseOtherPlaneswalkersNextEndStep
-            | Instruction::ChooseMeldPartner(_)
-            | Instruction::ExileMeldPair
-            | Instruction::MeldExiledPair(_)
-            | Instruction::PairWithCreature { .. }
-            | Instruction::PhaseOut(_)
-            | Instruction::PhaseOutObjects(_)
-            | Instruction::ReturnOneNonlandPerOpponent
-            | Instruction::WeakenDelayedAttacker(_)
-            | Instruction::DrawRevealRemoveLoyalty
-            | Instruction::CreateReflexiveDiscardDamage
             | Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }
-            | Instruction::RemoveLoyaltyExileTopForPlay
-            | Instruction::DamageDamagedPlayersCreatures
-            | Instruction::DamageOpponentsAmount(_)
-            | Instruction::DamageRelatedPlayerAmount(_)
-            | Instruction::DamageGroupAmount { .. }
-            | Instruction::DoublePowerToughness { .. }
-            | Instruction::Ninjutsu
-            | Instruction::Unearth
-            | Instruction::EndStepCast { .. }
-            | Instruction::SacrificeDelayedObjects(_)
-            | Instruction::ScheduleArtifactReturn(_)
-            | Instruction::ScheduleGraveyardReturnAtEndStep(_)
-            | Instruction::ReturnSacrificedCardToBattlefield
-            | Instruction::ReturnDyingCreatureAsForest
-            | Instruction::ReturnDyingSourceTapped
-            | Instruction::ReturnDelayedGraveyardCard(_)
-            | Instruction::ReturnDelayedGraveyardCardTransformed(_)
-            | Instruction::ReturnDelayedPermanentToHand(_)
-            | Instruction::ReturnDelayedExileWithCounters(_)
-            | Instruction::ReturnDelayedExile(_)
-            | Instruction::ExileUnearthed(_)
-            | Instruction::ResolveTransfer(_)
-            | Instruction::DrainOpponents(_)
-            | Instruction::ExtortDrain
-            | Instruction::ResolveGrowth(_)
-            | Instruction::ResolveCounterKeyword(_)
-            | Instruction::SacrificeEvoked
-            | Instruction::SacrificeStateTriggerSource
-            | Instruction::SacrificeUpkeepSource(_)
-            | Instruction::CounterWardSource
-            | Instruction::CounterTriggeringStackObject
-            | Instruction::BoostSourceByCastManaValue
-            | Instruction::BoostLoneAttacker
-            | Instruction::Attach(_)
-            | Instruction::GoadTarget
-            | Instruction::RequireTargetAttack
-            | Instruction::RemoveTargetFromCombat
-            | Instruction::DestroyTarget
-            | Instruction::ReturnUpToOneRecentGraveyardCard
-            | Instruction::ExileUpToTwoGraveyardTargetsGainLife
-            | Instruction::ReturnTargetGraveyardCreatureToHand
-            | Instruction::ReturnRandomGraveyardCards { .. }
-            | Instruction::ChooseRevealedHandCard { .. }
-            | Instruction::ReturnUpToOneOwnGraveyardCreatureToHand
-            | Instruction::ReturnSourceGraveyardToBattlefield { .. }
-            | Instruction::DrawEachPlayerForPayments
-            | Instruction::CreateReflexiveGraveyardReturn
-            | Instruction::ReturnGraveyardCreatureWithCorpse(_)
-            | Instruction::ReturnRandomLinkedExile
-            | Instruction::ReturnLinkedSearchCards
-            | Instruction::ReturnSourceGraveyardToHand
-            | Instruction::ReturnOwnedCommandersToHand
-            | Instruction::ExileTopForFreePlay
-            | Instruction::ExileTargetUntilNonlandForFreeCast
-            | Instruction::ExileTopRepeatOnPermanentEntry
-            | Instruction::ShuffleEachHandAndGraveyard
-            | Instruction::ShuffleTargetGraveyardCards { .. }
-            | Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue
-            | Instruction::CastLinkedSpellMatchingX
-            | Instruction::DestroyDamagedPlayersNonlandsAtX
-            | Instruction::PutChosenXChargeCounters
-            | Instruction::DestroyNonlandsAtSourceChargeCount
-            | Instruction::AddCounterAndDischargeOnResolution(_)
-            | Instruction::ExileCreatureAtMostRevealedPower
-            | Instruction::ExileTarget
-            | Instruction::ImprintTargetLand
-            | Instruction::ImprintTargetCreature
-            | Instruction::ExileTargetAsAbilityDonor
-            | Instruction::ExileTargetUntilSourceLeaves
-            | Instruction::ExileUntilNextEndStep
-            | Instruction::ExileTargetUntilOpponentMonarch
-            | Instruction::ReturnToOwnersHand
-            | Instruction::ReturnOwnGraveyardCreatureToBattlefield
-            | Instruction::ReturnAnyGraveyardCreatureBlackSubtype(_)
-            | Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker
-            | Instruction::ReturnOwnGraveyardPermanentToBattlefield { .. }
-            | Instruction::CounterSpellToExile
-            | Instruction::CounterSpellToLibrary { .. }
-            | Instruction::CounterSpell
-            | Instruction::GainControlOfSpell
-            | Instruction::ChangeOnlyTarget
-            | Instruction::LoseLifeEqualToTargetSpellManaValue
-            | Instruction::ChooseNewTargets
-            | Instruction::FightSourceWithTarget
-            | Instruction::CopyAbility
-            | Instruction::CopySpell
-            | Instruction::CopyTargetToSource { .. }
-            | Instruction::CreateContinuousEffect { .. }
-            | Instruction::WeakenTargetByChosenX
-            | Instruction::BoostTargetPower { .. }
-            | Instruction::AnimateTargetAsCountedCreature { .. }
-            | Instruction::Earthbend { .. }
-            | Instruction::GrantProtectionChosenColor(_)
-            | Instruction::PutIndestructibleCounter
-            | Instruction::PutLoyaltyCounter
-            | Instruction::PutNamedCounterOnTarget { .. }
-            | Instruction::PutPowerToughnessCounters { .. }
             | Instruction::SearchLibrary { .. }
-            | Instruction::Scry { .. }
-            | Instruction::Surveil { .. }
-            | Instruction::Mill { .. }
-            | Instruction::DrawTargetPlayer { .. }
-            | Instruction::DrawPlayer { .. }
-            | Instruction::DrawHighestEntrantController
-            | Instruction::DrawRelatedPlayer
-            | Instruction::DrawCombatDamageSourceController
-            | Instruction::DrawAndLoseLifeForTargetGraveyardCreatures
-            | Instruction::DrawControllerAndTarget { .. }
-            | Instruction::DrawEachPlayer { .. }
-            | Instruction::DrawPlayersControllingName(_)
-            | Instruction::ChangeAbilitySource { .. }
-            | Instruction::GiveControlOfAbilitySource
-            | Instruction::TransformSourceAndAttachToTarget
-            | Instruction::ShuffleOwnLibrary
-            | Instruction::ShufflePlayerLibrary(_)
-            | Instruction::ShuffleTargetIntoLibrary
-            | Instruction::RevealPlayerHand(_)
-            | Instruction::ShuffleOwnGraveyardIntoLibrary
-            | Instruction::ExileAllGraveyards
-            | Instruction::ExilePlayerGraveyards(_)
-            | Instruction::RemoveCountersFromPermanent { .. }
-            | Instruction::DestroyTargetWithoutRegeneration
-            | Instruction::ExileCardsFromGraveyard { .. }
-            | Instruction::EndControllerTurn
-            | Instruction::DrawController { .. }
-            | Instruction::ForEachPlayer { .. }
-            | Instruction::OfferAnyPlayer { .. }
-            | Instruction::DealDamageToAnnouncedTargets { .. }
-            | Instruction::GrantChosenProtection { .. }
-            | Instruction::RemoveCountersFromSubject { .. }
-            | Instruction::MoveGroupToLibrary { .. }
-            | Instruction::ExileLibraryTopLinked { .. }
-            | Instruction::UntapOrTapSelect { .. }
-            | Instruction::MoveGraveyardGroupOwned { .. }
-            | Instruction::LookTopChooseExt { .. }
-            | Instruction::RevealTopTwoPiles { .. }
-            | Instruction::RevealUntilMatchExt { .. }
-            | Instruction::CreateTokenCopyExt { .. }
-            | Instruction::MoveCounters { .. }
-            | Instruction::ExileSubjectUntilSourceLeaves { .. }
-            | Instruction::ReturnCardsExiledWithLinkExt { .. }
-            | Instruction::DrawGame
-            | Instruction::TurnFaceUpSubject { .. }
-            | Instruction::DiscardUpToExt { .. }
-            | Instruction::RegenerateSubject { .. }
-            | Instruction::AddManaForPlayer { .. }
-            | Instruction::SkipNextTurns { .. }
-            | Instruction::SelectExtremeLifePlayer { .. }
-            | Instruction::AttachFixedTargets
-            | Instruction::AttachPermanentToPlayer { .. }
-            | Instruction::AttachChoosingPermanent { .. } => return Ok(false),
+            | Instruction::OptionalSequence { .. } => return Ok(false),
         }
         Ok(true)
     }
@@ -3312,109 +2201,35 @@ impl EffectWindow {
                 .and_then(StackPayload::instructions)
                 .and_then(|program| program.get(frame.instruction))
                 .ok_or(EffectError::InconsistentProgram)?;
-            let is_impulse = matches!(
+            let is_madness = matches!(
                 instruction,
-                Instruction::RevealSharedTypeCreatureCastOrBottom
-                    | Instruction::RevealOddCastOrDraw
-                    | Instruction::ImpulseCastOrDamage(_)
+                Instruction::StackOp(spec)
+                    if matches!(spec.op, crate::toolbox::StackOpKind::MadnessCast)
             );
-            let is_madness = matches!(instruction, Instruction::MadnessCast);
             match instruction {
-                Instruction::ChooseAndReturnOwnGraveyardCardsByType => {
-                    let OptionalEffectChoice::PermanentType(kind) = choice else {
-                        return Err(EffectError::IllegalOptionalEffect);
-                    };
-                    let Some(StackPayload::Instructions(payload)) =
-                        next.payloads.get_mut(&frame.entry)
-                    else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    payload.body.instructions[frame.instruction] =
-                        Instruction::ReturnOwnGraveyardCardsOfTypeToHand(kind);
-                    continue_current_instruction = true;
-                    frame.instruction
-                }
-                Instruction::OrderArtifactCreatureLandSacrifices => {
-                    let OptionalEffectChoice::PermanentTypeOrder(order) = choice else {
-                        return Err(EffectError::IllegalOptionalEffect);
-                    };
-                    let operations: Vec<_> = order
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, kind)| Instruction::Sacrifice {
-                            players: crate::program::AffectedPlayers::EachPlayer,
-                            amount: ValueExpr::Literal(RulesInteger::from_usize(index + 1)),
-                            filter: crate::program::PermanentTypeFilter {
-                                any_types: BTreeSet::new(),
-                                required_types: [kind].into(),
-                                forbidden_types: BTreeSet::new(),
-                                object_filter: None,
-                            },
-                        })
-                        .collect();
-                    let Some(StackPayload::Instructions(payload)) =
-                        next.payloads.get_mut(&frame.entry)
-                    else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    payload.expand_instruction(frame.instruction, false, operations);
-                    continue_current_instruction = true;
-                    frame.instruction
-                }
-                Instruction::OfferOpponentsDamage => {
-                    let asked = work
-                        .cursor
-                        .damage_offer_opponents
-                        .as_mut()
-                        .and_then(|players| players.pop_front())
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    if asked != actor {
-                        return Err(EffectError::WrongChooser);
-                    }
-                    if choice == OptionalEffectChoice::Take {
-                        work.cursor.chosen_opponent = Some(asked);
-                        frame.instruction + 1
-                    } else {
-                        continue_current_instruction = true;
-                        frame.instruction
-                    }
-                }
-                Instruction::ExileTopRepeatOnPermanentEntry
-                    if choice == OptionalEffectChoice::Take =>
+                op if matches!(
+                    op,
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::Cascade
+                                | crate::toolbox::StackOpKind::MadnessCast
+                                | crate::toolbox::StackOpKind::MiracleCast(_)
+                                | crate::toolbox::StackOpKind::CastFoundSpell(_)
+                                | crate::toolbox::StackOpKind::CastDefeatedSiege
+                                | crate::toolbox::StackOpKind::ReboundCast(_)
+                        )
+                ) || matches!(
+                    op,
+                    Instruction::MutateObject(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::ResolveCounterKeyword(
+                                crate::program::CounterKeyword::SuspendLastCounter
+                            )
+                        )
+                ) =>
                 {
-                    work.cursor.impulse.decided = true;
-                    continue_current_instruction = true;
-                    frame.instruction
-                }
-                Instruction::ExileTopRepeatOnPermanentEntry => frame.instruction + 1,
-                Instruction::TemptWithTokens {
-                    phase: crate::token::TemptingTokenPhase::Opponents,
-                    ..
-                } => {
-                    let offer = work
-                        .cursor
-                        .tempting_token_offer
-                        .as_mut()
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    offer
-                        .replies
-                        .push((actor, choice == OptionalEffectChoice::Take));
-                    continue_current_instruction = true;
-                    frame.instruction
-                }
-                Instruction::RevealSharedTypeCreatureCastOrBottom
-                | Instruction::RevealOddCastOrDraw
-                | Instruction::ImpulseCastOrDamage(_)
-                | Instruction::Cascade
-                | Instruction::MadnessCast
-                | Instruction::MiracleCast(_)
-                | Instruction::CastFoundSpell(_)
-                | Instruction::CastDefeatedSiege
-                | Instruction::CastTargetGraveyardInstant
-                | Instruction::ReboundCast(_)
-                | Instruction::ResolveCounterKeyword(
-                    crate::program::CounterKeyword::SuspendLastCounter,
-                ) => {
                     if choice == OptionalEffectChoice::Take {
                         let offer = frame
                             .cast
@@ -3464,43 +2279,51 @@ impl EffectWindow {
                     } else if is_madness {
                         next.finish_declined_madness(&work.cursor, &mut append)?;
                     }
-                    if is_impulse {
-                        work.cursor.impulse.decided = true;
-                        work.cursor.impulse.cast = choice == OptionalEffectChoice::Take;
-                        continue_current_instruction = true;
-                        frame.instruction
-                    } else {
-                        frame
-                            .instruction
-                            .checked_add(1)
-                            .ok_or(EffectError::InconsistentProgram)?
-                    }
+                    frame
+                        .instruction
+                        .checked_add(1)
+                        .ok_or(EffectError::InconsistentProgram)?
                 }
-                Instruction::OfferSourceCounters {
-                    amount,
-                    placed_destination,
-                    declined_destination,
-                } => {
+                Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::PlayerMutation::OfferSourceCounters { .. }
+                    ) =>
+                {
+                    let crate::toolbox::PlayerMutation::OfferSourceCounters {
+                        amount,
+                        placed_destination,
+                        declined_destination,
+                    } = &spec.op
+                    else {
+                        unreachable!();
+                    };
                     let destination = if choice == OptionalEffectChoice::Take {
                         *placed_destination
                     } else {
                         *declined_destination
                     };
+                    let amount = amount.clone();
                     if choice == OptionalEffectChoice::Take && amount.is_positive() {
                         next.add_source_counters(
                             next.trigger_source_for_counters()?,
                             frame.entry,
                             frame.instruction,
-                            amount.clone(),
+                            amount,
                             CounterPlacement::Ordinary,
                             &mut append,
                         )?;
                     }
                     destination
                 }
-                Instruction::CopyOnCast(
-                    crate::program::CastCopyKeyword::OfferCopyToOtherPlayers,
-                ) => {
+                Instruction::StackOp(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::StackOpKind::CopyOnCast(
+                            crate::program::CastCopyKeyword::OfferCopyToOtherPlayers
+                        )
+                    ) =>
+                {
                     next.accept_copy_offer(
                         frame.entry,
                         actor,
@@ -3523,19 +2346,6 @@ impl EffectWindow {
                         next.checked_add(*instructions)
                             .ok_or(EffectError::InconsistentProgram)?
                     }
-                }
-                Instruction::OptionalEffect { .. } => {
-                    let increment = if choice == OptionalEffectChoice::Take {
-                        1
-                    } else {
-                        work.cursor.results.last_action_succeeded = false;
-                        work.cursor.results.last_action_count = Some(0.into());
-                        2
-                    };
-                    work.cursor
-                        .instruction
-                        .checked_add(increment)
-                        .ok_or(EffectError::InconsistentProgram)?
                 }
                 _ => return Err(EffectError::InconsistentProgram),
             }

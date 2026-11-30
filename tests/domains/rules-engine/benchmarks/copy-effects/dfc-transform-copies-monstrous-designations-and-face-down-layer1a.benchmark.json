@@ -1,0 +1,1379 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/dfc-transform-copies-monstrous-designations-and-face-down-layer1a",
+  "title": "MDFC transforming under Moonmist (CR 701.27d, 712.10), The Scarab God double-faced tokens (CR 707.8a, 707.9b, 712.18), monstrous designations persisting across copy effects (CR 109.3, 701.37b), and True Polymorph Layer 1a under Layer 1b morph and status boundaries (CR 110.5, 708.10)",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.3",
+        "summary": "An object's characteristics are name, mana cost, color, color indicator, card type, subtype, supertype, rules text, abilities, power, toughness, loyalty, defense, hand modifier, and life modifier; designations are not characteristics."
+      },
+      {
+        "rule": "110.5",
+        "summary": "A permanent's status is its physical state across four binary categories, including face up and face down."
+      },
+      {
+        "rule": "110.5a",
+        "summary": "Status is not a characteristic, though it may affect a permanent's characteristics."
+      },
+      {
+        "rule": "110.5c",
+        "summary": "A permanent retains its status until a spell, ability, or turn-based action changes it."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a applies copy effects and merged-permanent characteristic changes."
+      },
+      {
+        "rule": "613.2b",
+        "summary": "Layer 1b modifies characteristics of face-down spells and permanents as defined in CR 708.2, masking Layer 1a changes while face down."
+      },
+      {
+        "rule": "613.2c",
+        "summary": "After all Layer 1 rules and effects (Layer 1a and Layer 1b) are applied, the object's characteristics are its copiable values."
+      },
+      {
+        "rule": "701.27a",
+        "summary": "Only permanents represented by double-faced tokens and double-faced cards can transform."
+      },
+      {
+        "rule": "701.27c",
+        "summary": "If a spell or ability instructs a player to transform a permanent not represented by a double-faced token or double-faced card, nothing happens."
+      },
+      {
+        "rule": "701.27d",
+        "summary": "If a spell or ability instructs a player to transform a permanent and the face it would transform into is an instant or sorcery face, nothing happens."
+      },
+      {
+        "rule": "701.37a",
+        "summary": "Monstrosity N means 'If this permanent isn't monstrous, put N +1/+1 counters on it and it becomes monstrous.'"
+      },
+      {
+        "rule": "701.37b",
+        "summary": "Monstrous is a designation that remains on a permanent until it leaves the battlefield and is neither an ability nor part of the permanent's copiable values."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Turning a face-down permanent with a morph ability face up is a special action using what its morph cost would be if it were face up, and cannot be taken on an already face-up permanent."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object acquires its Layer 1 copiable values and does not copy designations like monstrous or status like face down."
+      },
+      {
+        "rule": "707.2b",
+        "summary": "Once an object has been copied, changing the copiable values of the original object does not cause the copy to change."
+      },
+      {
+        "rule": "707.3",
+        "summary": "A copy's copiable values become the copied information as modified by the copy's own status (CR 110.5)."
+      },
+      {
+        "rule": "707.8",
+        "summary": "When copying a double-faced permanent (other than creating a double-faced token directly), only the copiable values of the face currently up are copied."
+      },
+      {
+        "rule": "707.8a",
+        "summary": "A token created directly as a copy of a double-faced permanent or double-faced card not on the battlefield is a double-faced token with both faces modified by copy exceptions; tokens entering as copies via replacement effect do not gain the copied permanent's other face."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy effects that modify characteristics (such as becoming a 4/4 black Zombie) make those modified values part of the copy's copiable values."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down permanents have only the copiable characteristics defined by the rule or effect that turned them face down (a nameless colorless 2/2 creature with no abilities, subtypes, or mana cost for Morph)."
+      },
+      {
+        "rule": "708.10",
+        "summary": "If a face-down permanent becomes a copy of another permanent, its characteristics remain its face-down Layer 1b characteristics while face down, and become the copied permanent's values if turned face up."
+      },
+      {
+        "rule": "712.9",
+        "summary": "Only permanents represented by double-faced tokens and non-meld double-faced cards can transform or convert; otherwise nothing happens."
+      },
+      {
+        "rule": "712.10",
+        "summary": "If a spell or ability instructs a player to transform a permanent and the face it would transform into is an instant or sorcery face (or a double-faced token created with an instant or sorcery face), nothing happens."
+      },
+      {
+        "rule": "712.11b",
+        "summary": "A player casting a modal double-faced card chooses which face they are casting before putting it onto the stack."
+      },
+      {
+        "rule": "712.13",
+        "summary": "A resolving double-faced permanent spell enters the battlefield with the same face up that was face up on the stack."
+      },
+      {
+        "rule": "712.18",
+        "summary": "When a double-faced permanent transforms, it does not become a new object and any continuous effects (including copy effects) applied to it continue to apply."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.3, 110.5, 110.5a, 110.5c, 613.2a-c, 701.27a/c/d, 701.37a-b, 702.37e, 707.2, 707.2b, 707.3, 707.8, 707.8a, 707.9b, 708.2, 708.10, 712.9, 712.10, 712.11b, 712.13, and 712.18 via Keeping It Casual (@keepingitcasualmtg) shorts QhrVOsu9zDY, 1D6HKLxzvME, cO5X_mwxplQ, and _WhnfeuItQk.",
+    "scope_notes": "Preemptive declarative benchmark covering three Layer 1 / identity boundaries: permanent-backed MDFCs transforming via Moonmist while sorcery-backed MDFCs do nothing (CR 701.27d, 712.10), plus The Scarab God double-faced tokens retaining 4/4 black Zombie on their transformed back face (CR 707.8a, 707.9b, 712.18) and updating pre-2025 video 1D6HKLxzvME on Glasspool Mimic MDFC tokens (under CR 2026-09-25 707.8a/712.9/712.18, a Scarab God Glasspool Mimic token is a double-faced token with a Land back face that physically turns over yet retains its Layer 1a Lone Rider copy effect and never becomes It That Rides as One, while a single-faced Clone cannot transform at all); monstrous designation persistence across Blade of Shared Souls copy effects vs fresh Clone (CR 109.3, 701.37a-b, 707.2); and True Polymorph updating Layer 1a morph cost underneath Layer 1b face-down masking vs copying a face-down creature without copying face-down status (CR 110.5, 613.2a-c, 702.37e, 708.10)."
+  },
+  "required_capabilities": [
+    "copy.face-down-layer1a-morph-cost-and-status-708-10-110-5",
+    "copy.monstrous-designation-persists-across-copy-109-3-701-37b",
+    "dfc.mdfc-transform-701-27d-712-10-and-scarab-god-tdfc-tokens-707-8a"
+  ],
+  "cards": {
+    "moonmist": {
+      "name": "Moonmist",
+      "oracle_id": "2c306e87-e3c8-4066-9be5-570e2f2d6bad",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)"
+    },
+    "valentin_lisette": {
+      "name": "Valentin, Dean of the Vein // Lisette, Dean of the Root",
+      "oracle_id": "6e1aa07a-5d9b-4daf-8dc4-c1717360855f",
+      "mana_cost": "{B} // {2}{G}{G}",
+      "type_line": "Legendary Creature — Vampire Warlock // Legendary Creature — Human Druid",
+      "oracle_text": "Valentin, Dean of the Vein ({B}, Legendary Creature — Vampire Warlock): Menace, lifelink\nIf a nontoken creature an opponent controls would die, exile it instead. When you do, you may pay {2}. If you do, create a 1/1 black and green Pest creature token with \"When this token dies, you gain 1 life.\"\n//\nLisette, Dean of the Root ({2}{G}{G}, Legendary Creature — Human Druid): Whenever you gain life, you may pay {1}. If you do, put a +1/+1 counter on each creature you control and those creatures gain trample until end of turn.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "selfless_glyphweaver": {
+      "name": "Selfless Glyphweaver // Deadly Vanity",
+      "oracle_id": "4507d35a-f7f3-4abe-b06b-90c5331b533a",
+      "mana_cost": "{2}{W} // {5}{B}{B}{B}",
+      "type_line": "Creature — Human Cleric // Sorcery",
+      "oracle_text": "Selfless Glyphweaver ({2}{W}, Creature — Human Cleric): Exile this creature: Creatures you control gain indestructible until end of turn.\n//\nDeadly Vanity ({5}{B}{B}{B}, Sorcery): Choose a creature or planeswalker, then destroy all other creatures and planeswalkers.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "scarab_god": {
+      "name": "The Scarab God",
+      "oracle_id": "c75e55f2-fd6c-4816-9d96-21eeb8369aff",
+      "mana_cost": "{3}{U}{B}",
+      "type_line": "Legendary Creature — God",
+      "oracle_text": "At the beginning of your upkeep, each opponent loses X life and you scry X, where X is the number of Zombies you control.\n{2}{U}{B}: Exile target creature card from a graveyard. Create a token that's a copy of it, except it's a 4/4 black Zombie.\nWhen The Scarab God dies, return it to its owner's hand at the beginning of the next end step.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "lone_rider": {
+      "name": "Lone Rider // It That Rides as One",
+      "oracle_id": "849741a3-9e64-41a9-a4f4-d146a7d42389",
+      "mana_cost": "{1}{W} // ",
+      "type_line": "Creature — Human Knight // Creature — Eldrazi Horror",
+      "oracle_text": "Lone Rider ({1}{W}, Creature — Human Knight): First strike, lifelink\nAt the beginning of the end step, if you gained 3 or more life this turn, transform this creature.\n//\nIt That Rides as One (, Creature — Eldrazi Horror): First strike, trample, lifelink",
+      "power": "1",
+      "toughness": "1"
+    },
+    "glasspool_mimic": {
+      "name": "Glasspool Mimic // Glasspool Shore",
+      "oracle_id": "c178953c-3888-4edd-9d0c-265bd82b1d24",
+      "mana_cost": "{2}{U} // ",
+      "type_line": "Creature — Shapeshifter Rogue // Land",
+      "oracle_text": "Glasspool Mimic ({2}{U}, Creature — Shapeshifter Rogue): You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.\n//\nGlasspool Shore (, Land): This land enters tapped.\n{T}: Add {U}.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "gluttonous_cyclops": {
+      "name": "Gluttonous Cyclops",
+      "oracle_id": "35101c6c-0bcc-4b1f-9cb5-a82e4d2f8220",
+      "mana_cost": "{5}{R}",
+      "type_line": "Creature — Cyclops",
+      "oracle_text": "{5}{R}{R}: Monstrosity 3. (If this creature isn't monstrous, put three +1/+1 counters on it and it becomes monstrous.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "blade_of_shared_souls": {
+      "name": "Blade of Shared Souls",
+      "oracle_id": "bfecd486-8326-426b-ac2b-54946f6ae707",
+      "mana_cost": "{2}{U}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nWhenever this Equipment becomes attached to a creature, for as long as this Equipment remains attached to it, you may have that creature become a copy of another target creature you control.\nEquip {2}"
+    },
+    "alpha_deathclaw": {
+      "name": "Alpha Deathclaw",
+      "oracle_id": "0a7d0d1f-a5ac-4db9-860c-9fcbe3fd9e71",
+      "mana_cost": "{4}{B}{G}",
+      "type_line": "Creature — Lizard Mutant",
+      "oracle_text": "Menace, trample\nWhen this creature enters or becomes monstrous, destroy target permanent.\n{5}{B}{G}: Monstrosity 4. (If this creature isn't monstrous, put four +1/+1 counters on it and it becomes monstrous.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "canyon_lurkers": {
+      "name": "Canyon Lurkers",
+      "oracle_id": "a744c5d7-c903-446a-bb30-30788058d9db",
+      "mana_cost": "{4}{R}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Morph {3}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "5",
+      "toughness": "2"
+    },
+    "scornful_egotist": {
+      "name": "Scornful Egotist",
+      "oracle_id": "455cbf35-f340-4f1f-a331-5b082c9034ec",
+      "mana_cost": "{7}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "moonmist-mdfc-transform-701-27d-712-10-and-scarab-god-tdfc-token-707-9b",
+      "name": "Moonmist transforms permanent-backed MDFC Lisette into Valentin but leaves sorcery-backed Selfless Glyphweaver unchanged (CR 701.27d, 712.10), while The Scarab God's Lone Rider double-faced token retains 4/4 black Zombie after transforming (CR 707.8a, 707.9b) vs Glasspool Mimic MDFC token and single-faced Clone",
+      "summary": "Player A casts the back face Lisette, Dean of the Root (Human Druid) of the MDFC Valentin // Lisette while controlling Selfless Glyphweaver (Human Cleric // Sorcery Deadly Vanity) and The Scarab God. Player A casts Moonmist ('Transform all Humans'): under CR 701.27a, 701.27d, 712.9, and 712.10, Lisette transforms into Valentin, Dean of the Vein (a permanent face), while Selfless Glyphweaver does nothing because Deadly Vanity is a Sorcery face. Next, Player A activates The Scarab God twice: first exiling Lone Rider (nonmodal DFC) to create a 4/4 black Zombie double-faced token (lone_rider_tok, CR 707.8a, 707.9b), then exiling Glasspool Mimic // Glasspool Shore (MDFC) to create a double-faced token (glasspool_tok) entering via replacement effect as a copy of lone_rider_tok plus Shapeshifter Rogue (copying only the front face per CR 707.8, 707.8a), and casts single-faced Clone copying lone_rider_tok. On Turn 7, after The Scarab God's upkeep trigger (3 Zombies -> B loses 3 life to 17), lone_rider_tok attacks unblocked for 4 lifelink combat damage (B to 13, A to 24). At Turn 7 end step, all three end-step triggers resolve: lone_rider_tok transforms into It That Rides as One RETAINING 4/4 black Zombie plus trample (CR 707.8a, 707.9b, 712.18); glasspool_tok physically turns over to its non-sorcery Land back face (updating pre-2025 video 1D6HKLxzvME under CR 2026-09-25 707.8a/712.9) yet retains its Layer 1a Lone Rider copy effect (CR 712.18) and never becomes It That Rides as One; and single-faced Clone cannot transform at all (CR 701.27c, 712.9).",
+      "rules": [
+        "701.27a",
+        "701.27c",
+        "701.27d",
+        "707.8",
+        "707.8a",
+        "707.9b",
+        "712.9",
+        "712.10",
+        "712.11b",
+        "712.13",
+        "712.18"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "B": 2,
+              "G": 3,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "glyphweaver_a",
+            "card": "selfless_glyphweaver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scarab_god_a",
+            "card": "scarab_god",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "valentin_lisette_a",
+            "card": "valentin_lisette",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "moonmist_a",
+            "card": "moonmist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_a",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lone_rider_gy",
+            "card": "lone_rider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "glasspool_gy",
+            "card": "glasspool_mimic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_a0",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_b0",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "valentin_lisette_a",
+            "description": "Player A casts the back face Lisette, Dean of the Root ({2}{G}{G}, Legendary Creature - Human Druid, 4/4) of the MDFC valentin_lisette_a (CR 712.11b)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "valentin_lisette_a enters the battlefield with its back face Lisette, Dean of the Root up (CR 712.13)."
+          },
+          "checkpoint": {
+            "id": "lisette-enters-back-face-up-as-human",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "valentin_lisette_a",
+                "name": "Lisette, Dean of the Root"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "valentin_lisette_a",
+                "subtypes": [
+                  "Human",
+                  "Druid"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "valentin_lisette_a",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moonmist_a",
+            "description": "Player A casts Moonmist ({1}{G}) instructing all Humans to transform."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Moonmist resolves: Lisette transforms into Valentin, Dean of the Vein (permanent front face, CR 701.27a/d, 712.9/10), while Selfless Glyphweaver cannot transform into Sorcery Deadly Vanity and remains unchanged (CR 701.27d, 712.10)."
+          },
+          "checkpoint": {
+            "id": "moonmist-transforms-lisette-but-not-glyphweaver",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "valentin_lisette_a",
+                "name": "Valentin, Dean of the Vein"
+              },
+              {
+                "kind": "object-colors",
+                "object": "valentin_lisette_a",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "valentin_lisette_a",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-name",
+                "object": "glyphweaver_a",
+                "name": "Selfless Glyphweaver"
+              },
+              {
+                "kind": "object-stats",
+                "object": "glyphweaver_a",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scarab_god_a",
+            "target": "lone_rider_gy",
+            "ability": "eternalize-copy-4-4-black-zombie",
+            "description": "Player A activates The Scarab God ({2}{U}{B}) targeting lone_rider_gy in graveyard."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "lone_rider_gy is exiled and double-faced token lone_rider_tok enters as Lone Rider (4/4 black Zombie, first strike, lifelink, end-step transform trigger) with back face It That Rides as One also modified to 4/4 black Zombie (CR 707.8a, 707.9b)."
+          },
+          "checkpoint": {
+            "id": "scarab-god-creates-tdfc-lone-rider-zombie-token",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lone_rider_gy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Lone Rider",
+                "count": 1
+              },
+              {
+                "kind": "object-colors",
+                "object": "lone_rider_tok",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lone_rider_tok",
+                "subtypes": [
+                  "Zombie"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "lone_rider_tok",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scarab_god_a",
+            "target": "glasspool_gy",
+            "ability": "eternalize-copy-4-4-black-zombie",
+            "description": "Player A activates The Scarab God ({2}{U}{B}) targeting glasspool_gy in graveyard; the resulting double-faced MDFC token (glasspool_tok, CR 707.8a) uses Glasspool Mimic's replacement effect to enter as a copy of lone_rider_tok except it is a Shapeshifter Rogue in addition."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "glasspool_tok enters copying lone_rider_tok's front face (Lone Rider, 4/4 black Zombie Shapeshifter Rogue, CR 707.8) while keeping Glasspool Shore (Land) as its underlying back face."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_a",
+            "description": "Player A casts single-faced Clone ({3}{U}) choosing to enter as a copy of lone_rider_tok."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "clone_a enters as a 4/4 black Zombie Lone Rider (represented by a single-faced card)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player B's turn; Moonmist's combat damage prevention ends at Turn 5 cleanup; Player B passes)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 7 (Player A's turn); during UPKEEP, The Scarab God triggers for 3 Zombies (lone_rider_tok, glasspool_tok, clone_a), causing Player B to lose 3 life (to 17) and Player A to scry 3."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Turn 7 Declare Attackers step."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "B"
+            ],
+            "source": "lone_rider_tok",
+            "description": "In Turn 7 Declare Attackers, Player A declares lone_rider_tok (4/4 black Zombie with first strike and lifelink) attacking Player B."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Player B declares no blockers; advance to Turn 7 Combat Damage step."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "lone_rider_tok",
+            "target": "B",
+            "description": "Unblocked lone_rider_tok (4/4 black Zombie with first strike and lifelink) deals 4 combat damage to Player B (17 -> 13) and gains Player A 4 life (20 -> 24, satisfying Lone Rider's >=3 life gain condition)."
+          },
+          "checkpoint": {
+            "id": "lifelink-attack-satisfies-lone-rider-threshold",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 7 end step; lone_rider_tok, glasspool_tok, and clone_a each trigger Lone Rider's transform ability."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All three transform triggers resolve: lone_rider_tok transforms into It That Rides as One retaining 4/4 black Zombie plus trample (CR 707.8a, 707.9b, 712.18); glasspool_tok turns over to its Land back face (CR 701.27a, 712.9) yet retains its Layer 1a Lone Rider copy effect (CR 712.18) and does NOT become It That Rides as One; single-faced clone_a does nothing (CR 701.27c, 712.9)."
+          },
+          "checkpoint": {
+            "id": "scarab-god-tdfc-token-transforms-retaining-4-4-black-zombie",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "lone_rider_tok",
+                "name": "It That Rides as One"
+              },
+              {
+                "kind": "object-colors",
+                "object": "lone_rider_tok",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lone_rider_tok",
+                "subtypes": [
+                  "Zombie"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "lone_rider_tok",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lone_rider_tok",
+                "abilities": [
+                  "first-strike",
+                  "trample",
+                  "lifelink"
+                ]
+              },
+              {
+                "kind": "object-name",
+                "object": "glasspool_tok",
+                "name": "Lone Rider"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "glasspool_tok",
+                "subtypes": [
+                  "Zombie",
+                  "Shapeshifter",
+                  "Rogue"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "glasspool_tok",
+                "abilities": [
+                  "trample"
+                ]
+              },
+              {
+                "kind": "object-name",
+                "object": "clone_a",
+                "name": "Lone Rider"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "clone_a",
+                "abilities": [
+                  "trample"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mdfc-transform-allowed-for-permanent-faces-blocked-for-instant-sorcery",
+          "rules": [
+            "701.27a",
+            "701.27d",
+            "712.9",
+            "712.10"
+          ],
+          "description": "Under CR 2026-09-25, permanent-backed MDFCs can transform (Lisette -> Valentin via Moonmist), while any transform into an instant or sorcery face (Selfless Glyphweaver -> Deadly Vanity) does nothing."
+        },
+        {
+          "id": "scarab-god-tdfc-token-retains-copy-exception-across-transform",
+          "rules": [
+            "707.8",
+            "707.8a",
+            "707.9b",
+            "712.18"
+          ],
+          "description": "A double-faced token created directly from a nonmodal DFC retains copy exceptions (4/4 black Zombie) on its transformed back face, whereas a Glasspool Mimic token copying a DFC front face via replacement effect retains its Layer 1a copy effect across transform and never gains the copied DFC's back face."
+        }
+      ]
+    },
+    {
+      "id": "monstrous-designation-persists-across-copy-effects-109-3-701-37a-707-2",
+      "name": "Monstrous designation persists when Gluttonous Cyclops becomes a copy of Alpha Deathclaw via Blade of Shared Souls (CR 109.3, 701.37b), while a fresh Clone enters non-monstrous (CR 707.2)",
+      "summary": "Player A activates Monstrosity 3 on Gluttonous Cyclops (putting three +1/+1 counters on it and giving it the monstrous designation under CR 701.37a-b). Player A equips Blade of Shared Souls to Gluttonous Cyclops, turning it into a copy of Alpha Deathclaw (base 6/6 + 3 counters = 9/9, gaining '{5}{B}{G}: Monstrosity 4' and 'When this creature enters or becomes monstrous, destroy target permanent'). Because monstrous is a designation rather than a characteristic (CR 109.3, 701.37b), the permanent REMAINS monstrous; activating its copied Monstrosity 4 ability resolves doing nothing (adding 0 counters and NOT triggering the destroy ability). Player A then casts Clone entering as a copy of the monstrous Alpha Deathclaw copy: because monstrous is not copiable (CR 707.2, 701.37b), Clone enters non-monstrous with 0 counters (triggering its ETB destroy on bears_b1), and activating Clone's Monstrosity 4 succeeds, putting four +1/+1 counters on Clone (10/10) and triggering 'becomes monstrous' to destroy bears_b2.",
+      "rules": [
+        "109.3",
+        "701.37a",
+        "701.37b",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "B": 2,
+              "G": 2,
+              "U": 1,
+              "C": 20
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "cyclops_a",
+            "card": "gluttonous_cyclops",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "deathclaw_a",
+            "card": "alpha_deathclaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blade_a",
+            "card": "blade_of_shared_souls",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone_a",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cyclops_a",
+            "ability": "monstrosity-3",
+            "description": "Player A activates Gluttonous Cyclops's '{5}{R}{R}: Monstrosity 3' ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Monstrosity 3 resolves: cyclops_a gets three +1/+1 counters (8/7) and receives the monstrous designation (CR 701.37a-b)."
+          },
+          "checkpoint": {
+            "id": "cyclops-becomes-monstrous-with-3-counters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "cyclops_a",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "cyclops_a",
+                "power": 8,
+                "toughness": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade_a",
+            "target": "cyclops_a",
+            "ability": "equip-2",
+            "description": "Player A activates Blade of Shared Souls's Equip {2} targeting cyclops_a."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "deathclaw_a",
+            "description": "Blade of Shared Souls attaches to cyclops_a and its triggered ability resolves choosing to have cyclops_a become a copy of deathclaw_a (Alpha Deathclaw). Because cyclops_a did not enter the battlefield, ETB does not trigger; its monstrous designation persists (CR 109.3, 701.37b)."
+          },
+          "checkpoint": {
+            "id": "monstrous-cyclops-copies-alpha-deathclaw-at-9-9",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "cyclops_a",
+                "name": "Alpha Deathclaw"
+              },
+              {
+                "kind": "object-counters",
+                "object": "cyclops_a",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "cyclops_a",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cyclops_a",
+            "ability": "monstrosity-4",
+            "description": "Player A activates the copied '{5}{B}{G}: Monstrosity 4' ability on cyclops_a."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Monstrosity 4 resolves and does NOTHING because cyclops_a already has the monstrous designation (CR 701.37a-b, 109.3): 0 new counters are placed and Alpha Deathclaw's 'becomes monstrous' trigger does not fire."
+          },
+          "checkpoint": {
+            "id": "monstrosity-4-does-nothing-on-already-monstrous-copy",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "cyclops_a",
+                "counter_type": "+1/+1",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "cyclops_a",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "cyclops_a",
+                "event": "becomes-monstrous"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b2",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_a",
+            "description": "Player A casts Clone ({3}{U}) choosing to enter as a copy of cyclops_a (currently copying Alpha Deathclaw)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bears_b1",
+            "description": "clone_a enters as a 6/6 Alpha Deathclaw with 0 counters and WITHOUT the monstrous designation (CR 707.2, 701.37b); its ETB trigger resolves destroying bears_b1."
+          },
+          "checkpoint": {
+            "id": "fresh-clone-enters-non-monstrous-with-zero-counters",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "clone_a",
+                "name": "Alpha Deathclaw"
+              },
+              {
+                "kind": "object-counters",
+                "object": "clone_a",
+                "counter_type": "+1/+1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_a",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "clone_a",
+            "ability": "monstrosity-4",
+            "description": "Player A activates '{5}{B}{G}: Monstrosity 4' on clone_a."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bears_b2",
+            "description": "Because clone_a was not monstrous, Monstrosity 4 puts four +1/+1 counters on clone_a (10/10), makes it monstrous, and triggers 'becomes monstrous' to destroy bears_b2."
+          },
+          "checkpoint": {
+            "id": "fresh-clone-becomes-monstrous-and-triggers-destroy",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "clone_a",
+                "counter_type": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_a",
+                "power": 10,
+                "toughness": 10
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "monstrous-designation-persists-across-copy-effects-and-is-not-copied",
+          "rules": [
+            "109.3",
+            "701.37a",
+            "701.37b",
+            "707.2"
+          ],
+          "description": "Monstrous is a non-characteristic designation tied to the permanent object itself: becoming a copy of another creature does not remove monstrous, and copying a monstrous creature does not grant monstrous to the new copy."
+        }
+      ]
+    },
+    {
+      "id": "true-polymorph-layer1a-under-layer1b-morph-cost-and-face-down-status-110-5",
+      "name": "True Polymorph updates Layer 1a morph cost underneath Layer 1b face-down masking (CR 613.2a-b, 708.10, 702.37e), while copying a face-down creature produces a face-up nameless 2/2 (CR 110.5, 707.2)",
+      "summary": "Player A controls a face-down Morph Canyon Lurkers (lurkers_fd) and two face-up Scornful Egotists (egotist_fu and egotist_target). Player A casts True Polymorph #1 making lurkers_fd become a copy of egotist_fu: Layer 1a updates lurkers_fd's underlying characteristics to Scornful Egotist (Morph {U}), while Layer 1b keeps lurkers_fd a face-down nameless colorless 2/2 creature (CR 613.2a-b, 708.2, 708.10). Next, Player A casts True Polymorph #2 making face-up egotist_target become a copy of face-down lurkers_fd: because face-down status is a status rather than a characteristic (CR 110.5, 110.5a, 707.2, 707.3), egotist_target becomes a FACE-UP nameless colorless 2/2 creature with no abilities (and cannot use Morph under CR 702.37e). Finally, Player A takes the Morph special action on lurkers_fd paying Scornful Egotist's {U} morph cost (not Canyon Lurkers's {3}{R}, CR 702.37e, 708.10), turning lurkers_fd face up as 1/1 blue Human Wizard Scornful Egotist while egotist_target remains an unchanged face-up nameless 2/2 (CR 707.2b).",
+      "rules": [
+        "110.5",
+        "110.5a",
+        "110.5c",
+        "613.2a",
+        "613.2b",
+        "613.2c",
+        "702.37e",
+        "707.2",
+        "707.2b",
+        "707.3",
+        "708.2",
+        "708.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 5,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lurkers_fd",
+            "card": "canyon_lurkers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "egotist_fu",
+            "card": "scornful_egotist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": false
+          },
+          {
+            "alias": "egotist_target",
+            "card": "scornful_egotist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": false
+          },
+          {
+            "alias": "polymorph_1",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "polymorph_2",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "polymorph_1",
+            "targets": [
+              "lurkers_fd",
+              "egotist_fu"
+            ],
+            "description": "Player A casts True Polymorph #1 ({4}{U}{U}) targeting face-down lurkers_fd to become a copy of face-up egotist_fu (Scornful Egotist)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "True Polymorph #1 resolves: Layer 1a updates lurkers_fd's underlying face-up copiable values to Scornful Egotist (Morph {U}), while Layer 1b keeps lurkers_fd a face-down nameless colorless 2/2 creature (CR 613.2a-b, 708.2, 708.10)."
+          },
+          "checkpoint": {
+            "id": "face-down-copy-of-egotist-stays-face-down-2-2",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_fd",
+                "face_down": true
+              },
+              {
+                "kind": "object-name",
+                "object": "lurkers_fd",
+                "name": ""
+              },
+              {
+                "kind": "object-colors",
+                "object": "lurkers_fd",
+                "colors": []
+              },
+              {
+                "kind": "object-types",
+                "object": "lurkers_fd",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lurkers_fd",
+                "subtypes": []
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_fd",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "lurkers_fd",
+                "abilities": [
+                  "morph-u",
+                  "morph-3r"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "polymorph_2",
+            "targets": [
+              "egotist_target",
+              "lurkers_fd"
+            ],
+            "description": "Player A casts True Polymorph #2 ({4}{U}{U}) targeting face-up egotist_target to become a copy of face-down lurkers_fd."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "True Polymorph #2 resolves: egotist_target copies lurkers_fd's Layer 1b copiable values (nameless colorless 2/2 creature, CR 613.2c, 708.2) while remaining FACE UP because face-down status is not a characteristic and is not copied (CR 110.5, 110.5a, 707.2, 707.3)."
+          },
+          "checkpoint": {
+            "id": "copy-of-face-down-creature-is-face-up-nameless-2-2",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "egotist_target",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "egotist_target",
+                "name": ""
+              },
+              {
+                "kind": "object-colors",
+                "object": "egotist_target",
+                "colors": []
+              },
+              {
+                "kind": "object-types",
+                "object": "egotist_target",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "egotist_target",
+                "subtypes": []
+              },
+              {
+                "kind": "object-stats",
+                "object": "egotist_target",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "egotist_target",
+                "abilities": [
+                  "morph-u",
+                  "morph-3r"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "egotist_target",
+            "ability": "turn-face-up-morph",
+            "description": "Player A attempts to turn egotist_target face up via Morph; rejected because egotist_target is already face up and has no morph ability (CR 702.37e)."
+          },
+          "checkpoint": {
+            "id": "face-up-nameless-copy-cannot-use-morph",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "permanent-is-already-face-up-cr-702-37e"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "lurkers_fd",
+            "ability": "turn-face-up-morph-u",
+            "description": "Player A takes the Morph special action on lurkers_fd paying {U} (Scornful Egotist's morph cost under Layer 1a, NOT Canyon Lurkers's {3}{R}, CR 702.37e, 708.10) to turn lurkers_fd face up."
+          },
+          "checkpoint": {
+            "id": "unmorphing-for-u-reveals-scornful-egotist-without-changing-earlier-copy",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "lurkers_fd",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "lurkers_fd",
+                "name": "Scornful Egotist"
+              },
+              {
+                "kind": "object-colors",
+                "object": "lurkers_fd",
+                "colors": [
+                  "U"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lurkers_fd",
+                "subtypes": [
+                  "Human",
+                  "Wizard"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "lurkers_fd",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lurkers_fd",
+                "abilities": [
+                  "morph-u"
+                ]
+              },
+              {
+                "kind": "object-face-down",
+                "object": "egotist_target",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "egotist_target",
+                "name": ""
+              },
+              {
+                "kind": "object-stats",
+                "object": "egotist_target",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1a-copy-updates-morph-cost-beneath-layer1b-mask",
+          "rules": [
+            "613.2a",
+            "613.2b",
+            "702.37e",
+            "708.2",
+            "708.10"
+          ],
+          "description": "Copying a creature onto a face-down permanent updates its Layer 1a underlying characteristics and morph cost while Layer 1b keeps it a face-down 2/2 until turned face up."
+        },
+        {
+          "id": "copying-face-down-creature-copies-layer1b-values-not-face-down-status",
+          "rules": [
+            "110.5",
+            "110.5a",
+            "110.5c",
+            "613.2c",
+            "707.2",
+            "707.2b",
+            "707.3",
+            "708.2"
+          ],
+          "description": "Face-down status is a physical state rather than a characteristic, so copying a face-down creature yields a face-up nameless colorless 2/2 that does not change when the original turns face up."
+        }
+      ]
+    }
+  ]
+}

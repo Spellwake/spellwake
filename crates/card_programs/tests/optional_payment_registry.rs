@@ -159,11 +159,17 @@ fn assert_selected(registry: &Registry) {
     }
 }
 fn expected_new_program(name: &str, vocabulary: &CreatureTypeVocabulary) -> Program {
-    let draw = Instruction::DrawController {
-        amount: ValueExpr::Literal(1.into()),
-    };
-    let optional = Instruction::OptionalEffect {
+    let draw = spellwake_engine::program::Instruction::DrawCards(Box::new(
+        spellwake_engine::toolbox::DrawCardsSpec::simple(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+            ValueExpr::Literal(1.into()),
+        ),
+    ));
+    let optional = Instruction::OptionalSequence {
         chooser: ResolvingPlayer::Controller,
+        instructions: 1,
     };
     let trigger = |condition, instructions| TriggeredAbility {
         id: TriggeredAbilityId(1),
@@ -196,8 +202,37 @@ fn expected_new_program(name: &str, vocabulary: &CreatureTypeVocabulary) -> Prog
                 ),
                 vec![
                     optional,
-                    Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Gain(1.into()),
+                    match LifeAdjustment::Gain(1.into()) {
+                        spellwake_engine::life::LifeAdjustment::Gain(n) => {
+                            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller,
+                                    ),
+                                    spellwake_engine::program::ValueExpr::Literal(n),
+                                ),
+                            ))
+                        }
+                        spellwake_engine::life::LifeAdjustment::Lose(n) => {
+                            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                                spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller,
+                                    ),
+                                    spellwake_engine::program::ValueExpr::Literal(n),
+                                ),
+                            ))
+                        }
+                        spellwake_engine::life::LifeAdjustment::Set(n) => {
+                            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                                spellwake_engine::toolbox::AdjustLifeSpec::set(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller,
+                                    ),
+                                    spellwake_engine::program::ValueExpr::Literal(n),
+                                ),
+                            ))
+                        }
                     },
                 ],
             ));
@@ -216,15 +251,22 @@ fn expected_new_program(name: &str, vocabulary: &CreatureTypeVocabulary) -> Prog
         "Mana Leak" => Program::instant(
             blue_cost(1.into()),
             ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::TargetSpellController,
-                        cost: ManaCost::generic(3.into()),
-                        paid_destination: 2,
-                        declined_destination: 1,
-                    },
-                    Instruction::CounterSpell,
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::TargetSpellController,
+                            ManaCost::generic(3.into()),
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            2,
+                            1,
+                        ),
+                    )),
+                    Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                            spellwake_engine::toolbox::CounterDestination::Graveyard,
+                        ),
+                    )),
                 ],
             ),
         ),
@@ -236,12 +278,15 @@ fn expected_new_program(name: &str, vocabulary: &CreatureTypeVocabulary) -> Prog
                     spellwake_engine::program::SpellFilter::any(),
                 ),
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::UniqueRelatedPlayer,
-                        cost: ManaCost::generic(1.into()),
-                        paid_destination: 3,
-                        declined_destination: 1,
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::UniqueRelatedPlayer,
+                            ManaCost::generic(1.into()),
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            3,
+                            1,
+                        ),
+                    )),
                     optional,
                     draw,
                 ],
@@ -268,10 +313,12 @@ fn expected_new_program(name: &str, vocabulary: &CreatureTypeVocabulary) -> Prog
         "Twincast" => Program::instant(
             ManaCost::specific(ManaType::Blue, 2.into()),
             ExecutableBody::new(
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
-                vec![Instruction::CopySpell],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
         ),
         _ => panic!("unlisted new source"),

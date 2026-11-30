@@ -46,11 +46,23 @@ export function tearOffset(x: number): number {
 }
 export const tearLine = (x: number): number => PACK.tearY + tearOffset(x);
 
+export type PackThickness = "slim" | "standard" | "thick";
+
+export const PACK_PUFF_SCALE: Readonly<Record<PackThickness, number>> = {
+  slim: 0.42,
+  standard: 1.0,
+  thick: 1.68,
+};
+
 /**
  * Half-thickness of the sealed pillow at (x, y): flat in the crimps, full
  * across the face, and closing to a rounded fold at the sides.
  */
-export function thickness(x: number, y: number): number {
+export function thickness(
+  x: number,
+  y: number,
+  puffScale = 1,
+): number {
   const u = Math.min(1, Math.abs((2 * x) / PACK.width));
   const across = Math.sqrt(Math.max(0, 1 - u ** 6));
   const fromBottom = y + PACK.height / 2;
@@ -59,7 +71,7 @@ export function thickness(x: number, y: number): number {
   const end = PACK.crimp + PACK.shoulder;
   const along =
     smoothstep(start, end, fromBottom) * smoothstep(start, end, fromTop);
-  return PACK.seal + PACK.puff * across * along;
+  return PACK.seal + PACK.puff * puffScale * across * along;
 }
 
 export type Side = 1 | -1;
@@ -73,8 +85,10 @@ export type Deform = (
 ) => THREE.Vector3;
 
 /** The rest shape: each sheet bowed out by the pillow's thickness. */
-export const restShape: Deform = (x, y, side, out) =>
-  out.set(x, y, side * thickness(x, y));
+export const restShapeFor = (puffScale = 1): Deform =>
+  (x, y, side, out) => out.set(x, y, side * thickness(x, y, puffScale));
+
+export const restShape: Deform = restShapeFor(1);
 
 const COLUMNS = 84;
 const ROWS: Record<Region, number> = { body: 104, strip: 10 };
@@ -105,6 +119,7 @@ export class PackSheet {
   constructor(
     readonly side: Side,
     readonly region: Region,
+    readonly thicknessProfile: PackThickness = "standard",
   ) {
     const rows = ROWS[region];
     const count = (COLUMNS + 1) * (rows + 1);
@@ -148,7 +163,7 @@ export class PackSheet {
       new THREE.BufferAttribute(this.flat, 2),
     );
     this.geometry.setIndex(indices);
-    this.update(restShape);
+    this.update(restShapeFor(PACK_PUFF_SCALE[this.thicknessProfile]));
   }
 
   /**

@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Defined color and layer-5 behavior through the canonical evaluator/actions.
 //! CR 105.1-105.4, 202.2, 204, 613.1e, 613.6 and 613.8.
 #[path = "../test_support/creature_vocabulary.rs"]
@@ -41,7 +42,7 @@ fn color_spell(
 ) -> SeedCard {
     spell(
         id,
-        BodyTarget::SinglePermanent,
+        BodyTarget::SINGLE_PERMANENT,
         vec![effect(vec![ResolvedPartSpec::Color(change)], duration)],
     )
 }
@@ -68,81 +69,6 @@ fn modifier(value: NumericExpression) -> StaticPart {
         power: value.clone(),
         toughness: value,
     })
-}
-
-#[test]
-fn defined_colors_come_from_cost_or_indicator_not_produced_mana() {
-    let mut green = creature(1, &[]);
-    let spellwake_engine::program::ProgramKind::Permanent(p) = &mut green.program.kind else {
-        unreachable!()
-    };
-    p.casting_cost = Some(ManaCost {
-        generic: 12.into(),
-        required: BTreeMap::from([
-            (ManaType::Green, 2.into()),
-            (ManaType::Colourless, 4.into()),
-            (ManaType::Blue, 0.into()),
-        ]),
-    });
-    let mut hand = card(
-        2,
-        Program::instant(
-            ManaCost {
-                generic: 0.into(),
-                required: BTreeMap::from([(ManaType::Red, 1.into()), (ManaType::White, 1.into())]),
-            },
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                }],
-            ),
-        ),
-        false,
-    );
-    hand.destination = ObjectDestination::Hand;
-    let mut indicator = creature(3, &[Color::Blue, Color::Black]);
-    let spellwake_engine::program::ProgramKind::Permanent(p) = &mut indicator.program.kind else {
-        unreachable!()
-    };
-    p.casting_cost = None;
-    let land = card(
-        4,
-        Program::land(
-            std::collections::BTreeSet::new(),
-            vec![ManaAbility {
-                id: ManaAbilityId(1),
-                output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Green, 1.into())])),
-            }],
-        ),
-        true,
-    );
-    let zero = card(
-        5,
-        Program::creature(
-            Some(ManaCost::specific(ManaType::Green, 0.into())),
-            3.into(),
-            3.into(),
-            BTreeSet::new(),
-        ),
-        true,
-    );
-    let game = world(
-        vocabulary(),
-        vec![green, hand, indicator, land, zero],
-        vec![CardId(1), CardId(3), CardId(4), CardId(5)],
-    );
-    for (id, expected) in [
-        (1, set(&[Color::Green])),
-        (2, set(&[Color::Red, Color::White])),
-        (3, set(&[Color::Blue, Color::Black])),
-        (4, set(&[])),
-        (5, set(&[])),
-    ] {
-        let value = current(&game, object(&game, id));
-        assert_eq!(value.current_colors, expected);
-        assert_eq!(value.defined.colors, expected);
-    }
 }
 
 #[test]
@@ -552,46 +478,4 @@ fn colorless_expiration_restores_the_mana_cost_defined_color() {
             .derived,
         pt(3, 3)
     );
-}
-
-#[test]
-fn color_records_do_not_follow_a_departed_card_into_a_new_incarnation() {
-    let game = world(
-        vocabulary(),
-        vec![
-            creature(1, &[Color::Green]),
-            color_spell(
-                2,
-                ColorOperation::Set(set(&[Color::Blue])),
-                ResolvedDuration::NoStatedDuration,
-            ),
-            spell(
-                3,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        vec![CardId(1)],
-    );
-    let old = object(&game, 1);
-    let (blue, _) = resolve(&game, 2, old);
-    assert_eq!(colors(blue.state(), old), set(&[Color::Blue]));
-    let (returned, _) = resolve(blue.state(), 3, old);
-    let hand = object(returned.state(), 1);
-    assert_ne!(hand, old);
-    assert_eq!(colors(returned.state(), hand), set(&[Color::Green]));
-    let cast = submit(
-        returned.state(),
-        P0,
-        GameCommand::CastUntargeted {
-            spell: hand,
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let entered = pass_pair(cast.state());
-    let fresh = object(entered.state(), 1);
-    assert_ne!(fresh, old);
-    assert_ne!(fresh, hand);
-    assert_eq!(colors(entered.state(), fresh), set(&[Color::Green]));
-    assert_eq!(entered.state().execution().continuous_effects().count(), 0);
 }

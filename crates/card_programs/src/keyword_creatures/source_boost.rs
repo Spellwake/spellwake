@@ -218,47 +218,16 @@ pub(super) fn parse(
                 tap_source: false,
                 from_graveyard: true,
             },
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::Encore]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::encore(),
+                ))],
+            ),
             Some(ActivationRestriction::Sorcery),
         ));
     }
     let (paid, rest) = line.split_once(": ")?;
-    if paid == "{X}"
-        && rest
-            == "Destroy each nonland permanent with mana value X whose controller was dealt combat damage by this creature this turn. Activate only once each turn."
-    {
-        return Some((
-            ManaCost::free(),
-            SourceCost::GenericX {
-                symbols: 1,
-                tap_source: false,
-            },
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::DestroyDamagedPlayersNonlandsAtX],
-            ),
-            Some(ActivationRestriction::OnceEachTurn),
-        ));
-    }
-    if paid == "{X}, {T}"
-        && let Some(reference) = rest
-            .strip_prefix("You may cast a spell with mana value X from among cards exiled with ")
-            .and_then(|s| s.strip_suffix(" without paying its mana cost."))
-        && (reference == name || Some(reference) == name.split_once(", ").map(|(short, _)| short))
-    {
-        return Some((
-            ManaCost::free(),
-            SourceCost::GenericX {
-                symbols: 1,
-                tap_source: true,
-            },
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::CastLinkedSpellMatchingX],
-            ),
-            None,
-        ));
-    }
     if let Some(price) = paid.strip_suffix(", {T}")
         && !price.is_empty()
         && price.replace("{X}", "").is_empty()
@@ -276,7 +245,12 @@ pub(super) fn parse(
             },
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::PutChosenXChargeCounters],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                        spellwake_engine::effects::CounterKind::Charge,
+                        spellwake_engine::program::ValueExpr::chosen_x(),
+                    ),
+                ],
             ),
             None,
         ));
@@ -542,35 +516,49 @@ pub(super) fn parse(
         return None;
     }
     let mana_cost = price;
-    let (rest, restriction) = [
-        (
-            " Activate only if you created a token this turn.",
-            ActivationRestriction::CreatedTokenThisTurn,
-        ),
-        (
-            " Activate only as a sorcery.",
-            ActivationRestriction::Sorcery,
-        ),
-        (
-            " Activate only during your turn, before attackers are declared.",
-            ActivationRestriction::OwnTurnBeforeAttackers,
-        ),
-        (
-            " Activate only if you have no cards in hand.",
-            ActivationRestriction::EmptyHand,
-        ),
-        (
-            " Activate only if you control a creature with power 4 or greater.",
-            ActivationRestriction::ControlsCreaturePowerFourOrGreater,
-        ),
-        (
-            " Activate only if you control three or more lands with the same name.",
-            ActivationRestriction::ControlsThreeLandsWithSameName,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(suffix, rule)| rest.strip_suffix(suffix).map(|effect| (effect, Some(rule))))
-    .unwrap_or((rest, None));
+    let (rest, restriction) =
+        [
+            (
+                " Activate only if you created a token this turn.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::created_token_this_turn(),
+                ),
+            ),
+            (
+                " Activate only as a sorcery.",
+                ActivationRestriction::Sorcery,
+            ),
+            (
+                " Activate only during your turn, before attackers are declared.",
+                ActivationRestriction::OwnTurnBeforeAttackers,
+            ),
+            (
+                " Activate only if you have no cards in hand.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::empty_hand(),
+                ),
+            ),
+            (
+                " Activate only if you control a creature with power 4 or greater.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(4),
+                ),
+            ),
+            (
+                " Activate only if you control three or more lands with the same name.",
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::ControlsSameNameCount {
+                        filter: Box::new(
+                            spellwake_engine::program::ObjectFilter::land().controlled(),
+                        ),
+                        minimum: 3,
+                    },
+                ),
+            ),
+        ]
+        .into_iter()
+        .find_map(|(suffix, rule)| rest.strip_suffix(suffix).map(|effect| (effect, Some(rule))))
+        .unwrap_or((rest, None));
     if let Some(limit) = rest
         .strip_prefix("Another target creature with power ")
         .and_then(|s| s.strip_suffix(" or less can't be blocked this turn."))
@@ -580,27 +568,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::FilteredPermanent(
+                BodyTarget::filtered_permanent(
                     ObjectFilter::creature()
                         .other_than_ability_source()
                         .with_power(PowerFilter::AtMost(limit)),
                 ),
                 vec![super::static_grants::unblockable_effect()],
-            ),
-            restriction,
-        ));
-    }
-    if let Some(limit) = rest
-        .strip_prefix("Until end of turn, whenever a creature you control with power ")
-        .and_then(|s| s.strip_suffix(" or less deals combat damage to a player, draw a card."))
-        .and_then(|s| s.parse().ok())
-    {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::WatchSmallCreatureCombatDraw(limit)],
             ),
             restriction,
         ));
@@ -617,11 +590,13 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SinglePlayer,
-                vec![Instruction::Mill {
-                    player: spellwake_engine::program::ResolvingPlayer::TargetPlayer,
-                    amount: spellwake_engine::program::ValueExpr::Literal(count.into()),
-                }],
+                BodyTarget::SINGLE_PLAYER,
+                vec![Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::mill(
+                        spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                        spellwake_engine::program::ValueExpr::Literal(count.into()),
+                    ),
+                ))],
             ),
             restriction,
         ));
@@ -639,8 +614,22 @@ pub(super) fn parse(
             ExecutableBody::new(
                 BodyTarget::None,
                 vec![
-                    Instruction::ShuffleOwnLibrary,
-                    Instruction::ExileTopForFreePlay,
+                    crate::keyword_creatures::toolbox_emit::shuffle_own_library(),
+                    crate::keyword_creatures::toolbox_emit::exile_library_top(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                        false,
+                    ),
+                    crate::keyword_creatures::toolbox_emit::grant_play_permission(
+                        spellwake_engine::toolbox::ObjectQuery::LastMoved,
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        false,
+                        true,
+                        false,
+                    ),
                 ],
             ),
             restriction,
@@ -655,65 +644,22 @@ pub(super) fn parse(
             }
         )
     {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::WeakenTargetByChosenX],
-            ),
-            restriction,
-        ));
-    }
-    if rest
-        == "Exile target creature card from a graveyard. Create a token that's a copy of it, except it's a 4/4 black Zombie."
-    {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::AnyGraveyardCreature,
-                vec![Instruction::ExileForBlackToken {
-                    subtype: vocabulary.resolve_label("Zombie")?,
-                    size: 4,
-                    add_types: false,
-                }],
-            ),
-            restriction,
-        ));
-    }
-    if rest
-        == "Each player mills three cards. Exile up to two creature cards put into graveyards this way. Create an X/X blue Zombie creature token, where X is the total power of the cards exiled this way."
-    {
-        let Instruction::CreateTokens { mut creations } =
-            super::ordinary_text::create_tokens("a 0/0 blue Zombie creature token", vocabulary)?
-        else {
-            return None;
+        let neg_x = spellwake_engine::program::ValueExpr::Scale {
+            expr: Box::new(spellwake_engine::program::ValueExpr::chosen_x()),
+            factor: (-1).into(),
         };
-        creations.first_mut()?.base_size = Some(spellwake_engine::token::TokenSize::AtCreation(
-            spellwake_engine::program::ValueExpr::event(
-                spellwake_engine::program::EventValueKind::ExiledMilledCreaturePower,
-            ),
-        ));
-        let body = ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::MillEachPlayer(3),
-                Instruction::ExileMilledCreatures { maximum: 2 },
-                Instruction::CreateTokens { creations },
-            ],
-        );
-        return Some((mana_cost, source_cost, body, restriction));
-    }
-    if rest
-        == "Until end of turn, creatures you control have base power and toughness X/X, where X is the number of cards in your hand."
-    {
         return Some((
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::SetControlledCreatureSizeToHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                    spellwake_engine::program::EffectSubject::TargetObject,
+                    neg_x.clone(),
+                    neg_x,
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                )],
             ),
             restriction,
         ));
@@ -725,7 +671,10 @@ pub(super) fn parse(
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::UntapAbilitySource]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![crate::keyword_creatures::toolbox_emit::untap_ability_source()],
+            ),
             restriction,
         ));
     }
@@ -736,7 +685,10 @@ pub(super) fn parse(
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::ReturnSourceToHand]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![crate::keyword_creatures::toolbox_emit::return_source_to_hand()],
+            ),
             restriction,
         ));
     }
@@ -744,7 +696,16 @@ pub(super) fn parse(
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::ExploreSource]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutateObject(Box::new(
+                    spellwake_engine::toolbox::MutateObjectSpec::explore(
+                        spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                            spellwake_engine::program::MoveSubjectRef::AbilitySource,
+                        ),
+                    ),
+                ))],
+            ),
             restriction,
         ));
     }
@@ -752,13 +713,16 @@ pub(super) fn parse(
         .strip_prefix("Regenerate target ")
         .and_then(|s| s.strip_suffix('.'))
     {
-        let target = BodyTarget::FilteredPermanent(
+        let target = BodyTarget::filtered_permanent(
             ObjectFilter::any().with_subtype(vocabulary.resolve_label(kind)?),
         );
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(target, vec![Instruction::RegenerateTarget]),
+            ExecutableBody::new(
+                target,
+                vec![crate::keyword_creatures::toolbox_emit::regenerate_target()],
+            ),
             restriction,
         ));
     }
@@ -769,7 +733,10 @@ pub(super) fn parse(
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::RegenerateSource]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![crate::keyword_creatures::toolbox_emit::regenerate_source()],
+            ),
             restriction,
         ));
     }
@@ -788,17 +755,20 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    Instruction::Damage {
-                        amount: amount.into(),
-                    },
-                    Instruction::CreateContinuousEffect {
-                        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
+                    crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(amount),
+                        false,
+                    ),
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
                             BlockingRestriction::CannotBlock,
                         )]),
-                        duration: ResolvedDuration::UntilEndOfTurn,
-                    },
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
                 ],
             ),
             restriction,
@@ -813,15 +783,20 @@ pub(super) fn parse(
             &format!("Target creature gets {modifier}"),
             name,
         )?;
-        if body.target != BodyTarget::SingleCreature
+        if body.target != BodyTarget::SINGLE_CREATURE
             || !matches!(
                 body.instructions.as_slice(),
-                [Instruction::CreateContinuousEffect { .. }]
+                [Instruction::ApplyContinuous(spec)]
+                    if matches!(
+                        spec.payload,
+                        spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(_)
+                    )
             )
         {
             return None;
         }
-        body.target = BodyTarget::FilteredPermanent(ObjectFilter::creature().with_subtype(subtype));
+        body.target =
+            BodyTarget::filtered_permanent(ObjectFilter::creature().with_subtype(subtype));
         return Some((mana_cost, source_cost, body, restriction));
     }
     if let Some((subject, amount)) = rest
@@ -834,27 +809,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage {
-                    amount: i64::from(amount).into(),
-                }],
-            ),
-            restriction,
-        ));
-    }
-    if rest
-        .strip_prefix("Attach all Equipment you control to ")
-        .and_then(|s| s.strip_suffix('.'))
-        .is_some_and(source_reference)
-    {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AttachControlledToSource {
-                    optional_auras_and_equipment: false,
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(i64::from(amount)),
+                    false,
+                )],
             ),
             restriction,
         ));
@@ -862,15 +822,30 @@ pub(super) fn parse(
     if let Some(consequence) = rest.strip_prefix("Flip a coin. If you win the flip, ") {
         let mut body = super::spells::ordinary_effects::body(consequence, name)?;
         if body.target != BodyTarget::None
-            || !matches!(body.instructions.as_slice(), [Instruction::DestroyGroup(_)])
+            || !matches!(
+                body.instructions.as_slice(),
+                [Instruction::ZoneOp(spec)]
+                    if matches!(
+                        spec.destination,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy { .. }
+                        }
+                    )
+            )
         {
             return None;
         }
         body.instructions.insert(
             0,
-            Instruction::FlipCoin {
-                lose_destination: 2,
-            },
+            Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::flip_coins(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                    spellwake_engine::program::CoinFlipMode::Single,
+                    None,
+                    None,
+                    Some(2),
+                ),
+            )),
         );
         return Some((mana_cost, source_cost, body, restriction));
     }
@@ -888,10 +863,19 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::FilteredPermanent(
+                BodyTarget::filtered_permanent(
                     ObjectFilter::creature().with_power(PowerFilter::AtMostX),
                 ),
-                vec![Instruction::DestroyTarget],
+                vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                )],
             ),
             restriction,
         ));
@@ -901,54 +885,17 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::FilteredPermanent(ObjectFilter::artifact_or_enchantment()),
-                vec![Instruction::DestroyTarget],
-            ),
-            restriction,
-        ));
-    }
-    if let Some((source, tail)) = rest
-        .strip_prefix("Put a +1/+1 counter on ")
-        .and_then(|text| text.split_once(". If this is the "))
-        && (source == name
-            || name
-                .strip_prefix(source)
-                .is_some_and(|tail| tail.starts_with(" the ") || tail.starts_with(','))
-            || source == "this creature")
-        && let Some((ordinal, tail)) = tail.split_once(
-            " time this ability has resolved this turn, remove all +1/+1 counters from ",
-        )
-        && tail.strip_suffix(", and it deals that much damage to each creature and each player.")
-            == Some(source)
-        && let Some(ordinal) = (match ordinal {
-            "first" => Some(1),
-            "second" => Some(2),
-            "third" => Some(3),
-            _ => None,
-        })
-    {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AddCounterAndDischargeOnResolution(ordinal)],
-            ),
-            restriction,
-        ));
-    }
-    if matches!(
-        rest,
-        "Destroy each nonland permanent with mana value equal to the number of charge counters on this land."
-            | "Destroy each nonland permanent with mana value equal to the number of charge counters on this artifact."
-    ) && source_cost == SourceCost::TapSacrifice
-    {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::DestroyNonlandsAtSourceChargeCount],
+                BodyTarget::filtered_permanent(ObjectFilter::artifact_or_enchantment()),
+                vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                )],
             ),
             restriction,
         ));
@@ -966,8 +913,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
             restriction,
         ));
@@ -980,18 +931,16 @@ pub(super) fn parse(
             source_cost,
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::ModifyGroupByAmount {
-                    group: Box::new(EffectSubject::AbilitySource),
-                    scale: PowerToughness {
-                        power: 1.into(),
-                        toughness: 0.into(),
-                    },
-                    amount: spellwake_engine::program::ValueExpr::object_stat(
+                vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                    EffectSubject::AbilitySource,
+                    spellwake_engine::program::ValueExpr::object_stat(
                         spellwake_engine::program::ValueObjectRef::SacrificedPermanent,
                         spellwake_engine::program::ObjectStatKind::ManaValue,
                     ),
-                    keywords: Default::default(),
-                }],
+                    spellwake_engine::program::ValueExpr::literal(0),
+                    Default::default(),
+                    Default::default(),
+                )],
             ),
             restriction,
         ));
@@ -1005,11 +954,14 @@ pub(super) fn parse(
             source_cost,
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: spellwake_engine::life::LifeAdjustment::Gain(
-                        i64::from(amount.parse::<u16>().ok()?).into(),
+                vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
                     ),
-                }],
+                    spellwake_engine::program::ValueExpr::literal(i64::from(
+                        amount.parse::<u16>().ok()?,
+                    )),
+                )],
             ),
             restriction,
         ));
@@ -1023,10 +975,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleAnyTarget,
-                vec![Instruction::Damage {
-                    amount: amount.into(),
-                }],
+                BodyTarget::SINGLE_ANY_TARGET,
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(amount),
+                    false,
+                )],
             ),
             restriction,
         ));
@@ -1036,10 +990,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleAnyTarget,
-                vec![Instruction::DamageFromPower(
-                    spellwake_engine::program::PowerDamageSource::AbilitySource,
-                )],
+                BodyTarget::SINGLE_ANY_TARGET,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec::from_power(
+                        spellwake_engine::program::PowerDamageSource::AbilitySource,
+                    ),
+                ))],
             ),
             restriction,
         ));
@@ -1057,10 +1013,17 @@ pub(super) fn parse(
             ExecutableBody::new(
                 BodyTarget::None,
                 vec![
-                    Instruction::AbilitySourceControllerLosesLife(amount.parse().ok()?),
-                    Instruction::DrawController {
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::lose_life(
+                        spellwake_engine::toolbox::PlayerSelector::ControllersOf(Box::new(
+                            spellwake_engine::toolbox::ObjectQuery::Source,
+                        )),
+                        spellwake_engine::program::ValueExpr::literal(i64::from(
+                            amount.parse::<u16>().ok()?,
+                        )),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::draw_controller(
+                        spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    ),
                 ],
             ),
             Some(ActivationRestriction::AnyPlayer),
@@ -1075,8 +1038,44 @@ pub(super) fn parse(
             ExecutableBody::new(
                 BodyTarget::None,
                 vec![
-                    Instruction::ReturnOwnedCommandersToHand,
-                    Instruction::ShuffleOwnGraveyardIntoLibrary,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Union(vec![
+                                spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Command,
+                                    spellwake_engine::program::ObjectFilter::any()
+                                        .owned()
+                                        .commander(),
+                                ),
+                                spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+                                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                            spellwake_engine::program::ResolvingPlayer::Controller,
+                                        ),
+                                    )),
+                                    spellwake_engine::program::ObjectFilter::any()
+                                        .owned()
+                                        .commander(),
+                                ),
+                            ]),
+                            spellwake_engine::toolbox::ZoneDest::Hand,
+                        ),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::zone(
+                                spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller,
+                                    ),
+                                )),
+                                spellwake_engine::program::ObjectFilter::any(),
+                            ),
+                            spellwake_engine::toolbox::ZoneDest::Library {
+                                position: spellwake_engine::toolbox::LibraryOrderPos::ShuffleInto,
+                            },
+                        ),
+                    ),
                 ],
             ),
             restriction,
@@ -1095,8 +1094,10 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::ControlledAbility { colorless_source },
-                vec![Instruction::CopyAbility],
+                BodyTarget::controlled_ability(colorless_source),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_ability(),
+                ))],
             ),
             restriction,
         ));
@@ -1108,21 +1109,12 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::instant_or_sorcery().controlled(),
                 ),
-                vec![Instruction::CopySpell],
-            ),
-            restriction,
-        ));
-    }
-    if rest == "Create a token that's a copy of target creature you control." {
-        return Some((
-            mana_cost,
-            source_cost,
-            ExecutableBody::new(
-                BodyTarget::FilteredPermanent(ObjectFilter::creature().controlled()),
-                vec![Instruction::CopyCreatureAsToken],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
             restriction,
         ));
@@ -1134,8 +1126,8 @@ pub(super) fn parse(
         })
     {
         use spellwake_engine::characteristics::{
-            InstructionSubtypeOperand, PowerToughnessCounters, ResolvedDuration, ResolvedPartSpec,
-            ResolvedPartsSpec, SubtypeOperation, TypeChangeSpec, TypeOperation,
+            InstructionSubtypeOperand, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
+            SubtypeOperation, TypeChangeSpec, TypeOperation,
         };
         let change = TypeChangeSpec {
             land_subtypes: SubtypeOperation::Keep,
@@ -1146,18 +1138,17 @@ pub(super) fn parse(
             )),
         };
         let body = ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::creature().legendary()),
+            BodyTarget::filtered_permanent(ObjectFilter::creature().legendary()),
             vec![
-                Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Type(change)]),
-                    duration: ResolvedDuration::NoStatedDuration,
-                },
-                Instruction::PutPowerToughnessCounters {
-                    counters: PowerToughnessCounters {
-                        plus_one: 1.into(),
-                        minus_one: 0.into(),
-                    },
-                },
+                crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Type(change)]),
+                    ResolvedDuration::NoStatedDuration,
+                ),
+                crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ],
         );
         return Some((mana_cost, source_cost, body, restriction));
@@ -1171,8 +1162,13 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::FilteredPermanent(target),
-                vec![Instruction::PutIndestructibleCounter],
+                BodyTarget::filtered_permanent(target),
+                vec![
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                        spellwake_engine::effects::CounterKind::Indestructible,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ],
             ),
             restriction,
         ));
@@ -1188,13 +1184,30 @@ pub(super) fn parse(
             ResolvedPartSpec::Abilities(AbilityChange::grant_keywords([static_keyword(keyword)?])),
             ResolvedPartSpec::SetPT(PowerToughness {power:p.parse::<i64>().ok()?.into(),toughness:t.parse::<i64>().ok()?.into()}),
         ]);
-        return Some((mana_cost,source_cost,ExecutableBody::new(BodyTarget::None,vec![Instruction::ChangeAbilitySource {parts,duration:ResolvedDuration::UntilEndOfTurn}]),Some(ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers)));
+        return Some((
+            mana_cost,
+            source_cost,
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                        parts,
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                ],
+            ),
+            Some(ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers),
+        ));
     }
     if rest == "Exile all graveyards." {
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(BodyTarget::None, vec![Instruction::ExileAllGraveyards]),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![crate::keyword_creatures::toolbox_emit::exile_all_graveyards()],
+            ),
             restriction,
         ));
     }
@@ -1239,7 +1252,7 @@ pub(super) fn parse(
             mana_cost,
             source_cost,
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![super::static_grants::unblockable_effect()],
             ),
             restriction,
@@ -1249,27 +1262,20 @@ pub(super) fn parse(
         && let Some(kind) = vocabulary.resolve_label(kind)
     {
         let synthetic = format!("All creatures get {modifier}");
-        let Instruction::ModifyGroupUntilEndOfTurn {
-            power_toughness,
-            keywords,
-            ..
-        } = super::spells::ordinary_effects::group_modifier(synthetic.strip_suffix('.')?)?
+        let Instruction::ApplyContinuous(mut spec) =
+            super::spells::ordinary_effects::group_modifier(synthetic.strip_suffix('.')?)?
         else {
             return None;
         };
+        spec.selector = Some(spellwake_engine::toolbox::ObjectQuery::EffectSubject(
+            Box::new(EffectSubject::Matching(
+                ObjectFilter::creature().with_subtype(kind),
+            )),
+        ));
         return Some((
             mana_cost,
             source_cost,
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::ModifyGroupUntilEndOfTurn {
-                    group: Box::new(EffectSubject::Matching(
-                        ObjectFilter::creature().with_subtype(kind),
-                    )),
-                    power_toughness,
-                    keywords,
-                }],
-            ),
+            ExecutableBody::new(BodyTarget::None, vec![Instruction::ApplyContinuous(spec)]),
             restriction,
         ));
     }
@@ -1284,12 +1290,15 @@ pub(super) fn parse(
             ExecutableBody::new(
                 BodyTarget::None,
                 vec![
-                    Instruction::AdjustControllerLife {
-                        adjustment: spellwake_engine::life::LifeAdjustment::Gain(amount.into()),
-                    },
-                    Instruction::DrawController {
-                        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                    },
+                    crate::keyword_creatures::toolbox_emit::gain_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(amount),
+                    ),
+                    crate::keyword_creatures::toolbox_emit::draw_controller(
+                        spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    ),
                 ],
             ),
             restriction,
@@ -1354,10 +1363,19 @@ pub(super) fn parse(
         source_cost,
         ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::BoostSource {
-                power_toughness: stats,
+            vec![crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                EffectSubject::AbilitySource,
+                stats
+                    .as_ref()
+                    .map(|pt| spellwake_engine::program::ValueExpr::Literal(pt.power.clone()))
+                    .unwrap_or_else(|| spellwake_engine::program::ValueExpr::literal(0)),
+                stats
+                    .as_ref()
+                    .map(|pt| spellwake_engine::program::ValueExpr::Literal(pt.toughness.clone()))
+                    .unwrap_or_else(|| spellwake_engine::program::ValueExpr::literal(0)),
                 keywords,
-            }],
+                BTreeSet::new(),
+            )],
         ),
         restriction,
     ))

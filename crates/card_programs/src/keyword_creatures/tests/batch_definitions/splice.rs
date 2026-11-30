@@ -86,14 +86,14 @@ fn splice_orders_revealed_cards_preserves_host_and_reuses_hand_cards() {
             .unwrap()
             .instructions;
         assert_eq!(ops.len(), 3);
-        assert!(matches!(ops[0], Instruction::Damage { .. }));
+        assert!(matches!(ops[0], Instruction::DealDamage(_)));
         assert!(matches!(
             ops[if ray_first { 1 } else { 2 }],
-            Instruction::Damage { .. }
+            Instruction::DealDamage(_)
         ));
         assert!(matches!(
             ops[if ray_first { 2 } else { 1 }],
-            Instruction::DrawController { .. }
+            Instruction::DrawCards(_)
         ));
         let resolved = round(state).into_state();
         assert_eq!(resolved.execution().life_total(A), Some(&18.into()));
@@ -171,7 +171,10 @@ fn splice_rechecks_all_targets_and_preserves_untargeted_text_only_if_spell_resol
                     5,
                     A,
                     ObjectDestination::Hand,
-                    free_instant(BodyTarget::SingleCreature, Instruction::ReturnToOwnersHand),
+                    free_instant(
+                        BodyTarget::SINGLE_CREATURE,
+                        crate::keyword_creatures::toolbox_emit::return_to_owners_hand(),
+                    ),
                 ),
             ],
             &[(Blue, 5), (Red, 2)],
@@ -229,10 +232,12 @@ fn splice_spell_copies_keep_added_effects_and_choose_each_target_without_repayin
                 A,
                 ObjectDestination::Hand,
                 free_instant(
-                    BodyTarget::SingleSpell(
+                    BodyTarget::single_spell(
                         spellwake_engine::program::SpellFilter::copyable_instruction(),
                     ),
-                    Instruction::CopySpell,
+                    Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                    )),
                 ),
             ),
         ],

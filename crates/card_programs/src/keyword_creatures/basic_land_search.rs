@@ -17,8 +17,9 @@ use std::collections::BTreeSet;
 /// Optional search performed by the controller captured before the target was exiled.
 pub(super) fn exiled_target_controller_search() -> [Instruction; 2] {
     [
-        Instruction::OptionalEffect {
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::ExiledTargetController,
+            instructions: 1,
         },
         Instruction::SearchLibrary {
             filter: Box::new(
@@ -187,7 +188,7 @@ pub(super) fn body(text: &str) -> Option<ExecutableBody> {
             search = search.with_pair_constraint(pair);
         }
         return Some(ExecutableBody::new(
-            BodyTarget::SingleOpponent,
+            BodyTarget::SINGLE_OPPONENT,
             vec![Instruction::SearchLibrary {
                 filter: Box::new(search),
             }],
@@ -332,6 +333,8 @@ pub(super) fn body(text: &str) -> Option<ExecutableBody> {
         pair_constraint,
         destination,
         reveal,
+        shuffle: true,
+        conjunctive_slots: Vec::new(),
     };
     if players_more_lands && destination != SearchDestination::Hand {
         return None;
@@ -507,8 +510,9 @@ fn triggered(
         let mut body = body(text)?;
         body.instructions.insert(
             0,
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
         );
         Some(body)
@@ -530,9 +534,11 @@ fn triggered(
             )?;
             body.instructions.insert(
                 0,
-                Instruction::RequireCondition(
-                    spellwake_engine::program::InterveningCondition::OpponentMoreLands,
-                ),
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                        spellwake_engine::program::InterveningCondition::OpponentMoreLands,
+                    ),
+                )),
             );
             program.triggered.push(ability(
                 0,
@@ -540,7 +546,7 @@ fn triggered(
                     spellwake_engine::turn::Step::Upkeep,
                     spellwake_engine::program::PlayerRelation::Controller,
                 )
-                .only_if(spellwake_engine::program::TriggerCondition::OpponentHasMoreLands),
+                .only_if(spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands()),
                 body,
             ));
             program.validate(vocabulary).ok()?;
@@ -568,12 +574,13 @@ fn triggered(
                 ExecutableBody::new(
                     BodyTarget::None,
                     vec![
-                        Instruction::OptionalEffect {
+                        Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
-                        Instruction::DrawController {
-                            amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                        },
+                        crate::keyword_creatures::toolbox_emit::draw_controller(
+                            spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        ),
                     ],
                 ),
             ));
@@ -600,10 +607,12 @@ fn triggered(
                 source_cost: SourceCost::Sacrifice,
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            spellwake_engine::program::ValueExpr::Literal(2.into()),
+                        ),
+                    ))],
                 ),
             });
             Some(program)

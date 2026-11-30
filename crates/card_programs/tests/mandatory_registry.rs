@@ -216,6 +216,8 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
         flashback_tap_white_creatures: 0,
         flashback_life: 0,
         additional_cast_costs: vec![],
+        per_extra_target_cost: None,
+        can_be_commander: false,
         activation_restrictions: Default::default(),
         activation_cost_reductions: Default::default(),
         activation_target_cost_reductions: Default::default(),
@@ -361,14 +363,14 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
 fn contract_body(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> ExecutableBody {
     let target = match raw["target"].as_str() {
         Some("None") => BodyTarget::None,
-        Some("SinglePlayer") => BodyTarget::SinglePlayer,
-        Some("SingleCreature") => BodyTarget::SingleCreature,
+        Some("SinglePlayer") => BodyTarget::SINGLE_PLAYER,
+        Some("SingleCreature") => BodyTarget::SINGLE_CREATURE,
         None => {
             assert_eq!(
                 raw["target"],
                 json!({"variant":"SingleSpell","filter":"AnySpell"})
             );
-            BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any())
+            BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any())
         }
         _ => panic!("unlisted frozen target"),
     };
@@ -379,16 +381,88 @@ fn contract_body(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Executable
             .unwrap()
             .iter()
             .map(|v| match v["variant"].as_str().unwrap() {
-                "ReturnToOwnersHand" => Instruction::ReturnToOwnersHand,
-                "CounterSpell" => Instruction::CounterSpell,
-                "DrawController" => Instruction::DrawController {
-                    amount: amount(&v["amount"]),
+                "ReturnToOwnersHand" => spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                )),
+                "CounterSpell" => Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                )),
+                "DrawController" => spellwake_engine::program::Instruction::DrawCards(Box::new(
+                    spellwake_engine::toolbox::DrawCardsSpec::simple(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        amount(&v["amount"]),
+                    ),
+                )),
+                "AdjustControllerLife" => match adjustment(&v["adjustment"]) {
+                    spellwake_engine::life::LifeAdjustment::Gain(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::Controller,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
+                    spellwake_engine::life::LifeAdjustment::Lose(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::Controller,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
+                    spellwake_engine::life::LifeAdjustment::Set(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::set(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::Controller,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
                 },
-                "AdjustControllerLife" => Instruction::AdjustControllerLife {
-                    adjustment: adjustment(&v["adjustment"]),
-                },
-                "AdjustTargetLife" => Instruction::AdjustTargetLife {
-                    adjustment: adjustment(&v["adjustment"]),
+                "AdjustTargetLife" => match adjustment(&v["adjustment"]) {
+                    spellwake_engine::life::LifeAdjustment::Gain(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
+                    spellwake_engine::life::LifeAdjustment::Lose(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
+                    spellwake_engine::life::LifeAdjustment::Set(n) => {
+                        spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                            spellwake_engine::toolbox::AdjustLifeSpec::set(
+                                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                    spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                                ),
+                                spellwake_engine::program::ValueExpr::Literal(n),
+                            ),
+                        ))
+                    }
                 },
                 "CreateTokens" => Instruction::CreateTokens {
                     creations: v["creations"]

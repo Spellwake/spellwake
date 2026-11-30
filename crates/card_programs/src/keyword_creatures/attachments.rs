@@ -44,35 +44,6 @@ pub(super) fn compile_rules(
     {
         return Some(program);
     }
-    if face.type_line.as_deref() == Some("Artifact — Equipment")
-        && let [effect, upkeep, equip] = lines.as_slice()
-        && *effect
-            == "Equipped creature gets +2/+2, has haste, can't attack you or planeswalkers you control, and can't be sacrificed."
-        && *upkeep
-            == "At the beginning of each opponent's upkeep, you may have that player gain control of equipped creature until end of turn. If you do, untap it."
-    {
-        let mut program = Program::equipment(cost, fixed_cost(equip.strip_prefix("Equip ")?)?);
-        program.continuous = Some(host_effect("gets +2/+2 and has haste.", vocabulary)?);
-        program.attack_requirement = Some(spellwake_engine::program::AttackRequirement::EquippedCannotAttackControllerOrBeSacrificed);
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::step_began(
-                spellwake_engine::turn::Step::Upkeep,
-                spellwake_engine::program::PlayerRelation::Opponent,
-            ),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::OptionalEffect {
-                        chooser: ResolvingPlayer::Controller,
-                    },
-                    Instruction::GiveEquippedCreatureToUpkeepPlayer,
-                ],
-            ),
-        });
-        return Some(program);
-    }
     if face.type_line.as_deref() == Some("Legendary Artifact — Equipment")
         && let ["Living weapon", "Indestructible", effect, equip] = lines.as_slice()
         && *effect
@@ -107,39 +78,21 @@ pub(super) fn compile_rules(
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::ExileCombatDamagedCreature],
-            ),
-        });
-        program.continuous = Some(continuous);
-        return Some(program);
-    }
-    if face.type_line.as_deref() == Some("Enchantment — Aura")
-        && lines.as_slice()
-            == [
-                "Enchant creature",
-                "Enchanted creature gets +1/+1, has deathtouch, and is goaded.",
-                "When enchanted creature dies, return this card to the battlefield at the beginning of the next end step.",
-            ]
-    {
-        use spellwake_engine::program::{
-            AttackRequirement, DelayedGraveyardReturn, TriggerGrouping,
-        };
-        let mut program = Program::aura(cost, EnchantRestriction::Creature);
-        program.continuous = Some(host_effect("gets +1/+1 and has deathtouch.", vocabulary)?);
-        program.attack_requirement = Some(AttackRequirement::EnchantedCreatureIsGoaded);
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::dies(
-                spellwake_engine::program::ObjectFilter::any().attached_to_self(),
-            ),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::ScheduleGraveyardReturnAtEndStep(
-                    DelayedGraveyardReturn::AuraAfterEnchantedCreatureDies,
+                vec![crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Intersect(
+                            Box::new(spellwake_engine::toolbox::ObjectQuery::TriggerSubject),
+                            Box::new(spellwake_engine::toolbox::ObjectQuery::zone(
+                                spellwake_engine::toolbox::QueryZone::Battlefield,
+                                spellwake_engine::program::ObjectFilter::any(),
+                            )),
+                        ),
+                        spellwake_engine::toolbox::ZoneDest::exile(),
+                    ),
                 )],
             ),
         });
+        program.continuous = Some(continuous);
         return Some(program);
     }
     if face.type_line.as_deref() == Some("Enchantment — Aura")
@@ -188,14 +141,17 @@ pub(super) fn compile_rules(
             ),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreateContinuousEffect {
-                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
-                        power: 1.into(),
-                        toughness: 1.into(),
-                    })]),
-                    duration: ResolvedDuration::UntilEndOfTurn,
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
+                            power: 1.into(),
+                            toughness: 1.into(),
+                        })]),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                ],
             ),
         });
         return Some(program);
@@ -320,12 +276,23 @@ pub(super) fn compile_rules(
                     ),
                     BodyTarget::None,
                     vec![
-                        Instruction::OptionalEffect {
+                        Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
-                        Instruction::AttachOnEntry {
-                            entering_equipment: false,
-                        },
+                        Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::Source,
+                                spellwake_engine::toolbox::ObjectMutation::Attach(
+                                    spellwake_engine::toolbox::AttachOp::ToObject {
+                                        host: Box::new(
+                                            spellwake_engine::toolbox::ObjectQuery::TriggerSubject,
+                                        ),
+                                        ability: None,
+                                    },
+                                ),
+                            ),
+                        )),
                     ],
                 )
             }
@@ -345,16 +312,27 @@ pub(super) fn compile_rules(
                             )
                             .or_self(),
                     ),
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         spellwake_engine::program::ObjectFilter::creature().controlled(),
                     ),
                     vec![
-                        Instruction::OptionalEffect {
+                        Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
-                        Instruction::AttachOnEntry {
-                            entering_equipment: true,
-                        },
+                        Instruction::MutateObject(Box::new(
+                            spellwake_engine::toolbox::MutateObjectSpec::all(
+                                spellwake_engine::toolbox::ObjectQuery::TriggerSubject,
+                                spellwake_engine::toolbox::ObjectMutation::Attach(
+                                    spellwake_engine::toolbox::AttachOp::ToObject {
+                                        host: Box::new(
+                                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                                        ),
+                                        ability: None,
+                                    },
+                                ),
+                            ),
+                        )),
                     ],
                 )
             }
@@ -366,7 +344,12 @@ pub(super) fn compile_rules(
                     .controlled(),
                 ),
                 BodyTarget::None,
-                vec![Instruction::PutChargeCounterOnSource],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                        spellwake_engine::effects::CounterKind::Charge,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ],
             ),
             "Whenever equipped creature deals combat damage to a player, that player loses half their life, rounded up." => {
                 (
@@ -376,7 +359,12 @@ pub(super) fn compile_rules(
                         true,
                     ),
                     BodyTarget::None,
-                    vec![Instruction::RelatedPlayerLosesHalfLife],
+                    vec![crate::keyword_creatures::toolbox_emit::lose_half_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::UniqueRelatedPlayer,
+                        ),
+                        true,
+                    )],
                 )
             }
             "Whenever equipped creature is dealt damage, it deals damage equal to its power to target player or planeswalker." => {
@@ -388,10 +376,12 @@ pub(super) fn compile_rules(
                             linked_player: false,
                         },
                     ),
-                    BodyTarget::SinglePlayerOrPlaneswalker,
-                    vec![Instruction::DamageFromPower(
-                        spellwake_engine::program::PowerDamageSource::CreatureDealtDamage,
-                    )],
+                    BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec::from_power(
+                            spellwake_engine::program::PowerDamageSource::CreatureDealtDamage,
+                        ),
+                    ))],
                 )
             }
             "Whenever equipped creature dies, attach this Equipment to target creature you control." => {
@@ -399,12 +389,14 @@ pub(super) fn compile_rules(
                     spellwake_engine::program::TriggerSpec::dies(
                         spellwake_engine::program::ObjectFilter::any().attached_to_self(),
                     ),
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         spellwake_engine::program::ObjectFilter::creature().controlled(),
                     ),
-                    vec![Instruction::Attach(
-                        spellwake_engine::attachment::AttachAbility::Equip,
-                    )],
+                    vec![Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::attach_ability(
+                            spellwake_engine::attachment::AttachAbility::Equip,
+                        ),
+                    ))],
                 )
             }
             "Whenever equipped creature attacks, this Equipment deals 1 damage to target creature defending player controls." => {
@@ -415,22 +407,14 @@ pub(super) fn compile_rules(
                             capture_defender: false,
                         },
                     ),
-                    BodyTarget::FilteredPermanent(
+                    BodyTarget::filtered_permanent(
                         spellwake_engine::program::ObjectFilter::creature().of_related_player(),
                     ),
-                    vec![Instruction::Damage { amount: 1.into() }],
-                )
-            }
-            "Whenever equipped creature attacks, look at the top card of your library. If it's a land card, you may put it onto the battlefield tapped." => {
-                (
-                    spellwake_engine::program::TriggerSpec::attacks(
-                        spellwake_engine::program::ObjectFilter::any().attached_to_self(),
-                        spellwake_engine::program::AttackTriggerMode::Individual {
-                            capture_defender: false,
-                        },
-                    ),
-                    BodyTarget::None,
-                    vec![Instruction::LookTopLandBattlefieldTapped],
+                    vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        spellwake_engine::program::ValueExpr::literal(1),
+                        false,
+                    )],
                 )
             }
             "Whenever equipped creature attacks, you may search your library for a basic land card, put it onto the battlefield tapped, then shuffle." => {
@@ -443,8 +427,9 @@ pub(super) fn compile_rules(
                     ),
                     BodyTarget::None,
                     vec![
-                        Instruction::OptionalEffect {
+                        Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
                         },
                         Instruction::SearchLibrary {
                             filter: Box::new(
@@ -836,16 +821,21 @@ fn bearer_trigger(keyword: &str, vocabulary: &CreatureTypeVocabulary) -> Option<
         }
         let mut instructions = Vec::new();
         if let Some(cost) = price {
-            instructions.push(Instruction::OfferManaPayment {
-                payer: ResolvingPlayer::Controller,
-                cost,
-                paid_destination: 1,
-                declined_destination: 2,
-            });
+            instructions.push(Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                    ResolvingPlayer::Controller,
+                    cost,
+                    spellwake_engine::program::ValueExpr::Literal(0.into()),
+                    1,
+                    2,
+                ),
+            )));
         }
-        instructions.push(Instruction::CreateTokenAndAttach {
-            definition: Box::new(creation.definition),
-        });
+        instructions.push(Instruction::MutateObject(Box::new(
+            spellwake_engine::toolbox::MutateObjectSpec::create_token_and_attach(Box::new(
+                creation.definition,
+            )),
+        )));
         return Some(TriggeredAbility {
             id: TriggeredAbilityId(1),
             condition: spellwake_engine::program::TriggerSpec::enters(
@@ -883,9 +873,11 @@ fn bearer_trigger(keyword: &str, vocabulary: &CreatureTypeVocabulary) -> Option<
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::CreateTokenAndAttach {
-                definition: Box::new(definition),
-            }],
+            vec![Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::create_token_and_attach(Box::new(
+                    definition,
+                )),
+            ))],
         ),
     })
 }

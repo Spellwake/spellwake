@@ -121,6 +121,24 @@ const SELF_NOUNS: &[&str] = &[
     "emblem",
 ];
 
+/// Strip parenthetical reminder text across multiple lines while preserving newlines outside
+/// parentheses, so multi-line Saga or keyword reminder blocks do not leak orphan fragments.
+#[must_use]
+pub fn strip_reminder_multiline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth: u32 = 0;
+    for ch in text.chars() {
+        if ch == '(' {
+            depth = depth.saturating_add(1);
+        } else if ch == ')' && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// Strip parenthetical reminder text and collapse repeated ASCII whitespace.
 #[must_use]
 pub fn strip_reminder(text: &str) -> String {
@@ -150,11 +168,92 @@ pub fn strip_reminder(text: &str) -> String {
     out
 }
 
+/// Returns byte ranges of `named <Token Name>` spans that must not have card names
+/// replaced with `~` (e.g. `Kobold creature token named Kobolds of Kher Keep.`).
+fn named_token_spans(text: &str) -> Vec<(usize, usize)> {
+    const STOP_KEYWORDS: &[&str] = &[
+        " with ",
+        " that ",
+        " tapped",
+        " attacking",
+        " and ",
+        " which ",
+        " onto ",
+        " under ",
+    ];
+    let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while let Some(rel) = lower[i..].find("named ") {
+        let pos = i + rel;
+        let preceded_by_word =
+            pos > 0 && (bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+        if preceded_by_word {
+            i = pos + 6;
+            continue;
+        }
+        let start = pos + 6;
+        let rest = &lower[start..];
+        let mut end = text.len();
+        if let Some(p) = rest.find(['.', ',', '"', '\n', ';', '(', ')']) {
+            end = end.min(start + p);
+        }
+        for kw in STOP_KEYWORDS {
+            if let Some(p) = rest.find(kw) {
+                end = end.min(start + p);
+            }
+        }
+        if end > start {
+            spans.push((start, end));
+        }
+        i = end.max(start);
+    }
+    spans
+}
+
+fn replace_outside_named(text: &str, pat: &str, repl: &str, word_boundary: bool) -> String {
+    if pat.is_empty() || !text.contains(pat) {
+        return text.to_string();
+    }
+    let spans = named_token_spans(text);
+    if spans.is_empty() {
+        return if word_boundary {
+            replace_word(text, pat, repl)
+        } else {
+            text.replace(pat, repl)
+        };
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for (s, e) in spans {
+        if s > cursor {
+            let chunk = &text[cursor..s];
+            if word_boundary {
+                out.push_str(&replace_word(chunk, pat, repl));
+            } else {
+                out.push_str(&chunk.replace(pat, repl));
+            }
+        }
+        out.push_str(&text[s..e]);
+        cursor = e;
+    }
+    if cursor < text.len() {
+        let chunk = &text[cursor..];
+        if word_boundary {
+            out.push_str(&replace_word(chunk, pat, repl));
+        } else {
+            out.push_str(&chunk.replace(pat, repl));
+        }
+    }
+    out
+}
+
 /// Normalize literal card name, legendary short name, and `this <type>` self-references to `~`.
 #[must_use]
 pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
     let mut s = if !face_name.is_empty() && text.contains(face_name) {
-        let replaced = text.replace(face_name, "~");
+        let replaced = replace_outside_named(text, face_name, "~", false);
         if matches!(
             face_name,
             "Regenerate"
@@ -187,11 +286,11 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
     if let Some((short, _)) = face_name.split_once(',') {
         let short = short.trim();
         if short.len() >= 2 && s.contains(short) {
-            s = replace_word(&s, short, "~");
+            s = replace_outside_named(&s, short, "~", true);
         }
     } else if type_line.contains("Legendary") {
-        // Pick the earliest matching title delimiter so names like "Shang-Chi and the Ten Rings"
-        // extract "Shang-Chi" rather than "Shang-Chi and".
+        // Pick the earliest matching title delimiter so names like "Hero-Name and the Relic"
+        // extract "Hero-Name" rather than "Hero-Name and".
         let earliest_short = [" of ", " the ", " the,", " and ", " and the "]
             .into_iter()
             .filter_map(|delim| face_name.find(delim).map(|pos| (pos, &face_name[..pos])))
@@ -199,7 +298,7 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
         if let Some((_, short)) = earliest_short {
             let short = short.trim();
             if short.len() >= 3 && s.contains(short) {
-                s = replace_word(&s, short, "~");
+                s = replace_outside_named(&s, short, "~", true);
             }
         } else if (type_line.contains("Creature") || type_line.contains("Planeswalker"))
             && let Some((first, rest)) = face_name.split_once(' ')
@@ -209,7 +308,7 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
             && !is_common_non_proper_prefix(first)
             && s.contains(first)
         {
-            s = replace_word(&s, first, "~");
+            s = replace_outside_named(&s, first, "~", true);
         }
         // Legendary Roman-numeral suffix short name (e.g. "King Darien XLVIII" -> "King Darien")
         if let Some((prefix, last_tok)) = face_name.rsplit_once(' ')
@@ -220,12 +319,12 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
                 .all(|b| matches!(b, b'I' | b'V' | b'X' | b'L' | b'C' | b'D' | b'M'))
             && s.contains(prefix)
         {
-            s = replace_word(&s, prefix, "~");
+            s = replace_outside_named(&s, prefix, "~", true);
         }
     } else if let Some((short, _)) = face_name.split_once(" and the ") {
         let short = short.trim();
         if short.len() >= 4 && s.contains(short) {
-            s = replace_word(&s, short, "~");
+            s = replace_outside_named(&s, short, "~", true);
         }
     }
 
@@ -563,7 +662,14 @@ pub fn split_sentences(body: &str) -> Vec<&str> {
                 start = idx + 1;
             }
         } else if ch == '.' && !in_quotes {
-            let part = body[start..idx].trim();
+            let before_dot = &body[start..idx];
+            let last_tok = before_dot
+                .rsplit_once(char::is_whitespace)
+                .map_or(before_dot, |(_, t)| t);
+            if matches!(last_tok, "Dr" | "Mr" | "Mrs" | "Ms" | "St" | "Jr" | "Sr") {
+                continue;
+            }
+            let part = before_dot.trim();
             if !part.is_empty() && part != "\"" {
                 out.push(part);
             }
@@ -611,14 +717,26 @@ pub fn split_top_level<'a>(text: &'a str, sep: &str) -> Vec<&'a str> {
     out
 }
 
-/// Split an activated ability `<cost>: <effect>` on the first `:` outside double quotes.
+/// Split an activated ability `<cost>: <effect>` on the first `:` outside double or single quotes.
 #[must_use]
 pub fn split_cost_and_effect(line: &str) -> Option<(&str, &str)> {
+    let bytes = line.as_bytes();
     let mut in_quotes = false;
+    let mut in_single_quotes = false;
     for (idx, ch) in line.char_indices() {
         if ch == '"' {
             in_quotes = !in_quotes;
-        } else if ch == ':' && !in_quotes {
+        } else if ch == '\'' && !in_quotes {
+            let prev_is_space = idx == 0 || bytes[idx - 1].is_ascii_whitespace();
+            let next_is_boundary = idx + 1 >= bytes.len()
+                || bytes[idx + 1].is_ascii_whitespace()
+                || matches!(bytes[idx + 1], b'.' | b',' | b';' | b'"' | b')');
+            if !in_single_quotes && prev_is_space {
+                in_single_quotes = true;
+            } else if in_single_quotes && next_is_boundary {
+                in_single_quotes = false;
+            }
+        } else if ch == ':' && !in_quotes && !in_single_quotes {
             let left = line[..idx].trim();
             let right = line[idx + 1..].trim();
             if left.is_empty() || right.is_empty() {

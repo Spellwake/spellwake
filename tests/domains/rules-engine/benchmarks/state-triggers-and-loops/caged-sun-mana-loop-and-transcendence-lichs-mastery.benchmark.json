@@ -1,0 +1,1029 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/caged-sun-mana-loop-and-transcendence-lichs-mastery",
+  "title": "Caged Sun land mana-ability draw loop and Lich's Mastery + Transcendence state-trigger loop vs instant win",
+  "category": "state-triggers-and-loops",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "104.1",
+        "summary": "A game ends immediately when a player wins, when the game is a draw, or when the game is restarted."
+      },
+      {
+        "rule": "104.2b",
+        "summary": "An effect may state that a player wins the game."
+      },
+      {
+        "rule": "104.3e",
+        "summary": "An effect may state that a player loses the game."
+      },
+      {
+        "rule": "104.4b",
+        "summary": "If a game not using the limited range of influence option enters a loop of mandatory actions repeating with no way to stop, the game is a draw; loops containing an optional action do not result in a draw."
+      },
+      {
+        "rule": "117.1a",
+        "summary": "A player may cast an instant spell (or a spell cast as though it had flash) any time they have priority."
+      },
+      {
+        "rule": "117.1b",
+        "summary": "A player may activate an activated ability any time they have priority."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability other than a mana ability resolves."
+      },
+      {
+        "rule": "117.3d",
+        "summary": "If a player passes priority without taking an action, the next player in turn order receives priority."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature's activated ability with the tap or untap symbol can't be activated unless that creature has been under its controller's control continuously since their most recent turn began; noncreature artifacts are unaffected."
+      },
+      {
+        "rule": "305.6",
+        "summary": "An object with the land card type and a basic land type has the intrinsic activated mana ability for that type, such as '{T}: Add {G}.' for Forest."
+      },
+      {
+        "rule": "305.7",
+        "summary": "If a permanent gains a basic land type in addition to its other types, it keeps its existing types and rules text and gains the new basic land type and its intrinsic mana ability."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "During spell casting, if the total cost includes a mana payment, the player has a chance to activate mana abilities before paying costs."
+      },
+      {
+        "rule": "603.8",
+        "summary": "A state-triggered ability triggers when its condition is true and the ability is not already on the stack; once it leaves the stack, it immediately triggers again if the condition is still true."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it has no target, could add mana to a player's mana pool when it resolves, is not a loyalty ability, and does not move any card to or from a library."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability is a mana ability if it does not require a target, triggers from the activation or resolution of an activated mana ability or from mana being added to a player's mana pool, and could add mana when it resolves."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority or whenever they are casting a spell or activating an ability that requires a mana payment."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "An activated mana ability does not go on the stack and resolves immediately after it is activated."
+      },
+      {
+        "rule": "605.4a",
+        "summary": "A triggered mana ability does not go on the stack and resolves immediately after the mana ability that triggered it, without waiting for priority."
+      },
+      {
+        "rule": "605.5",
+        "summary": "Abilities that do not meet the criteria in rules 605.1a-b and spells are not mana abilities."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects, including effects that change card types, subtypes, or supertypes."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "Within the same layer, one effect depends on another if applying the other changes the text, existence, targets, or objects affected by the first effect."
+      },
+      {
+        "rule": "702.8a",
+        "summary": "Flash means you may play the card any time you could cast an instant."
+      },
+      {
+        "rule": "732.4",
+        "summary": "If a loop contains only mandatory actions, the game is a draw."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 605.1b / 605.4a triggered mana ability resolution chains (Caged Sun turned into a Forest via March of the Machines + Ashaya, Soul of the Wild during Krosan Grip casting with Ashnod's Altar) and CR 603.8 / 104.2b / 104.4b / 732.4 state-trigger loops (Lich's Mastery + Transcendence vs Shimmer Myr + Halo Fountain).",
+    "scope_notes": "Enforces the authoritative CR 605.1b / 605.4a ruling that every self-trigger of a land Caged Sun is a triggered mana ability resolving immediately without using the stack or returning control to CR 601.2g (forcing a draw under CR 104.4b / 732.4), and contrasts that priority-less loop with Transcendence + Lich's Mastery's stack-based state-trigger loop, which draws if unopposed but grants priority for an opponent's instant-speed win effect."
+  },
+  "required_capabilities": [
+    "casting.flash-grant-artifacts-702-8a",
+    "casting.mana-abilities-during-cast-601-2g",
+    "game-flow.cant-lose-allows-opponent-win-104-2b",
+    "game-flow.mandatory-infinite-loop-draw",
+    "layers.layer-4-dependency-613-8",
+    "mana-abilities.triggered-mana-ability-self-loop-605-4a",
+    "triggers.state-triggered-603-8"
+  ],
+  "cards": {
+    "caged_sun": {
+      "name": "Caged Sun",
+      "oracle_id": "09b895ff-e729-48d1-bfc1-ea5fd7adda6a",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color."
+    },
+    "march_of_the_machines": {
+      "name": "March of the Machines",
+      "oracle_id": "51092634-308e-4779-aa51-182715dbc734",
+      "mana_cost": "{3}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact is an artifact creature with power and toughness each equal to its mana value. (Equipment that's a creature can't equip a creature.)"
+    },
+    "ashaya": {
+      "name": "Ashaya, Soul of the Wild",
+      "oracle_id": "162572f2-1757-42e9-bd97-e6bd9a762c0e",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Legendary Creature \u2014 Elemental",
+      "oracle_text": "Ashaya's power and toughness are each equal to the number of lands you control.\nNontoken creatures you control are Forest lands in addition to their other types. (They're still affected by summoning sickness.)",
+      "power": "*",
+      "toughness": "*"
+    },
+    "krosan_grip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "transcendence": {
+      "name": "Transcendence",
+      "oracle_id": "f9279f8f-3d19-4f5b-b194-cb8c65313b7e",
+      "mana_cost": "{3}{W}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "You don't lose the game for having 0 or less life.\nWhen you have 20 or more life, you lose the game.\nWhenever you lose life, you gain 2 life for each 1 life you lost. (Damage dealt to you causes you to lose life.)"
+    },
+    "lichs_mastery": {
+      "name": "Lich's Mastery",
+      "oracle_id": "785c306c-471c-4699-8ab2-43c253d569cf",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Enchantment",
+      "oracle_text": "Hexproof\nYou can't lose the game.\nWhenever you gain life, draw that many cards.\nWhenever you lose life, for each 1 life you lost, exile a permanent you control or a card from your hand or graveyard.\nWhen Lich's Mastery leaves the battlefield, you lose the game."
+    },
+    "shimmer_myr": {
+      "name": "Shimmer Myr",
+      "oracle_id": "e110ee80-37af-4989-a5fb-95d51dc7f102",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature \u2014 Myr",
+      "oracle_text": "Flash\nYou may cast artifact spells as though they had flash.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "halo_fountain": {
+      "name": "Halo Fountain",
+      "oracle_id": "36a9de4c-8073-475d-8679-e50844eef09e",
+      "mana_cost": "{2}{W}",
+      "type_line": "Artifact",
+      "oracle_text": "{W}, {T}, Untap a tapped creature you control: Create a 1/1 green and white Citizen creature token.\n{W}{W}, {T}, Untap two tapped creatures you control: Draw a card.\n{W}{W}{W}{W}{W}, {T}, Untap fifteen tapped creatures you control: You win the game."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "caged-sun-land-mana-ability-loop-uninterruptible-draw",
+      "name": "Caged Sun turned into a Forest triggers its own mana ability infinitely during casting and draws the game",
+      "summary": "With March of the Machines and Ashaya, Soul of the Wild turning Caged Sun (chosen color green) into a 6/6 Forest artifact creature land (CR 613.1d, 613.8a, 305.6), tapping Caged Sun for {G} during Krosan Grip's CR 601.2g mana-ability window starts an infinite chain of triggered mana abilities. Every self-trigger satisfies CR 605.1b ('from mana being added to a player's mana pool') and resolves immediately under CR 605.4a without using the stack or returning control to CR 601.2g, so Ashnod's Altar cannot sacrifice Caged Sun mid-chain and the game ends in a draw under CR 104.4b and 732.4.",
+      "rules": [
+        "104.4b",
+        "302.6",
+        "305.6",
+        "305.7",
+        "601.2g",
+        "605.1a",
+        "605.1b",
+        "605.3a",
+        "605.3b",
+        "605.4a",
+        "605.5",
+        "613.1d",
+        "613.8a",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "caged_sun",
+            "card": "caged_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "timestamp_order": 1
+          },
+          {
+            "alias": "march",
+            "card": "march_of_the_machines",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "ashaya",
+            "card": "ashaya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 3
+          },
+          {
+            "alias": "altar",
+            "card": "ashnods_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 4
+          },
+          {
+            "alias": "krosan_grip",
+            "card": "krosan_grip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_artifact",
+            "card": "ashnods_altar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Layer 4 applies March of the Machines before dependent Ashaya (CR 613.1d, 613.8a): Caged Sun (chosen color green, controlled continuously since Player A's prior turn so unaffected by CR 302.6) is a 6/6 Artifact Creature Land with subtype Forest and intrinsic mana ability '{T}: Add {G}.' (CR 305.6, 305.7)."
+          },
+          "checkpoint": {
+            "id": "caged-sun-is-forest-artifact-creature",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "caged_sun",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "caged_sun",
+                "subtypes": [
+                  "Forest"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "caged_sun",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "caged_sun",
+                "abilities": [
+                  "tap-add-green",
+                  "triggered-mana-additional-chosen-color"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "caged_sun",
+            "ability": "tap-add-green",
+            "during_cast": "krosan_grip",
+            "description": "Player A begins casting Krosan Grip targeting opp_artifact, reaches CR 601.2g, and activates Caged Sun's intrinsic Forest ability '{T}: Add {G}.' It resolves immediately (CR 605.3b) and triggers Caged Sun's triggered mana ability (CR 605.1b), which resolves immediately (CR 605.4a) and triggers itself again as a triggered mana ability on every iteration without using the stack."
+          },
+          "checkpoint": {
+            "id": "caged-sun-self-trigger-bypasses-stack",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "caged_sun",
+                "tapped": true
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "krosan_grip"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "altar",
+            "ability": "sacrifice-creature-add-cc",
+            "sacrifice": "caged_sun",
+            "during_cast": "krosan_grip",
+            "description": "Player A attempts to activate Ashnod's Altar during CR 601.2g to sacrifice Caged Sun between resolutions of Caged Sun's triggered mana abilities. Rejected because each triggered mana ability resolves immediately after the mana ability that triggered it (CR 605.4a) before control ever returns to CR 601.2g; the mandatory loop forces a draw under CR 104.4b and 732.4."
+          },
+          "checkpoint": {
+            "id": "altar-cannot-interrupt-draw-loop",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "triggered-mana-ability-chain-resolves-immediately-without-601-2g-window"
+              },
+              {
+                "kind": "object-zone",
+                "object": "caged_sun",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "game-result",
+                "result": "draw",
+                "reason": "mandatory-infinite-loop"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "every-caged-sun-self-trigger-is-mana-ability",
+          "rules": [
+            "605.1b",
+            "605.5"
+          ],
+          "description": "Every self-trigger of a land Caged Sun satisfies CR 605.1b because it has no target, triggers from mana being added to a player's mana pool, and adds mana; neither the first nor any subsequent trigger uses the stack."
+        },
+        {
+          "id": "triggered-mana-chain-preempts-601-2g-reentry",
+          "rules": [
+            "601.2g",
+            "605.3a",
+            "605.4a"
+          ],
+          "description": "Under CR 605.4a, each triggered mana ability resolves immediately after the mana ability that triggered it, preventing any player from activating Ashnod's Altar mid-chain even during CR 601.2g."
+        },
+        {
+          "id": "uninterruptible-mana-ability-loop-draws-game",
+          "rules": [
+            "104.4b",
+            "732.4"
+          ],
+          "description": "Because the repeating triggered mana ability loop contains only mandatory actions with no legal window to stop it, the game immediately ends in a draw."
+        }
+      ]
+    },
+    {
+      "id": "transcendence-lichs-mastery-mandatory-state-trigger-draw",
+      "name": "Lich's Mastery plus Transcendence at 30 life creates a mandatory state-trigger draw loop when unopposed",
+      "summary": "In a 3-player game, Player A controls Lich's Mastery ('You can't lose the game') at 30 life and resolves Transcendence. Transcendence's state-triggered ability triggers once (CR 603.8), resolves without causing Player A to lose because Lich's Mastery overrides the loss effect (CR 101.2, 104.3e), and immediately re-triggers indefinitely. When no player intervenes, the mandatory loop ends the game in a draw under CR 104.4b and 732.4.",
+      "rules": [
+        "101.2",
+        "104.1",
+        "104.3e",
+        "104.4b",
+        "117.3b",
+        "603.8",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 30,
+            "mana_pool": {
+              "C": 3,
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lichs_mastery",
+            "card": "lichs_mastery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "transcendence",
+            "card": "transcendence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "transcendence",
+            "description": "Player A casts Transcendence from hand by paying {3}{W}{W}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Transcendence resolves and enters the battlefield under Player A's control. Because Player A has 30 life (20 or more), Transcendence's state-triggered ability triggers once and is placed on the stack before active player A receives priority (CR 603.8, 117.3b)."
+          },
+          "checkpoint": {
+            "id": "transcendence-state-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "transcendence",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "transcendence",
+                "ability": "state-lose-the-game",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "transcendence",
+                "ability": "state-lose-the-game"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "All players pass priority and Transcendence's state trigger resolves. Lich's Mastery prevents Player A from losing the game (CR 101.2, 104.3e), leaving Player A at 30 life, so Transcendence immediately triggers again once the prior instance leaves the stack (CR 603.8)."
+          },
+          "checkpoint": {
+            "id": "player-a-survives-and-state-trigger-retriggers",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "trigger-count",
+                "source": "transcendence",
+                "ability": "state-lose-the-game",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "transcendence",
+                "ability": "state-lose-the-game"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "No player takes an optional action to interrupt the repeating state trigger; the mandatory loop continues without bound and ends the game in a draw (CR 104.4b, 732.4, 104.1)."
+          },
+          "checkpoint": {
+            "id": "mandatory-state-trigger-loop-draws",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw",
+                "reason": "mandatory-infinite-loop"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "transcendence",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lichs_mastery",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "state-trigger-deduplicates-while-on-stack",
+          "rules": [
+            "603.8"
+          ],
+          "description": "Transcendence's state-triggered ability puts only one instance on the stack at a time and re-triggers immediately only after leaving the stack while Player A still has 20 or more life."
+        },
+        {
+          "id": "lichs-mastery-overrides-loss-effect",
+          "rules": [
+            "101.2",
+            "104.3e"
+          ],
+          "description": "Lich's Mastery's 'You can't lose the game' static ability takes precedence over Transcendence's lose-the-game effect."
+        },
+        {
+          "id": "uninterrupted-state-trigger-loop-draws",
+          "rules": [
+            "104.1",
+            "104.4b",
+            "732.4"
+          ],
+          "description": "When no player chooses an optional action to interrupt the mandatory state-trigger loop, the game immediately ends in a draw."
+        }
+      ]
+    },
+    {
+      "id": "halo-fountain-instant-win-breaks-transcendence-lichs-mastery-loop",
+      "name": "Opponent flashes in Halo Fountain via Shimmer Myr during Transcendence's trigger and wins despite Lich's Mastery",
+      "summary": "Unlike Caged Sun's priority-less mana-ability loop, Transcendence's state trigger uses the stack and passes priority around the table (CR 603.8, 117.3b, 117.3d). While Transcendence's trigger is on the stack, Player C casts Halo Fountain via Shimmer Myr (CR 702.8a, 117.1a), resolves it, and activates its third ability (untapping 15 tapped creatures; unaffected by CR 302.6 because Halo Fountain is not a creature). Because Lich's Mastery prevents only Player A from losing and does not prevent opponents from winning, Player C wins immediately under CR 104.1 and 104.2b.",
+      "rules": [
+        "101.2",
+        "104.1",
+        "104.2b",
+        "117.1a",
+        "117.1b",
+        "117.3b",
+        "117.3d",
+        "302.6",
+        "603.8",
+        "702.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 30,
+            "mana_pool": {
+              "C": 3,
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40,
+            "mana_pool": {
+              "C": 2,
+              "W": 6
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lichs_mastery",
+            "card": "lichs_mastery",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "transcendence",
+            "card": "transcendence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shimmer_myr",
+            "card": "shimmer_myr",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "timestamp_order": 2
+          },
+          {
+            "alias": "halo_fountain",
+            "card": "halo_fountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 3
+          },
+          {
+            "alias": "bear_2",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 4
+          },
+          {
+            "alias": "bear_3",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 5
+          },
+          {
+            "alias": "bear_4",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 6
+          },
+          {
+            "alias": "bear_5",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 7
+          },
+          {
+            "alias": "bear_6",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 8
+          },
+          {
+            "alias": "bear_7",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 9
+          },
+          {
+            "alias": "bear_8",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 10
+          },
+          {
+            "alias": "bear_9",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 11
+          },
+          {
+            "alias": "bear_10",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 12
+          },
+          {
+            "alias": "bear_11",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 13
+          },
+          {
+            "alias": "bear_12",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 14
+          },
+          {
+            "alias": "bear_13",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 15
+          },
+          {
+            "alias": "bear_14",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 16
+          },
+          {
+            "alias": "bear_15",
+            "card": "grizzly_bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "timestamp_order": 17
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "transcendence",
+            "description": "Player A casts Transcendence from hand by paying {3}{W}{W}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Transcendence resolves and enters the battlefield under Player A's control at 30 life; its state-triggered ability goes onto the stack and active player A receives priority (CR 603.8, 117.3b)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority with Transcendence's state trigger on the stack (CR 117.3d)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority to Player C while Transcendence's state trigger remains on the stack (CR 117.3d)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "halo_fountain",
+            "description": "With priority and Transcendence's state trigger on the stack, Player C casts Halo Fountain for {2}{W} using Shimmer Myr's flash permission for artifact spells (CR 702.8a, 117.1a)."
+          },
+          "checkpoint": {
+            "id": "halo-fountain-cast-over-state-trigger",
+            "assertions": [
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "halo_fountain",
+                  "transcendence:state-lose-the-game"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "C",
+                "mana_pool": {
+                  "C": 0,
+                  "W": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "All players pass priority; Halo Fountain resolves and enters the battlefield untapped under Player C's control while Transcendence's state trigger remains on the stack (CR 117.3b)."
+          },
+          "checkpoint": {
+            "id": "halo-fountain-on-battlefield-trigger-still-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "halo_fountain",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "halo_fountain",
+                "tapped": false
+              },
+              {
+                "kind": "stack-contains",
+                "source": "transcendence",
+                "ability": "state-lose-the-game"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A receives priority after Halo Fountain resolves and passes (CR 117.3b, 117.3d)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority to Player C with Transcendence's state trigger still on the stack (CR 117.3d)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "C",
+            "source": "halo_fountain",
+            "ability": "win-the-game",
+            "description": "Player C activates Halo Fountain's third ability by paying {W}{W}{W}{W}{W}, tapping Halo Fountain (legal immediately because Halo Fountain is a noncreature artifact unaffected by CR 302.6), and untapping all fifteen tapped Grizzly Bears (bear_1 through bear_15) (CR 117.1b)."
+          },
+          "checkpoint": {
+            "id": "halo-fountain-win-ability-on-stack",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "halo_fountain",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear_1",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear_15",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "C",
+                "mana_pool": {
+                  "C": 0,
+                  "W": 0
+                }
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "halo_fountain:win-the-game",
+                  "transcendence:state-lose-the-game"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "All players pass priority and Halo Fountain's third ability resolves above Transcendence's state trigger. Because Lich's Mastery prevents only Player A from losing and does not prevent opponents from winning, Player C wins immediately and the game ends (CR 104.1, 104.2b)."
+          },
+          "checkpoint": {
+            "id": "player-c-wins-over-lichs-mastery",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "C-wins",
+                "reason": "Halo Fountain's win-the-game effect resolved while Lich's Mastery only prevents Player A from losing, not opponents from winning"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lichs_mastery",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "transcendence",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "state-trigger-loop-grants-priority-windows",
+          "rules": [
+            "117.3b",
+            "117.3d",
+            "603.8"
+          ],
+          "description": "Because Transcendence's state-triggered ability uses the stack, players receive priority before it resolves and can take instant-speed actions to break the loop."
+        },
+        {
+          "id": "noncreature-artifact-unaffected-by-summoning-sickness",
+          "rules": [
+            "117.1b",
+            "302.6",
+            "702.8a"
+          ],
+          "description": "Halo Fountain flashed in via Shimmer Myr is a noncreature artifact, so its tap ability can be activated immediately on the turn it enters the battlefield."
+        },
+        {
+          "id": "cant-lose-does-not-prevent-opponent-win",
+          "rules": [
+            "101.2",
+            "104.1",
+            "104.2b"
+          ],
+          "description": "Lich's Mastery's 'You can't lose the game' clause does not stop an opponent's 'You win the game' effect from resolving and immediately ending the game in that opponent's favor."
+        }
+      ]
+    }
+  ]
+}

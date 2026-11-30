@@ -50,8 +50,17 @@ fn sorcery() -> Program {
             required: BTreeMap::from([(ManaType::Red, 1.into())]),
         },
         ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::Damage { amount: 3.into() }],
+            BodyTarget::SINGLE_CREATURE,
+            vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(3),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
         ),
     )
 }
@@ -59,8 +68,17 @@ fn instant() -> Program {
     Program::instant(
         ManaCost::one(ManaType::Red),
         ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::Damage { amount: 2.into() }],
+            BodyTarget::SINGLE_CREATURE,
+            vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
         ),
     )
 }

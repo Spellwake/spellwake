@@ -315,3 +315,170 @@ async fn internal_reconcile_enforces_secret_and_runs_bounded_sweep() {
     assert_eq!(payload["status"], "success");
     assert_eq!(payload["data"]["deletion"]["acknowledged"], 0);
 }
+
+#[tokio::test]
+async fn automation_read_routes_enforce_auth_rfc3339_and_conflict_mapping() {
+    let (token, mut session) = identity();
+    let owner = Uuid::new_v4();
+    session["data"]["state"] = json!("active");
+    session["data"]["accountId"] = json!(owner);
+
+    let backend = Mock::new(vec![
+        caller_step(
+            "/rest/v1/rpc/read_active_canlander_points",
+            &token,
+            json!({"status": "success", "data": {"contentDigest": "sha256:abc", "entries": []}}),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_active_commander_bracket_manifest",
+            &token,
+            json!({"status": "success", "data": {"sourceDigest": "sha256:def", "gameChangerCount": 40}}),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_collection_event_calendar",
+            &token,
+            json!({"status": "success", "data": {"occurrences": []}}),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_active_canlander_points",
+            &token,
+            json!({"status": "fail", "data": {"account": "unavailable"}}),
+        ),
+    ]);
+    let app = router(config(&backend.base));
+
+    // Unauthenticated callers receive 401 before touching backend.
+    for uri in [
+        "/v1/formats/canadian-highlander/points",
+        "/v1/formats/commander/brackets-manifest",
+        "/v1/events/calendar",
+    ] {
+        let unauth = app
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED, "{uri}");
+    }
+
+    // Invalid RFC3339 query params fail with 400 before backend RPC.
+    let bad_query = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/events/calendar?from=not-a-timestamp")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_query.status(), StatusCode::BAD_REQUEST);
+
+    // Authenticated requests forward cleanly and return 200 OK.
+    let cl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/formats/canadian-highlander/points")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cl.status(), StatusCode::OK);
+    assert_eq!(body(cl).await["data"]["contentDigest"], "sha256:abc");
+
+    let br = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/formats/commander/brackets-manifest")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(br.status(), StatusCode::OK);
+    assert_eq!(body(br).await["data"]["gameChangerCount"], 40);
+
+    let cal = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/events/calendar?from=2026-11-01T00:00:00Z&until=2026-12-01T00:00:00Z")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cal.status(), StatusCode::OK);
+
+    // `account: unavailable` maps to 409 Conflict.
+    let conflict = app
+        .oneshot(
+            Request::builder()
+                .uri("/v1/formats/canadian-highlander/points")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    let _ = backend.finish();
+}
+
+#[tokio::test]
+async fn internal_reconcile_validates_domains_deduplicates_and_respects_busy_lease() {
+    // When lease acquisition returns `false`, duplicate domain requests deduplicate to ONE RPC
+    // call and return cleanly with `skipped_busy`.
+    let backend = Mock::new(vec![Step::json(
+        "/rest/v1/rpc/acquire_automation_sync_lease",
+        json!(false),
+    )]);
+    let mut cfg = config(&backend.base);
+    cfg.reconcile_secret = Some("c".repeat(64));
+    let app = router(cfg);
+
+    let invalid = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/internal/reconcile")
+                .header("x-spellwake-reconcile", "c".repeat(64))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"domains":["not_a_real_domain"]}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+
+    let busy = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/internal/reconcile")
+                .header("x-spellwake-reconcile", "c".repeat(64))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"domains":["scryfall_catalog","scryfall_catalog"]}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(busy.status(), StatusCode::OK);
+    let payload = body(busy).await;
+    assert_eq!(payload["status"], "success");
+    assert_eq!(
+        payload["data"]["syncResults"]["scryfall_catalog"]["status"],
+        "skipped_lease_held"
+    );
+    assert_eq!(backend.finish().len(), 1);
+}

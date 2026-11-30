@@ -1,0 +1,1345 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/cleanup-step-triggers-zidane-mirage-tower-and-gitrog-orims-chant",
+  "title": "Cleanup step priority via Zidane control reversion, Mirage Mirror Reliquary Tower under CR 514.1 vs 514.3a, Gitrog discard expiring Orim's Chant, and Sundial plus Reins of Power on temporary tokens",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with '{T}, Sacrifice this token: Add one mana of any color.'"
+      },
+      {
+        "rule": "514.1",
+        "summary": "First during cleanup, the active player discards down to their maximum hand size (normally seven)."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Second during cleanup, marked damage is removed and all 'until end of turn' and 'this turn' effects end simultaneously."
+      },
+      {
+        "rule": "514.3",
+        "summary": "Normally no player receives priority during the cleanup step."
+      },
+      {
+        "rule": "514.3a",
+        "summary": "If SBAs are performed or triggered abilities wait to go on the stack after CR 514.2, players receive priority in cleanup and another cleanup step follows."
+      },
+      {
+        "rule": "603.3a",
+        "summary": "A triggered ability printed on or granted to a permanent is controlled by whoever controls that permanent when it triggers."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A spell or ability may create a delayed triggered ability that triggers at a later time."
+      },
+      {
+        "rule": "603.7b",
+        "summary": "A delayed triggered ability triggers only once (the next time its trigger event occurs) unless it has a stated duration."
+      },
+      {
+        "rule": "603.7d",
+        "summary": "A delayed triggered ability created by a spell is controlled by the player who controlled that spell as it resolved."
+      },
+      {
+        "rule": "603.7e",
+        "summary": "A delayed triggered ability created by an activated or triggered ability is controlled by the player who controlled that ability as it resolved."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Layer 2 applies control-changing effects; when a temporary control effect ends in CR 514.2, control reverts to the previous controller."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "A player cannot sacrifice a permanent they do not control (unlike exiling, which does not require controlling the permanent)."
+      },
+      {
+        "rule": "724.1b",
+        "summary": "Ending the turn exiles every spell and ability currently on the stack."
+      },
+      {
+        "rule": "724.1e",
+        "summary": "Ending the turn skips the end step, so 'at the beginning of the end step' abilities do not trigger during that skipped end step."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 111.10a, 514.1, 514.2, 514.3, 514.3a, 603.3a, 603.7, 603.7b, 603.7d, 603.7e, 613.1b, 701.21a, 724.1b, and 724.1e via Keeping It Casual (@keepingitcasualmtg) shorts VcI1i6UMPT4, gt7-4TW1xng, YRcO2lmrwFc, and KepfcFSgnmo.",
+    "scope_notes": "Preemptive declarative benchmark covering Zidane, Tantalus Thief triggering in cleanup when temporary control expires, Mirage Mirror copying Reliquary Tower skipping CR 514.1 discard on cleanup #1 before a flashed Necromancy forces CR 514.3a cleanup #2 discard, The Gitrog Monster's CR 514.1 discard opening cleanup priority after Orim's Chant and marked damage expire in CR 514.2, and Sundial of the Infinite timing plus Reins of Power contrasting Kiki-Jiki, Electroduplicate, and Hate Mirage."
+  },
+  "required_capabilities": [
+    "cleanup.control-reversion-triggers-zidane-514-3a",
+    "cleanup.discard-precedes-eot-expiration-514-1",
+    "cleanup.this-turn-restriction-and-damage-expire-before-priority-514-2",
+    "end-turn.sundial-skips-end-step-vs-exiles-stacked-triggers-724-1e",
+    "triggers.delayed-sacrifice-vs-granted-trigger-vs-delayed-exile-603-7b"
+  ],
+  "cards": {
+    "zidane": {
+      "name": "Zidane, Tantalus Thief",
+      "oracle_id": "f267fb54-1881-464c-81af-9e03c3f3b41d",
+      "mana_cost": "{3}{R}{W}",
+      "type_line": "Legendary Creature — Human Mutant Scout",
+      "oracle_text": "When Zidane enters, gain control of target creature an opponent controls until end of turn. Untap it. It gains lifelink and haste until end of turn.\nWhenever an opponent gains control of a permanent from you, you create a Treasure token.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "reliquary_tower": {
+      "name": "Reliquary Tower",
+      "oracle_id": "c23e5b80-08d2-4e24-9908-fe2aa4f30f6f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "You have no maximum hand size.\n{T}: Add {C}."
+    },
+    "necromancy": {
+      "name": "Necromancy",
+      "oracle_id": "699b192c-f3f2-4ac5-9ca9-e35bcf08ad8a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step.\nWhen this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with Necromancy.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "gitrog": {
+      "name": "The Gitrog Monster",
+      "oracle_id": "a5e54d2b-aad8-4ddd-af4b-13668913762b",
+      "mana_cost": "{3}{B}{G}",
+      "type_line": "Legendary Creature — Frog Horror",
+      "oracle_text": "Deathtouch\nAt the beginning of your upkeep, sacrifice The Gitrog Monster unless you sacrifice a land.\nYou may play an additional land on each of your turns.\nWhenever one or more land cards are put into your graveyard from anywhere, draw a card.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "act_of_treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "kamahl": {
+      "name": "Kamahl, Pit Fighter",
+      "oracle_id": "153bb46f-ee8a-4da3-aab4-ae884f6ff403",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature — Human Barbarian",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\n{T}: Kamahl deals 3 damage to any target.",
+      "power": "6",
+      "toughness": "1"
+    },
+    "orims_chant": {
+      "name": "Orim's Chant",
+      "oracle_id": "26d3a818-7faf-443a-a6bd-9773edaedf17",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {W} (You may pay an additional {W} as you cast this spell.)\nTarget player can't cast spells this turn. If this spell was kicked, creatures can't attack this turn."
+    },
+    "crop_rotation": {
+      "name": "Crop Rotation",
+      "oracle_id": "28b46183-c62f-47b1-9fee-3ba148202cab",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a land.\nSearch your library for a land card, put that card onto the battlefield, then shuffle."
+    },
+    "kiki_jiki": {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "oracle_id": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Shaman",
+      "oracle_text": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "electroduplicate": {
+      "name": "Electroduplicate",
+      "oracle_id": "112f2b3f-32e7-40b1-b80e-0b99184a840c",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control, except it has haste and \"At the beginning of the end step, sacrifice this token.\"\nFlashback {2}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "hate_mirage": {
+      "name": "Hate Mirage",
+      "oracle_id": "2db23ceb-448b-45d6-a931-d72e8ccdb541",
+      "mana_cost": "{3}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose up to two target creatures you don't control. For each of those creatures, create a token that's a copy of that creature. Those tokens gain haste. Exile them at the beginning of the next end step."
+    },
+    "sundial": {
+      "name": "Sundial of the Infinite",
+      "oracle_id": "79d46e09-2548-440f-9c02-3c3dc39a0cd1",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}: End the turn. Activate only during your turn. (Exile all spells and abilities from the stack. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
+    },
+    "reins_of_power": {
+      "name": "Reins of Power",
+      "oracle_id": "96381388-1e82-411c-8290-1f3e909d3b5f",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Untap all creatures you control and all creatures target opponent controls. You and that opponent each gain control of all creatures the other controls until end of turn. Those creatures gain haste until end of turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "zidane-temporary-control-expiration-triggers-in-cleanup-opening-priority",
+      "name": "Expiring Zidane's until-end-of-turn control effect in CR 514.2 counts as an opponent gaining control, triggering Zidane in cleanup under CR 514.3a",
+      "summary": "Player A resolves Zidane, Tantalus Thief, stealing Player B's Grizzly Bears until end of turn (CR 613.1b). During cleanup (CR 514.2), control reverts to Player B, which triggers Zidane's 'Whenever an opponent gains control of a permanent from you, you create a Treasure token' ability. Under CR 514.3a, the trigger stacks, players receive priority during cleanup, Player A creates a Treasure token, and a second cleanup step follows.",
+      "rules": [
+        "111.10a",
+        "514.2",
+        "514.3",
+        "514.3a",
+        "613.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zidane",
+            "card": "zidane",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_bear",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "zidane",
+            "description": "Player A casts Zidane, Tantalus Thief."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zidane enters and its ETB gains control of opp_bear until end of turn."
+          },
+          "checkpoint": {
+            "id": "player-a-temporarily-controls-opp-bear",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "opp_bear",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Cleanup CR 514.2 ends the until-end-of-turn control effect, reverting opp_bear to Player B and triggering Zidane; CR 514.3a stacks the trigger and grants priority."
+          },
+          "checkpoint": {
+            "id": "zidane-triggers-in-cleanup-on-control-reversion",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "opp_bear",
+                "controller": "B"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "zidane"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zidane's trigger resolves during cleanup creating a Treasure token, followed by an additional cleanup step under CR 514.3a."
+          },
+          "checkpoint": {
+            "id": "treasure-created-in-cleanup-step",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "temporary-control-expiration-counts-as-opponent-gaining-control",
+          "rules": [
+            "514.2",
+            "514.3",
+            "514.3a",
+            "613.1b"
+          ],
+          "description": "When an until-end-of-turn control effect expires in CR 514.2, control reverting to an opponent triggers Zidane in cleanup and opens a CR 514.3a priority round plus extra cleanup step."
+        }
+      ]
+    },
+    {
+      "id": "mirage-mirror-reliquary-tower-survives-514-1-unless-necromancy-forces-second-cleanup",
+      "name": "Mirage Mirror copying Reliquary Tower skips CR 514.1 discard on cleanup #1 before reverting in CR 514.2, then flashed Necromancy forces CR 514.3a cleanup #2 discard",
+      "summary": "Holding 8 cards, Player A activates Mirage Mirror copying Reliquary Tower until end of turn, while Player B flashes Necromancy in end step. In cleanup #1, CR 514.1 runs BEFORE CR 514.2: Player A still has no maximum hand size and discards 0 cards, then Mirage Mirror reverts in CR 514.2. Necromancy's sacrifice trigger fires in CR 514.3a, forcing a second cleanup step in which Mirage Mirror is no longer Reliquary Tower so CR 514.1 now forces Player A to discard down to 7.",
+      "rules": [
+        "514.1",
+        "514.2",
+        "514.3",
+        "514.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "mirror",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tower",
+            "card": "reliquary_tower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "necromancy",
+            "card": "necromancy",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_bear",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "h1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror",
+            "target": "tower",
+            "description": "In the end step, Player A activates Mirage Mirror targeting Player B's Reliquary Tower until end of turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "necromancy",
+            "target": "gy_bear",
+            "description": "Player B flashes in Necromancy reanimating gy_bear and scheduling a cleanup-step sacrifice trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Necromancy reanimates gy_bear, and Mirage Mirror becomes a copy of Reliquary Tower until end of turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Cleanup #1: CR 514.1 checks hand size while Mirage Mirror is still Reliquary Tower (0 cards discarded, h8 stays in hand); CR 514.2 reverts Mirage Mirror; CR 514.3a stacks Necromancy's sacrifice trigger."
+          },
+          "checkpoint": {
+            "id": "cleanup-one-skips-discard-then-mirror-reverts",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "h8",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirror",
+                "name": "Mirage Mirror"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "necromancy"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Necromancy sacrifices itself and gy_bear during cleanup #1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "CR 514.3a starts cleanup #2: Mirage Mirror is no longer Reliquary Tower, so CR 514.1 forces Player A to discard h8 down to 7 cards."
+          },
+          "checkpoint": {
+            "id": "cleanup-two-forces-discard-down-to-seven",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "h8",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h7",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "necromancy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_bear",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-514-1-hand-size-check-precedes-514-2-eot-expiration-and-repeats-in-extra-cleanup",
+          "rules": [
+            "514.1",
+            "514.2",
+            "514.3",
+            "514.3a"
+          ],
+          "description": "Until-end-of-turn Reliquary Tower copies prevent discarding in cleanup #1 (514.1 before 514.2), but any CR 514.3a priority round forces a second cleanup where normal hand size applies."
+        }
+      ]
+    },
+    {
+      "id": "gitrog-cleanup-discard-expires-orims-chant-and-damage-allowing-crop-rotation-and-extra-cleanup",
+      "name": "Gitrog cleanup discard opens CR 514.3a priority after Orim's Chant, Act of Treason, and marked damage expire in CR 514.2, allowing Crop Rotation and forcing cleanup #2",
+      "summary": "Player A casts Act of Treason on Kamahl, Pit Fighter; Player B responds by pinging The Gitrog Monster for 3 damage and casting kicked Orim's Chant. In cleanup #1, CR 514.1 discards Forest (triggering Gitrog), then CR 514.2 simultaneously removes the 3 damage from Gitrog, returns Kamahl to Player B, and ends Orim's Chant. In the resulting CR 514.3a priority window, Player A legally casts Crop Rotation sacrificing Swamp (stacking a second Gitrog trigger above Crop Rotation), ending with 8 cards and triggering a second cleanup discard.",
+      "rules": [
+        "514.1",
+        "514.2",
+        "514.3",
+        "514.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gitrog",
+            "card": "gitrog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_bf",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kamahl",
+            "card": "kamahl",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "act",
+            "card": "act_of_treason",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "crop_rot",
+            "card": "crop_rotation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_discard",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f6",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "orims_chant",
+            "card": "orims_chant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "act",
+            "target": "kamahl",
+            "description": "Player A casts Act of Treason targeting Kamahl, Pit Fighter (leaving 8 cards in hand)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "kamahl",
+            "target": "gitrog",
+            "description": "In response, Player B taps Kamahl to deal 3 damage to The Gitrog Monster."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "orims_chant",
+            "target": "A",
+            "description": "Player B casts kicked Orim's Chant targeting Player A (blocking spell casts and attacks this turn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Orim's Chant resolves, Kamahl marks 3 damage on Gitrog, and Act of Treason gives Player A control of untapped Kamahl."
+          },
+          "checkpoint": {
+            "id": "gitrog-damaged-and-kamahl-stolen-under-orims-chant",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "gitrog",
+                "damage": 3
+              },
+              {
+                "kind": "object-controller",
+                "object": "kamahl",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Cleanup #1: CR 514.1 discards forest_discard (triggering Gitrog); CR 514.2 simultaneously removes 3 damage from Gitrog, returns Kamahl to B, and ends Orim's Chant; CR 514.3a stacks Gitrog's trigger and gives A priority."
+          },
+          "checkpoint": {
+            "id": "cleanup-priority-opens-after-damage-and-chant-expire",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_discard",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "gitrog",
+                "damage": 0
+              },
+              {
+                "kind": "object-controller",
+                "object": "kamahl",
+                "controller": "B"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "gitrog"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "crop_rot",
+            "sacrifice": "swamp",
+            "search_choice": "lib2",
+            "description": "During cleanup priority (Orim's Chant already expired in CR 514.2), Player A taps forest_bf for {G} and legally casts Crop Rotation sacrificing Swamp, stacking a second Gitrog trigger above Crop Rotation."
+          },
+          "checkpoint": {
+            "id": "crop-rotation-legal-in-cleanup-stacks-second-gitrog-above-it",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "swamp",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "gitrog",
+                  "crop_rot",
+                  "gitrog"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Gitrog draws lib1, Crop Rotation puts lib2 onto the battlefield, and original Gitrog draws lib3 (leaving Player A with 8 cards in hand)."
+          },
+          "checkpoint": {
+            "id": "two-draws-and-land-fetched-in-cleanup-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "CR 514.3a creates cleanup #2, forcing Player A (at 8 cards) to discard nonland f6 (Grizzly Bears, so Gitrog does not re-trigger) down to 7."
+          },
+          "checkpoint": {
+            "id": "second-cleanup-discards-back-to-seven",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "f6",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "f5",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-514-2-clears-damage-and-this-turn-locks-before-514-3a-priority",
+          "rules": [
+            "514.1",
+            "514.2",
+            "514.3",
+            "514.3a"
+          ],
+          "description": "Marked damage and 'this turn' spell-casting restrictions like Orim's Chant expire in CR 514.2 before CR 514.3a grants cleanup priority, and any cleanup priority window mandates another cleanup step."
+        }
+      ]
+    },
+    {
+      "id": "temporary-token-copies-sundial-timing-and-reins-of-power-delayed-vs-granted-triggers",
+      "name": "Sundial timing (before end step vs on stack) and Reins of Power distinguish Kiki-Jiki delayed sacrifice, Electroduplicate granted trigger, and Hate Mirage delayed exile",
+      "summary": "Contrasts three temporary token-copy templates: (1) Ending the turn with Sundial BEFORE the end step (CR 724.1e) causes both Kiki-Jiki's delayed trigger (never fired yet, CR 603.7b) and Electroduplicate's granted trigger to fire on the opponent's end step; (2) Activating Sundial WITH end-step triggers on the stack (CR 724.1b) saves Kiki-Jiki's token permanently (CR 603.7b) while Electroduplicate's token re-triggers on the next end step (CR 603.3a); (3) Under Reins of Power, A cannot sacrifice Kiki-Jiki's stolen token (CR 603.7e, 701.21a), B MUST sacrifice Electroduplicate's token (CR 603.3a), and A's delayed exile from Hate Mirage (CR 603.7d) still exiles B's stolen token, with the 2 surviving tokens returning to A only when Reins of Power expires in cleanup (CR 514.2).",
+      "rules": [
+        "514.2",
+        "603.3a",
+        "603.7",
+        "603.7b",
+        "603.7d",
+        "603.7e",
+        "701.21a",
+        "724.1b",
+        "724.1e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kiki",
+            "card": "kiki_jiki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sundial",
+            "card": "sundial",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m5",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m6",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m7",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m8",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elec1",
+            "card": "electroduplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "elec2",
+            "card": "electroduplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hate_mirage",
+            "card": "hate_mirage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reins",
+            "card": "reins_of_power",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_a4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_b3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_b4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki",
+            "target": "bear_a",
+            "description": "Turn 5 Main: Player A activates Kiki-Jiki targeting bear_a to create a Kiki-Jiki Bear token."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "elec1",
+            "target": "bear_a",
+            "description": "Player A taps three Mountains to cast elec1 targeting bear_a."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both temporary Bear tokens are on the battlefield (2 Grizzly Bears tokens)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sundial",
+            "description": "Subcase A1 (Sundial BEFORE end step): Player A taps a Mountain to activate Sundial in Main Phase, skipping Turn 5's end step (CR 724.1e)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player B draws lib_b1) End Step and resolve triggers: Kiki-Jiki's delayed trigger never fired on Turn 5, so BOTH tokens are sacrificed on Turn 6's end step."
+          },
+          "checkpoint": {
+            "id": "sundial-before-end-step-sacrifices-both-tokens-next-turn",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Turn 7 (Player A untaps all Mountains and draws lib_a1): Player A creates a new Kiki-Jiki token and taps three Mountains to cast elec2 on bear_a (2 tokens), then advances to Turn 7 End Step so both triggers stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sundial",
+            "description": "Subcase A2 (Sundial WITH triggers on stack): In Turn 7 End Step with both sacrifice triggers on stack, Player A taps a Mountain to activate Sundial exiling the stack (CR 724.1b)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 8 (Player B draws lib_b2) End Step and resolve: Kiki-Jiki's delayed trigger already triggered once (CR 603.7b) so its token survives permanently (1 token kept), while elec2's token still has its quoted trigger (CR 603.3a) and is sacrificed."
+          },
+          "checkpoint": {
+            "id": "sundial-on-stack-saves-kiki-token-permanently-but-not-electroduplicate",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Turn 9 (Player A untaps all 8 Mountains and draws lib_a2): Player A makes a new Kiki-Jiki token, taps four Mountains to cast elec2 via Flashback, and taps four Mountains to cast Hate Mirage targeting bear_b (creating 3 fresh temporary tokens plus 1 permanent token = 4 tokens total). Player B taps four Islands to cast Reins of Power stealing all of A's creatures until end of turn."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Scenario B (Turn 9 End Step under Reins of Power): A's Kiki-Jiki delayed trigger cannot sacrifice B-controlled token (CR 603.7e, 701.21a -> survives); B controls elec2 token's quoted trigger (CR 603.3a -> B sacrifices it); A's Hate Mirage delayed exile trigger (CR 603.7d) exiles the Hate Mirage token despite B controlling it. Reins of Power has not expired yet, so Player B still controls the 2 surviving Grizzly Bears tokens during End Step."
+          },
+          "checkpoint": {
+            "id": "reins-of-power-saves-kiki-sacrifices-electroduplicate-and-exiles-hate-mirage",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "kiki-delayed-sacrifice-fails-on-opponent-controlled-token"
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "opponent-sacrifices-electroduplicate-quoted-trigger"
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "hate-mirage-delayed-exile-succeeds-despite-control-swap"
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Turn 9 Cleanup (CR 514.2): Reins of Power's 'until end of turn' effect expires, returning control of the 2 surviving Grizzly Bears tokens (the permanent Turn 7 Kiki token plus the Turn 9 Kiki token) to Player A."
+          },
+          "checkpoint": {
+            "id": "reins-of-power-expires-in-cleanup-returning-two-tokens-to-a",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "delayed-sacrifice-vs-granted-trigger-vs-delayed-exile-diverge-under-sundial-and-reins",
+          "rules": [
+            "514.2",
+            "603.3a",
+            "603.7b",
+            "603.7d",
+            "603.7e",
+            "701.21a",
+            "724.1b",
+            "724.1e"
+          ],
+          "description": "Delayed triggers fire only once (CR 603.7b) and stay controlled by their creator (CR 603.7d/e), whereas granted triggers re-fire every end step and follow the token's current controller (CR 603.3a); exiling ignores control whereas sacrificing requires control (CR 701.21a), and Reins of Power returns control at cleanup (CR 514.2)."
+        }
+      ]
+    }
+  ]
+}

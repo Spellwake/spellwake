@@ -1,18 +1,53 @@
-//! Scale-to-zero background reconciler triggered by Supabase pg_cron only when
-//! durable work rows exist, eliminating the need for Temporal Cloud ($100/mo).
+//! Scale-to-zero background reconciler triggered by Supabase `pg_cron`:
+//! - Transactional domains (`stripe`, `patreon`, `deletion`) run inline within a 20s budget.
+//! - Native Rust external sync domains (`scryfall_catalog`, `mtgjson_sealed`, `sealed_msrp`,
+//!   `commander_brackets`, `canlander_points`, `ai_system_pool`) acquire a single-flight
+//!   Postgres lease (`acquire_automation_sync_lease`) and run inline within the bounded
+//!   request so Fly scale-to-zero never suspends them mid-flight.
+//! - Heavy bulk download domain (`daily_prices`) acquires a process-local `Semaphore(1)` +
+//!   Postgres lease and returns `202 Accepted` while draining up to 20 extraction batches.
+//! - Every domain tracks consecutive failures in `app.automation_sync_state` and emits
+//!   DB-deduplicated GitHub Issue + Resend email alerts on `>= 2` consecutive failures.
 use super::*;
 use crate::{
+    alerts::{
+        AlertDispatcherConfig, build_ops_sync_failure_alert, dispatch_operator_alert,
+        should_alert_on_consecutive_failures,
+    },
+    automation_sync,
     deletion_delivery::DeletionDelivery,
     patreon::{PatreonRefreshService, intake::EvidenceService},
     stripe::service::StripeService,
 };
+use chrono::Utc;
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeSet;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 
 const MAX_RECONCILE_BODY: usize = 1024;
 const MAX_BATCHES_PER_DOMAIN: usize = 20;
 const RECONCILE_BUDGET: Duration = Duration::from_secs(20);
+const SYNC_LEASE_SECONDS: i32 = 900;
+
+const FAST_DOMAINS: &[&str] = &["stripe", "patreon", "deletion"];
+const INLINE_SYNC_DOMAINS: &[&str] = &[
+    "scryfall_catalog",
+    "mtgjson_sealed",
+    "sealed_msrp",
+    "commander_brackets",
+    "canlander_points",
+    "ai_system_pool",
+];
+const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices"];
+
+fn heavy_sync_semaphore() -> &'static Arc<Semaphore> {
+    static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SEM.get_or_init(|| Arc::new(Semaphore::new(1)))
+}
 
 fn constant_time_secret_eq(expected: &str, provided: &str) -> bool {
     let a = Sha256::digest(expected.as_bytes());
@@ -22,6 +57,12 @@ fn constant_time_secret_eq(expected: &str, provided: &str) -> bool {
         diff |= x ^ y;
     }
     diff == 0 && expected.len() == provided.len()
+}
+
+fn is_valid_domain(domain: &str) -> bool {
+    FAST_DOMAINS.contains(&domain)
+        || INLINE_SYNC_DOMAINS.contains(&domain)
+        || HEAVY_SYNC_DOMAINS.contains(&domain)
 }
 
 #[derive(Deserialize, Default)]
@@ -57,19 +98,57 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
         Ok(v) => v,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
     };
-    let domains: Vec<String> = parsed
+    let raw_domains: Vec<String> = parsed
         .domains
         .unwrap_or_else(|| vec!["stripe".into(), "patreon".into(), "deletion".into()]);
-    if domains.len() > 8
-        || domains
-            .iter()
-            .any(|d| !matches!(d.as_str(), "stripe" | "patreon" | "deletion"))
-    {
+    if raw_domains.len() > 12 || raw_domains.iter().any(|d| !is_valid_domain(d)) {
         return fail(StatusCode::BAD_REQUEST, "domains", "invalid");
     }
+
+    // Deduplicate requested domains while preserving deterministic order.
+    let mut seen = BTreeSet::new();
+    let domains: Vec<String> = raw_domains
+        .into_iter()
+        .filter(|d| seen.insert(d.clone()))
+        .collect();
+
     let run_stripe = domains.iter().any(|d| d == "stripe");
     let run_patreon = domains.iter().any(|d| d == "patreon");
     let run_deletion = domains.iter().any(|d| d == "deletion");
+    let inline_sync_domains: Vec<String> = domains
+        .iter()
+        .filter(|d| INLINE_SYNC_DOMAINS.contains(&d.as_str()))
+        .cloned()
+        .collect();
+    let heavy_sync_domains: Vec<String> = domains
+        .iter()
+        .filter(|d| HEAVY_SYNC_DOMAINS.contains(&d.as_str()))
+        .cloned()
+        .collect();
+
+    let heavy_dispatched = if !heavy_sync_domains.is_empty() {
+        dispatch_bounded_heavy_syncs(state.config.clone(), heavy_sync_domains)
+    } else {
+        Vec::new()
+    };
+
+    if !heavy_dispatched.is_empty()
+        && !run_stripe
+        && !run_patreon
+        && !run_deletion
+        && inline_sync_domains.is_empty()
+    {
+        return (
+            StatusCode::ACCEPTED,
+            Json(ApiResponse::Success {
+                data: json!({
+                    "accepted": true,
+                    "domains": heavy_dispatched,
+                }),
+            }),
+        )
+            .into_response();
+    }
 
     state
         .blocking(move |config| {
@@ -191,7 +270,7 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
             let mut deletion_acknowledged: u64 = 0;
             let mut deletion_errors: u64 = 0;
             if run_deletion && started.elapsed() < RECONCILE_BUDGET {
-                if let Ok(delivery) = DeletionDelivery::new(backend_cfg) {
+                if let Ok(delivery) = DeletionDelivery::new(backend_cfg.clone()) {
                     let mut after = None;
                     for _ in 0..MAX_BATCHES_PER_DOMAIN {
                         if started.elapsed() >= RECONCILE_BUDGET {
@@ -214,6 +293,20 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
                     }
                 } else {
                     deletion_errors += 1;
+                }
+            }
+
+            let mut sync_results = serde_json::Map::new();
+            if !inline_sync_domains.is_empty()
+                && let Ok(backend) = BackendClient::new(
+                    backend_cfg,
+                    "spellwake-automation-sync",
+                    Duration::from_secs(60),
+                )
+            {
+                for domain in &inline_sync_domains {
+                    let outcome = execute_leased_sync_domain(&backend, domain);
+                    sync_results.insert(domain.clone(), outcome);
                 }
             }
 
@@ -244,8 +337,118 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
                 "deletion": {
                     "acknowledged": deletion_acknowledged,
                     "errors": deletion_errors,
-                }
+                },
+                "syncResults": sync_results,
+                "heavySyncDispatched": heavy_dispatched,
             }))
         })
         .await
+}
+
+fn dispatch_bounded_heavy_syncs(config: Arc<ApiConfig>, domains: Vec<String>) -> Vec<String> {
+    let Ok(permit) = heavy_sync_semaphore().clone().try_acquire_owned() else {
+        tracing::info!("heavy automation sync already in progress; skipping duplicate wake");
+        return Vec::new();
+    };
+    let dispatched = domains.clone();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let Ok(backend_cfg) = config.backend_config() else {
+            tracing::error!("heavy automation sync skipped: backend config unavailable");
+            return;
+        };
+        let Ok(backend) = BackendClient::new(
+            backend_cfg,
+            "spellwake-automation-heavy-sync",
+            Duration::from_secs(600),
+        ) else {
+            tracing::error!("heavy automation sync skipped: backend client init failed");
+            return;
+        };
+        for domain in &domains {
+            let _ = execute_leased_sync_domain(&backend, domain);
+        }
+    });
+    dispatched
+}
+
+fn execute_leased_sync_domain(backend: &BackendClient, domain: &str) -> Value {
+    let owner = format!("fly-reconcile-{}", Uuid::new_v4());
+    let acquired = match backend.rpc::<bool>(
+        "acquire_automation_sync_lease",
+        &json!({
+            "p_domain": domain,
+            "p_owner": owner,
+            "p_lease_seconds": SYNC_LEASE_SECONDS,
+        }),
+    ) {
+        Ok(acquired) => acquired,
+        Err(err) => {
+            tracing::error!(%domain, %err, "acquire_automation_sync_lease RPC failed");
+            return json!({ "status": "lease_rpc_error" });
+        }
+    };
+    if !acquired {
+        tracing::info!(%domain, "automation sync lease already held; skipping");
+        return json!({ "status": "skipped_lease_held" });
+    }
+
+    let (ok, revision, err_text) = match automation_sync::run_domain_sync(backend, domain) {
+        Ok(rev) => (true, rev, None),
+        Err(msg) => (false, None, Some(msg)),
+    };
+
+    let consecutive_failures = match backend.rpc::<i32>(
+        "finish_automation_sync_lease",
+        &json!({
+            "p_domain": domain,
+            "p_owner": owner,
+            "p_ok": ok,
+            "p_remote_etag": Value::Null,
+            "p_remote_updated_at": revision,
+            "p_error": err_text,
+        }),
+    ) {
+        Ok(n) => u32::try_from(n.max(0)).unwrap_or(0),
+        Err(err) => {
+            tracing::error!(%domain, %err, "finish_automation_sync_lease RPC failed");
+            if ok { 0 } else { 2 }
+        }
+    };
+
+    if !ok && should_alert_on_consecutive_failures(consecutive_failures) {
+        let utc_day = Utc::now().format("%Y-%m-%d").to_string();
+        let alert = build_ops_sync_failure_alert(
+            domain,
+            consecutive_failures,
+            &utc_day,
+            err_text.as_deref().unwrap_or("sync_failed"),
+        );
+        let alert_cfg = AlertDispatcherConfig::from_env();
+        match dispatch_operator_alert(&alert_cfg, &alert) {
+            Ok(receipt) => {
+                let _ = backend.rpc::<bool>(
+                    "record_automation_alert",
+                    &json!({
+                        "p_fingerprint": receipt.fingerprint,
+                        "p_alert_kind": "ops_sync_failure",
+                        "p_severity": "critical",
+                        "p_title": alert.title,
+                        "p_details": json!({ "domain": domain, "consecutiveFailures": consecutive_failures }),
+                        "p_github_issue_number": receipt.github_issue_number.and_then(|n| i32::try_from(n).ok()),
+                        "p_resend_email_id": receipt.resend_email_id,
+                    }),
+                );
+            }
+            Err(alert_err) => {
+                tracing::error!(%domain, %alert_err, "failed to dispatch operator alert");
+            }
+        }
+    }
+
+    json!({
+        "ok": ok,
+        "revision": revision,
+        "consecutiveFailures": consecutive_failures,
+    })
 }

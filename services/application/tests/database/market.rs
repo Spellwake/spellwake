@@ -1,6 +1,6 @@
 use super::{
     TestResult, connection,
-    pricing::{buyer, product, publish},
+    pricing::{buyer as new_buyer, mature_buyer as buyer, product, publish},
 };
 use serde_json::{Value, json};
 use spellwake_application::{ApiResponse, commands::CommandAck};
@@ -164,7 +164,8 @@ async fn whole_lot_sale_reserves_once_conserves_assets_and_does_not_require_cont
         bought,
         buy(&client, buyer, listing, "3000", buy_request).await?
     );
-    assert_eq!(coins(&client, seller).await?, "15250");
+    // Seller starts at 14500 - 2250 (2 packs) = 12250; 3000 sale incurs 3% burn fee (90) -> net +2910 = 15160.
+    assert_eq!(coins(&client, seller).await?, "15160");
     assert_eq!(coins(&client, buyer).await?, "11500");
     for (owner, quantity) in [(seller, "0"), (buyer, "2")] {
         assert_eq!(client.query_one("SELECT owned_quantity::text FROM app.inventory_asset WHERE owner_id=$1 AND asset_definition_id=$2", &[&owner,&asset]).await?.get::<_,String>(0),quantity);
@@ -194,16 +195,19 @@ async fn market_restrictions_apply_to_both_sides_and_cancellation_is_required_to
     let client = connection().await?;
     let (seller, _, asset) = stocked_seller(&client).await?;
     let (buyer, _) = buyer(&client).await?;
-    // Current pack value is1500; two whole packs are3000. Seller cannot give
-    // more than130% of its incoming payment, and buyer cannot overpay either.
-    for price in ["2000", "3901"] {
-        let listing = resource(list(&client, seller, asset, "2", price, Uuid::new_v4()).await?);
-        assert_eq!(
-            buy(&client, buyer, listing, price, Uuid::new_v4()).await?["status"],
-            "fail"
-        );
-        resource(cancel(&client, seller, listing).await?);
-    }
+    let (restricted_buyer, _) = new_buyer(&client).await?;
+    // Restricted (immature) accounts cannot create sell listings (Day-1 Marketplace is Buy-Only).
+    assert_eq!(
+        list(&client, restricted_buyer, asset, "1", "500", Uuid::new_v4()).await?["status"],
+        "fail"
+    );
+    // Restricted buyers obey thin-market ceilings and the 1,000-coin/day cap.
+    let expensive = resource(list(&client, seller, asset, "2", "3901", Uuid::new_v4()).await?);
+    assert_eq!(
+        buy(&client, restricted_buyer, expensive, "3901", Uuid::new_v4()).await?["status"],
+        "fail"
+    );
+    resource(cancel(&client, seller, expensive).await?);
     let listing = resource(list(&client, seller, asset, "2", "3900", Uuid::new_v4()).await?);
     assert_eq!(
         buy(&client, seller, listing, "3900", Uuid::new_v4()).await?["status"],

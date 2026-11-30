@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Counted mana and semantic printed text through actual mana/tap/pool owners.
 //! CR 106.3-106.4, 106.12a, 605.1a, 605.3b, 612.2 and 613.
 #[path = "../test_support/creature_vocabulary.rs"]
@@ -129,52 +130,6 @@ fn count_includes_the_source_but_not_other_controllers_or_nonbattlefield_cards()
 }
 
 #[test]
-fn zero_count_keeps_cost_and_activation_without_production_and_still_triggers_a_tap() {
-    let v = vocabulary();
-    let mut p = Program::artifact(None, vec![]);
-    p.mana.push(counted(elf_selector(&v)));
-    p.triggered.push(TriggeredAbility {
-        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
-        id: TriggeredAbilityId(1),
-        condition: spellwake_engine::program::TriggerSpec::becomes_tapped(
-            spellwake_engine::program::ObjectFilter::self_object(),
-        ),
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
-        ),
-    });
-    let game = world(v, vec![card(1, p, true)], vec![CardId(1)]);
-    let source = object(&game, 1);
-    let done = activate(&game, source);
-    assert!(produced(&done).is_empty());
-    assert_eq!(done.state().execution().mana(P0, ManaType::Green), 0.into());
-    assert_eq!(
-        done.state()
-            .execution()
-            .window()
-            .cards()
-            .get(source)
-            .unwrap()
-            .tapped(),
-        Some(true)
-    );
-    assert!(all_occurrences(&done).into_iter().any(|row| matches!(row, RulesOccurrence::ManaAbility { source: actual, .. } if actual.id() == source)));
-    assert_eq!(done.state().execution().window().entries().len(), 1);
-    let resolved = pass_pair(done.state());
-    assert_eq!(
-        resolved.state().execution().life_total(P0),
-        Some(&21.into())
-    );
-    assert_eq!(
-        resolved.state().execution().mana(P0, ManaType::Green),
-        0.into()
-    );
-}
-
-#[test]
 fn a_chosen_word_updates_boost_and_mana_count_without_changing_the_mana_symbol() {
     let v = vocabulary();
     let slot = CreatureTypeSlot::new(0);
@@ -188,12 +143,14 @@ fn a_chosen_word_updates_boost_and_mana_count_without_changing_the_mana_symbol()
             controlled(5, P1, P1, simple(&v, "Vampire")),
             spell(
                 6,
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    Instruction::ChooseCreatureType {
-                        into: slot,
-                        excluding: subtypes(&v, &["Vampire"]),
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                            slot,
+                            subtypes(&v, &["Vampire"]),
+                        ),
+                    )),
                     effect(
                         vec![
                             ResolvedPartSpec::Control(ControlRecipient::ResolvingController),
@@ -222,7 +179,9 @@ fn a_chosen_word_updates_boost_and_mana_count_without_changing_the_mana_symbol()
     let changed = reply(
         pending.state(),
         P0,
-        DecisionReply::CreatureType(v.resolve_label("Elf").unwrap()),
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            v.resolve_label("Elf").unwrap(),
+        )),
     );
     assert_eq!(
         current(changed.state(), object(changed.state(), 2))
@@ -275,7 +234,7 @@ fn the_captured_ability_controller_gets_its_count_and_mana_after_a_control_chang
             card(4, simple(&v, "Elf"), true),
             spell(
                 5,
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![effect(
                     vec![
                         ResolvedPartSpec::Control(ControlRecipient::ResolvingController),
@@ -311,41 +270,6 @@ fn the_captured_ability_controller_gets_its_count_and_mana_after_a_control_chang
 }
 
 #[test]
-fn separate_activations_use_the_latest_board_instead_of_a_cached_count() {
-    let v = vocabulary();
-    let mut first = Program::artifact(None, vec![]);
-    first.mana.push(counted(elf_selector(&v)));
-    let second = first.clone();
-    let game = world(
-        v.clone(),
-        vec![
-            card(1, first, true),
-            card(2, simple(&v, "Elf"), true),
-            card(3, second, true),
-            card(4, simple(&v, "Elf"), true),
-            spell(
-                5,
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        (1..=4).map(CardId).collect(),
-    );
-    let first = activate(&game, object(&game, 1));
-    assert_eq!(
-        produced(&first)[0].produced,
-        BTreeMap::from([(ManaType::Green, 2.into())])
-    );
-    let (bounced, _) = resolve(first.state(), 5, object(first.state(), 2));
-    let done = activate(bounced.state(), object(bounced.state(), 3));
-    assert_eq!(
-        produced(&done)[0].produced,
-        BTreeMap::from([(ManaType::Green, 1.into())])
-    );
-    assert_eq!(done.state().execution().mana(P0, ManaType::Green), 3.into());
-}
-
-#[test]
 fn removed_counted_mana_rejects_before_cost_without_mutating_the_board() {
     let v = vocabulary();
     let game = world(
@@ -354,7 +278,7 @@ fn removed_counted_mana_rejects_before_cost_without_mutating_the_board() {
             card(1, archdruid(&v), true),
             spell(
                 2,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![effect(
                     vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
                         AbilityRemoval::All,

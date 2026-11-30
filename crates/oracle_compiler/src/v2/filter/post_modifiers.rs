@@ -1,0 +1,3136 @@
+//! Post-nominal modifiers for [`ObjectFilter`] (controller, owner, zone, stat bounds,
+//! counter predicates, keywords, relative clauses).
+
+use crate::ast::{
+    CardTypeMask, ColorArity, ColorMask, CombatState, CompareOp, ControllerRelation, StatKind,
+    SupertypeMask,
+};
+use crate::v2::ir::{
+    AnaphoraRef, FilterFlags, FilterPredicate, ObjectFilter, PlayerRef, PriorActionKind,
+    SharedProperty, StatBound, SubjectRef, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
+};
+use crate::v2::lexer::TokenKind;
+use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
+use crate::v2::value::parse_value_expr;
+use crate::vocab::{Vocabulary, lookup_card_type, lookup_color, lookup_supertype};
+
+use super::{
+    eat_phrase_table, lookup_subtype_at, parse_counter_kind, parse_keyword_list,
+    parse_keyword_spec, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
+    push_exclude_filter, push_shares_property, push_stat_bound, try_eat_subtype,
+};
+
+/// Parse a keyword list inside a filter, also supporting `[,] and/or <keyword>`
+/// (e.g. `flying, first strike, and/or lifelink`).
+pub(crate) fn parse_filter_keyword_list(
+    ts: &mut TokenStream<'_>,
+) -> PResult<(Vec<crate::v2::ir::KeywordSpec>, bool)> {
+    let (mut kws, mut is_or) = parse_keyword_list(ts)?;
+    loop {
+        let cp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_word("and/or")
+            && let Ok(next_kw) = try_parse(ts, parse_keyword_spec)
+        {
+            is_or = true;
+            kws.push(next_kw);
+            continue;
+        }
+        ts.restore(cp);
+        break;
+    }
+    Ok((kws, is_or))
+}
+
+const CTRL_EARLY: &[(&[&str], ControllerRelation)] = &[
+    (&["you", "don't", "control"], ControllerRelation::NotYou),
+    (&["your", "team", "controls"], ControllerRelation::You),
+    (
+        &["the", "active", "player", "controls"],
+        ControllerRelation::ActivePlayer,
+    ),
+    (
+        &["active", "player", "controls"],
+        ControllerRelation::ActivePlayer,
+    ),
+    (
+        &["the", "defending", "player", "controls"],
+        ControllerRelation::DefendingPlayer,
+    ),
+    (
+        &["those", "opponents", "control"],
+        ControllerRelation::Opponent,
+    ),
+    (
+        &["that", "opponent", "controls"],
+        ControllerRelation::Opponent,
+    ),
+    (
+        &["defending", "player", "controls"],
+        ControllerRelation::DefendingPlayer,
+    ),
+    (
+        &["enchanted", "player", "controls"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["enchanted", "opponent", "controls"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["under", "enchanted", "player's", "control"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["under", "enchanted", "opponent's", "control"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+];
+
+const COMBAT_PHRASES: &[(&[&str], CombatState)] = &[
+    (&["that", "blocked", "this", "turn"], CombatState::Blocking),
+    (
+        &["that", "blocked", "this", "combat"],
+        CombatState::Blocking,
+    ),
+    (
+        &["it", "blocked", "this", "combat"],
+        CombatState::BlockedBySelf,
+    ),
+    (
+        &["it", "blocked", "this", "turn"],
+        CombatState::BlockedBySelf,
+    ),
+    (
+        &["that", "was", "blocked", "by", "it", "this", "combat"],
+        CombatState::BlockedBySelf,
+    ),
+    (
+        &["that", "attacked", "this", "turn"],
+        CombatState::Attacking,
+    ),
+    (
+        &["that", "attacked", "this", "combat"],
+        CombatState::Attacking,
+    ),
+];
+
+const PRIOR_ACTION_MID: &[(&[&str], PriorActionKind)] = &[
+    (
+        &["returned", "this", "way"],
+        PriorActionKind::ReturnedThisWay,
+    ),
+    (
+        &["sacrificed", "this", "way"],
+        PriorActionKind::SacrificedThisWay,
+    ),
+    (
+        &["revealed", "this", "way"],
+        PriorActionKind::RevealedThisWay,
+    ),
+];
+
+const CTRL_PLAYER_REF_MID: &[(&[&str], PlayerRef)] = &[
+    (
+        &["one", "of", "their", "opponents", "controls"],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &["one", "of", "that", "player's", "opponents", "controls"],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &["each", "of", "their", "opponents", "controls"],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &["their", "opponents", "control"],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &["that", "player's", "opponents", "control"],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &["another", "opponent", "controls"],
+        PlayerRef::AnotherOpponent,
+    ),
+];
+
+const CTRL_MID: &[(&[&str], ControllerRelation)] = &[
+    (
+        &["one", "of", "your", "opponents", "controls"],
+        ControllerRelation::Opponents,
+    ),
+    (
+        &["each", "of", "your", "opponents", "controls"],
+        ControllerRelation::Opponents,
+    ),
+    (
+        &["your", "opponents", "control"],
+        ControllerRelation::Opponents,
+    ),
+    (&["opponents", "control"], ControllerRelation::Opponents),
+    (
+        &["each", "opponent", "controls"],
+        ControllerRelation::Opponents,
+    ),
+    (
+        &["another", "player", "controls"],
+        ControllerRelation::NotYou,
+    ),
+    (&["other", "players", "control"], ControllerRelation::NotYou),
+    (
+        &["each", "other", "player", "controls"],
+        ControllerRelation::NotYou,
+    ),
+    (
+        &["an", "opponent", "controls"],
+        ControllerRelation::Opponent,
+    ),
+    (
+        &["target", "player", "controls"],
+        ControllerRelation::TargetPlayer,
+    ),
+    (
+        &["target", "opponent", "controls"],
+        ControllerRelation::TargetOpponent,
+    ),
+    (&["they", "control"], ControllerRelation::ThatPlayer),
+    (
+        &["those", "players", "control"],
+        ControllerRelation::ThatPlayer,
+    ),
+    (
+        &["that", "player", "controls"],
+        ControllerRelation::ThatPlayer,
+    ),
+    (
+        &["the", "chosen", "player", "controls"],
+        ControllerRelation::ThatPlayer,
+    ),
+    (
+        &[
+            "that",
+            "player",
+            "or",
+            "that",
+            "planeswalker's",
+            "controller",
+            "controls",
+        ],
+        ControllerRelation::ThatPlayer,
+    ),
+];
+
+const THAT_FLAG_TAIL: &[(&[&str], FilterFlags)] = &[
+    (&["are", "equipped"], FilterFlags::EQUIPPED),
+    (&["is", "equipped"], FilterFlags::EQUIPPED),
+    (&["are", "enchanted"], FilterFlags::ENCHANTED),
+    (&["is", "enchanted"], FilterFlags::ENCHANTED),
+    (
+        &["aren't", "on", "the", "battlefield"],
+        FilterFlags::NOT_ON_BATTLEFIELD,
+    ),
+    (
+        &["isn't", "on", "the", "battlefield"],
+        FilterFlags::NOT_ON_BATTLEFIELD,
+    ),
+];
+
+const SHARES_WITH_PROPS: &[(&[&str], SharedProperty)] = &[
+    (
+        &["shares", "a", "creature", "type", "with"],
+        SharedProperty::CreatureType,
+    ),
+    (
+        &["share", "a", "creature", "type", "with"],
+        SharedProperty::CreatureType,
+    ),
+    (
+        &["shares", "a", "land", "type", "with"],
+        SharedProperty::LandType,
+    ),
+    (
+        &["share", "a", "land", "type", "with"],
+        SharedProperty::LandType,
+    ),
+];
+
+const SHARE_SELF_PROPS: &[(&[&str], SharedProperty)] = &[
+    (&["share", "a", "land", "type"], SharedProperty::LandType),
+    (&["share", "a", "color"], SharedProperty::Color),
+    (
+        &["share", "a", "creature", "type"],
+        SharedProperty::CreatureType,
+    ),
+];
+
+const PRIOR_ACTION_TAIL: &[(&[&str], PriorActionKind)] = &[
+    (
+        &["they", "exiled", "this", "way"],
+        PriorActionKind::ExiledThisWay,
+    ),
+    (
+        &["you", "exiled", "this", "way"],
+        PriorActionKind::ExiledThisWay,
+    ),
+    (
+        &["that", "player", "exiled", "this", "way"],
+        PriorActionKind::ExiledThisWay,
+    ),
+    (
+        &["you", "sacrificed", "this", "way"],
+        PriorActionKind::SacrificedThisWay,
+    ),
+    (
+        &["they", "sacrificed", "this", "way"],
+        PriorActionKind::SacrificedThisWay,
+    ),
+    (
+        &["that", "player", "sacrificed", "this", "way"],
+        PriorActionKind::SacrificedThisWay,
+    ),
+    (
+        &["you", "milled", "this", "way"],
+        PriorActionKind::MilledThisWay,
+    ),
+    (
+        &["that", "player", "discarded", "this", "way"],
+        PriorActionKind::DiscardedThisWay,
+    ),
+    (
+        &["that", "player", "revealed", "this", "way"],
+        PriorActionKind::RevealedThisWay,
+    ),
+    (
+        &["you", "cast", "this", "way"],
+        PriorActionKind::CastThisWay,
+    ),
+    (
+        &["they", "cast", "this", "way"],
+        PriorActionKind::CastThisWay,
+    ),
+    (
+        &["that", "player", "cast", "this", "way"],
+        PriorActionKind::CastThisWay,
+    ),
+    (
+        &["you", "returned", "this", "way"],
+        PriorActionKind::ReturnedThisWay,
+    ),
+    (
+        &["they", "returned", "this", "way"],
+        PriorActionKind::ReturnedThisWay,
+    ),
+    (
+        &["that", "player", "returned", "this", "way"],
+        PriorActionKind::ReturnedThisWay,
+    ),
+    (&["exiled", "this", "way"], PriorActionKind::ExiledThisWay),
+    (
+        &["revealed", "this", "way"],
+        PriorActionKind::RevealedThisWay,
+    ),
+    (
+        &["destroyed", "this", "way"],
+        PriorActionKind::DestroyedThisWay,
+    ),
+    (&["milled", "this", "way"], PriorActionKind::MilledThisWay),
+    (
+        &["discarded", "this", "way"],
+        PriorActionKind::DiscardedThisWay,
+    ),
+    (
+        &["sacrificed", "this", "way"],
+        PriorActionKind::SacrificedThisWay,
+    ),
+    (&["tapped", "this", "way"], PriorActionKind::TappedThisWay),
+    (
+        &["returned", "this", "way"],
+        PriorActionKind::ReturnedThisWay,
+    ),
+    (&["created", "this", "way"], PriorActionKind::CreatedThisWay),
+    (&["cast", "this", "way"], PriorActionKind::CastThisWay),
+    (
+        &["not", "chosen", "by", "any", "player", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
+    (
+        &["not", "chosen", "by", "a", "player", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
+    (
+        &["not", "chosen", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
+    (&["chosen", "this", "way"], PriorActionKind::ChosenThisWay),
+    (
+        &["countered", "this", "way"],
+        PriorActionKind::CounteredThisWay,
+    ),
+    (
+        &["phased", "out", "this", "way"],
+        PriorActionKind::PhasedOutThisWay,
+    ),
+    (
+        &["gained", "control", "of", "this", "way"],
+        PriorActionKind::GainedControlThisWay,
+    ),
+];
+
+/// Parse post-nominal `blocking [or [being] blocked by] (~|<subj>)`,
+/// `[being] blocked by [or blocking] (~|<subj>)` combat relations on `flt`.
+pub(super) fn try_eat_blocking_combat_relation(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    {
+        let bcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["blocking", "or", "being", "blocked", "by"],
+            &["blocking", "or", "blocked", "by"],
+            &["being", "blocked", "by", "or", "blocking"],
+            &["blocked", "by", "or", "blocking"],
+        ]) && ts.eat_tilde()
+        {
+            flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    {
+        let bcp = ts.checkpoint();
+        if let Some(combat) = eat_phrase_table(
+            ts,
+            &[
+                (&["blocking"], CombatState::BlockingSelf),
+                (&["being", "blocked", "by"], CombatState::BlockedBySelf),
+                (&["blocked", "by"], CombatState::BlockedBySelf),
+            ],
+        ) && ts.eat_tilde()
+        {
+            flt.combat = Some(combat);
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    {
+        let bcp = ts.checkpoint();
+        if let Some(combat) = eat_phrase_table(
+            ts,
+            &[
+                (
+                    &["blocking", "or", "being", "blocked", "by"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["blocking", "or", "blocked", "by"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["being", "blocked", "by", "or", "blocking"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["blocked", "by", "or", "blocking"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (&["blocking"], CombatState::Blocking),
+                (&["being", "blocked", "by"], CombatState::Blocked),
+                (&["blocked", "by"], CombatState::Blocked),
+            ],
+        ) && (combat != CombatState::Blocking
+            || !ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("or")))
+            && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+        {
+            flt.combat = Some(combat);
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    false
+}
+
+fn try_eat_counter_kind_on(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
+    let cp = ts.checkpoint();
+    if let Ok(ck) = try_parse(ts, parse_counter_kind)
+        && ts.eat_any_word(&["counters", "counter"])
+    {
+        let _ = ts.eat_any_phrase(&[&["on", "them"], &["on", "it"]]);
+        flt.flags = flt.flags.union(FilterFlags::WITH_ANY_COUNTER);
+        flt.predicates.push(FilterPredicate::HasCounterKind(ck));
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_mana_spent_ref(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    let _ = ts.eat_word("the");
+    if !ts.eat_phrase(&["mana", "spent"]) {
+        ts.restore(cp);
+        return false;
+    }
+    if ts.eat_any_phrase(&[
+        &["on", "this", "activation", "cost"],
+        &["to", "activate", "this", "ability"],
+    ]) {
+        return true;
+    }
+    if ts.eat_phrase(&["to", "cast"])
+        && (ts.eat_word("it") || ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+pub(super) fn try_eat_shares_color_special(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    if eat_mana_spent_ref(ts) {
+        flt.predicates
+            .push(FilterPredicate::SharesColorWithManaSpent);
+        return true;
+    }
+    if ts.eat_any_phrase(&[
+        &["the", "spell", "most", "recently", "cast", "this", "turn"],
+        &["the", "most", "recently", "cast", "spell", "this", "turn"],
+        &["the", "spell", "most", "recently", "cast"],
+    ]) {
+        flt.predicates
+            .push(FilterPredicate::SharesColorWithMostRecentSpell);
+        return true;
+    }
+    if ts.eat_any_phrase(&[
+        &["the", "mana", "that", "land", "produced"],
+        &["the", "mana", "it", "produced"],
+        &["the", "mana", "produced", "this", "way"],
+    ]) {
+        flt.predicates
+            .push(FilterPredicate::SharesColorWithManaProduced);
+        return true;
+    }
+    false
+}
+
+pub(super) fn try_eat_attacking_same_target(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    let cp = ts.checkpoint();
+    let opponents_only = if ts.eat_phrase(&["the", "same", "player"]) {
+        let tcp = ts.checkpoint();
+        if !(ts.eat_comma()
+            && ts.eat_word("planeswalker")
+            && ts.eat_comma()
+            && ts.eat_phrase(&["or", "battle"]))
+        {
+            ts.restore(tcp);
+            let _ = ts.eat_any_phrase(&[&["or", "planeswalker"], &["or", "battle"]]);
+        }
+        Some(false)
+    } else if ts.eat_phrase(&["the", "same", "opponent"]) {
+        Some(true)
+    } else {
+        None
+    };
+    if let Some(opponents_only) = opponents_only {
+        let mut reference = SubjectRef::SelfObject;
+        let acp = ts.checkpoint();
+        if ts.eat_word("as") {
+            if ts.eat_tilde() || ts.eat_phrase(&["this", "creature"]) {
+                reference = SubjectRef::SelfObject;
+            } else if ts.eat_word("it") {
+                reference = SubjectRef::Anaphora(AnaphoraRef::It);
+            } else if ts.eat_phrase(&["that", "creature"]) {
+                reference = SubjectRef::Anaphora(AnaphoraRef::ThatCreature);
+            } else if ts.eat_phrase(&["equipped", "creature"]) {
+                reference = SubjectRef::Anaphora(AnaphoraRef::EquippedCreature);
+            } else if ts.eat_phrase(&["enchanted", "creature"]) {
+                reference = SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature);
+            } else {
+                ts.restore(acp);
+            }
+        }
+        flt.combat = Some(CombatState::Attacking);
+        flt.predicates.push(FilterPredicate::AttackingSameTargetAs {
+            reference: Box::new(reference),
+            opponents_only,
+        });
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn try_eat_dealt_damage_by(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("dealt") {
+        return false;
+    }
+    let combat_only = ts.eat_word("combat");
+    if !ts.eat_word("damage") {
+        ts.restore(cp);
+        return false;
+    }
+    let turn_before = ts.eat_phrase(&["this", "turn"]);
+    if ts.eat_word("by") {
+        let source = if ts.eat_tilde() {
+            ObjectFilter {
+                predicates: vec![FilterPredicate::NamedSelf],
+                ..Default::default()
+            }
+        } else if let Ok(src) = try_parse(ts, parse_object_filter) {
+            src
+        } else {
+            ts.restore(cp);
+            return false;
+        };
+        let turn_after = !turn_before && ts.eat_phrase(&["this", "turn"]);
+        let this_turn = turn_before || turn_after;
+        if this_turn {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+        }
+        flt.predicates.push(FilterPredicate::DealtDamageBy {
+            source: Box::new(source),
+            combat_only,
+            this_turn,
+        });
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn is_type_color_subtype_word(w: &str, vocab: &Vocabulary) -> bool {
+    let nl = w.to_ascii_lowercase();
+    lookup_color(&nl).is_some()
+        || lookup_supertype(&nl).is_some()
+        || lookup_card_type(&nl).is_some()
+        || vocab.lookup_subtype(&nl).is_some()
+}
+
+fn try_eat_type_color_subtype_conjunct(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
+    let mut subs = Vec::new();
+    let mut ctypes = Vec::new();
+    let mut added_colors = ColorMask::EMPTY;
+    let mut added_supers = SupertypeMask::EMPTY;
+    let mut saw_or = false;
+    while let Some(w) = ts.peek_word() {
+        let low = w.to_ascii_lowercase();
+        if let Some(sub) = try_eat_subtype(ts) {
+            subs.push(sub);
+        } else if let Some(ct) = lookup_card_type(&low) {
+            ts.next_word();
+            ctypes.push(ct);
+        } else if let Some(st) = lookup_supertype(&low) {
+            ts.next_word();
+            added_supers = added_supers.union(st);
+        } else if let Some(col) = lookup_color(&low) {
+            ts.next_word();
+            added_colors = added_colors.union(col);
+        } else {
+            break;
+        }
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        if ts.eat_any_word(&["or", "and/or"]) {
+            let _ = ts.eat_any_word(&["a", "an"]);
+            if lookup_subtype_at(ts, 0).is_some()
+                || ts
+                    .peek_word()
+                    .is_some_and(|nw| is_type_color_subtype_word(nw, ts.vocab))
+            {
+                saw_or = true;
+                continue;
+            }
+            ts.restore(sep_cp);
+            break;
+        }
+        if had_comma
+            && (lookup_subtype_at(ts, 0).is_some()
+                || ts
+                    .peek_word()
+                    .is_some_and(|nw| is_type_color_subtype_word(nw, ts.vocab)))
+        {
+            continue;
+        }
+        ts.restore(sep_cp);
+        break;
+    }
+    if subs.is_empty() && ctypes.is_empty() && added_colors.is_empty() && added_supers.is_empty() {
+        return false;
+    }
+    if saw_or && subs.len() >= 2 {
+        flt.subtypes_match_any = true;
+    }
+    flt.subtypes.extend(subs);
+    flt.any_colors = flt.any_colors.union(added_colors);
+    flt.required_supertypes = flt.required_supertypes.union(added_supers);
+    for ct in ctypes {
+        if saw_or {
+            flt.any_types = flt.any_types.union(ct);
+        } else {
+            flt.all_types = flt.all_types.union(ct);
+        }
+    }
+    true
+}
+
+pub(super) fn parse_filter_post_modifiers(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> PResult<()> {
+    loop {
+        if ts.eat_any_phrase(&[
+            &["exiled", "from", "their", "hand", "this", "way"],
+            &["exiled", "from", "your", "hand", "this", "way"],
+            &["exiled", "from", "that", "player's", "hand", "this", "way"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::ExiledThisWay,
+            ));
+            flt.zones.push(ZoneRef {
+                zone: ZoneKind::Hand,
+                owner: ZoneOwner::ThatPlayer,
+            });
+            continue;
+        }
+        {
+            let ncp = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["that", "doesn't", "have"], &["that", "don't", "have"]])
+                && ts.eat_any_word(&["a", "an"])
+                && let Ok(ck) = try_parse(ts, parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+            {
+                push_exclude_filter(
+                    flt,
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::HasCounterKind(ck)],
+                        ..Default::default()
+                    },
+                );
+                continue;
+            }
+            ts.restore(ncp);
+        }
+        // `except for <type/subtype/token list>`
+        {
+            let exc_cp = ts.checkpoint();
+            if ts.eat_phrase(&["except", "for"]) {
+                let mut items: Vec<ObjectFilter> = Vec::new();
+                loop {
+                    let _ = ts.eat_any_word(&["a", "an"]);
+                    let mut item = ObjectFilter::default();
+                    if ts.eat_any_word(&["tokens", "token"]) {
+                        item.token = Some(true);
+                        items.push(item);
+                    } else if let Some(sub) = try_eat_subtype(ts) {
+                        item.subtypes.push(sub);
+                        items.push(item);
+                    } else if let Some(w) = ts.peek_word() {
+                        let low = w.to_ascii_lowercase();
+                        if let Some(ct) = lookup_card_type(&low) {
+                            ts.next_word();
+                            item.any_types = ct;
+                            items.push(item);
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                    let sep_cp = ts.checkpoint();
+                    let had_comma = ts.eat_comma();
+                    let had_conj = ts.eat_any_word(&["and", "or", "and/or"]);
+                    if !had_comma && !had_conj {
+                        ts.restore(sep_cp);
+                        break;
+                    }
+                }
+                if !items.is_empty() {
+                    for ex_flt in items {
+                        push_exclude_filter(flt, ex_flt);
+                    }
+                    continue;
+                }
+            }
+            ts.restore(exc_cp);
+        }
+        if ts.eat_any_phrase(&[
+            &["that", "was", "exiled", "with"],
+            &["that", "were", "exiled", "with"],
+        ]) && ts.eat_tilde()
+        {
+            flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+            continue;
+        }
+        {
+            let nd_cp = ts.checkpoint();
+            if ts.eat_phrase(&["that", "didn't"]) {
+                if ts.eat_phrase(&["attack", "or", "enter"]) {
+                    let _ = ts.eat_phrase(&["the", "battlefield"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ATTACKED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ENTERED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        continue;
+                    }
+                } else if ts.eat_word("enter") {
+                    let _ = ts.eat_phrase(&["the", "battlefield"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ENTERED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        continue;
+                    }
+                } else if ts.eat_phrase(&["attack", "or", "block", "this", "turn"]) {
+                    push_exclude_filter(
+                        flt,
+                        ObjectFilter {
+                            predicates: vec![FilterPredicate::AttackedOrBlockedThisTurn],
+                            ..Default::default()
+                        },
+                    );
+                    continue;
+                } else if ts.eat_phrase(&["attack", "this", "turn"]) {
+                    push_exclude_filter(
+                        flt,
+                        ObjectFilter {
+                            flags: FilterFlags::ATTACKED_THIS_TURN,
+                            ..Default::default()
+                        },
+                    );
+                    continue;
+                }
+            }
+            ts.restore(nd_cp);
+        }
+        // `with <kw> abilities`
+        {
+            let kw_cp = ts.checkpoint();
+            if ts.eat_word("with")
+                && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+                && ts.eat_any_word(&["abilities", "ability"])
+            {
+                flt.predicates.push(FilterPredicate::HasNamedAbility(kw));
+                continue;
+            }
+            ts.restore(kw_cp);
+        }
+        // Controller / owner clauses
+        if let Some(ctrl) = eat_phrase_table(ts, CTRL_EARLY) {
+            flt.controller = Some(ctrl);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["that's", "enchanted", "or", "equipped"],
+            &["that", "is", "enchanted", "or", "equipped"],
+            &["that", "are", "enchanted", "or", "equipped"],
+            &["that's", "equipped", "or", "enchanted"],
+            &["that", "are", "equipped", "or", "enchanted"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AnyOf(vec![
+                ObjectFilter {
+                    flags: FilterFlags::ENCHANTED,
+                    ..Default::default()
+                },
+                ObjectFilter {
+                    flags: FilterFlags::EQUIPPED,
+                    ..Default::default()
+                },
+            ]));
+            continue;
+        }
+        {
+            let ecp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["that", "are", "enchanted", "by"],
+                &["that", "is", "enchanted", "by"],
+                &["that's", "enchanted", "by"],
+                &["enchanted", "by"],
+            ]) && let Ok(aura_flt) = try_parse(ts, parse_object_filter)
+            {
+                flt.flags = flt.flags.union(FilterFlags::ENCHANTED);
+                flt.predicates
+                    .push(FilterPredicate::AttachedTo(Box::new(SubjectRef::Group(
+                        Box::new(aura_flt),
+                    ))));
+                continue;
+            }
+            ts.restore(ecp);
+        }
+        if ts.eat_phrase(&["on", "the", "battlefield"]) {
+            flt.zones.push(ZoneRef {
+                zone: ZoneKind::Battlefield,
+                owner: ZoneOwner::Default,
+            });
+            if ts.eat_phrase(&["or", "in", "the", "command", "zone"]) {
+                flt.zones.push(ZoneRef {
+                    zone: ZoneKind::CommandZone,
+                    owner: ZoneOwner::Default,
+                });
+            }
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["you", "exiled"], &["you've", "exiled"]]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::ExiledThisWay,
+            ));
+            continue;
+        }
+        if ts.eat_phrase(&["at", "the", "beginning", "of", "this", "turn"]) {
+            flt.flags = flt.flags.union(FilterFlags::LKI_PAST_TENSE);
+            continue;
+        }
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_word("attacking") {
+                if ts.eat_word("alone") {
+                    flt.combat = Some(CombatState::Attacking);
+                    flt.predicates.push(FilterPredicate::AttackingAlone);
+                    continue;
+                }
+                if try_eat_attacking_same_target(ts, flt) {
+                    continue;
+                }
+                if let Ok(tgt) = try_parse(ts, parse_subject_ref) {
+                    flt.combat = Some(CombatState::Attacking);
+                    flt.predicates
+                        .push(FilterPredicate::AttackingTarget(Box::new(tgt)));
+                    continue;
+                }
+            }
+            ts.restore(acp);
+        }
+        if ts.eat_phrase(&["you've", "cast", "this", "turn"]) {
+            flt.controller = Some(ControllerRelation::You);
+            flt.predicates
+                .push(FilterPredicate::CastByPlayerThisTurn(PlayerRef::You));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["you've", "drawn", "this", "turn"],
+            &["you", "drew", "this", "turn"],
+        ]) {
+            flt.predicates.push(FilterPredicate::DrawnThisTurn);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["you've", "discarded", "this", "turn"],
+            &["you", "discarded", "this", "turn"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::DiscardedThisWay,
+            ));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["you've", "surveilled", "this", "turn"],
+            &["you", "surveilled", "this", "turn"],
+        ]) {
+            flt.predicates
+                .push(FilterPredicate::SurveilledThisTurn(PlayerRef::You));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["they've", "surveilled", "this", "turn"],
+            &["they", "surveilled", "this", "turn"],
+        ]) {
+            flt.predicates
+                .push(FilterPredicate::SurveilledThisTurn(PlayerRef::ThatPlayer));
+            continue;
+        }
+        if try_eat_blocking_combat_relation(ts, flt) {
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["chosen", "at", "random"], &["at", "random"]]) {
+            flt.flags = flt.flags.union(FilterFlags::AT_RANDOM);
+            continue;
+        }
+        // `[with | that has/have | that doesn't/don't have] the same <prop1> [(or | and/or) [the] [same] <prop2>] [as <subj>]`
+        {
+            let scp = ts.checkpoint();
+            let neg_same = ts.eat_any_phrase(&[
+                &["that", "doesn't", "have", "the", "same"],
+                &["that", "don't", "have", "the", "same"],
+            ]);
+            let pos_same = !neg_same
+                && ts.eat_any_phrase(&[
+                    &["with", "the", "same"],
+                    &["that", "has", "the", "same"],
+                    &["that", "have", "the", "same"],
+                ]);
+            if neg_same || pos_same {
+                const SAME_PROPS: &[(&[&str], SharedProperty)] = &[
+                    (&["name"], SharedProperty::Name),
+                    (&["mana", "value"], SharedProperty::ManaValue),
+                    (&["power"], SharedProperty::Power),
+                    (&["toughness"], SharedProperty::Toughness),
+                ];
+                if let Some(property) = eat_phrase_table(ts, SAME_PROPS) {
+                    let second_prop = {
+                        let ccp = ts.checkpoint();
+                        if ts.eat_any_word(&["and/or", "or"]) {
+                            let _ = ts.eat_word("the");
+                            let _ = ts.eat_word("same");
+                            if let Some(p2) = eat_phrase_table(ts, SAME_PROPS) {
+                                Some(p2)
+                            } else {
+                                ts.restore(ccp);
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    };
+                    let reference = if ts.eat_word("as") {
+                        try_parse(ts, parse_subject_ref).ok()
+                    } else {
+                        Some(SubjectRef::Anaphora(AnaphoraRef::It))
+                    };
+                    if let Some(reference) = reference {
+                        if let Some(prop2) = second_prop {
+                            if neg_same {
+                                push_shares_property(flt, property, reference.clone(), true);
+                                push_shares_property(flt, prop2, reference, true);
+                            } else {
+                                let mut f1 = ObjectFilter::default();
+                                push_shares_property(&mut f1, property, reference.clone(), false);
+                                let mut f2 = ObjectFilter::default();
+                                push_shares_property(&mut f2, prop2, reference, false);
+                                flt.predicates.push(FilterPredicate::AnyOf(vec![f1, f2]));
+                            }
+                        } else {
+                            push_shares_property(flt, property, reference, neg_same);
+                        }
+                        continue;
+                    }
+                }
+            }
+            ts.restore(scp);
+        }
+        if ts.eat_phrase(&["with", "that", "spell's", "mana", "value"]) {
+            push_stat_bound(
+                flt,
+                StatKind::ManaValue,
+                CompareOp::Eq,
+                ValueExpr::ObjectStat {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
+                    stat: StatKind::ManaValue,
+                },
+            );
+            continue;
+        }
+        if ts.eat_phrase(&["with", "another", "aura", "attached", "to", "it"]) {
+            flt.flags = flt.flags.union(FilterFlags::ENCHANTED);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["from", "among", "cards", "revealed", "this", "way"],
+            &["from", "among", "cards", "exiled", "this", "way"],
+            &["from", "among", "those", "exiled", "cards"],
+            &["from", "among", "those", "cards"],
+            &["from", "among", "them"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AmongPriorCards);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["that", "player", "milled", "this", "way"],
+            &["they", "milled", "this", "way"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::MilledThisWay,
+            ));
+            continue;
+        }
+        // `from [a/an] <source filter>`
+        {
+            let fcp = ts.checkpoint();
+            if ts.eat_word("from")
+                && try_parse(ts, parse_zone_ref).is_err()
+                && !ts.peek_phrase(&["among"])
+                && !ts.peek_phrase(&["anywhere"])
+                && let Ok(src_flt) = try_parse(ts, parse_object_filter)
+                && (src_flt.any_permanent
+                    || !src_flt.any_colors.is_empty()
+                    || !src_flt.forbidden_colors.is_empty()
+                    || !src_flt.any_types.is_empty()
+                    || !src_flt.all_types.is_empty()
+                    || !src_flt.forbidden_types.is_empty()
+                    || src_flt.color_arity.is_some())
+            {
+                flt.predicates
+                    .push(FilterPredicate::FromSource(Box::new(src_flt)));
+                continue;
+            }
+            ts.restore(fcp);
+        }
+        {
+            let bcp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["that", "blocked", "or", "was", "blocked", "by"],
+                &["that", "blocked", "or", "were", "blocked", "by"],
+            ]) {
+                if ts.eat_tilde() {
+                    if !ts.peek_phrase(&["this", "turn"]) {
+                        let _ = ts.eat_phrase(&["this", "combat"]);
+                        flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+                        continue;
+                    }
+                } else if let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+                    && !ts.peek_phrase(&["this", "turn"])
+                {
+                    let _ = ts.eat_phrase(&["this", "combat"]);
+                    flt.combat = Some(CombatState::BlockingOrBlockedBy);
+                    flt.predicates
+                        .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
+                    continue;
+                }
+            }
+            ts.restore(bcp);
+        }
+        if let Some(combat) = eat_phrase_table(ts, COMBAT_PHRASES) {
+            flt.combat = Some(combat);
+            continue;
+        }
+        if ts.eat_phrase(&["goaded", "this", "way"]) {
+            flt.flags = flt.flags.union(FilterFlags::GOADED);
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::GoadedThisWay,
+            ));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["from", "anywhere", "other", "than", "your", "hand"],
+            &["from", "anywhere", "other", "than", "their", "hand"],
+        ]) {
+            flt.predicates.push(FilterPredicate::FromOutsideHand);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["that's", "one", "or", "more", "colors"],
+            &["that", "are", "one", "or", "more", "colors"],
+        ]) {
+            flt.color_arity = Some(ColorArity::Colored);
+            continue;
+        }
+        if ts.eat_phrase(&["of", "that", "type"]) {
+            flt.predicates.push(FilterPredicate::OfChosenCreatureType);
+            continue;
+        }
+        if ts.eat_phrase(&["of", "that", "color"]) {
+            flt.predicates.push(FilterPredicate::OfThatColor);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "both", "own", "and", "control"]) {
+            flt.controller = Some(ControllerRelation::You);
+            flt.owner = Some(ControllerRelation::OwnerYou);
+            flt.predicates
+                .push(FilterPredicate::OwnedAndControlledByYou);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["you", "own", "that", "your", "opponents", "control"],
+            &["you", "own", "that", "an", "opponent", "controls"],
+        ]) {
+            flt.owner = Some(ControllerRelation::OwnerYou);
+            flt.controller = Some(ControllerRelation::Opponents);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["controlled", "by", "the", "same", "opponent"],
+            &["controlled", "by", "the", "same", "player"],
+        ]) {
+            flt.predicates.push(FilterPredicate::SameController);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["controlled", "by", "different", "players"],
+            &["controlled", "by", "different", "opponents"],
+        ]) {
+            flt.predicates
+                .push(FilterPredicate::ControlledByDifferentPlayers);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "control"]) {
+            flt.controller = Some(ControllerRelation::You);
+            if ts.eat_phrase(&["but", "don't", "own"]) {
+                flt.owner = Some(ControllerRelation::Opponent);
+            }
+            continue;
+        }
+        if ts.eat_phrase(&["you", "cast"]) {
+            flt.controller = Some(ControllerRelation::You);
+            if !flt.any_spell && ts.eat_phrase(&["this", "turn"]) {
+                flt.predicates
+                    .push(FilterPredicate::CastByPlayerThisTurn(PlayerRef::You));
+            } else if ts.peek_phrase(&["this", "turn"])
+                && ts.peek_n(2).is_some_and(|t| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Word(w)
+                            if w.eq_ignore_ascii_case("that") || w.eq_ignore_ascii_case("of")
+                    )
+                })
+            {
+                ts.eat_phrase(&["this", "turn"]);
+                flt.predicates
+                    .push(FilterPredicate::CastByPlayerThisTurn(PlayerRef::You));
+            }
+            if ts.eat_phrase(&["but", "don't", "own"]) {
+                flt.owner = Some(ControllerRelation::Opponent);
+            }
+            continue;
+        }
+        if !flt.any_spell
+            && let Some((ctrl, player)) = eat_phrase_table(
+                ts,
+                &[
+                    (
+                        &["they", "cast", "this", "turn"],
+                        (ControllerRelation::ThatPlayer, PlayerRef::ThatPlayer),
+                    ),
+                    (
+                        &["that", "player", "cast", "this", "turn"],
+                        (ControllerRelation::ThatPlayer, PlayerRef::ThatPlayer),
+                    ),
+                    (
+                        &["an", "opponent", "cast", "this", "turn"],
+                        (ControllerRelation::Opponent, PlayerRef::AnyOpponent),
+                    ),
+                    (
+                        &["your", "opponents", "cast", "this", "turn"],
+                        (ControllerRelation::Opponents, PlayerRef::EachOpponent),
+                    ),
+                ],
+            )
+        {
+            flt.controller = Some(ctrl);
+            flt.predicates
+                .push(FilterPredicate::CastByPlayerThisTurn(player));
+            continue;
+        }
+        {
+            let ocp = ts.checkpoint();
+            if ts.eat_phrase(&["other", "than"]) {
+                if ts.eat_tilde() {
+                    flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                    let conj_cp = ts.checkpoint();
+                    if ts.eat_any_word(&["and", "or"])
+                        && let Ok(excl_subj2) = try_parse(ts, parse_subject_ref)
+                    {
+                        flt.predicates
+                            .push(FilterPredicate::Exclude(Box::new(excl_subj2)));
+                    } else {
+                        ts.restore(conj_cp);
+                    }
+                    continue;
+                }
+                let blocked_zone_or_ordinal = ts.peek_phrase(&["the", "first"])
+                    || ts.peek_phrase(&["your", "first"])
+                    || ts.peek_phrase(&["the", "battlefield"])
+                    || ts.peek_phrase(&["your", "hand"])
+                    || ts.peek_phrase(&["their", "hand"])
+                    || ts.peek_phrase(&["a", "basic", "land", "card", "name"])
+                    || ts
+                        .peek_word()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("exile"));
+                if !blocked_zone_or_ordinal {
+                    let attached_anaphora = if ts.eat_phrase(&["enchanted", "creature"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EnchantedCreature)
+                    } else if ts.eat_phrase(&["enchanted", "permanent"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EnchantedPermanent)
+                    } else if ts.eat_phrase(&["equipped", "creature"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EquippedCreature)
+                    } else {
+                        None
+                    };
+                    if let Some(ana) = attached_anaphora {
+                        flt.predicates.push(FilterPredicate::Exclude(Box::new(
+                            SubjectRef::Anaphora(ana),
+                        )));
+                        continue;
+                    }
+                    if let Ok(excl) = try_parse(ts, parse_object_filter) {
+                        push_exclude_filter(flt, excl);
+                        let or_cp = ts.checkpoint();
+                        if ts.eat_word("or") && ts.eat_tilde() {
+                            flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                        } else {
+                            ts.restore(or_cp);
+                        }
+                        continue;
+                    }
+                    if let Ok(excl_subj) = try_parse(ts, parse_subject_ref) {
+                        flt.predicates
+                            .push(FilterPredicate::Exclude(Box::new(excl_subj)));
+                        let or_cp = ts.checkpoint();
+                        if ts.eat_word("or") {
+                            if ts.eat_tilde() {
+                                flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                            } else if let Ok(excl_subj2) = try_parse(ts, parse_subject_ref) {
+                                flt.predicates
+                                    .push(FilterPredicate::Exclude(Box::new(excl_subj2)));
+                            } else {
+                                ts.restore(or_cp);
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+            ts.restore(ocp);
+        }
+        {
+            let ncp = ts.checkpoint();
+            if ts.eat_phrase(&["not", "named"]) {
+                if ts.eat_tilde() {
+                    flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                    continue;
+                }
+                if let Some(names) = parse_proper_card_names(ts) {
+                    for name in names {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                predicates: vec![FilterPredicate::Named(name)],
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    continue;
+                }
+            }
+            ts.restore(ncp);
+        }
+        if ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("named"))
+        {
+            let ncp = ts.checkpoint();
+            ts.eat_word("named");
+            if ts.eat_tilde() {
+                flt.predicates.push(FilterPredicate::NamedSelf);
+                continue;
+            }
+            if let Some(names) = parse_proper_card_names(ts) {
+                for name in names {
+                    flt.predicates.push(FilterPredicate::Named(name));
+                }
+                continue;
+            }
+            ts.restore(ncp);
+        }
+        if ts.eat_any_phrase(&[
+            &["dealt", "damage", "this", "way"],
+            &["dealt", "combat", "damage", "this", "way"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::DealtDamageThisWay,
+            ));
+            continue;
+        }
+        {
+            let dd_cp = ts.checkpoint();
+            if ts.eat_phrase(&["dealt", "damage"]) {
+                let _ = ts.eat_phrase(&["this", "turn"]);
+                if ts.eat_word("by") && ts.eat_tilde() {
+                    let _ = ts.eat_phrase(&["this", "turn"]);
+                    flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+                    flt.predicates
+                        .push(FilterPredicate::DealtDamageBySelfThisTurn);
+                    continue;
+                }
+            }
+            ts.restore(dd_cp);
+        }
+        if try_eat_dealt_damage_by(ts, flt) {
+            continue;
+        }
+        {
+            let dt_cp = ts.checkpoint();
+            if ts.eat_word("dealt") {
+                let combat_only = ts.eat_word("combat");
+                if ts.eat_phrase(&["damage", "to"])
+                    && let Ok(player) = try_parse(ts, parse_player_ref)
+                    && ts.eat_phrase(&["this", "turn"])
+                {
+                    flt.predicates.push(FilterPredicate::DealtDamageToPlayer {
+                        player,
+                        combat_only,
+                    });
+                    continue;
+                }
+            }
+            ts.restore(dt_cp);
+        }
+        if ts.eat_any_phrase(&[
+            &["played", "by", "your", "opponents"],
+            &["played", "by", "opponents"],
+        ]) {
+            flt.controller = Some(ControllerRelation::Opponents);
+            continue;
+        }
+        if ts.eat_phrase(&["played", "by", "an", "opponent"]) {
+            flt.controller = Some(ControllerRelation::Opponent);
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["your", "opponents", "cast"], &["opponents", "cast"]]) {
+            flt.controller = Some(ControllerRelation::Opponents);
+            continue;
+        }
+        if ts.eat_phrase(&["an", "opponent", "casts"]) {
+            flt.controller = Some(ControllerRelation::Opponent);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["you", "control", "but", "don't", "own"],
+            &["you", "cast", "but", "don't", "own"],
+        ]) {
+            flt.controller = Some(ControllerRelation::You);
+            flt.owner = Some(ControllerRelation::NotYou);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "own", "but", "don't", "control"]) {
+            flt.owner = Some(ControllerRelation::OwnerYou);
+            flt.controller = Some(ControllerRelation::NotYou);
+            continue;
+        }
+        if ts.eat_phrase(&["but", "don't", "own"]) {
+            flt.owner = Some(ControllerRelation::NotYou);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "had", "enter"]) {
+            let _ = ts.eat_phrase(&["the", "battlefield"]);
+            if ts.eat_phrase(&["under", "your", "control", "this", "turn"]) {
+                flt.controller = Some(ControllerRelation::You);
+                flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+                continue;
+            }
+        }
+        if ts.eat_phrase(&["that", "weren't", "cast"]) || ts.eat_phrase(&["that", "wasn't", "cast"])
+        {
+            let _ = ts.eat_phrase(&["this", "way"]);
+            flt.predicates
+                .push(FilterPredicate::Exclude(Box::new(SubjectRef::Group(
+                    Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::CastThisWay,
+                        )],
+                        ..Default::default()
+                    }),
+                ))));
+            continue;
+        }
+        if let Some(owner) = eat_phrase_table(
+            ts,
+            &[
+                (&["you", "don't", "own"], ControllerRelation::NotYou),
+                (&["you", "own"], ControllerRelation::OwnerYou),
+                (&["another", "player", "owns"], ControllerRelation::NotYou),
+                (&["an", "opponent", "owns"], ControllerRelation::Opponent),
+                (&["opponents", "own"], ControllerRelation::Opponent),
+                (
+                    &["target", "player", "owns"],
+                    ControllerRelation::TargetPlayer,
+                ),
+                (
+                    &["target", "opponent", "owns"],
+                    ControllerRelation::TargetOpponent,
+                ),
+                (
+                    &["enchanted", "player", "owns"],
+                    ControllerRelation::EnchantedPlayer,
+                ),
+                (
+                    &["enchanted", "opponent", "owns"],
+                    ControllerRelation::EnchantedPlayer,
+                ),
+            ],
+        ) {
+            flt.owner = Some(owner);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "controlled", "as", "you", "cast"]) && ts.eat_tilde() {
+            flt.controller = Some(ControllerRelation::You);
+            continue;
+        }
+        if (ts.eat_phrase(&["as", "you", "cast"]) && ts.eat_tilde())
+            || ts.eat_phrase(&["as", "you", "activate", "this", "ability"])
+        {
+            continue;
+        }
+        if let Some(kind) = eat_phrase_table(ts, PRIOR_ACTION_MID) {
+            flt.predicates
+                .push(FilterPredicate::AffectedByPriorAction(kind));
+            continue;
+        }
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_comma()
+                && ts.eat_phrase(&["activated", "ability"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["or", "triggered", "ability"])
+            {
+                flt.is_ability = true;
+                continue;
+            }
+            ts.restore(acp);
+        }
+        {
+            let pcp = ts.checkpoint();
+            let actor = if ts.eat_word("you") {
+                Some(PlayerRef::You)
+            } else if ts.eat_any_phrase(&[&["they"], &["that", "player"]]) {
+                Some(PlayerRef::ThatPlayer)
+            } else {
+                None
+            };
+            if ts.eat_phrase(&["put", "into"])
+                && let Ok(zr) = try_parse(ts, parse_zone_ref)
+            {
+                if ts.eat_phrase(&["this", "way"]) {
+                    flt.zones.push(zr);
+                    if zr.zone == ZoneKind::Hand {
+                        flt.predicates
+                            .push(FilterPredicate::PutIntoHandThisWay { actor });
+                    } else {
+                        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::ReturnedThisWay,
+                        ));
+                    }
+                    continue;
+                }
+                if ts.eat_phrase(&["from", "the", "battlefield", "this", "turn"]) {
+                    flt.zones.push(zr);
+                    flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                    continue;
+                }
+            }
+            ts.restore(pcp);
+        }
+        {
+            let scp = ts.checkpoint();
+            if ts.eat_phrase(&["with", "the", "same", "name", "as"])
+                && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                continue;
+            }
+            ts.restore(scp);
+        }
+        if ts.eat_any_phrase(&[&["they", "own"], &["that", "player", "owns"]]) {
+            flt.owner = Some(ControllerRelation::OwnerThatPlayer);
+            continue;
+        }
+        if let Some(player) = eat_phrase_table(ts, CTRL_PLAYER_REF_MID) {
+            flt.predicates
+                .push(FilterPredicate::ControlledByPlayerRef(player));
+            continue;
+        }
+        if let Some(ctrl) = eat_phrase_table(ts, CTRL_MID) {
+            flt.controller = Some(ctrl);
+            continue;
+        }
+        if ts.eat_phrase(&["they", "controlled"]) {
+            flt.controller = Some(ControllerRelation::ThatPlayer);
+            flt.flags = flt.flags.union(FilterFlags::LKI_PAST_TENSE);
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["of", "each", "card", "type"]]) {
+            push_shares_property(
+                flt,
+                SharedProperty::CardType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["of", "each", "permanent", "type"]]) {
+            push_shares_property(
+                flt,
+                SharedProperty::PermanentType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
+            flt.predicates.push(FilterPredicate::OfChosenColor);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["of", "the", "creature", "type", "of", "your", "choice"],
+            &["of", "the", "creature", "type", "you", "chose"],
+            &["of", "the", "chosen", "creature", "type"],
+            &["of", "the", "type", "you", "chose"],
+            &["of", "a", "type", "you", "chose"],
+            &["of", "the", "chosen", "type"],
+        ]) {
+            flt.predicates.push(FilterPredicate::OfChosenCreatureType);
+            continue;
+        }
+        if ts.eat_phrase(&["type", "you", "chose"]) {
+            flt.predicates.push(FilterPredicate::OfChosenCreatureType);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["in", "the", "pile", "of", "their", "choice"],
+            &["in", "the", "pile", "of", "your", "choice"],
+            &["in", "their", "chosen", "pile"],
+            &["in", "your", "chosen", "pile"],
+            &["in", "that", "player's", "chosen", "pile"],
+        ]) {
+            flt.predicates.push(FilterPredicate::InChosenPile);
+            continue;
+        }
+        if ts.eat_phrase(&["drawn", "this", "turn"]) {
+            flt.predicates.push(FilterPredicate::DrawnThisTurn);
+            continue;
+        }
+        if let Some(p) = super::try_eat_of_player_choice(ts) {
+            flt.predicates.push(FilterPredicate::OfPlayerChoice(p));
+            continue;
+        }
+        if ts.eat_phrase(&["exiled", "with"]) && (ts.eat_tilde() || ts.eat_word("it")) {
+            flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["from", "among", "the", "cards", "milled", "this", "way"],
+            &["from", "among", "the", "cards", "exiled", "this", "way"],
+            &["from", "among", "the", "cards", "revealed", "this", "way"],
+            &["from", "among", "cards", "milled", "this", "way"],
+            &["from", "among", "cards", "discarded", "this", "way"],
+            &["among", "the", "cards", "milled", "this", "way"],
+            &["among", "the", "cards", "exiled", "this", "way"],
+            &["among", "the", "cards", "revealed", "this", "way"],
+            &["from", "among", "them"],
+            &["from", "among", "those", "cards"],
+            &["from", "among", "those", "milled", "cards"],
+            &["from", "among", "those", "revealed", "cards"],
+            &["from", "among", "the", "milled", "cards"],
+            &["from", "among", "the", "exiled", "cards"],
+            &["from", "among", "the", "revealed", "cards"],
+            &["from", "among", "the", "discarded", "cards"],
+            &["from", "among", "the", "copies"],
+            &["among", "the", "milled", "cards"],
+            &["among", "the", "exiled", "cards"],
+            &["among", "the", "revealed", "cards"],
+            &["among", "them"],
+            &["from", "it"],
+            &["among", "those", "cards"],
+        ]) {
+            flt.predicates.push(FilterPredicate::AmongPriorCards);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["from", "among", "cards", "exiled", "with"],
+            &["among", "cards", "exiled", "with"],
+        ]) && (ts.eat_tilde() || ts.eat_word("it"))
+        {
+            flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+            continue;
+        }
+
+        // Attached-to relative clause
+        if ts.eat_any_phrase(&[&["that's", "attached", "to"], &["attached", "to"]]) {
+            let host = parse_subject_ref(ts)?;
+            flt.predicates
+                .push(FilterPredicate::AttachedTo(Box::new(host)));
+            continue;
+        }
+
+        // `without a/an [<kind>] counter(s) on it`
+        {
+            let wcp = ts.checkpoint();
+            if ts.eat_word("without") {
+                let _ = ts.eat_any_word(&["a", "an"]);
+                let ck = opt(ts, parse_counter_kind);
+                if ts.eat_any_word(&["counter", "counters"])
+                    && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+                {
+                    if let Some(kind) = ck {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                predicates: vec![FilterPredicate::HasCounterKind(kind)],
+                                ..Default::default()
+                            },
+                        );
+                    } else {
+                        flt.flags = flt.flags.union(FilterFlags::WITHOUT_COUNTERS);
+                    }
+                    continue;
+                }
+            }
+            ts.restore(wcp);
+        }
+        // `from anywhere other than their/your hand(s)`
+        if ts.eat_any_phrase(&[
+            &["from", "anywhere", "other", "than", "their", "hands"],
+            &["from", "anywhere", "other", "than", "their", "hand"],
+            &["from", "anywhere", "other", "than", "your", "hand"],
+        ]) {
+            flt.predicates.push(FilterPredicate::FromOutsideHand);
+            continue;
+        }
+        // `without <kw>` (e.g. `creature without flying`) -- MUST checkpoint so `without paying its mana cost` is never eaten!
+        {
+            let wcp = ts.checkpoint();
+            if ts.eat_word("without")
+                && let Ok((kws, _)) = try_parse(ts, parse_filter_keyword_list)
+            {
+                flt.forbidden_keywords
+                    .extend(kws.into_iter().map(|k| k.kind));
+                continue;
+            }
+            ts.restore(wcp);
+        }
+
+        // Stat bounds & `with different names` & `with <kw>` & `with <counter>` (supports optional `each with ...` and `and with ...`)
+        if ts.peek_word().is_some_and(|w| {
+            w.eq_ignore_ascii_case("with")
+                || w.eq_ignore_ascii_case("each")
+                || (w.eq_ignore_ascii_case("and")
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if nw.eq_ignore_ascii_case("with"))
+                    }))
+        }) {
+            let cp = ts.checkpoint();
+            let had_and = ts.eat_word("and");
+            let _ = !had_and && ts.eat_word("each");
+            if !ts.eat_word("with") {
+                ts.restore(cp);
+                break;
+            }
+            {
+                let rcp = ts.checkpoint();
+                if let Some(op) = eat_phrase_table(
+                    ts,
+                    &[
+                        (&["equal", "or", "lesser"], CompareOp::Le),
+                        (&["equal", "or", "greater"], CompareOp::Ge),
+                        (&["lesser"], CompareOp::Lt),
+                        (&["greater"], CompareOp::Gt),
+                    ],
+                ) && let Some(stat) = parse_single_stat_kind(ts)
+                {
+                    if ts.eat_word("than") {
+                        if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                            push_stat_bound(
+                                flt,
+                                stat,
+                                op,
+                                ValueExpr::ObjectStat {
+                                    subject: Box::new(ref_subj),
+                                    stat,
+                                },
+                            );
+                            continue;
+                        }
+                        ts.restore(rcp);
+                    } else if stat == StatKind::ManaValue
+                        && matches!(op, CompareOp::Lt | CompareOp::Le)
+                    {
+                        flt.predicates.push(FilterPredicate::LesserManaValue {
+                            or_equal: op == CompareOp::Le,
+                        });
+                        continue;
+                    } else {
+                        ts.restore(rcp);
+                    }
+                } else {
+                    ts.restore(rcp);
+                }
+            }
+            if ts.eat_any_phrase(&[
+                &["the", "chosen", "names"],
+                &["the", "chosen", "name"],
+                &["a", "chosen", "name"],
+                &["that", "name"],
+            ]) || (ts.eat_any_phrase(&[
+                &["a", "name", "chosen", "for"],
+                &["the", "name", "chosen", "for"],
+            ]) && (ts.eat_tilde() || ts.eat_word("it")))
+            {
+                flt.predicates.push(FilterPredicate::OfChosenName);
+                continue;
+            }
+            if ts.eat_phrase(&["different", "controllers"]) {
+                flt.predicates
+                    .push(FilterPredicate::ControlledByDifferentPlayers);
+                continue;
+            }
+            if let Some(flag) = eat_phrase_table(
+                ts,
+                &[
+                    (&["different", "names"], FilterFlags::DIFFERENT_NAMES),
+                    (&["different", "powers"], FilterFlags::DIFFERENT_POWERS),
+                ],
+            ) {
+                flt.flags = flt.flags.union(flag);
+                continue;
+            }
+            if ts.eat_phrase(&["different", "mana", "values"]) {
+                push_shares_property(
+                    flt,
+                    SharedProperty::ManaValue,
+                    SubjectRef::Each(Box::default()),
+                    true,
+                );
+                continue;
+            }
+            if ts.eat_phrase(&["no", "abilities"]) {
+                flt.predicates
+                    .push(FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                        Box::new(ObjectFilter {
+                            is_ability: true,
+                            ..Default::default()
+                        }),
+                    ))));
+                continue;
+            }
+            if ts.eat_any_phrase(&[&["one", "or", "more", "abilities"], &["abilities"]]) {
+                flt.predicates
+                    .push(FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                        Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                                Box::new(ObjectFilter {
+                                    is_ability: true,
+                                    ..Default::default()
+                                }),
+                            )))],
+                            ..Default::default()
+                        }),
+                    ))));
+                continue;
+            }
+            if matches!(
+                ts.peek().map(|t| &t.kind),
+                Some(TokenKind::Mana(crate::v2::ir::ManaSymbol::VariableX))
+            ) {
+                let xcp = ts.checkpoint();
+                ts.next_tok();
+                if ts.eat_any_phrase(&[
+                    &["in", "its", "mana", "cost"],
+                    &["in", "its", "mana", "costs"],
+                    &["in", "their", "mana", "cost"],
+                    &["in", "their", "mana", "costs"],
+                ]) {
+                    flt.flags = flt.flags.union(FilterFlags::HAS_X_IN_MANA_COST);
+                    continue;
+                }
+                ts.restore(xcp);
+            }
+            if ts.eat_word("its")
+                && let Some(mc) = ts.eat_mana_cost()
+                && ts.eat_word("kicker")
+            {
+                flt.predicates.push(FilterPredicate::KickedWith(mc));
+                continue;
+            }
+            if ts.eat_phrase(&["the", "same", "name", "as"]) {
+                if ts.eat_phrase(&["one", "of", "the", "exiled", "cards"]) {
+                    push_shares_property(
+                        flt,
+                        SharedProperty::Name,
+                        SubjectRef::Anaphora(AnaphoraRef::TheExiledCard),
+                        false,
+                    );
+                    continue;
+                }
+                if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                    push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                    continue;
+                }
+            }
+            if ts.eat_phrase(&["the", "same", "name"]) {
+                push_shares_property(flt, SharedProperty::Name, SubjectRef::SelfObject, false);
+                continue;
+            }
+            if ts.eat_phrase(&["the", "same", "controller"]) {
+                flt.predicates.push(FilterPredicate::SameController);
+                continue;
+            }
+            if ts.eat_phrase(&["the", "same", "mana", "value"]) {
+                let ref_subj = if ts.eat_word("as") {
+                    try_parse(ts, parse_subject_ref).unwrap_or(SubjectRef::SelfObject)
+                } else {
+                    SubjectRef::SelfObject
+                };
+                push_shares_property(flt, SharedProperty::ManaValue, ref_subj, false);
+                continue;
+            }
+            if let Some(op) = eat_phrase_table(
+                ts,
+                &[
+                    (&["greater", "power"], CompareOp::Gt),
+                    (&["lesser", "power"], CompareOp::Lt),
+                ],
+            ) {
+                push_stat_bound(
+                    flt,
+                    StatKind::Power,
+                    op,
+                    ValueExpr::ObjectStat {
+                        subject: Box::new(SubjectRef::SelfObject),
+                        stat: StatKind::Power,
+                    },
+                );
+                continue;
+            }
+            if let Some(is_greatest) = eat_phrase_table(
+                ts,
+                &[(&["the", "greatest"], true), (&["the", "least"], false)],
+            ) && let Some(stat) = parse_single_stat_kind(ts)
+            {
+                if is_greatest
+                    && ts.eat_any_phrase(&[
+                        &["or", "tied", "for", "the", "greatest"],
+                        &["or", "tied", "for", "greatest"],
+                    ])
+                {
+                    let _ = parse_single_stat_kind(ts);
+                }
+                let scope = Box::new(if ts.eat_word("among") {
+                    try_parse(ts, parse_object_filter).unwrap_or_default()
+                } else {
+                    ObjectFilter::default()
+                });
+                flt.predicates.push(if is_greatest {
+                    FilterPredicate::GreatestStat { stat, scope }
+                } else {
+                    FilterPredicate::LeastStat { stat, scope }
+                });
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["a", "name", "sticker", "on", "it"],
+                &["a", "name", "sticker", "on", "them"],
+            ]) {
+                flt.predicates.push(FilterPredicate::HasNameSticker);
+                continue;
+            }
+            if ts.eat_phrase(&["a", "basic", "land", "type"]) {
+                flt.predicates.push(FilterPredicate::HasBasicLandType);
+                continue;
+            }
+            if ts.eat_any_phrase(&[&["a", "mana", "ability"], &["mana", "abilities"]]) {
+                flt.predicates.push(FilterPredicate::HasManaAbility);
+                continue;
+            }
+            {
+                let abcp = ts.checkpoint();
+                if ts.eat_any_word(&["a", "an"])
+                    && let Ok(kw) = try_parse(ts, crate::v2::keywords::parse_keyword_kind)
+                    && ts.eat_word("ability")
+                {
+                    flt.predicates.push(FilterPredicate::HasNamedAbility(kw));
+                    continue;
+                }
+                ts.restore(abcp);
+            }
+            if ts.eat_phrase(&["a", "single", "target"]) {
+                flt.flags = flt.flags.union(FilterFlags::SINGLE_TARGET);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["one", "or", "more", "targets"],
+                &["at", "least", "one", "target"],
+            ]) {
+                flt.predicates
+                    .push(FilterPredicate::TargetsSubject(Box::new(
+                        SubjectRef::AnyTarget,
+                    )));
+                continue;
+            }
+            // `with counters on them/it` / `with <kind> counters on them/it` (bare plural without article!)
+            {
+                let ccp = ts.checkpoint();
+                if ts.eat_word("counters") && ts.eat_any_phrase(&[&["on", "them"], &["on", "it"]]) {
+                    flt.flags = flt.flags.union(FilterFlags::WITH_ANY_COUNTER);
+                    continue;
+                }
+                ts.restore(ccp);
+                if try_eat_counter_kind_on(ts, flt) {
+                    continue;
+                }
+            }
+            // `with a [kind] counter on it` / `with one or more [kind] counters on it`
+            if ts.eat_any_phrase(&[&["one", "or", "more"], &["a"], &["an"]]) {
+                if ts.eat_any_word(&["counter", "counters"]) {
+                    let _ = ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]);
+                    flt.flags = flt.flags.union(FilterFlags::WITH_ANY_COUNTER);
+                    continue;
+                }
+                if try_eat_counter_kind_on(ts, flt) {
+                    continue;
+                }
+                ts.restore(cp);
+                let _ = ts.eat_word("and");
+                let _ = ts.eat_word("each");
+                ts.eat_word("with");
+            }
+            if super::relatives::try_eat_mana_value_parity(ts, flt) {
+                continue;
+            }
+            if ts.eat_phrase(&["mana", "cost"]) {
+                let mut costs = Vec::new();
+                if let Some(first_mc) = ts.eat_mana_cost() {
+                    costs.push(first_mc);
+                    while ts.eat_word("or") {
+                        if let Some(next_mc) = ts.eat_mana_cost() {
+                            costs.push(next_mc);
+                        } else {
+                            break;
+                        }
+                    }
+                    flt.predicates.push(FilterPredicate::ManaCostIn(costs));
+                    continue;
+                }
+            }
+            // `with [base] power and toughness <P>/<T>`
+            if ts.eat_any_phrase(&[
+                &["base", "power", "and", "toughness"],
+                &["power", "and", "toughness"],
+            ]) && let Some((p, t)) = ts.next_base_pt()
+            {
+                push_stat_bound(flt, StatKind::Power, CompareOp::Eq, ValueExpr::Const(p));
+                push_stat_bound(flt, StatKind::Toughness, CompareOp::Eq, ValueExpr::Const(t));
+                continue;
+            }
+            // `with <stat1>[, <stat2>][,] [or <stat3>] <cmp> <val>`
+            if let Some(first_stat) = parse_single_stat_kind(ts) {
+                let mut stats = vec![first_stat];
+                loop {
+                    let scp = ts.checkpoint();
+                    let had_comma = ts.eat_comma();
+                    let had_or = ts.eat_word("or");
+                    if (had_comma || had_or)
+                        && let Some(next_stat) = parse_single_stat_kind(ts)
+                    {
+                        stats.push(next_stat);
+                        continue;
+                    }
+                    ts.restore(scp);
+                    break;
+                }
+                if let Ok((op, mut val)) = try_parse(ts, parse_stat_comparison) {
+                    if matches!(val, ValueExpr::PriorActionCount(_))
+                        && ts.eat_phrase(&["of", "excess", "damage"])
+                    {
+                        val = ValueExpr::PriorActionCount(PriorActionKind::ExcessDamageThisWay);
+                    }
+                    if stats.len() == 1 {
+                        // Support disjunctive stat equality lists (`with mana value 1 or 2`, `2 or 3`, `4 or 5`, `1, 2, or 3`)
+                        if op == CompareOp::Eq
+                            && let Some(extra_vals) = try_eat_or_stat_numbers(ts)
+                        {
+                            let mut branches = Vec::with_capacity(1 + extra_vals.len());
+                            branches.push(ObjectFilter {
+                                stat_bounds: vec![StatBound {
+                                    stat: stats[0],
+                                    op: CompareOp::Eq,
+                                    value: Box::new(val),
+                                }],
+                                ..Default::default()
+                            });
+                            for n in extra_vals {
+                                branches.push(ObjectFilter {
+                                    stat_bounds: vec![StatBound {
+                                        stat: stats[0],
+                                        op: CompareOp::Eq,
+                                        value: Box::new(ValueExpr::Const(n)),
+                                    }],
+                                    ..Default::default()
+                                });
+                            }
+                            flt.predicates.push(FilterPredicate::AnyOf(branches));
+                            continue;
+                        }
+                        push_stat_bound(flt, stats[0], op, val);
+                    } else {
+                        let branches = stats
+                            .into_iter()
+                            .map(|stat| ObjectFilter {
+                                stat_bounds: vec![StatBound {
+                                    stat,
+                                    op,
+                                    value: Box::new(val.clone()),
+                                }],
+                                ..Default::default()
+                            })
+                            .collect();
+                        flt.predicates.push(FilterPredicate::AnyOf(branches));
+                    }
+                    continue;
+                }
+            }
+            // `with flying` / `with flying or reach` / `with flying, first strike, and/or lifelink`
+            if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
+                if is_or && kws.len() >= 2 {
+                    flt.keywords_match_any = true;
+                }
+                flt.required_keywords
+                    .extend(kws.into_iter().map(|k| k.kind));
+                continue;
+            }
+            ts.restore(cp);
+        }
+
+        // Relative clauses starting with `that's` (`that's a Food or a Golem`, `that's both red and white`)
+        if ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("that's"))
+        {
+            let cp = ts.checkpoint();
+            ts.eat_word("that's");
+            if ts.eat_word("both") {
+                let mut colors = ColorMask::EMPTY;
+                if let Some(w1) = ts.peek_word()
+                    && let Some(c1) = lookup_color(&w1.to_ascii_lowercase())
+                {
+                    ts.next_word();
+                    colors = colors.union(c1);
+                    if ts.eat_word("and")
+                        && let Some(w2) = ts.peek_word()
+                        && let Some(c2) = lookup_color(&w2.to_ascii_lowercase())
+                    {
+                        ts.next_word();
+                        colors = colors.union(c2);
+                        flt.any_colors = flt.any_colors.union(colors);
+                        flt.flags = flt.flags.union(FilterFlags::BOTH_COLORS);
+                        continue;
+                    }
+                }
+                ts.restore(cp);
+            } else {
+                let _ = ts.eat_any_word(&["a", "an"]);
+                if try_eat_type_color_subtype_conjunct(ts, flt) {
+                    continue;
+                }
+                ts.restore(cp);
+            }
+        }
+
+        // Relative clauses starting with `[or] that`
+        if ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("that"))
+            || ts.peek_phrase(&["or", "that"])
+        {
+            let cp = ts.checkpoint();
+            let _ = ts.eat_word("or");
+            ts.eat_word("that");
+            if ts.eat_any_phrase(&[&["has", "a"], &["has", "an"]])
+                && try_eat_counter_kind_on(ts, flt)
+            {
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["isn't", "a", "mana", "ability"],
+                &["aren't", "mana", "abilities"],
+            ]) {
+                flt.predicates.push(FilterPredicate::NotManaAbility);
+                continue;
+            }
+            if ts.eat_any_phrase(&[&["isn't", "legendary"], &["aren't", "legendary"]]) {
+                flt.forbidden_supertypes = flt.forbidden_supertypes.union(SupertypeMask::LEGENDARY);
+                continue;
+            }
+            {
+                let neg_cp = ts.checkpoint();
+                if ts.eat_any_phrase(&[&["isn't", "a"], &["isn't", "an"], &["isn't"], &["aren't"]])
+                {
+                    let mut f_subs = Vec::new();
+                    let mut f_types = CardTypeMask::EMPTY;
+                    while let Some(w) = ts.peek_word() {
+                        let low = w.to_ascii_lowercase();
+                        if let Some(sub) = try_eat_subtype(ts) {
+                            f_subs.push(sub);
+                        } else if let Some(ct) = lookup_card_type(&low) {
+                            ts.next_word();
+                            f_types = f_types.union(ct);
+                        } else {
+                            break;
+                        }
+                        let _ = ts.eat_comma();
+                        if ts.eat_any_word(&["or", "and/or"]) {
+                            let _ = ts.eat_any_word(&["a", "an"]);
+                        }
+                    }
+                    if !f_subs.is_empty() || !f_types.is_empty() {
+                        flt.forbidden_subtypes.extend(f_subs);
+                        flt.forbidden_types = flt.forbidden_types.union(f_types);
+                        continue;
+                    }
+                }
+                ts.restore(neg_cp);
+            }
+            if ts.eat_any_phrase(&[
+                &["were", "exiled", "this", "way"],
+                &["was", "exiled", "this", "way"],
+            ]) {
+                flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::ExiledThisWay,
+                ));
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["weren't", "cast", "this", "way"],
+                &["wasn't", "cast", "this", "way"],
+            ]) {
+                push_exclude_filter(
+                    flt,
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::CastThisWay,
+                        )],
+                        ..Default::default()
+                    },
+                );
+                continue;
+            }
+            {
+                let ddb_cp = ts.checkpoint();
+                if ts.eat_any_phrase(&[&["was"], &["were"], &["has", "been"], &["have", "been"]])
+                    && try_eat_dealt_damage_by(ts, flt)
+                {
+                    continue;
+                }
+                ts.restore(ddb_cp);
+            }
+            if ts.eat_any_phrase(&[
+                &["was", "dealt", "damage", "this", "turn"],
+                &["were", "dealt", "damage", "this", "turn"],
+                &["has", "been", "dealt", "damage", "this", "turn"],
+                &["have", "been", "dealt", "damage", "this", "turn"],
+            ]) {
+                flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["dealt", "combat", "damage", "this", "turn"],
+                &["has", "dealt", "combat", "damage", "this", "turn"],
+                &["have", "dealt", "combat", "damage", "this", "turn"],
+            ]) {
+                flt.predicates
+                    .push(FilterPredicate::DealtCombatDamageThisTurn);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["dealt", "damage", "this", "turn"],
+                &["has", "dealt", "damage", "this", "turn"],
+                &["have", "dealt", "damage", "this", "turn"],
+            ]) {
+                flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+                continue;
+            }
+            {
+                let dd_cp = ts.checkpoint();
+                let _ = ts.eat_any_word(&["has", "have"]);
+                if ts.eat_word("dealt") {
+                    let combat_only = ts.eat_word("combat");
+                    if ts.eat_phrase(&["damage", "to"])
+                        && let Ok(player) = try_parse(ts, parse_player_ref)
+                        && ts.eat_phrase(&["this", "turn"])
+                    {
+                        flt.predicates.push(FilterPredicate::DealtDamageToPlayer {
+                            player,
+                            combat_only,
+                        });
+                        continue;
+                    }
+                }
+                ts.restore(dd_cp);
+            }
+            if ts.eat_any_phrase(&[
+                &["each", "have", "a", "different", "mana", "value"],
+                &["have", "different", "mana", "values"],
+            ]) {
+                push_shares_property(
+                    flt,
+                    SharedProperty::ManaValue,
+                    SubjectRef::Each(Box::default()),
+                    true,
+                );
+                if let Ok((op, val)) = try_parse(ts, parse_stat_comparison) {
+                    push_stat_bound(flt, StatKind::ManaValue, op, val);
+                }
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["entered", "the", "battlefield", "this", "turn"],
+                &["entered", "this", "turn"],
+            ]) {
+                flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+                continue;
+            }
+            if ts.eat_phrase(&["died", "under", "your", "control", "this", "turn"]) {
+                flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                flt.controller = Some(ControllerRelation::You);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["died", "this", "turn"],
+                &[
+                    "were",
+                    "put",
+                    "there",
+                    "from",
+                    "the",
+                    "battlefield",
+                    "this",
+                    "turn",
+                ],
+                &[
+                    "was",
+                    "put",
+                    "there",
+                    "from",
+                    "the",
+                    "battlefield",
+                    "this",
+                    "turn",
+                ],
+            ]) {
+                flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                continue;
+            }
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_phrase(&["put", "into"])
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                    && ts.eat_phrase(&["from", "the", "battlefield", "this", "turn"])
+                {
+                    flt.zones.push(zr);
+                    flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                    continue;
+                }
+                ts.restore(pcp);
+            }
+            if ts.eat_any_phrase(&[
+                &["was", "put", "there", "this", "turn"],
+                &["were", "put", "there", "this", "turn"],
+                &["was", "put", "there", "from", "anywhere", "this", "turn"],
+                &["were", "put", "there", "from", "anywhere", "this", "turn"],
+                &[
+                    "was", "put", "there", "from", "your", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "your", "library", "this", "turn",
+                ],
+                &[
+                    "was", "put", "there", "from", "their", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "their", "library", "this", "turn",
+                ],
+                &[
+                    "was", "put", "there", "from", "a", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "a", "library", "this", "turn",
+                ],
+                &["was", "put", "there", "from", "libraries", "this", "turn"],
+                &["were", "put", "there", "from", "libraries", "this", "turn"],
+            ]) {
+                flt.flags = flt
+                    .flags
+                    .union(FilterFlags::DIED_THIS_TURN)
+                    .union(FilterFlags::NOT_ON_BATTLEFIELD);
+                continue;
+            }
+            {
+                let dcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_phrase(&["discarded", "or", "put", "there"])
+                    && ts.eat_phrase(&["from", "a", "library", "this", "turn"])
+                {
+                    flt.flags = flt
+                        .flags
+                        .union(FilterFlags::DIED_THIS_TURN)
+                        .union(FilterFlags::NOT_ON_BATTLEFIELD);
+                    continue;
+                }
+                ts.restore(dcp);
+            }
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_word("put")
+                    && ts.eat_word("there")
+                    && ts.eat_word("from")
+                    && ts.eat_word("anywhere")
+                    && ts.eat_word("other")
+                    && ts.eat_word("than")
+                    && let Ok(excluded_zone) = try_parse(ts, parse_zone_ref)
+                    && ts.eat_word("this")
+                    && ts.eat_word("turn")
+                {
+                    flt.predicates
+                        .push(FilterPredicate::Exclude(Box::new(SubjectRef::Group(
+                            Box::new(ObjectFilter {
+                                zones: vec![excluded_zone],
+                                flags: FilterFlags::DIED_THIS_TURN,
+                                ..Default::default()
+                            }),
+                        ))));
+                    continue;
+                }
+                ts.restore(pcp);
+            }
+            if ts.eat_phrase(&["attacked", "or", "blocked", "this", "turn"]) {
+                flt.predicates
+                    .push(FilterPredicate::AttackedOrBlockedThisTurn);
+                continue;
+            }
+            if ts.eat_phrase(&["attacked", "or", "blocked", "this", "combat"]) {
+                flt.predicates.push(FilterPredicate::AnyOf(vec![
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::AttackedThisCombat],
+                        ..Default::default()
+                    },
+                    ObjectFilter {
+                        combat: Some(CombatState::Blocking),
+                        ..Default::default()
+                    },
+                ]));
+                continue;
+            }
+            if ts.eat_phrase(&["attacked", "this", "combat"]) {
+                flt.predicates.push(FilterPredicate::AttackedThisCombat);
+                continue;
+            }
+            if ts.eat_phrase(&["attacked", "you", "this", "turn"]) {
+                flt.flags = flt.flags.union(FilterFlags::ATTACKED_THIS_TURN);
+                flt.predicates
+                    .push(FilterPredicate::AttackedPlayerThisTurn(PlayerRef::You));
+                continue;
+            }
+            if let Some(flag) = eat_phrase_table(
+                ts,
+                &[
+                    (
+                        &["attacked", "this", "turn"],
+                        FilterFlags::ATTACKED_THIS_TURN,
+                    ),
+                    (&["has", "an", "adventure"], FilterFlags::HAS_ADVENTURE),
+                    (&["have", "an", "adventure"], FilterFlags::HAS_ADVENTURE),
+                ],
+            ) {
+                flt.flags = flt.flags.union(flag);
+                continue;
+            }
+            if let Some(flag) = eat_phrase_table(ts, THAT_FLAG_TAIL) {
+                flt.flags = flt.flags.union(flag);
+                continue;
+            }
+            {
+                let kwcp = ts.checkpoint();
+                if ts.eat_any_word(&["has", "have"]) {
+                    if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
+                        if is_or && kws.len() >= 2 {
+                            flt.keywords_match_any = true;
+                        }
+                        flt.required_keywords
+                            .extend(kws.into_iter().map(|k| k.kind));
+                        continue;
+                    }
+                    if let Some(stat) = parse_single_stat_kind(ts)
+                        && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+                    {
+                        push_stat_bound(flt, stat, op, val);
+                        continue;
+                    }
+                }
+                ts.restore(kwcp);
+            }
+            {
+                let tcp = ts.checkpoint();
+                let is_singular_target = ts.eat_word("target");
+                if is_singular_target || ts.eat_word("targets") {
+                    if ts.eat_any_phrase(&[&["only", "a", "single"], &["only"]]) {
+                        flt.flags = flt.flags.union(FilterFlags::SINGLE_TARGET);
+                    } else {
+                        let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    }
+                    if let Ok(tgt) = try_parse(ts, parse_subject_ref) {
+                        // Guard against stealing `that target Wall blocked this turn` from `relatives.rs`!
+                        if is_singular_target
+                            && (ts.peek_phrase(&["blocked", "this", "turn"])
+                                || ts.peek_phrase(&["blocked", "this", "combat"]))
+                        {
+                            ts.restore(tcp);
+                        } else {
+                            flt.predicates
+                                .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
+                            continue;
+                        }
+                    } else {
+                        ts.restore(tcp);
+                    }
+                }
+            }
+            if try_eat_that_disjunctive_predicates(ts, flt) {
+                continue;
+            }
+            if ts.eat_any_phrase(&[&["is", "a"], &["is", "an"], &["is"], &["are"]])
+                && try_eat_type_color_subtype_conjunct(ts, flt)
+            {
+                continue;
+            }
+            if let Some(property) = eat_phrase_table(
+                ts,
+                &[
+                    (&["share", "a", "card", "type"], SharedProperty::CardType),
+                    (
+                        &["share", "a", "permanent", "type"],
+                        SharedProperty::PermanentType,
+                    ),
+                ],
+            ) && !ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("with"))
+            {
+                push_shares_property(flt, property, SubjectRef::SelfObject, false);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["has", "the", "same", "name", "as"],
+                &["have", "the", "same", "name", "as"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["shares", "a", "color", "or", "mana", "value", "with"],
+                &["share", "a", "color", "or", "mana", "value", "with"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                let mut f_col = ObjectFilter::default();
+                push_shares_property(&mut f_col, SharedProperty::Color, ref_subj.clone(), false);
+                let mut f_mv = ObjectFilter::default();
+                push_shares_property(&mut f_mv, SharedProperty::ManaValue, ref_subj, false);
+                flt.predicates
+                    .push(FilterPredicate::AnyOf(vec![f_col, f_mv]));
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["shares", "a", "color", "with"],
+                &["share", "a", "color", "with"],
+            ]) {
+                if try_eat_shares_color_special(ts, flt) {
+                    continue;
+                }
+                if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                    push_shares_property(flt, SharedProperty::Color, ref_subj, false);
+                    continue;
+                }
+            }
+            if ts.eat_any_phrase(&[
+                &["shares", "one", "of", "those", "types", "with"],
+                &["share", "one", "of", "those", "types", "with"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                flt.predicates
+                    .push(FilterPredicate::SharesChosenTypeWith(Box::new(ref_subj)));
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["shares", "at", "least", "one", "card", "type", "with"],
+                &["share", "at", "least", "one", "card", "type", "with"],
+                &["shares", "a", "card", "type", "with"],
+                &["share", "a", "card", "type", "with"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                flt.predicates
+                    .push(FilterPredicate::SharesAnyCardTypeWith(Box::new(ref_subj)));
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["share", "all", "of", "their", "card", "types"],
+                &["share", "all", "their", "card", "types"],
+                &["shares", "all", "of", "its", "card", "types"],
+                &["shares", "all", "its", "card", "types"],
+            ]) {
+                flt.predicates.push(FilterPredicate::SharesAllCardTypes);
+                continue;
+            }
+            if let Some(property) = eat_phrase_table(ts, SHARES_WITH_PROPS)
+                && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                push_shares_property(flt, property, ref_subj, false);
+                continue;
+            }
+            if let Some(property) = eat_phrase_table(ts, SHARE_SELF_PROPS) {
+                push_shares_property(flt, property, SubjectRef::SelfObject, false);
+                continue;
+            }
+            ts.restore(cp);
+        }
+
+        // Trailing prior-action participles
+        if let Some(kind) = eat_phrase_table(ts, PRIOR_ACTION_TAIL) {
+            flt.predicates
+                .push(FilterPredicate::AffectedByPriorAction(kind));
+            continue;
+        }
+        // `tapped to pay (~'s | this spell's | its) additional cost`
+        {
+            let tcp = ts.checkpoint();
+            if ts.eat_phrase(&["tapped", "to", "pay"])
+                && ((ts.eat_tilde() && ts.eat_word("'s"))
+                    || ts.eat_phrase(&["this", "spell's"])
+                    || ts.eat_word("its"))
+                && ts.eat_phrase(&["additional", "cost"])
+            {
+                flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::TappedThisWay,
+                ));
+                continue;
+            }
+            ts.restore(tcp);
+        }
+
+        {
+            let tb_cp = ts.checkpoint();
+            if ts.eat_phrase(&["it's", "blocking"]) {
+                flt.combat = Some(CombatState::Blocked);
+                flt.predicates
+                    .push(FilterPredicate::BlockedByTarget(Box::new(
+                        SubjectRef::Anaphora(AnaphoraRef::It),
+                    )));
+                continue;
+            }
+            if ts.eat_tilde() && ts.eat_phrase(&["is", "blocking"]) {
+                flt.combat = Some(CombatState::BlockedBySelf);
+                flt.predicates
+                    .push(FilterPredicate::BlockedByTarget(Box::new(
+                        SubjectRef::SelfObject,
+                    )));
+                continue;
+            }
+            ts.restore(tb_cp);
+        }
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["that's", "attacking"],
+                &["that", "is", "attacking"],
+                &["that", "are", "attacking"],
+            ]) {
+                if ts.eat_word("alone") {
+                    flt.combat = Some(CombatState::Attacking);
+                    flt.predicates.push(FilterPredicate::AttackingAlone);
+                    continue;
+                }
+                if try_eat_attacking_same_target(ts, flt) {
+                    continue;
+                }
+                if let Ok(tgt) = try_parse(ts, parse_subject_ref) {
+                    flt.combat = Some(CombatState::Attacking);
+                    flt.predicates
+                        .push(FilterPredicate::AttackingTarget(Box::new(tgt)));
+                    continue;
+                }
+            }
+            ts.restore(acp);
+        }
+        {
+            let ta_cp = ts.checkpoint();
+            if ts.eat_phrase(&["it's", "attacking"])
+                || (ts.eat_tilde() && ts.eat_phrase(&["is", "attacking"]))
+            {
+                flt.combat = Some(CombatState::Attacking);
+                continue;
+            }
+            ts.restore(ta_cp);
+        }
+        if ts.eat_phrase(&["it", "devoured"]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::SacrificedThisWay,
+            ));
+            continue;
+        }
+        if ts.eat_phrase(&["chosen", "at", "random"]) {
+            flt.flags = flt.flags.union(FilterFlags::AT_RANDOM);
+            continue;
+        }
+        {
+            let dcp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["that", "were", "put", "into", "graveyards"],
+                &["that", "was", "put", "into", "a", "graveyard"],
+            ]) && ts.eat_phrase(&["from", "the", "battlefield", "this", "turn"])
+            {
+                flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                continue;
+            }
+            ts.restore(dcp);
+        }
+        if ts.eat_phrase(&["a", "player", "discarded", "this", "way"]) {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::DiscardedThisWay,
+            ));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["its", "controller", "controls"],
+            &["their", "controller", "controls"],
+        ]) {
+            flt.controller = Some(ControllerRelation::ThatPlayer);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["its", "owner", "controls"],
+            &["their", "owner", "controls"],
+            &["their", "owners", "control"],
+        ]) {
+            flt.controller = Some(ControllerRelation::OwnerThatPlayer);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["that's", "attacking", "or", "blocking"],
+            &["that", "are", "attacking", "or", "blocking"],
+        ]) {
+            flt.combat = Some(CombatState::AttackingOrBlocking);
+            continue;
+        }
+        if ts.eat_any_phrase(&[
+            &["that", "has", "an", "adventure"],
+            &["that", "have", "an", "adventure"],
+        ]) {
+            flt.flags = flt.flags.union(FilterFlags::HAS_ADVENTURE);
+            continue;
+        }
+        // `[from] among cards you own [exiled with ~ | in exile]`
+        {
+            let acp = ts.checkpoint();
+            let _ = ts.eat_word("from");
+            if ts.eat_phrase(&["among", "cards", "you", "own"]) {
+                if ts.eat_phrase(&["exiled", "with"]) && ts.eat_tilde() {
+                    flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+                    continue;
+                }
+                if ts.eat_phrase(&["in", "exile"]) {
+                    flt.zones.push(ZoneRef {
+                        zone: ZoneKind::Exile,
+                        owner: ZoneOwner::You,
+                    });
+                    flt.owner = Some(ControllerRelation::OwnerYou);
+                    continue;
+                }
+            }
+            ts.restore(acp);
+        }
+
+        // Zone source clauses (`from your graveyard`, `from exile and from your graveyard`,
+        // `from your graveyard, hand, or library`, `in your graveyard`)
+        if ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("from") || w.eq_ignore_ascii_case("in"))
+        {
+            let cp = ts.checkpoint();
+            let prep = ts.next_word().expect("peeked").to_ascii_lowercase();
+            // Do not steal `from <src> onto <dst>` when inside `MoveCounters`
+            if let Ok(zref) = try_parse(ts, parse_zone_ref) {
+                flt.zones.push(zref);
+                // Multi-zone conjunction (`and from <z2>`, `or from <z2>`, `, hand, or graveyard`, `and exile`)
+                loop {
+                    let m_cp = ts.checkpoint();
+                    let had_comma = ts.eat_comma();
+                    let had_conj = ts.eat_any_word(&["and", "or", "and/or"]);
+                    if had_conj || had_comma {
+                        let had_prep = ts.eat_word(&prep) || ts.eat_any_word(&["from", "in"]);
+                        if had_conj
+                            && had_prep
+                            && ts.eat_phrase(&["among", "cards", "you", "own", "in", "exile"])
+                        {
+                            flt.zones.push(ZoneRef {
+                                zone: ZoneKind::Exile,
+                                owner: ZoneOwner::You,
+                            });
+                            flt.owner = Some(ControllerRelation::OwnerYou);
+                            continue;
+                        }
+                        if let Ok(mut z2) = try_parse(ts, parse_zone_ref) {
+                            let is_exile_verb = !had_prep
+                                && z2.zone == ZoneKind::Exile
+                                && ts.peek().is_some_and(|t| match t.kind {
+                                    TokenKind::Tilde => true,
+                                    TokenKind::Word(w) => matches!(
+                                        w.to_ascii_lowercase().as_str(),
+                                        "it" | "them"
+                                            | "that"
+                                            | "those"
+                                            | "this"
+                                            | "these"
+                                            | "all"
+                                            | "each"
+                                            | "target"
+                                            | "a"
+                                            | "an"
+                                            | "the"
+                                            | "your"
+                                            | "their"
+                                    ),
+                                    _ => false,
+                                });
+                            if !is_exile_verb {
+                                if z2.owner == ZoneOwner::Default
+                                    && matches!(
+                                        z2.zone,
+                                        ZoneKind::Graveyard | ZoneKind::Hand | ZoneKind::Library
+                                    )
+                                {
+                                    z2.owner = zref.owner;
+                                }
+                                if had_conj
+                                    || matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+                                    || ts.peek_word().is_some_and(|w| {
+                                        w.eq_ignore_ascii_case("and")
+                                            || w.eq_ignore_ascii_case("or")
+                                            || w.eq_ignore_ascii_case("and/or")
+                                    })
+                                {
+                                    flt.zones.push(z2);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    ts.restore(m_cp);
+                    break;
+                }
+                continue;
+            }
+            ts.restore(cp);
+        }
+
+        if super::relatives::try_parse_extended_post_modifier(ts, flt)? {
+            continue;
+        }
+
+        break;
+    }
+    Ok(())
+}
+
+fn parse_proper_card_names(ts: &mut TokenStream<'_>) -> Option<Vec<String>> {
+    let mut names = vec![parse_one_proper_card_name(ts)?];
+    let next_name = |ts: &mut TokenStream<'_>| {
+        if ts.eat_tilde() {
+            Some("~".to_string())
+        } else {
+            parse_one_proper_card_name(ts)
+        }
+    };
+    loop {
+        let cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_conj = ts.eat_any_word(&["or", "and"]);
+        if had_conj {
+            if let Some(next) = next_name(ts) {
+                names.push(next);
+                continue;
+            }
+        } else if had_comma {
+            // Only consume a bare comma in a 3+ element Oxford list (must be followed by another `,` or `and`/`or`).
+            if let Some(next) = next_name(ts)
+                && (matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+                    || ts.peek_word().is_some_and(|w| {
+                        w.eq_ignore_ascii_case("and") || w.eq_ignore_ascii_case("or")
+                    }))
+            {
+                names.push(next);
+                continue;
+            }
+        }
+        ts.restore(cp);
+        break;
+    }
+    Some(names)
+}
+
+fn parse_one_proper_card_name(ts: &mut TokenStream<'_>) -> Option<String> {
+    let start_cp = ts.checkpoint();
+    let mut parts: Vec<String> = Vec::new();
+    let mut saw_title_comma = false;
+    while parts.len() < 8 {
+        if let Some(w) = ts.peek_word() {
+            let has_upper = w.chars().any(|c| c.is_ascii_uppercase());
+            if has_upper {
+                parts.push(w.to_string());
+                ts.next_word();
+                continue;
+            }
+            // Lowercase connector inside a proper card name (`of`, `the`, `in`, `to`, `from`, `at`, `on`, `for`, `a`, `an`, `by`),
+            // including two-word connectors like `of the <Capitalized>` and `of ~`.
+            if !parts.is_empty()
+                && matches!(
+                    w,
+                    "of" | "the" | "in" | "to" | "from" | "at" | "on" | "for" | "a" | "an" | "by"
+                )
+            {
+                let next_is_upper_or_tilde = ts.peek_n(1).is_some_and(|t| match t.kind {
+                    TokenKind::Word(nw) => {
+                        nw.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    }
+                    TokenKind::Tilde => true,
+                    _ => false,
+                });
+                let next_is_article_then_upper = ts.peek_n(1).is_some_and(|t| {
+                    matches!(t.kind, TokenKind::Word(nw) if matches!(nw, "the" | "a" | "an"))
+                }) && ts.peek_n(2).is_some_and(|t| {
+                    matches!(t.kind, TokenKind::Word(nw) if nw.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+                });
+                if next_is_upper_or_tilde || next_is_article_then_upper {
+                    parts.push(w.to_string());
+                    ts.next_word();
+                    if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Tilde)) {
+                        ts.next_tok();
+                        parts.push("~".to_string());
+                    }
+                    continue;
+                }
+            }
+            break;
+        }
+        // Possessive `'s` after a proper name (tokenized as `<Name>` + `'s` + `<Word>`)
+        if !parts.is_empty() && ts.eat_word("'s") {
+            if let Some(last) = parts.last_mut() {
+                last.push_str("'s");
+            }
+            continue;
+        }
+        // Legendary title comma (e.g. `<Name>, <Epithet>`):
+        // ONLY consume comma if we haven't already seen a title comma AND next token is a capitalized word
+        // (or `the <Capitalized>`) that is NOT a sentence/clause starter verb!
+        if !parts.is_empty() && !saw_title_comma {
+            let ccp = ts.checkpoint();
+            if ts.eat_comma() {
+                let next_is_title = ts.peek_word().is_some_and(|nw| {
+                    let is_upper = nw.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+                    let is_clause_verb = matches!(
+                        nw,
+                        "Put" | "Reveal" | "Exile" | "Draw" | "If" | "Then" | "Shuffle"
+                            | "Sacrifice" | "Target" | "Destroy" | "Return" | "You" | "Each"
+                            | "When" | "Whenever" | "At" | "Create" | "Choose" | "Discard"
+                            | "Counter" | "Tap" | "Untap"
+                    );
+                    (is_upper && !is_clause_verb)
+                        || (nw == "the"
+                            && ts.peek_n(1).is_some_and(|t| {
+                                matches!(t.kind, TokenKind::Word(w2) if w2.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+                            }))
+                });
+                if next_is_title {
+                    saw_title_comma = true;
+                    if let Some(last) = parts.last_mut() {
+                        last.push(',');
+                    }
+                    continue;
+                }
+            }
+            ts.restore(ccp);
+        }
+        break;
+    }
+    if parts.is_empty() {
+        ts.restore(start_cp);
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}
+
+fn try_eat_or_stat_numbers(ts: &mut TokenStream<'_>) -> Option<Vec<i32>> {
+    let start_cp = ts.checkpoint();
+    let mut nums = Vec::new();
+    let mut saw_or = false;
+    loop {
+        let icp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_or = ts.eat_word("or");
+        if !had_comma && !had_or {
+            ts.restore(icp);
+            break;
+        }
+        let Some(n) = ts.next_number(false) else {
+            ts.restore(icp);
+            break;
+        };
+        // Guard against consuming `<N> <noun>` in an adjacent clause (e.g. `or 2 life`, `or 3 damage`).
+        if ts.peek_word().is_some_and(|w| {
+            matches!(
+                w.to_ascii_lowercase().as_str(),
+                "damage"
+                    | "life"
+                    | "mana"
+                    | "card"
+                    | "cards"
+                    | "counter"
+                    | "counters"
+                    | "creature"
+                    | "creatures"
+                    | "token"
+                    | "tokens"
+                    | "permanent"
+                    | "permanents"
+                    | "land"
+                    | "lands"
+                    | "player"
+                    | "players"
+                    | "opponent"
+                    | "opponents"
+                    | "target"
+                    | "targets"
+                    | "less"
+                    | "greater"
+                    | "more"
+                    | "fewer"
+            )
+        }) {
+            ts.restore(icp);
+            break;
+        }
+        nums.push(n);
+        if had_or {
+            saw_or = true;
+            break;
+        }
+    }
+    if saw_or && !nums.is_empty() {
+        Some(nums)
+    } else {
+        ts.restore(start_cp);
+        None
+    }
+}
+
+/// Parse disjunctive `that (are|is) <type> cards, [are] <type> cards, and/or have an Adventure`
+/// relative predicate lists (`Candlekeep Inspiration`, `Frantic Firebolt`).
+fn try_eat_that_disjunctive_predicates(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
+    let start_cp = ts.checkpoint();
+    let mut branches: Vec<ObjectFilter> = Vec::new();
+    let mut saw_disj = false;
+    loop {
+        let icp = ts.checkpoint();
+        if !branches.is_empty() {
+            let had_comma = ts.eat_comma();
+            let had_disj = ts.eat_any_word(&["and/or", "or"]);
+            if !had_comma && !had_disj {
+                ts.restore(icp);
+                break;
+            }
+            if had_disj {
+                saw_disj = true;
+            }
+        }
+        let had_be = ts.eat_any_word(&["are", "is"]);
+        if branches.is_empty() && !had_be {
+            ts.restore(start_cp);
+            return false;
+        }
+        if !had_be
+            && ts.eat_any_phrase(&[&["have", "an", "adventure"], &["has", "an", "adventure"]])
+        {
+            branches.push(ObjectFilter {
+                flags: FilterFlags::HAS_ADVENTURE,
+                ..Default::default()
+            });
+            continue;
+        }
+        let _ = ts.eat_any_word(&["a", "an"]);
+        if let Some(w) = ts.peek_word()
+            && let Some(ct) = lookup_card_type(&w.to_ascii_lowercase())
+        {
+            ts.next_word();
+            let is_card = ts.eat_any_word(&["cards", "card"]);
+            let is_spell = !is_card && ts.eat_any_word(&["spells", "spell"]);
+            if is_card || is_spell {
+                branches.push(ObjectFilter {
+                    any_types: ct,
+                    any_card: is_card,
+                    any_spell: is_spell,
+                    ..Default::default()
+                });
+                continue;
+            }
+        }
+        ts.restore(icp);
+        break;
+    }
+    if saw_disj && branches.len() >= 2 {
+        flt.predicates.push(FilterPredicate::AnyOf(branches));
+        true
+    } else {
+        ts.restore(start_cp);
+        false
+    }
+}
+
+pub(super) fn parse_single_stat_kind(ts: &mut TokenStream<'_>) -> Option<StatKind> {
+    const STATS: &[(&[&str], StatKind)] = &[
+        (&["mana", "value"], StatKind::ManaValue),
+        (&["total", "mana", "value"], StatKind::ManaValue),
+        (&["base", "power"], StatKind::Power),
+        (&["power"], StatKind::Power),
+        (&["base", "toughness"], StatKind::Toughness),
+        (&["toughness"], StatKind::Toughness),
+        (&["loyalty"], StatKind::Loyalty),
+    ];
+    eat_phrase_table(ts, STATS)
+}
+
+pub(super) fn parse_stat_comparison(ts: &mut TokenStream<'_>) -> PResult<(CompareOp, ValueExpr)> {
+    const OPS: &[(&[&str], CompareOp)] = &[
+        (&["equal", "to", "or", "greater", "than"], CompareOp::Ge),
+        (&["equal", "to", "or", "less", "than"], CompareOp::Le),
+        (&["less", "than", "or", "equal", "to"], CompareOp::Le),
+        (&["greater", "than", "or", "equal", "to"], CompareOp::Ge),
+        (&["equal", "to"], CompareOp::Eq),
+        (&["less", "than"], CompareOp::Lt),
+        (&["greater", "than"], CompareOp::Gt),
+    ];
+    if let Some(op) = eat_phrase_table(ts, OPS) {
+        return Ok((op, parse_value_expr(ts)?));
+    }
+    let val = parse_value_expr(ts)?;
+    if ts.eat_phrase(&["or", "less"]) {
+        Ok((CompareOp::Le, val))
+    } else if ts.eat_phrase(&["or", "greater"]) {
+        Ok((CompareOp::Ge, val))
+    } else {
+        Ok((CompareOp::Eq, val))
+    }
+}

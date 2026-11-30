@@ -30,59 +30,6 @@ impl EffectWindow {
             })
     }
 
-    pub(super) fn revealed_exile_subjects(
-        &self,
-        instruction: &Instruction,
-    ) -> Result<BTreeSet<ObjectId>, EffectError> {
-        let entry = self
-            .window
-            .resolving()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id()) else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let cost = payload
-            .revealed_cost_card
-            .as_ref()
-            .ok_or(EffectError::InconsistentProgram)?;
-        let current = self.evaluated_characteristics()?;
-        match instruction {
-            Instruction::ExileCreatureAtMostRevealedPower => {
-                let TargetRef::Object(id) = self.instruction_target(entry)?.choice().target else {
-                    return Err(EffectError::InconsistentProgram);
-                };
-                let power = current
-                    .get(cost.object)
-                    .and_then(|o| o.power_toughness.as_ref())
-                    .map_or(&cost.last_power, |stats| &stats.derived.power);
-                Ok(current
-                    .get(id)
-                    .filter(|o| {
-                        o.is_creature()
-                            && o.power_toughness
-                                .as_ref()
-                                .is_some_and(|stats| stats.derived.power <= *power)
-                    })
-                    .map(|o| o.object)
-                    .into_iter()
-                    .collect())
-            }
-            Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue => Ok(current
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && (o.is_creature() || o.has_type(CardType::Planeswalker))
-                        && self
-                            .permanent_mana_value(o.object)
-                            .is_some_and(|mv| mv < cost.mana_value)
-                })
-                .map(|o| o.object)
-                .collect()),
-            _ => Err(EffectError::InconsistentProgram),
-        }
-    }
-
     pub(crate) fn pending_cast_cost_decision(&self) -> Option<EffectDecision> {
         let work = self.cast_cost_replacement.as_ref()?;
         if let Some(frame) = work.batch.frame(self.revision) {
@@ -575,8 +522,13 @@ impl EffectWindow {
                         })
                         || matches!(
                             &spell.printed_text.conditional_cost,
-                            Some(crate::program::ConditionalCastCost::Alternative { extra, .. })
-                                if !extra.is_empty()
+                            Some(
+                                crate::program::ConditionalCastCost::Alternative { extra, .. }
+                                    | crate::program::ConditionalCastCost::EvokeExtra {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                            ) if !extra.is_empty()
                         ) =>
                 {
                     continue;
@@ -1135,6 +1087,7 @@ impl EffectWindow {
                     payload.sacrificed_creature_subtypes = creature
                         .map(|value| value.current_creature_subtypes.clone())
                         .unwrap_or_default();
+                    payload.sacrificed_lki = evaluated.get(object).cloned().map(Box::new);
                     payload.sacrificed_permanent_mana_value = mana_value;
                 }
             }
@@ -1263,11 +1216,21 @@ impl EffectWindow {
             return Ok(());
         };
         let mut supplementary = Vec::new();
-        if stack_entry.paid_conditional_cost()
-            && let Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) =
-                &program.conditional_cost
-        {
-            supplementary.extend(extra.iter().cloned());
+        if stack_entry.paid_conditional_cost() {
+            match &program.conditional_cost {
+                Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) => {
+                    supplementary.extend(extra.iter().cloned());
+                }
+                Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) => {
+                    supplementary.extend(
+                        extra_costs
+                            .iter()
+                            .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                            .cloned(),
+                    );
+                }
+                _ => {}
+            }
         }
         for &index in stack_entry.kicker_choices().keys() {
             if let Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) =

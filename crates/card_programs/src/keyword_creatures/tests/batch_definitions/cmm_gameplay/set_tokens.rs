@@ -133,7 +133,19 @@ fn cmm_boon_gains_blessing_from_its_own_and_allied_enchantment_entries() {
                 6,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SinglePermanent, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_PERMANENT,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
         ],
         &price,
@@ -726,38 +738,53 @@ fn cmm_yahenni_attacks_immediately_grows_on_opponent_deaths_and_sacrifices_to_su
 #[ignore = "requires dated Oracle source and creature vocabulary"]
 fn cmm_archfiend_prevents_opponent_gains_and_counts_each_opponents_actual_loss() {
     use ManaType::*;
-    use spellwake_engine::life::LifeAdjustment;
     let price = [(Colourless, 6), (Black, 2)];
     let create_spell = |id, instruction| {
         seed(
             id,
             A,
             ObjectDestination::Hand,
-            free_instant(BodyTarget::SinglePlayer, instruction),
+            free_instant(BodyTarget::SINGLE_PLAYER, instruction),
         )
     };
     let initial = game(
         vec![A, B, C],
         vec![
             hand("Archfiend of Despair"),
-            create_spell(2, Instruction::Damage { amount: 3.into() }),
+            create_spell(
+                2,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(3),
+                    false,
+                ),
+            ),
             create_spell(
                 3,
-                Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Lose(2.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::lose_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(2),
+                ),
             ),
             create_spell(
                 4,
-                Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Gain(7.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(7),
+                ),
             ),
             create_spell(
                 5,
-                Instruction::AdjustTargetLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                },
+                crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
             ),
         ],
         &price,
@@ -816,8 +843,12 @@ fn cmm_gisela_doubles_opponent_damage_and_prevents_the_rounded_up_half_of_friend
             A,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleAnyTarget,
-                Instruction::Damage { amount: 3.into() },
+                BodyTarget::SINGLE_ANY_TARGET,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(3),
+                    false,
+                ),
             ),
         )
     }));

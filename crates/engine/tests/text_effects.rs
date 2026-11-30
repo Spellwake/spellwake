@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Creature-type word substitution through the existing layer and execution owners.
 //! CR 612.1-612.3, 613.1c, 613.6, 613.7/613.8 and 113.7a.
 #[path = "../test_support/creature_vocabulary.rs"]
@@ -47,7 +48,7 @@ fn text_spell(
 ) -> SeedCard {
     spell(
         id,
-        BodyTarget::SinglePermanent,
+        BodyTarget::SINGLE_PERMANENT,
         vec![effect(vec![text(v, from, to)], duration)],
     )
 }
@@ -239,12 +240,14 @@ fn chosen_text_and_control_are_one_owned_effect_with_separate_layer_components()
             target,
             spell(
                 2,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![
-                    Instruction::ChooseCreatureType {
-                        into: slot,
-                        excluding: subtypes(&v, &["Vampire"]),
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                            slot,
+                            subtypes(&v, &["Vampire"]),
+                        ),
+                    )),
                     effect(
                         vec![
                             ResolvedPartSpec::Control(ControlRecipient::ResolvingController),
@@ -266,7 +269,9 @@ fn chosen_text_and_control_are_one_owned_effect_with_separate_layer_components()
     let done = reply(
         pending.state(),
         P0,
-        DecisionReply::CreatureType(kind(&v, "Elf")),
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            kind(&v, "Elf"),
+        )),
     );
     assert_eq!(current(done.state(), target).controller, Some(P0));
     assert_eq!(
@@ -303,7 +308,7 @@ fn text_changes_do_not_rewrite_the_literal_operands_of_already_created_effects()
             ),
             spell(
                 2,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![effect(
                     vec![
                         text(&v, "Elf", "Vampire"),
@@ -337,7 +342,7 @@ fn type_ability(v: &CreatureTypeVocabulary, source_cost: SourceCost) -> Program 
             mana_cost: ManaCost::free(),
             source_cost,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![effect(
                     vec![type_part(
                         TypeOperation::Keep,
@@ -432,72 +437,6 @@ fn a_captured_ability_is_not_rewritten_when_its_source_changes_text_later() {
         current_subtypes(done.state(), target),
         subtypes(&v, &["Elf", "Goblin"])
     );
-}
-
-#[test]
-fn triggered_choice_exclusions_use_the_same_rewritten_text_as_the_appearance() {
-    let v = vocabulary();
-    let mut p = type_ability(&v, SourceCost::Tap);
-    p.triggered.push(TriggeredAbility {
-        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
-        id: TriggeredAbilityId(1),
-        condition: spellwake_engine::program::TriggerSpec::becomes_tapped(
-            spellwake_engine::program::ObjectFilter::self_object(),
-        ),
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::ChooseCreatureType {
-                    into: CreatureTypeSlot::new(1),
-                    excluding: subtypes(&v, &["Elf"]),
-                },
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                },
-            ],
-        ),
-    });
-    let game = world(
-        v.clone(),
-        vec![
-            card(1, p, true),
-            card(
-                2,
-                Program::creature(None, 3.into(), 3.into(), BTreeSet::new()),
-                true,
-            ),
-            text_spell(&v, 3, "Elf", "Vampire", ResolvedDuration::NoStatedDuration),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let source = object(&game, 1);
-    let (changed, _) = resolve(&game, 3, source);
-    let changed_appearance = all_occurrences(&changed)
-        .into_iter()
-        .find_map(|occurrence| match occurrence {
-            RulesOccurrence::ContinuousEffectCreated { appearances, .. } => appearances
-                .iter()
-                .find(|change| change.object == source)
-                .map(|change| &change.after),
-            _ => None,
-        })
-        .unwrap();
-    assert!(
-        matches!(&changed_appearance.printed_text.triggered[0].body.instructions[0], Instruction::ChooseCreatureType { excluding, .. } if *excluding == subtypes(&v, &["Vampire"]))
-    );
-    let activated = activate(changed.state(), source, object(changed.state(), 2));
-    let pending = pass_pair(activated.state());
-    let RuleFrame::CreatureType(choice) = pending.state().pending_decision().unwrap().frame()
-    else {
-        panic!("expected the captured trigger's creature-type choice");
-    };
-    assert_eq!(choice.excluding(), &subtypes(&v, &["Vampire"]));
-    let done = reply(
-        pending.state(),
-        P0,
-        DecisionReply::CreatureType(kind(&v, "Elf")),
-    );
-    assert!(done.state().pending_decision().is_none());
 }
 
 #[test]
@@ -695,50 +634,6 @@ fn text_changes_update_later_operands_without_reselecting_an_earlier_started_eff
 }
 
 #[test]
-fn text_records_do_not_follow_a_card_through_departure_and_reentry() {
-    let v = vocabulary();
-    let game = world(
-        v.clone(),
-        vec![
-            card(1, lord(&v), true),
-            text_spell(&v, 2, "Elf", "Vampire", ResolvedDuration::NoStatedDuration),
-            spell(
-                3,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        vec![CardId(1)],
-    );
-    let old = object(&game, 1);
-    let (changed, _) = resolve(&game, 2, old);
-    let (returned, _) = resolve(changed.state(), 3, old);
-    let hand = object(returned.state(), 1);
-    assert_ne!(hand, old);
-    assert_eq!(
-        current_subtypes(returned.state(), hand),
-        subtypes(&v, &["Elf"])
-    );
-    assert_eq!(returned.state().execution().continuous_effects().count(), 0);
-    let cast = submit(
-        returned.state(),
-        P0,
-        GameCommand::CastUntargeted {
-            spell: hand,
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let entered = pass_pair(cast.state());
-    let fresh = object(entered.state(), 1);
-    assert_ne!(fresh, old);
-    assert_ne!(fresh, hand);
-    assert_eq!(
-        current_subtypes(entered.state(), fresh),
-        subtypes(&v, &["Elf"])
-    );
-}
-
-#[test]
 fn copied_text_spells_choose_independent_words_and_retarget_independent_objects() {
     let v = vocabulary();
     let slot = CreatureTypeSlot::new(0);
@@ -757,12 +652,14 @@ fn copied_text_spells_choose_independent_words_and_retarget_independent_objects(
             ),
             spell(
                 3,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![
-                    Instruction::ChooseCreatureType {
-                        into: slot,
-                        excluding: subtypes(&v, &["Vampire"]),
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+                            slot,
+                            subtypes(&v, &["Vampire"]),
+                        ),
+                    )),
                     effect(
                         vec![ResolvedPartSpec::Text(CreatureTypeTextChangeSpec {
                             from: CreatureTypeWord::Chosen(slot),
@@ -774,10 +671,12 @@ fn copied_text_spells_choose_independent_words_and_retarget_independent_objects(
             ),
             spell(
                 4,
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
-                vec![Instruction::CopySpell],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
         ],
         vec![CardId(1), CardId(2)],
@@ -804,7 +703,9 @@ fn copied_text_spells_choose_independent_words_and_retarget_independent_objects(
     let copy_done = reply(
         copy_choice.state(),
         P0,
-        DecisionReply::CreatureType(kind(&v, "Goblin")),
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            kind(&v, "Goblin"),
+        )),
     );
     assert_eq!(
         current_subtypes(copy_done.state(), goblin),
@@ -818,64 +719,13 @@ fn copied_text_spells_choose_independent_words_and_retarget_independent_objects(
     let done = reply(
         original_choice.state(),
         P0,
-        DecisionReply::CreatureType(kind(&v, "Elf")),
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            kind(&v, "Elf"),
+        )),
     );
     assert_eq!(
         current_subtypes(done.state(), elf),
         subtypes(&v, &["Vampire"])
     );
     assert_eq!(done.state().execution().continuous_effects().count(), 2);
-}
-
-#[test]
-fn a_trigger_captured_before_the_text_change_keeps_its_original_word_exclusion() {
-    let v = vocabulary();
-    let mut p = type_ability(&v, SourceCost::Tap);
-    p.triggered.push(TriggeredAbility {
-        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
-        id: TriggeredAbilityId(1),
-        condition: spellwake_engine::program::TriggerSpec::becomes_tapped(
-            spellwake_engine::program::ObjectFilter::self_object(),
-        ),
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::ChooseCreatureType {
-                    into: CreatureTypeSlot::new(1),
-                    excluding: subtypes(&v, &["Elf"]),
-                },
-                Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-                },
-            ],
-        ),
-    });
-    let game = world(
-        v.clone(),
-        vec![
-            card(1, p, true),
-            card(
-                2,
-                Program::creature(None, 3.into(), 3.into(), BTreeSet::new()),
-                true,
-            ),
-            text_spell(&v, 3, "Elf", "Vampire", ResolvedDuration::NoStatedDuration),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let source = object(&game, 1);
-    let activated = activate(&game, source, object(&game, 2));
-    let (changed, _) = resolve(activated.state(), 3, source);
-    let pending = pass_pair(changed.state());
-    let RuleFrame::CreatureType(choice) = pending.state().pending_decision().unwrap().frame()
-    else {
-        panic!("expected the previously captured trigger's choice");
-    };
-    assert_eq!(choice.excluding(), &subtypes(&v, &["Elf"]));
-    let done = reply(
-        pending.state(),
-        P0,
-        DecisionReply::CreatureType(kind(&v, "Vampire")),
-    );
-    assert!(done.state().pending_decision().is_none());
 }

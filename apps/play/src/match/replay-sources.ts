@@ -3,6 +3,7 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import type { SourceGap } from "../decks/deck-sources";
+import type { ShuffleProofBundle } from "./shuffle-verifier";
 
 /** A game of the match being replayed. */
 export type ReplayGame = { id: string; label: string };
@@ -31,4 +32,6 @@ export type ReplaySource =
       setEveryHand: (on: boolean) => void;
       /** Set when part of the replay could not be read. */
       notice: string | null;
+      /** Optional post-match commit-reveal shuffle proof bundle for local verification. */
+      shuffleProof?: ShuffleProofBundle | null;
     };

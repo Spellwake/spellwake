@@ -1,0 +1,1694 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/farewell-mode-order-pyroblast-vs-reb-lki-lifelink-and-branch-mana-triggers",
+  "title": "Farewell printed mode order with Glass Casket vs Silkwrap, Pyroblast vs Red Elemental Blast targeting/splice/Flagbearer, LKI lifelink on Chainwhirler/Sorin/Piru, and Branch of Vitu-Ghazi non-mana trigger with Caged Sun & Manabarbs CR 800.4a",
+  "category": "stack-and-priority",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.12",
+        "summary": "To tap a permanent for mana is to activate a mana ability of that permanent that includes the {T} symbol in its activation cost."
+      },
+      {
+        "rule": "106.12a",
+        "summary": "An ability that triggers whenever a permanent is tapped for mana triggers whenever such a mana ability resolves and produces mana."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source and uses last known information if the source has left its expected zone."
+      },
+      {
+        "rule": "115.1",
+        "summary": "Spells and abilities that require targets have those targets declared as part of putting the spell or ability onto the stack."
+      },
+      {
+        "rule": "116.1",
+        "summary": "Special actions are actions a player may take when they have priority that do not use the stack."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action that does not use the stack."
+      },
+      {
+        "rule": "117.5",
+        "summary": "State-based actions are checked and performed before waiting triggered abilities are put onto the stack and before any player receives priority."
+      },
+      {
+        "rule": "120.3f",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life in addition to the damage's other results."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass priority in succession, the top spell or ability on the stack resolves."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "During spell casting, the player must choose legal targets that satisfy all targeting restrictions and requirements."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities that are not mana abilities are placed onto the stack the next time a player would receive priority."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it does not target, could add mana on resolution, is not a loyalty ability, and does not move cards to or from a library."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability is a mana ability only if it does not target, triggers from the activation or resolution of an activated mana ability or from mana being added to a mana pool, and could add mana on resolution."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "An activated mana ability does not use the stack and resolves immediately upon activation."
+      },
+      {
+        "rule": "605.4a",
+        "summary": "A triggered mana ability does not use the stack and resolves immediately after the event that triggered it."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "On resolution, a spell or ability rechecks its targets; if all targets are illegal it fails to resolve (fizzles), whereas if any target remains legal it resolves and executes unaffected instructions."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of a resolving spell or ability follows its instructions strictly in the order written."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "When an effect needs information about an object, it uses current information if the object is still in its expected public zone, or last known information if the object has left that zone."
+      },
+      {
+        "rule": "610.3",
+        "summary": "A one-shot zone-change effect with an 'until [event]' duration creates an immediate one-shot return effect as soon as that event occurs, without using the stack."
+      },
+      {
+        "rule": "700.2a",
+        "summary": "The controller of a modal spell chooses its mode(s) while casting it and cannot choose a mode that lacks legal targets."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it directly from the battlefield to its owner's graveyard."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life."
+      },
+      {
+        "rule": "702.15c",
+        "summary": "If an object is no longer in the zone it is expected to be in as an effect causes it to deal damage, its last known information is used to determine whether it had lifelink."
+      },
+      {
+        "rule": "702.47a",
+        "summary": "Splice adds the spliced card's rules text to the cast spell for an additional cost while the spliced card remains in hand."
+      },
+      {
+        "rule": "702.168a",
+        "summary": "Disguise is a static ability allowing a card to be cast face down as a 2/2 creature with ward {2}, no name, no subtypes, and no mana cost by paying {3} rather than its mana cost."
+      },
+      {
+        "rule": "702.168d",
+        "summary": "Any time a player has priority, they may turn a face-down permanent they control with a disguise ability face up as a special action by showing and paying its disguise cost; it does not use the stack."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 that has lethal damage marked on it is destroyed as a state-based action."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "A planeswalker with 0 loyalty is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "708.7",
+        "summary": "The ability or rules allowing a permanent to be face down also allow its controller to turn it face up."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves the game, all objects they own leave the game and all stack objects they control that are not represented by cards cease to exist immediately."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 106.12, 106.12a, 113.7a, 115.1, 116.1, 116.2b, 117.5, 120.3f, 405.5, 601.2c, 603.3, 605.1a, 605.1b, 605.3b, 605.4a, 608.2b, 608.2c, 608.2h, 610.3, 700.2a, 701.21a, 702.15b, 702.15c, 702.47a, 702.168a, 702.168d, 704.3, 704.5a, 704.5g, 704.5i, 708.7, and 800.4a via Keeping It Casual (@keepingitcasualmtg) shorts xXYaUPfMvqo, T9blfS8M4tM, g6DfNOOPimE, UpjhcKbguBM, PG9BO7R36m8, and a8kLxgbBXYo.",
+    "scope_notes": "Preemptive declarative benchmark covering Farewell's printed mode order with CR 610.3 immediate returns (Glass Casket vs Silkwrap), Pyroblast vs Red Elemental Blast target legality with spliced Everdream and Flagbearer requirements, last known information vs live source characteristics for lifelink (Goblin Chainwhirler/Sorin and Piru/Yahenni), and Branch of Vitu-Ghazi's non-mana turn-face-up trigger interacting with Caged Sun's triggered mana ability plus Mountain + Lightning Bolt beating Manabarbs via CR 800.4a."
+  },
+  "required_capabilities": [
+    "mana.non-mana-trigger-vs-triggered-mana-ability-605-1b",
+    "multiplayer.player-loss-clears-stack-triggers-800-4a",
+    "resolution.lki-vs-live-source-lifelink-608-2h",
+    "resolution.printed-mode-order-with-until-return-608-2c",
+    "targeting.conditional-check-vs-color-target-splice-flagbearer-608-2b"
+  ],
+  "cards": {
+    "glass_casket": {
+      "name": "Glass Casket",
+      "oracle_id": "d9167046-7908-4d16-8cc1-3eb02d1ba547",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters, exile target creature an opponent controls with mana value 3 or less until this artifact leaves the battlefield."
+    },
+    "silkwrap": {
+      "name": "Silkwrap",
+      "oracle_id": "909becbc-1d84-4e94-b589-e58438569403",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile target creature with mana value 3 or less an opponent controls until this enchantment leaves the battlefield. (That creature returns under its owner's control.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "farewell": {
+      "name": "Farewell",
+      "oracle_id": "4eb813fd-2d5a-4b02-8193-662681ef4e7d",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards."
+    },
+    "red_elemental_blast": {
+      "name": "Red Elemental Blast",
+      "oracle_id": "bb329a5c-b9f9-4973-a53f-090024146325",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Counter target blue spell.\n• Destroy target blue permanent."
+    },
+    "pyroblast": {
+      "name": "Pyroblast",
+      "oracle_id": "ecc435e2-deb1-420a-a79f-01dd08747314",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Counter target spell if it's blue.\n• Destroy target permanent if it's blue."
+    },
+    "crimson_wisps": {
+      "name": "Crimson Wisps",
+      "oracle_id": "e699d140-eb13-4f15-aecb-85c76e8b1b14",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature becomes red and gains haste until end of turn. (It can attack and {T} this turn.)\nDraw a card."
+    },
+    "everdream": {
+      "name": "Everdream",
+      "oracle_id": "5b17d3c5-6085-416e-9afd-8ed0639ae7d2",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nSplice onto instant or sorcery {2}{U} (As you cast an instant or sorcery spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "standard_bearer": {
+      "name": "Standard Bearer",
+      "oracle_id": "1d6e9716-8c3c-443d-afd8-68d0d6c469a5",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Flagbearer",
+      "oracle_text": "While an opponent is choosing targets as part of casting a spell they control or activating an ability they control, that player must choose at least one Flagbearer on the battlefield if able.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sorin": {
+      "name": "Sorin, Vengeful Bloodlord",
+      "oracle_id": "cffb615c-2de0-4c65-9d0b-08a649ba0695",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Planeswalker — Sorin",
+      "oracle_text": "During your turn, creatures and planeswalkers you control have lifelink.\n+2: Sorin deals 1 damage to target player or planeswalker.\n−X: Return target creature card with mana value X from your graveyard to the battlefield. That creature is a Vampire in addition to its other types."
+    },
+    "goblin_chainwhirler": {
+      "name": "Goblin Chainwhirler",
+      "oracle_id": "0342b085-be20-475a-bc38-59b9cb6012e8",
+      "mana_cost": "{R}{R}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "First strike\nWhen this creature enters, it deals 1 damage to each opponent and each creature and planeswalker they control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "piru": {
+      "name": "Piru, the Volatile",
+      "oracle_id": "dcd13eab-7ed7-4e95-bdae-d140c1ff84df",
+      "mana_cost": "{2}{R}{R}{W}{W}{B}{B}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying, lifelink\nAt the beginning of your upkeep, sacrifice Piru unless you pay {R}{W}{B}.\nWhen Piru dies, it deals 7 damage to each nonlegendary creature.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "yahenni": {
+      "name": "Yahenni, Undying Partisan",
+      "oracle_id": "fdba89eb-1cf5-46e6-9d09-1adb9bc40fcd",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Aetherborn Vampire",
+      "oracle_text": "Haste\nWhenever a creature an opponent controls dies, put a +1/+1 counter on Yahenni.\nSacrifice another creature: Yahenni gains indestructible until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "branch_of_vitu_ghazi": {
+      "name": "Branch of Vitu-Ghazi",
+      "oracle_id": "7a30316b-dcd5-4a4b-b959-eecde7ca92e7",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\nDisguise {3} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nWhen this land is turned face up, add two mana of any one color. Until end of turn, you don't lose this mana as steps and phases end."
+    },
+    "caged_sun": {
+      "name": "Caged Sun",
+      "oracle_id": "09b895ff-e729-48d1-bfc1-ea5fd7adda6a",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color."
+    },
+    "manabarbs": {
+      "name": "Manabarbs",
+      "oracle_id": "0f1afedd-c60f-454f-b84a-c8117aec0128",
+      "mana_cost": "{3}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a player taps a land for mana, this enchantment deals 1 damage to that player."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "farewell-608-2c-printed-mode-order-glass-casket-vs-silkwrap-610-3",
+      "name": "Farewell executes modes strictly in printed order (CR 608.2c): Glass Casket returns Grizzly Bears before creatures are exiled, while Silkwrap returns Storm Crow afterward so it survives",
+      "summary": "Player A's Glass Casket (artifact) exiles Player B's Grizzly Bears until Glass Casket leaves the battlefield, and Player A's Silkwrap (enchantment) exiles Player B's Storm Crow until Silkwrap leaves the battlefield. When Player B resolves Farewell choosing artifacts, creatures, and enchantments, CR 608.2c executes modes strictly in printed order and CR 610.3 returns exiled cards immediately: Glass Casket is exiled first, immediately returning Grizzly Bears in time to be exiled by the creature mode; Silkwrap is exiled third, returning Storm Crow after the creature mode has finished so Storm Crow survives on the battlefield.",
+      "rules": [
+        "608.2c",
+        "610.3",
+        "700.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "glass_casket",
+            "card": "glass_casket",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "silkwrap",
+            "card": "silkwrap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "grizzly_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "storm_crow",
+            "card": "storm_crow",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "farewell",
+            "card": "farewell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mtn_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mtn_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mtn_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mtn_4",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "glass_casket",
+            "description": "Player A casts Glass Casket ({1}{W}); its ETB trigger targets Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Glass Casket enters and exiles Grizzly Bears under CR 610.3 until Glass Casket leaves the battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "silkwrap",
+            "description": "Player A casts Silkwrap ({1}{W}); its ETB trigger targets Player B's Storm Crow."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Silkwrap enters and exiles Storm Crow under CR 610.3 until Silkwrap leaves the battlefield."
+          },
+          "checkpoint": {
+            "id": "both-creatures-exiled-under-casket-and-silkwrap",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "glass_casket",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "silkwrap",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "grizzly_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "storm_crow",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 7 precombat main phase (Player B controls 2 untapped Plains and 4 untapped Mountains to tap for {4}{W}{W})."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_1",
+            "ability": "tap-for-white",
+            "description": "Player B taps b_plains_1 to add {W} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_2",
+            "ability": "tap-for-white",
+            "description": "Player B taps b_plains_2 to add {W} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mtn_1",
+            "ability": "tap-for-red",
+            "description": "Player B taps b_mtn_1 to add {R} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mtn_2",
+            "ability": "tap-for-red",
+            "description": "Player B taps b_mtn_2 to add {R} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mtn_3",
+            "ability": "tap-for-red",
+            "description": "Player B taps b_mtn_3 to add {R} (CR 605.3b)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mtn_4",
+            "ability": "tap-for-red",
+            "description": "Player B taps b_mtn_4 to add {R} (CR 605.3b), floating {W}{W}{R}{R}{R}{R} to pay {4}{W}{W}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "farewell",
+            "order": [
+              "exile-artifacts",
+              "exile-creatures",
+              "exile-enchantments"
+            ],
+            "description": "Player B casts Farewell paying {4}{W}{W} and choosing modes 1 (artifacts), 2 (creatures), and 3 (enchantments) under CR 700.2a."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Farewell resolves strictly in printed order (CR 608.2c): exiles Glass Casket (CR 610.3 immediately returns Grizzly Bears), then exiles all creatures (exiling Grizzly Bears), then exiles Silkwrap (CR 610.3 immediately returns Storm Crow after the creature mode)."
+          },
+          "checkpoint": {
+            "id": "farewell-exiles-returned-bears-but-storm-crow-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "glass_casket",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "silkwrap",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "grizzly_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "storm_crow",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "storm_crow",
+                "controller": "B"
+              },
+              {
+                "kind": "object-zone",
+                "object": "farewell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "farewell-modes-follow-printed-order-not-caster-choice",
+          "rules": [
+            "608.2c",
+            "700.2a"
+          ],
+          "description": "Farewell always executes chosen modes strictly in printed order (artifacts, then creatures, then enchantments, then graveyards); its controller cannot reorder modes."
+        },
+        {
+          "id": "until-leaves-exile-returns-immediately-between-modes",
+          "rules": [
+            "608.2c",
+            "610.3"
+          ],
+          "description": "CR 610.3 immediate one-shot return puts Grizzly Bears back onto the battlefield mid-resolution right after Glass Casket is exiled (so the creature mode exiles it), whereas Storm Crow returns right after Silkwrap is exiled (after the creature mode has completed) and survives."
+        }
+      ]
+    },
+    {
+      "id": "pyroblast-vs-red-elemental-blast-targeting-everdream-splice-and-flagbearer",
+      "name": "Pyroblast targets any permanent and checks blue on resolution (drawing via spliced Everdream even after Crimson Wisps, and forced onto Standard Bearer), while Red Elemental Blast fizzles and cannot target Standard Bearer",
+      "summary": "Player B targets Player A's blue Storm Crow with both Red Elemental Blast and Pyroblast, splicing Everdream onto each (CR 702.47a). Player A responds with Crimson Wisps, turning Storm Crow red. Under CR 608.2b, Pyroblast's target is still a legal permanent so Pyroblast resolves (not destroying red Storm Crow, yet still drawing 1 card from spliced Everdream), whereas Red Elemental Blast's sole target is no longer blue so it fizzles and draws 0 cards. Then with white Standard Bearer on the battlefield, Pyroblast must target Standard Bearer under its Flagbearer static ability while Red Elemental Blast cannot legally target white Standard Bearer and destroys another blue Storm Crow instead.",
+      "rules": [
+        "115.1",
+        "601.2c",
+        "608.2b",
+        "700.2a",
+        "702.47a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 4,
+              "U": 2,
+              "C": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "storm_crow_1",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "storm_crow_2",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crimson_wisps",
+            "card": "crimson_wisps",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "standard_bearer",
+            "card": "standard_bearer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "reb_1",
+            "card": "red_elemental_blast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pyroblast_1",
+            "card": "pyroblast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reb_2",
+            "card": "red_elemental_blast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pyroblast_2",
+            "card": "pyroblast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority at the start of Turn 5 precombat main phase (CR 117.3a, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reb_1",
+            "target": "storm_crow_1",
+            "ability": "mode-2-destroy-blue-permanent+splice-everdream",
+            "description": "Player B casts Red Elemental Blast (mode 2: destroy target blue permanent) targeting Storm Crow 1, revealing Everdream from hand and paying {2}{U} splice cost (CR 702.47a)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pyroblast_1",
+            "target": "storm_crow_1",
+            "ability": "mode-2-destroy-permanent-if-blue+splice-everdream",
+            "description": "Player B holds priority and casts Pyroblast (mode 2: destroy target permanent if it's blue) targeting Storm Crow 1, splicing Everdream again for {2}{U} (Everdream stays in hand)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority after casting Pyroblast (CR 117.3c, 117.3d), giving Player A priority to respond."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "crimson_wisps",
+            "target": "storm_crow_1",
+            "description": "In response, Player A casts Crimson Wisps targeting Storm Crow 1 to turn it red until end of turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Crimson Wisps resolves: Storm Crow 1 becomes red (no longer blue) and Player A draws 1 card."
+          },
+          "checkpoint": {
+            "id": "storm-crow-turned-red-by-crimson-wisps",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "storm_crow_1",
+                "colors": [
+                  "red"
+                ]
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Pyroblast resolves: Storm Crow 1 is still a legal permanent target (CR 608.2b); it is not destroyed because it is red, yet spliced Everdream's 'Draw a card' executes and Player B draws 1 card."
+          },
+          "checkpoint": {
+            "id": "pyroblast-resolves-and-draws-via-spliced-everdream",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "storm_crow_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyroblast_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Red Elemental Blast attempts to resolve: Storm Crow 1 is no longer blue, so all targets are illegal (CR 608.2b) and Red Elemental Blast fizzles without drawing a card from spliced Everdream."
+          },
+          "checkpoint": {
+            "id": "red-elemental-blast-fizzles-and-draws-zero",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "storm_crow_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "reb_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "everdream",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "standard_bearer",
+            "description": "Player A casts white Standard Bearer (1/1 Human Flagbearer) and lets it resolve onto the battlefield."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Standard Bearer enters the battlefield under Player A's control."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Standard Bearer resolves (CR 117.3b, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "pyroblast_2",
+            "target": "storm_crow_2",
+            "ability": "mode-2-destroy-permanent-if-blue",
+            "description": "Player B attempts to cast Pyroblast targeting blue Storm Crow 2 while white Standard Bearer is a legal target; rejected because Flagbearer requires targeting a Flagbearer if able (CR 601.2c)."
+          },
+          "checkpoint": {
+            "id": "pyroblast-cannot-bypass-white-standard-bearer",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "flagbearer-targeting-requirement-must-choose-standard-bearer-601-2c"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyroblast_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pyroblast_2",
+            "target": "standard_bearer",
+            "ability": "mode-2-destroy-permanent-if-blue",
+            "description": "Player B casts Pyroblast targeting white Standard Bearer (satisfying the Flagbearer requirement) and resolves it without destroying Standard Bearer."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pyroblast resolves on white Standard Bearer; because Standard Bearer is not blue, it survives."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Pyroblast resolves (CR 117.3b, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "reb_2",
+            "target": "standard_bearer",
+            "ability": "mode-2-destroy-blue-permanent",
+            "description": "Player B attempts to cast Red Elemental Blast (mode 2: destroy target blue permanent) targeting white Standard Bearer; rejected because Standard Bearer is not blue (CR 601.2c)."
+          },
+          "checkpoint": {
+            "id": "red-elemental-blast-cannot-target-white-standard-bearer",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "illegal-target-standard-bearer-is-not-blue-601-2c"
+              },
+              {
+                "kind": "object-zone",
+                "object": "reb_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reb_2",
+            "target": "storm_crow_2",
+            "ability": "mode-2-destroy-blue-permanent",
+            "description": "Player B casts Red Elemental Blast targeting blue Storm Crow 2 (Flagbearer requirement does not apply because Standard Bearer is not a legal target) and resolves it."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Red Elemental Blast resolves and destroys blue Storm Crow 2 while Standard Bearer remains on the battlefield."
+          },
+          "checkpoint": {
+            "id": "red-elemental-blast-destroys-storm-crow-2-past-flagbearer",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "storm_crow_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "standard_bearer",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "conditional-resolution-check-preserves-target-legality-and-spliced-text",
+          "rules": [
+            "608.2b",
+            "702.47a"
+          ],
+          "description": "Pyroblast's 'if it's blue' is a resolution check rather than a target restriction, so turning Storm Crow red still lets Pyroblast resolve and execute spliced Everdream's draw, whereas Red Elemental Blast fizzles completely."
+        },
+        {
+          "id": "flagbearer-forces-pyroblast-but-not-color-restricted-reb",
+          "rules": [
+            "115.1",
+            "601.2c"
+          ],
+          "description": "White Standard Bearer is a legal target for Pyroblast (so Flagbearer forces Pyroblast to target it) but is an illegal target for Red Elemental Blast (so Red Elemental Blast is legally directed at blue Storm Crow 2)."
+        }
+      ]
+    },
+    {
+      "id": "lki-lifelink-608-2h-chainwhirler-vs-sorin-and-piru-sacrifice",
+      "name": "Removing Goblin Chainwhirler uses LKI (retaining Sorin's lifelink), removing Sorin leaves live Chainwhirler without lifelink (0 life), and sacrificing Piru to Yahenni gains 7 life per nonlegendary creature via LKI",
+      "summary": "During Player A's turn with Sorin, Vengeful Bloodlord granting lifelink to creatures Player A controls: (1) bolting Goblin Chainwhirler in response to its ETB trigger lets the trigger resolve via CR 113.7a, CR 608.2h, and CR 702.15c using Chainwhirler's last known information (had lifelink -> Player A gains 3 life); (2) bolting Sorin instead kills Sorin as an SBA (CR 704.5i), leaving a second Chainwhirler on the battlefield with live characteristics and no lifelink (Player A gains 0 life); (3) sacrificing Piru, the Volatile to Yahenni, Undying Partisan causes Piru's dies trigger to resolve using Piru's LKI with lifelink (CR 608.2h, 702.15c), dealing 7 damage to each of two nonlegendary creatures and gaining 14 life.",
+      "rules": [
+        "113.7a",
+        "120.3f",
+        "608.2h",
+        "701.21a",
+        "702.15b",
+        "702.15c",
+        "704.5g",
+        "704.5i"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sorin",
+            "card": "sorin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "piru",
+            "card": "piru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "yahenni",
+            "card": "yahenni",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chainwhirler_1",
+            "card": "goblin_chainwhirler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chainwhirler_2",
+            "card": "goblin_chainwhirler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_crow",
+            "card": "storm_crow",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_1",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_2",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chainwhirler_1",
+            "description": "Player A casts Goblin Chainwhirler 1 ({R}{R}{R}) and resolves it; its ETB trigger goes onto the stack while Sorin grants it lifelink."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Goblin Chainwhirler 1 enters the battlefield and puts its ETB trigger onto the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority with Chainwhirler 1's ETB trigger on the stack (CR 117.3b, 117.3d), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_1",
+            "target": "chainwhirler_1",
+            "description": "In response to Chainwhirler 1's ETB trigger, Player B casts Lightning Bolt 1 targeting Chainwhirler 1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt 1 resolves dealing 3 damage to Chainwhirler 1, destroying it as an SBA (CR 704.5g) while it had lifelink from Sorin."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Chainwhirler 1's ETB trigger resolves independently (CR 113.7a) using Chainwhirler 1's last known information (CR 608.2h, 702.15c): it still had lifelink, dealing 1 damage each to Player B, b_bears, and b_crow (3 total) and gaining Player A 3 life (CR 702.15b)."
+          },
+          "checkpoint": {
+            "id": "bolted-chainwhirler-keeps-lifelink-via-lki",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "chainwhirler_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "b_bears",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "b_crow",
+                "damage": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chainwhirler_2",
+            "description": "Player A casts Goblin Chainwhirler 2 ({R}{R}{R}) and lets it enter, placing its ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Goblin Chainwhirler 2 enters the battlefield and puts its ETB trigger onto the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority with Chainwhirler 2's ETB trigger on the stack (CR 117.3b, 117.3d), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_2",
+            "target": "sorin",
+            "description": "In response to Chainwhirler 2's ETB trigger, Player B casts Lightning Bolt 2 targeting Sorin (3 loyalty)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt 2 removes 3 loyalty from Sorin; Sorin goes to Player A's graveyard as an SBA (CR 704.5i), ending its static lifelink grant while Chainwhirler 2 remains on the battlefield."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chainwhirler 2's ETB trigger resolves using live characteristics of Chainwhirler 2 on the battlefield (CR 608.2h): it no longer has lifelink, so Player A gains 0 life while dealing 1 damage to Player B (19 -> 18) and lethal second damage to b_bears and b_crow (giving Yahenni two +1/+1 counters)."
+          },
+          "checkpoint": {
+            "id": "bolted-sorin-strips-lifelink-from-live-chainwhirler",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sorin",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chainwhirler_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_crow",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-counters",
+                "object": "yahenni",
+                "counters": {
+                  "+1/+1": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "yahenni",
+            "sacrifice": "piru",
+            "ability": "sacrifice-another-creature-indestructible",
+            "description": "Player A activates Yahenni's ability sacrificing Piru, the Volatile (CR 701.21a); Piru moves to graveyard and its dies trigger stacks above Yahenni's ability."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Piru's dies trigger resolves via LKI (CR 608.2h, 702.15c, 113.7a) seeing lifelink on Piru when last on the battlefield: Piru deals 7 damage each to the two nonlegendary creatures (chainwhirler_2 and a_bears = 14 damage total, ignoring legendary Yahenni), gaining Player A 14 life (23 -> 37) under CR 702.15b."
+          },
+          "checkpoint": {
+            "id": "sacrificed-piru-gains-14-life-via-lki-lifelink",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "piru",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chainwhirler_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "yahenni",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 37
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lki-applies-only-when-damage-source-left-battlefield",
+          "rules": [
+            "113.7a",
+            "608.2h",
+            "702.15b",
+            "702.15c"
+          ],
+          "description": "Destroying Goblin Chainwhirler makes its ETB trigger consult LKI (CR 608.2h, 702.15c; still had Sorin's lifelink), whereas destroying Sorin leaves Chainwhirler on the battlefield where live characteristics apply (no lifelink, 0 life gained)."
+        },
+        {
+          "id": "piru-dies-trigger-retains-lifelink-via-lki-for-full-damage-dealt",
+          "rules": [
+            "120.3f",
+            "608.2h",
+            "701.21a",
+            "702.15b",
+            "702.15c"
+          ],
+          "description": "Sacrificing Piru, the Volatile to Yahenni lets Piru's dies trigger use Piru's LKI lifelink (CR 608.2h, 702.15c) to gain 7 life per nonlegendary creature dealt damage, regardless of those creatures' toughness."
+        }
+      ]
+    },
+    {
+      "id": "branch-of-vitu-ghazi-non-mana-trigger-605-1b-and-manabarbs-800-4a",
+      "name": "Branch of Vitu-Ghazi's turn-face-up trigger is NOT a mana ability (uses stack, yet triggers Caged Sun's CR 605.1b mana ability); tapping Mountain under Manabarbs immediately adds {R} to Bolt Manabarbs' controller and remove their trigger via CR 800.4a",
+      "summary": "In a three-player game (A at 1 life, B at 3 life controlling Manabarbs, C at 20 life): Part A turns face-down disguised Branch of Vitu-Ghazi face up as a special action (CR 116.2b, 702.168d; cast face down under CR 702.168a). Because Branch's trigger fires from turning face up rather than an activated mana ability or mana being added, it is NOT a triggered mana ability under CR 605.1b and uses the stack; when it resolves adding {G}{G}, it triggers Caged Sun (chosen color green), whose ability IS a triggered mana ability (CR 605.1b, 605.4a) immediately adding {G} for {G}{G}{G} total. Part B taps Mountain for {R} immediately (CR 605.3b) while stacking Manabarbs' lethal trigger (CR 106.12a); in response, Player A casts Lightning Bolt killing Player B (CR 704.5a), and CR 800.4a immediately removes Player B's Manabarbs trigger from the stack so Player A survives at 1 life while the game continues against Player C.",
+      "rules": [
+        "106.12",
+        "106.12a",
+        "116.1",
+        "116.2b",
+        "117.5",
+        "405.5",
+        "603.3",
+        "605.1a",
+        "605.1b",
+        "605.3b",
+        "605.4a",
+        "702.168a",
+        "702.168d",
+        "704.3",
+        "704.5a",
+        "708.7",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 1,
+            "mana_pool": {
+              "C": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 3,
+            "mana_pool": {}
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "caged_sun",
+            "card": "caged_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "branch",
+            "card": "branch_of_vitu_ghazi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "manabarbs",
+            "card": "manabarbs",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "caged_sun",
+            "description": "Player A casts Caged Sun ({6}) and lets it enter choosing green as its color."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Caged Sun enters the battlefield with chosen color green (Player A has {C: 3} remaining)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "branch",
+            "description": "Player A pays {3} to turn face-down disguised Branch of Vitu-Ghazi face up as a special action (CR 116.2b, 702.168d, 708.7). Its turn-face-up mana trigger is NOT a mana ability under CR 605.1b and goes onto the stack (CR 603.3)."
+          },
+          "checkpoint": {
+            "id": "branch-trigger-uses-stack-not-mana-ability",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "branch",
+                "face_down": false
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "branch:turn-face-up-trigger"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {}
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Branch of Vitu-Ghazi's trigger resolves adding {G}{G}; this triggers Caged Sun's ability ('Whenever a land's ability causes you to add one or more mana of the chosen color'), which IS a triggered mana ability under CR 605.1b and immediately adds {G} without using the stack (CR 605.4a)."
+          },
+          "checkpoint": {
+            "id": "branch-resolves-and-caged-sun-adds-bonus-green",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 3
+                }
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "description": "At 1 life, Player A taps Mountain for {R}. The activated mana ability resolves immediately without using the stack (CR 605.1a, 605.3b), adding {R}, while Manabarbs triggers (CR 106.12, 106.12a) and puts its 1-damage trigger on the stack."
+          },
+          "checkpoint": {
+            "id": "mountain-adds-red-immediately-while-manabarbs-stacks",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "a_mountain",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 3,
+                  "R": 1
+                }
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "manabarbs:tap-land-damage-trigger"
+                ]
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_bolt",
+            "target": "B",
+            "description": "With Manabarbs' lethal trigger still on the stack, Player A spends {R} to cast Lightning Bolt targeting Player B (3 life)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt resolves first (CR 405.5), dealing 3 damage to Player B (3 -> 0 life). Before priority passes, SBAs (CR 117.5, 704.3, 704.5a) cause Player B to lose and leave the game, and CR 800.4a immediately removes Player B's Manabarbs trigger from the stack."
+          },
+          "checkpoint": {
+            "id": "player-b-loses-and-manabarbs-trigger-ceases-to-exist",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "branch-turn-face-up-trigger-uses-stack-yet-feeds-caged-sun-mana-ability",
+          "rules": [
+            "116.2b",
+            "603.3",
+            "605.1b",
+            "605.4a",
+            "702.168d"
+          ],
+          "description": "Turning disguised Branch of Vitu-Ghazi face up is a special action (CR 702.168d, 116.2b), and its turn-face-up ability fails CR 605.1b because it triggers from turning face up, so it uses the stack; upon resolving to add chosen-color mana, it still triggers Caged Sun's CR 605.1b triggered mana ability."
+        },
+        {
+          "id": "instant-mana-ability-beats-manabarbs-via-800-4a",
+          "rules": [
+            "106.12a",
+            "605.3b",
+            "704.5a",
+            "800.4a"
+          ],
+          "description": "Mountain's mana ability adds {R} immediately so Player A can cast Lightning Bolt in response to Manabarbs' trigger; killing Manabarbs' controller immediately removes their stack triggers under CR 800.4a so Player A survives at 1 life."
+        }
+      ]
+    }
+  ]
+}

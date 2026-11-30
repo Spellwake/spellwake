@@ -57,23 +57,6 @@ impl SelectedMode {
 }
 
 impl EffectWindow {
-    pub(super) fn ordered_permanent(&self, position: u16) -> Result<Option<ObjectId>, EffectError> {
-        let assessment = self
-            .window
-            .target_assessment()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let Some(row) = assessment
-            .get(TargetId(u32::from(position)))
-            .filter(|row| row.legality == TargetLegality::Legal)
-        else {
-            return Ok(None);
-        };
-        match row.choice.target {
-            TargetRef::Object(object) => Ok(Some(object)),
-            _ => Err(EffectError::InconsistentProgram),
-        }
-    }
-
     /// Legal surviving objects in the original multi-target clause. CR 608.2b.
     pub(super) fn legal_permanent_targets(&self) -> Result<BTreeSet<ObjectId>, EffectError> {
         self.legal_object_targets_at(
@@ -258,6 +241,10 @@ impl EffectWindow {
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
+                if body.targets_must_differ_in_controller || body.targets_must_share_card_type {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.validate_multi_target_constraints(body, &selections, &evaluated)?;
+                }
                 let clause_id = TargetClauseId(
                     u32::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?,
                 );
@@ -318,29 +305,55 @@ impl EffectWindow {
         report_first: bool,
         legal: impl Fn(&ExecutableBody, TargetRef) -> bool,
     ) -> Result<ResolvedModeSelection, EffectError> {
-        let copies_other = matches!(
-            body.instructions.last(),
-            Some(Instruction::CopyOtherTargetAsArtifact)
-        );
-        let fights = body.instructions.contains(&Instruction::FightFixedTargets);
-        if (copies_other || fights) && matches!(choices, [first, second] if first == second) {
+        let fights = body.instructions.iter().any(|op| {
+            matches!(
+                op,
+                Instruction::DealDamage(spec)
+                    if matches!(
+                        &spec.recipients,
+                        crate::toolbox::DamageTargetQuery::Fight { first, second }
+                            if **first == crate::toolbox::ObjectQuery::LinkedTarget { index: 0 }
+                                && **second
+                                    == crate::toolbox::ObjectQuery::LinkedTarget { index: 1 }
+                    )
+            )
+        });
+        if fights && matches!(choices, [first, second] if first == second) {
             return Err(EffectError::IllegalTarget);
         }
-        let shared_action = copies_other
-            || fights
-            || matches!(
-                body.instructions.last(),
-                Some(
-                    Instruction::ReturnFixedTargets
-                        | Instruction::DestroyFixedTargets
-                        | Instruction::DestroyTargetAndAttachedEquipment
-                        | Instruction::ExileUntilOtherTargetLeaves
+        let shared_action = fights
+            || body.instructions.iter().any(|op| {
+                matches!(
+                    op,
+                    Instruction::DealDamage(spec)
+                        if matches!(
+                            spec.recipients,
+                            crate::toolbox::DamageTargetQuery::CreaturePowerToOther { .. }
+                        )
                 )
-            )
-            || body
-                .instructions
-                .iter()
-                .any(|op| matches!(op, Instruction::CreatureDealsPowerDamageToOther { .. }));
+            });
+        let clause_bounds = |clause: &ExecutableBody| -> (usize, usize) {
+            clause
+                .permanent_target_bounds()
+                .unwrap_or(if clause.is_up_to_one_target() {
+                    (0, 1)
+                } else {
+                    (1, 1)
+                })
+        };
+        let mut mandatory_after = vec![0usize; body.instructions.len()];
+        let mut optional_after = vec![0usize; body.instructions.len()];
+        let mut mand = 0usize;
+        let mut opt = 0usize;
+        for (idx, op) in body.instructions.iter().enumerate().rev() {
+            mandatory_after[idx] = mand;
+            optional_after[idx] = opt;
+            if let Instruction::FixedTargetClause(clause) = op {
+                let (min, max) = clause_bounds(clause);
+                mand += min;
+                opt += max.saturating_sub(min);
+            }
+        }
         let mut choices = choices.iter();
         let mut instructions = Vec::new();
         let mut segments = Vec::new();
@@ -348,22 +361,58 @@ impl EffectWindow {
         let mut old_to_new = Vec::with_capacity(body.instructions.len() + 1);
         let mut outer_indices = Vec::new();
         let mut first_target_controller: Option<SeatId> = None;
-        for op in &body.instructions {
+        for (idx, op) in body.instructions.iter().enumerate() {
             old_to_new.push(base_offset + instructions.len());
             if let Instruction::FixedTargetClause(clause) = op {
-                let target = *choices.next().ok_or(EffectError::TargetRequired)?;
                 let mut bound_clause = (**clause).clone();
-                if let BodyTarget::FilteredPermanent(filter) = &mut bound_clause.target
+                if let BodyTarget::Object {
+                    zone: crate::program::TargetZone::Battlefield,
+                    filter,
+                } = &mut bound_clause.target
                     && filter.uses_first_target_controller()
                 {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
                     *filter = filter.bind_first_target_controller(seat);
                 }
-                if !legal(&bound_clause, target) {
-                    return Err(EffectError::IllegalTarget);
+                let (min, max) = clause_bounds(clause);
+                let mut chosen_targets = Vec::with_capacity(max.min(8));
+                for _ in 0..min {
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    if !legal(&bound_clause, target) || chosen_targets.contains(&target) {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    chosen_targets.push(target);
+                }
+                while chosen_targets.len() < max {
+                    let rem = choices.as_slice();
+                    if rem.len() <= mandatory_after[idx] {
+                        break;
+                    }
+                    let candidate = rem[0];
+                    if !legal(&bound_clause, candidate) || chosen_targets.contains(&candidate) {
+                        if rem.len() <= mandatory_after[idx] + optional_after[idx] {
+                            break;
+                        }
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    chosen_targets.push(target);
+                }
+                if chosen_targets.is_empty() {
+                    continue;
+                }
+                if bound_clause.targets_must_differ_in_controller
+                    || bound_clause.targets_must_share_card_type
+                {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.validate_multi_target_constraints(
+                        &bound_clause,
+                        &chosen_targets,
+                        &evaluated,
+                    )?;
                 }
                 if first_target_controller.is_none() {
-                    first_target_controller = match target {
+                    first_target_controller = match chosen_targets[0] {
                         TargetRef::Player(seat) => Some(seat),
                         TargetRef::Object(id) => self
                             .evaluated_characteristics()
@@ -375,23 +424,32 @@ impl EffectWindow {
                         _ => None,
                     };
                 }
-                let local_ord =
-                    u32::try_from(targets.len()).map_err(|_| EffectError::InvalidCastResource)?;
-                let id = TargetId(
-                    next_target_id
-                        .checked_add(local_ord)
-                        .ok_or(EffectError::InvalidCastResource)?,
-                );
+                let clause_ord =
+                    u32::try_from(segments.len()).map_err(|_| EffectError::InvalidCastResource)?;
                 let clause_id = TargetClauseId(
                     next_clause_id
-                        .checked_add(local_ord)
+                        .checked_add(clause_ord)
                         .ok_or(EffectError::InvalidCastResource)?,
                 );
-                targets.push(TargetChoice {
-                    id,
-                    clause: clause_id,
-                    target,
-                });
+                let mut bound_ids = Vec::with_capacity(chosen_targets.len());
+                for target in chosen_targets {
+                    let local_ord = u32::try_from(targets.len())
+                        .map_err(|_| EffectError::InvalidCastResource)?;
+                    let id = TargetId(
+                        next_target_id
+                            .checked_add(local_ord)
+                            .ok_or(EffectError::InvalidCastResource)?,
+                    );
+                    targets.push(TargetChoice {
+                        id,
+                        clause: clause_id,
+                        target,
+                    });
+                    bound_ids.push((id, bound_clause.target));
+                }
+                let mut bound_iter = bound_ids.into_iter();
+                let first_bound = bound_iter.next();
+                let extra_targets: Vec<_> = bound_iter.collect();
                 let start = base_offset + instructions.len();
                 if shared_action {
                     instructions.push(Instruction::Jump {
@@ -410,13 +468,13 @@ impl EffectWindow {
                     reported: report_first && segments.is_empty(),
                     clause: Some(TargetClause {
                         id: clause_id,
-                        minimum: 1,
-                        maximum: 1,
+                        minimum: min,
+                        maximum: max,
                     }),
-                    extra_targets: vec![],
+                    extra_targets,
                     start,
                     end: base_offset + instructions.len(),
-                    target: Some((id, bound_clause.target)),
+                    target: first_bound,
                 });
             } else {
                 outer_indices.push(instructions.len());
@@ -431,31 +489,32 @@ impl EffectWindow {
         };
         for idx in outer_indices {
             match &mut instructions[idx] {
-                Instruction::FlipCoin {
-                    lose_destination: destination,
-                }
-                | Instruction::BranchIfFalse { destination, .. }
+                Instruction::MutatePlayer(spec) => match &mut spec.op {
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::FlipCoins {
+                            lose_destination: Some(destination),
+                            ..
+                        },
+                    ) => remap(destination),
+                    crate::toolbox::PlayerMutation::OfferSourceCounters {
+                        placed_destination,
+                        declined_destination,
+                        ..
+                    } => {
+                        remap(placed_destination);
+                        remap(declined_destination);
+                    }
+                    _ => {}
+                },
+                Instruction::BranchCondition { destination, .. }
                 | Instruction::Jump { destination } => remap(destination),
-                Instruction::OfferManaPayment {
-                    paid_destination,
-                    declined_destination,
-                    ..
-                }
-                | Instruction::OfferDynamicManaPayment {
-                    paid_destination,
-                    declined_destination,
-                    ..
-                } => {
-                    remap(paid_destination);
-                    remap(declined_destination);
-                }
-                Instruction::OfferSourceCounters {
-                    placed_destination,
-                    declined_destination,
-                    ..
-                } => {
-                    remap(placed_destination);
-                    remap(declined_destination);
+                Instruction::PromptChoice(spec) => {
+                    if let Some((_, paid_destination, declined_destination)) =
+                        spec.as_mana_payment_mut()
+                    {
+                        remap(paid_destination);
+                        remap(declined_destination);
+                    }
                 }
                 _ => {}
             }
@@ -539,44 +598,6 @@ impl EffectWindow {
         Ok(Some((first, second)))
     }
 
-    pub(super) fn legal_linked_player_and_object_targets(
-        &self,
-    ) -> Result<Option<(SeatId, ObjectId)>, EffectError> {
-        let assessment = self
-            .window
-            .target_assessment()
-            .ok_or(EffectError::WrongResolutionFrame)?;
-        let (first_id, second_id) = self
-            .resolution_cursor()
-            .and_then(|cursor| {
-                let modes = self.stack_modes(cursor.entry);
-                let mut prior = modes
-                    .iter()
-                    .filter(|mode| mode.end <= cursor.instruction)
-                    .filter_map(|mode| mode.target.map(|(tid, _)| tid))
-                    .rev();
-                let second = prior.next()?;
-                let first = prior.next()?;
-                Some((first, second))
-            })
-            .unwrap_or((TargetId(0), TargetId(1)));
-        let first = assessment
-            .get(first_id)
-            .filter(|row| row.legality == TargetLegality::Legal)
-            .and_then(|row| match row.choice.target {
-                TargetRef::Player(seat) => Some(seat),
-                _ => None,
-            });
-        let second = assessment
-            .get(second_id)
-            .filter(|row| row.legality == TargetLegality::Legal)
-            .and_then(|row| match row.choice.target {
-                TargetRef::Object(object) => Some(object),
-                _ => None,
-            });
-        Ok(first.zip(second))
-    }
-
     pub(super) fn stack_modes(&self, entry: StackEntryId) -> &[SelectedMode] {
         match self.payloads.get(&entry) {
             Some(StackPayload::Instructions(payload)) => &payload.modes,
@@ -603,7 +624,11 @@ impl EffectWindow {
             .find_map(|(id, kind)| (id == target).then_some(kind))
     }
 
-    fn instruction_mode(&self, entry: StackEntryId, instruction: usize) -> Option<&SelectedMode> {
+    pub(super) fn instruction_mode(
+        &self,
+        entry: StackEntryId,
+        instruction: usize,
+    ) -> Option<&SelectedMode> {
         self.stack_modes(entry)
             .iter()
             .find(|mode| (mode.start..mode.end).contains(&instruction))
@@ -646,116 +671,5 @@ impl EffectWindow {
                         .is_some_and(|result| result.legality != TargetLegality::Legal)
                 })
             })
-    }
-}
-
-impl InstructionPayload {
-    /// A resolving instruction can expand into a different number of operations.
-    /// Keep later targets, modes and branch destinations bound to their original text.
-    pub(super) fn expand_instruction(
-        &mut self,
-        index: usize,
-        keep_original: bool,
-        operations: impl IntoIterator<Item = Instruction>,
-    ) {
-        let operations: Vec<_> = operations.into_iter().collect();
-        let removed = usize::from(!keep_original);
-        let rebase = |position: &mut usize| {
-            if *position > index {
-                *position = *position - removed + operations.len();
-            }
-        };
-        for mode in &mut self.modes {
-            rebase(&mut mode.start);
-            rebase(&mut mode.end);
-        }
-        for instruction in &mut self.body.instructions {
-            match instruction {
-                Instruction::FlipCoin {
-                    lose_destination: destination,
-                }
-                | Instruction::BranchIfFalse { destination, .. }
-                | Instruction::Jump { destination } => rebase(destination),
-                Instruction::OfferManaPayment {
-                    paid_destination,
-                    declined_destination,
-                    ..
-                }
-                | Instruction::OfferDynamicManaPayment {
-                    paid_destination,
-                    declined_destination,
-                    ..
-                } => {
-                    rebase(paid_destination);
-                    rebase(declined_destination);
-                }
-                Instruction::OfferSourceCounters {
-                    placed_destination,
-                    declined_destination,
-                    ..
-                } => {
-                    rebase(placed_destination);
-                    rebase(declined_destination);
-                }
-                _ => {}
-            }
-        }
-        self.body
-            .instructions
-            .splice(index + usize::from(keep_original)..index + 1, operations);
-    }
-}
-
-#[cfg(test)]
-mod segment_tests {
-    use super::*;
-
-    #[test]
-    fn expanding_then_removing_host_operations_keeps_splice_target_and_branch_boundaries() {
-        let host = ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::FlipCoin {
-                    lose_destination: 2,
-                },
-                Instruction::DrawController {
-                    amount: ValueExpr::Literal(1.into()),
-                },
-                Instruction::Damage { amount: 2.into() },
-            ],
-        );
-        let StackPayload::Instructions(mut payload) = StackPayload::from_body(host, None) else {
-            panic!()
-        };
-        payload.modes = vec![
-            SelectedMode::splice(0, 2, std::iter::empty()),
-            SelectedMode::splice(
-                2,
-                3,
-                std::iter::once((TargetId(0), BodyTarget::SinglePlayer)),
-            ),
-        ];
-        let draw = payload.body.instructions[1].clone();
-        payload.expand_instruction(1, true, [draw.clone(), draw]);
-        assert_eq!((payload.modes[1].start, payload.modes[1].end), (4, 5));
-        assert_eq!(
-            payload.body.instructions[0],
-            Instruction::FlipCoin {
-                lose_destination: 4
-            }
-        );
-        payload.expand_instruction(1, false, []);
-        assert_eq!((payload.modes[0].start, payload.modes[0].end), (0, 3));
-        assert_eq!((payload.modes[1].start, payload.modes[1].end), (3, 4));
-        assert_eq!(
-            payload.body.instructions[0],
-            Instruction::FlipCoin {
-                lose_destination: 3
-            }
-        );
-        assert_eq!(
-            payload.body.instructions[3],
-            Instruction::Damage { amount: 2.into() }
-        );
     }
 }

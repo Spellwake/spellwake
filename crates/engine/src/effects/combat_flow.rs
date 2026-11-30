@@ -52,84 +52,6 @@ impl EffectWindow {
         self.floating_mana.next_id = self.floating_mana.next_id.max(mark.mana_lot);
     }
 
-    /// Resolve a source boost using the immutable cast occurrence captured at trigger time.
-    pub(super) fn boost_source_by_cast_mana_value(
-        &mut self,
-        entry: &crate::stack_window::StackEntry,
-        instruction: usize,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        use crate::characteristics::{
-            AbilityChange, KeywordAbility, PowerToughness, ResolvedDuration, ResolvedPart,
-            ResolvedParts,
-        };
-        let StackKind::TriggeredAbility { source } = entry.kind() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let source = source.id();
-        let binding = self
-            .execution_bindings(entry.id())
-            .and_then(|value| value.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let [cause] = binding.causes.members() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let crate::occurrence::TriggerRelated::SpellCast(cast) = &cause.related else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let spell = cast.spell().object.id();
-        let amount = if self
-            .window
-            .cards()
-            .get(spell)
-            .is_some_and(|card| card.zone() == ObjectZone::Stack)
-        {
-            self.stack_spell_mana_value(spell)?
-        } else {
-            cast.mana_value().clone()
-        };
-        if !self
-            .window
-            .cards()
-            .get(source)
-            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-        {
-            return Ok(());
-        }
-        let before = self.rules_snapshot(None)?;
-        let effect = self.characteristics.add_effect(
-            entry.id(),
-            source,
-            ResolvedParts(vec![
-                ResolvedPart::Abilities(AbilityChange {
-                    granted_keywords: BTreeSet::from([KeywordAbility::Trample]),
-                    ..AbilityChange::default()
-                }),
-                ResolvedPart::ModifyPT(PowerToughness {
-                    power: amount.clone(),
-                    toughness: amount,
-                }),
-            ]),
-            ResolvedDuration::UntilEndOfTurn,
-        )?;
-        self.emit_from(
-            EventCause::Instruction {
-                entry: entry.id(),
-                instruction,
-            },
-            &before,
-            None,
-            append,
-            |old, new, _| {
-                let appearances =
-                    characteristic_appearance_changes(old, new, effect.affected.iter().copied())?;
-                Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                    effect,
-                    appearances,
-                }])
-            },
-        )
-    }
     pub fn combat_rules(&self) -> &CombatRules {
         &self.combat_rules
     }
@@ -152,45 +74,6 @@ impl EffectWindow {
             return Err(EffectError::WrongPhase);
         }
         Ok(())
-    }
-    /// Apply the normal continuous effect to the captured incarnation, even if the
-    /// trigger source left or the attacking permanent changed controllers.
-    pub(super) fn boost_lone_attacker(
-        &mut self,
-        entry: StackEntryId,
-        instruction: usize,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        use crate::characteristics::PowerToughness;
-        use crate::occurrence::TriggerRelated;
-        let trigger = self
-            .execution_bindings(entry)
-            .and_then(|bindings| bindings.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let [cause] = trigger.causes.members() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let TriggerRelated::AttackedAlone(attacker) = cause.related else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        if !self
-            .window
-            .cards()
-            .get(attacker)
-            .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-        {
-            return Ok(());
-        }
-        self.modify_combat_objects(
-            entry,
-            instruction,
-            BTreeSet::from([attacker]),
-            PowerToughness {
-                power: 1.into(),
-                toughness: 1.into(),
-            },
-            append,
-        )
     }
 
     pub(super) fn resolve_keyword_trigger(
@@ -573,9 +456,17 @@ impl EffectWindow {
         if actor != frame.chooser {
             return Err(EffectError::WrongChooser);
         }
-        if self.current_instruction()? != &Instruction::ReselectAttackDefender
-            || self.attack_defender_frame()?.as_ref() != Some(frame)
-        {
+        let is_reselect = matches!(
+            self.current_instruction()?,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::Combat(
+                        crate::toolbox::ObjectCombatOp::ReselectAttackDefender
+                    )
+                )
+        );
+        if !is_reselect || self.attack_defender_frame()?.as_ref() != Some(frame) {
             return Err(EffectError::WrongResolutionFrame);
         }
         let mut next = self.clone();

@@ -1,0 +1,1234 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/intervening-if-transform-limits-mutate-phage-and-valakut-mind-bend",
+  "title": "Mind Bend on Valakut vs Mountain intervening-if, CR 701.27f transform limits with Kirol, Mutate onto command-zone Phage, Legend Rule SBA before triggers, and Nethroi negative CDA",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.1b",
+        "summary": "Negative numbers such as negative power/toughness are used directly in sums and comparisons even though effects clamp negative counts to zero."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once triggered and placed on the stack, an ability exists independently of its source; modifying the source's text does not change the trigger on the stack."
+      },
+      {
+        "rule": "117.5",
+        "summary": "State-based actions are performed before waiting triggered abilities are placed onto the stack and before any player receives priority."
+      },
+      {
+        "rule": "305.6",
+        "summary": "Changing a basic land's subtype replaces its intrinsic mana ability with the mana ability of the new basic land type."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Additional-trigger effects cause matching triggered abilities to trigger an additional time."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple simultaneous waiting triggers controlled by the same player are placed on the stack in that player's chosen order."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening-if triggered ability checks its condition both when triggering and again when resolving; if false on resolution, it does nothing."
+      },
+      {
+        "rule": "604.3",
+        "summary": "Characteristic-defining abilities function in all zones, including the graveyard."
+      },
+      {
+        "rule": "612.1",
+        "summary": "Text-changing effects alter words in an object's rules text and type line."
+      },
+      {
+        "rule": "612.2",
+        "summary": "A text-changing effect changing a basic land type changes the land's subtype on its type line without changing its card name."
+      },
+      {
+        "rule": "701.27a",
+        "summary": "To transform a permanent, turn it over so its other face is up."
+      },
+      {
+        "rule": "701.27e",
+        "summary": "Abilities that trigger when a permanent 'transforms into' a specified object trigger when it turns to that face."
+      },
+      {
+        "rule": "701.27f",
+        "summary": "A non-delayed transform ability transforms a permanent only if it has not transformed since that ability was put onto the stack; otherwise the transform instruction is ignored."
+      },
+      {
+        "rule": "702.140a",
+        "summary": "Mutate is an alternative cost casting a mutating creature spell targeting a non-Human creature with the same owner."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority, before waiting triggers are placed on the stack."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the Legend Rule SBA, a player controlling two or more legendary permanents with the same name keeps one and puts the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.10b",
+        "summary": "A copy of a triggered ability placed on the stack is a new stack object with the same source as the original ability."
+      },
+      {
+        "rule": "730.2c",
+        "summary": "A merged permanent is the same object it was before, preserving its entry history such as whether it was cast from hand."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 107.1b, 113.7a, 117.5, 305.6, 603.2d, 603.3b, 603.4, 604.3, 612.1, 612.2, 701.27a, 701.27e, 701.27f, 702.140a, 704.3, 704.5f, 704.5j, 707.10b, and 730.2c via Keeping It Casual (@keepingitcasualmtg) shorts rm4f9dOV6mE, -iWy06gdMEw, _gpYkGVrnPg, R2bJFq7HcFY, and Bj_F05DOtlg.",
+    "scope_notes": "Preemptive declarative benchmark covering Valakut intervening-if vs Mind Bend on Valakut vs Mountain, deterministic CR 701.27f transform limits on Ashling with Twinflame Travelers and Kirol (explicitly omitting the uncodified delayed-trigger-copy Scenario 3 from -iWy06gdMEw), Dirge Bat mutating from hand onto command-zone Phage preserving non-hand entry history under CR 730.2c, Clone of Hidetsugu and Kairi Legend Rule SBA before trigger stacking, and Nethroi reanimation summing Scourge of the Skyclaves's negative graveyard CDA."
+  },
+  "required_capabilities": [
+    "layers.text-changing-basic-land-subtype-612-2",
+    "math.negative-cda-power-in-graveyard-604-3",
+    "mutate.merged-permanent-preserves-cast-history-730-2c",
+    "sba.legend-rule-precedes-trigger-placement-704-5j",
+    "stack.ability-independent-of-source-text-113-7a",
+    "transform.ignore-stale-transform-ability-allow-fresh-copy-701-27f",
+    "triggers.intervening-if-rechecked-on-resolution-603-4"
+  ],
+  "cards": {
+    "valakut": {
+      "name": "Valakut, the Molten Pinnacle",
+      "oracle_id": "1bc44216-4e06-4f66-89b7-5c327004604e",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\nWhenever a Mountain you control enters, if you control at least five other Mountains, you may have this land deal 3 damage to any target.\n{T}: Add {R}."
+    },
+    "fabled_passage": {
+      "name": "Fabled Passage",
+      "oracle_id": "0c85b8f7-0bd0-4680-9ec5-d4b110460a54",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. Then if you control four or more lands, untap that land."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mind_bend": {
+      "name": "Mind Bend",
+      "oracle_id": "d8377869-f8f7-4b4b-93ad-3ad3c4826b1a",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another. (For example, you may change \"nonblack creature\" to \"nongreen creature\" or \"forestwalk\" to \"islandwalk.\" This effect lasts indefinitely.)"
+    },
+    "ashling": {
+      "name": "Ashling, Rekindled // Ashling, Rimebound",
+      "oracle_id": "31fc5d8b-94bc-4688-8a84-f15800e717a8",
+      "mana_cost": "{1}{R} // ",
+      "type_line": "Legendary Creature — Elemental Sorcerer // Legendary Creature — Elemental Wizard",
+      "oracle_text": "Ashling, Rekindled ({1}{R}, Legendary Creature — Elemental Sorcerer): Whenever this creature enters or transforms into Ashling, Rekindled, you may discard a card. If you do, draw a card.\nAt the beginning of your first main phase, you may pay {U}. If you do, transform Ashling.\n//\nAshling, Rimebound (, Legendary Creature — Elemental Wizard): Whenever this creature transforms into Ashling, Rimebound and at the beginning of your first main phase, add two mana of any one color. Spend this mana only to cast spells with mana value 4 or greater.\nAt the beginning of your first main phase, you may pay {R}. If you do, transform Ashling.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "twinflame_travelers": {
+      "name": "Twinflame Travelers",
+      "oracle_id": "341cf69a-246c-4eb5-910c-18c13a4c3dce",
+      "mana_cost": "{2}{U}{R}",
+      "type_line": "Creature — Elemental Sorcerer",
+      "oracle_text": "Flying\nIf a triggered ability of another Elemental you control triggers, it triggers an additional time.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "kirol": {
+      "name": "Kirol, Attentive First-Year",
+      "oracle_id": "3a272fa9-5f28-43a4-95de-10cb511f1b43",
+      "mana_cost": "{1}{R/W}{R/W}",
+      "type_line": "Legendary Creature — Vampire Cleric",
+      "oracle_text": "Tap two untapped creatures you control: Copy target triggered ability you control. You may choose new targets for the copy. Activate only once each turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "phage": {
+      "name": "Phage the Untouchable",
+      "oracle_id": "09d01406-b529-4c3b-900e-d8c889a4c400",
+      "mana_cost": "{3}{B}{B}{B}{B}",
+      "type_line": "Legendary Creature — Avatar Minion",
+      "oracle_text": "When Phage enters, if you didn't cast it from your hand, you lose the game.\nWhenever Phage deals combat damage to a creature, destroy that creature. It can't be regenerated.\nWhenever Phage deals combat damage to a player, that player loses the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "dirge_bat": {
+      "name": "Dirge Bat",
+      "oracle_id": "4746828f-46ea-439f-88de-5e54cc536545",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Bat",
+      "oracle_text": "Mutate {4}{B}{B} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlash\nFlying\nWhenever this creature mutates, destroy target creature or planeswalker an opponent controls.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hidetsugu_kairi": {
+      "name": "Hidetsugu and Kairi",
+      "oracle_id": "18591d9e-c9f5-4ae8-aee1-8580bc8fa600",
+      "mana_cost": "{2}{U}{U}{B}",
+      "type_line": "Legendary Creature — Ogre Demon Dragon",
+      "oracle_text": "Flying\nWhen Hidetsugu and Kairi enters, draw three cards, then put two cards from your hand on top of your library in any order.\nWhen Hidetsugu and Kairi dies, exile the top card of your library. Target opponent loses life equal to its mana value. If it's an instant or sorcery card, you may cast it without paying its mana cost.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "aminatous_augury": {
+      "name": "Aminatou's Augury",
+      "oracle_id": "c9160997-0305-47f5-9a2f-77588d167da0",
+      "mana_cost": "{6}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Exile the top eight cards of your library. You may put a land card from among them onto the battlefield. Until end of turn, for each nonland card type, you may cast a spell of that type from among the exiled cards without paying its mana cost."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "nethroi": {
+      "name": "Nethroi, Apex of Death",
+      "oracle_id": "66bef5a7-79b7-4a9c-98dc-8670f867f04c",
+      "mana_cost": "{2}{W}{B}{G}",
+      "type_line": "Legendary Creature — Cat Nightmare Beast",
+      "oracle_text": "Mutate {4}{G/W}{B}{B} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nDeathtouch, lifelink\nWhenever this creature mutates, return any number of target creature cards with total power 10 or less from your graveyard to the battlefield.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "scourge": {
+      "name": "Scourge of the Skyclaves",
+      "oracle_id": "c6dfc91f-bfac-40c2-99e5-0cec981f7f1f",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Demon",
+      "oracle_text": "Kicker {4}{B}\nWhen you cast this spell, if it was kicked, each player loses half their life, rounded up.\nScourge of the Skyclaves's power and toughness are each equal to 20 minus the highest life total among players.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "desolation_twin": {
+      "name": "Desolation Twin",
+      "oracle_id": "c0cb1f37-1679-42c7-a794-81e088157eeb",
+      "mana_cost": "{10}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, create a 10/10 colorless Eldrazi creature token.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "colossus_of_akros": {
+      "name": "Colossus of Akros",
+      "oracle_id": "96d508a6-ecd2-4a97-8802-df099a372084",
+      "mana_cost": "{8}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Defender, indestructible\n{10}: Monstrosity 10. (If this creature isn't monstrous, put ten +1/+1 counters on it and it becomes monstrous.)\nAs long as this creature is monstrous, it has trample and can attack as though it didn't have defender.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "breaker_of_armies": {
+      "name": "Breaker of Armies",
+      "oracle_id": "0be1ace3-2b3d-4465-b63a-be523f73df36",
+      "mana_cost": "{8}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "All creatures able to block this creature do so.",
+      "power": "10",
+      "toughness": "8"
+    }
+  },
+  "cases": [
+    {
+      "id": "mind-bend-on-valakut-fails-against-stack-trigger-but-mind-bending-mountain-breaks-intervening-if",
+      "name": "Mind Bending Valakut does not alter its trigger already on the stack (CR 113.7a), whereas Mind Bending a Mountain breaks its CR 603.4 intervening-if",
+      "summary": "Player A fetches a 6th Mountain via Fabled Passage, stacking Valakut's trigger. Mind Bending Valakut from 'Mountain' to 'Island' changes Valakut's permanent text only; the existing stack trigger is independent (CR 113.7a) and still checks for five other Mountains. Mind Bending one of the Mountains from 'Mountain' to 'Island' changes its basic land subtype (CR 612.1, 612.2, 305.6) while keeping its name, dropping Player A to four other Mountains so the CR 603.4 intervening-if fails on resolution.",
+      "rules": [
+        "113.7a",
+        "305.6",
+        "603.4",
+        "612.1",
+        "612.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "valakut",
+            "card": "valakut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fabled",
+            "card": "fabled_passage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m5",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m6",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "mind_bend_valakut",
+            "card": "mind_bend",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mind_bend_m1",
+            "card": "mind_bend",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "fabled",
+            "search_choice": "m6",
+            "description": "Player A activates Fabled Passage and puts m6 onto the battlefield, triggering Valakut targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Fabled Passage's ability resolves, m6 enters, and Valakut's intervening-if trigger is put onto the stack targeting Player B."
+          },
+          "checkpoint": {
+            "id": "valakut-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "m6",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "valakut"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "mind_bend_valakut",
+            "target": "valakut",
+            "description": "Player B casts Mind Bend targeting Valakut (changing 'Mountain' to 'Island') and resolves it."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "mind_bend_valakut resolves; Valakut's permanent text changes, but the trigger already on the stack remains independent (CR 113.7a) and would still see five other Mountains."
+          },
+          "checkpoint": {
+            "id": "stack-trigger-unaffected-by-valakut-mind-bend",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "valakut"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "m1",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "mind_bend_m1",
+            "target": "m1",
+            "description": "Before Valakut's trigger resolves, Player B casts the second Mind Bend targeting m1, changing 'Mountain' to 'Island'."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "mind_bend_m1 resolves: m1 keeps its card name 'Mountain' (CR 612.2) but its subtype changes to Island (CR 612.1, 305.6)."
+          },
+          "checkpoint": {
+            "id": "m1-becomes-island-keeping-name-mountain",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "m1",
+                "name": "Mountain"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "m1",
+                "subtypes": [
+                  "Island"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Valakut's trigger attempts to resolve, sees only 4 other Mountains (m2..m5), and does nothing under CR 603.4."
+          },
+          "checkpoint": {
+            "id": "valakut-intervening-if-fails-zero-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "valakut-trigger-independence-vs-mountain-subtype-loss",
+          "rules": [
+            "113.7a",
+            "305.6",
+            "603.4",
+            "612.1",
+            "612.2"
+          ],
+          "description": "Changing Valakut's text does not alter a trigger already on the stack, but changing a Mountain's basic land subtype to Island causes Valakut's intervening-if condition to fail on resolution."
+        }
+      ]
+    },
+    {
+      "id": "ashling-doubled-transform-trigger-ignored-vs-kirol-copy-transforms-back",
+      "name": "Under CR 701.27f, copying a waiting Ashling transform trigger with Kirol after transforming flips Ashling back, while the stale original second trigger is ignored",
+      "summary": "Twinflame Travelers doubles Ashling, Rekindled's first-main-phase transform trigger onto the stack twice (CR 603.2d). Resolving the first transforms Ashling into Ashling, Rimebound (putting TWO doubled Rimebound mana triggers on the stack above the original second transform trigger). After both Rimebound triggers resolve, activating Kirol, Attentive First-Year by tapping Kirol and Twinflame Travelers puts a fresh copy of the waiting second transform trigger on the stack; because Ashling has not transformed since the copy was stacked, CR 701.27f allows the copy to transform Ashling back into Ashling, Rekindled, triggering its rummage ability TWICE (Twinflame Travelers stays active while tapped). The stale original second transform trigger is then ignored under CR 701.27f.",
+      "rules": [
+        "603.2d",
+        "701.27a",
+        "701.27e",
+        "701.27f",
+        "707.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DRAW",
+        "objects": [
+          {
+            "alias": "ashling",
+            "card": "ashling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "twinflame",
+            "card": "twinflame_travelers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kirol",
+            "card": "kirol",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hand_card",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter first main phase; Twinflame Travelers causes Ashling, Rekindled's transform trigger to trigger twice."
+          },
+          "checkpoint": {
+            "id": "two-ashling-transform-triggers-stacked",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "ashling",
+                "ability": "first-main-transform",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First transform trigger resolves; Player A taps island1 to pay {U} and Ashling transforms into Ashling, Rimebound, putting TWO Rimebound transform-into mana triggers (doubled by Twinflame Travelers under CR 603.2d) on the stack above the original second transform trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Ashling, Rimebound transform-into mana trigger resolves."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Ashling, Rimebound transform-into mana trigger resolves, leaving only the original second transform trigger on the stack."
+          },
+          "checkpoint": {
+            "id": "ashling-transformed-to-rimebound",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "ashling",
+                "name": "Ashling, Rimebound"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "ashling"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kirol",
+            "target": "ashling:first-main-transform",
+            "description": "Player A taps kirol and twinflame to activate Kirol, Attentive First-Year targeting the waiting second transform trigger on the stack AFTER the first transformation (tapping Twinflame Travelers does not disable its static trigger-doubling ability)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kirol's ability resolves, putting the fresh copy of Ashling's transform trigger on the stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The fresh copy resolves and Player A taps island2 to pay {U}: because Ashling has NOT transformed since the copy was put on the stack (CR 701.27f, 707.10b), Ashling transforms BACK into Ashling, Rekindled, triggering its rummage ability TWICE because Twinflame Travelers is still on the battlefield (CR 603.2d)."
+          },
+          "checkpoint": {
+            "id": "kirol-copy-transforms-ashling-back-to-rekindled",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "ashling",
+                "name": "Ashling, Rekindled"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ashling",
+                "ability": "transforms-into-rekindled-rummage",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both rummage triggers resolve (Player A may rummage once with hand_card/lib1 and decline the second), then the stale original second transform trigger resolves (even if Player A taps island3 to pay {U}): under CR 701.27f Ashling has already transformed since that trigger was put on the stack, so the transform instruction is ignored and Ashling stays Ashling, Rekindled."
+          },
+          "checkpoint": {
+            "id": "stale-original-second-trigger-ignored",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "ashling",
+                "name": "Ashling, Rekindled"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-701-27f-blocks-stale-transform-triggers-but-permits-post-transform-copies",
+          "rules": [
+            "701.27a",
+            "701.27e",
+            "701.27f",
+            "707.10b"
+          ],
+          "description": "A pre-existing transform trigger on the stack cannot transform a permanent that already transformed since it was stacked, whereas a fresh stack copy created afterward can transform it back."
+        }
+      ]
+    },
+    {
+      "id": "dirge-bat-mutated-from-hand-onto-command-zone-phage-still-loses",
+      "name": "Mutating Dirge Bat from hand onto command-zone Phage destroys the target first, then Phage's CR 603.4 intervening-if still makes its controller lose",
+      "summary": "Player A casts commander Phage the Untouchable from the command zone, stacking Phage's intervening-if loss trigger. In response, Player A flashes Dirge Bat from hand for its Mutate cost ({4}{B}{B}, CR 702.140a) onto Phage. Dirge Bat's mutate trigger resolves first, destroying Player B's Grizzly Bears; then Phage's trigger rechecks CR 603.4 and sees that the merged permanent is still the same object that entered without being cast from hand (CR 730.2c), so Player A still loses the game.",
+      "rules": [
+        "603.4",
+        "702.140a",
+        "730.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "B": 13
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "phage",
+            "card": "phage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "dirge_bat",
+            "card": "dirge_bat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_bear",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "phage",
+            "from_zone": "COMMAND",
+            "description": "Player A casts commander Phage the Untouchable from the command zone for {3}{B}{B}{B}{B}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Phage enters the battlefield and its intervening-if ETB trigger ('if you didn't cast it from your hand, you lose the game') goes on the stack."
+          },
+          "checkpoint": {
+            "id": "phage-etb-loss-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "phage",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "phage"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dirge_bat",
+            "target": "phage",
+            "from_zone": "HAND",
+            "description": "In response, Player A casts Dirge Bat from hand with Flash for its Mutate cost {4}{B}{B} targeting Phage (choosing Dirge Bat on top)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Dirge Bat merges on top of Phage into one merged permanent (CR 730.2c), placing Dirge Bat's mutate trigger on top of Phage's ETB trigger targeting opp_bear."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Dirge Bat's mutate trigger resolves first, destroying Player B's Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "dirge-bat-mutate-trigger-resolves-before-phage-loss",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Phage's ETB trigger resolves: under CR 730.2c the merged permanent retains Phage's non-hand entry history, so CR 603.4 stays true and Player A loses the game."
+          },
+          "checkpoint": {
+            "id": "player-a-loses-to-phage-intervening-if",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "winner": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mutating-from-hand-cannot-erase-non-hand-entry-history",
+          "rules": [
+            "603.4",
+            "702.140a",
+            "730.2c"
+          ],
+          "description": "Merging a hand-cast mutate spell onto a permanent cast from the command zone preserves the permanent's object identity and entry history, leaving Phage's intervening-if condition true."
+        }
+      ]
+    },
+    {
+      "id": "clone-hidetsugu-and-kairi-legend-rule-sba-stacks-etb-above-dies",
+      "name": "Legend Rule SBA kills original Hidetsugu and Kairi before waiting triggers stack, letting Clone's ETB put Aminatou's Augury on top before the dies trigger exiles it",
+      "summary": "When Clone enters as a copy of Hidetsugu and Kairi, the Legend Rule SBA (CR 704.5j) runs before waiting triggered abilities go onto the stack (CR 117.5, 704.3). Both Clone's ETB trigger and the original's dies trigger are then placed on the stack simultaneously (CR 603.3b), letting Player A resolve the ETB Brainstorm first to put Aminatou's Augury (MV 8) on top of the library for the dies trigger to exile, deal 8 life loss, and free-cast.",
+      "rules": [
+        "117.5",
+        "603.3b",
+        "704.3",
+        "704.5j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hk_orig",
+            "card": "hidetsugu_kairi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "augury",
+            "card": "aminatous_augury",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "Player A casts Clone for {3}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Clone enters as a copy of Hidetsugu and Kairi. Before triggers go on the stack, Legend Rule SBA (CR 704.5j) puts hk_orig into graveyard; Player A stacks Clone's ETB trigger above hk_orig's dies trigger (targeting Player B)."
+          },
+          "checkpoint": {
+            "id": "legend-rule-sba-completed-and-etb-stacked-above-dies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hk_orig",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "clone",
+                  "hk_orig"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Clone's ETB trigger resolves first: Player A draws lib1, lib2, lib3 and puts augury on top of library (above lib1)."
+          },
+          "checkpoint": {
+            "id": "augury-placed-on-top-of-library-before-dies-trigger",
+            "assertions": [
+              {
+                "kind": "library-order",
+                "player": "A",
+                "top": [
+                  "augury",
+                  "lib1"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "hk_orig's dies trigger resolves: exiles augury (MV 8), Player B loses 8 life (20 -> 12), and Player A is offered a free cast of augury."
+          },
+          "checkpoint": {
+            "id": "dies-trigger-exiles-augury-and-drains-eight",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "augury",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "may-cast-augury-without-paying-mana-cost"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "legend-rule-sba-precedes-stacking-of-etb-and-dies-triggers",
+          "rules": [
+            "117.5",
+            "603.3b",
+            "704.3",
+            "704.5j"
+          ],
+          "description": "Because state-based actions run before waiting triggers go onto the stack, a Clone copying a legendary creature lets its controller stack the ETB trigger above the Legend-Ruled permanent's dies trigger."
+        }
+      ]
+    },
+    {
+      "id": "nethroi-reanimates-thirty-power-plus-negative-power-scourge-of-the-skyclaves",
+      "name": "Nethroi, Apex of Death uses Scourge of the Skyclaves's -20 graveyard power CDA (CR 604.3, 107.1b) to reanimate 30 power of creatures plus Scourge",
+      "summary": "At 40 highest life total, Scourge of the Skyclaves has power/toughness -20/-20 in the graveyard via its CDA (CR 604.3). Under CR 107.1b, negative values are used directly in sums and comparisons, so Nethroi's mutate trigger legally targets three 10-power creatures plus Scourge (10 + 10 + 10 + (-20) = 10 <= 10). All four enter; Scourge immediately dies to 0-or-less toughness SBA (CR 704.5f) while the three 10-power creatures remain.",
+      "rules": [
+        "107.1b",
+        "604.3",
+        "702.140a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "B": 2,
+              "G": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "nethroi",
+            "card": "nethroi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "scourge",
+            "card": "scourge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "twin",
+            "card": "desolation_twin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "colossus",
+            "card": "colossus_of_akros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "breaker",
+            "card": "breaker_of_armies",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nethroi",
+            "target": "bear",
+            "description": "Player A casts Nethroi, Apex of Death for its Mutate cost {4}{G/W}{B}{B} targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Nethroi mutates onto Grizzly Bears; its mutate trigger legally targets Desolation Twin (10), Colossus of Akros (10), Breaker of Armies (10), and Scourge of the Skyclaves (-20) for total power 10 <= 10."
+          },
+          "checkpoint": {
+            "id": "negative-power-scourge-enables-thirty-power-targets",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "nethroi-targets-sum-to-10-using-scourge-minus-20"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "nethroi"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All four creatures return to the battlefield, and SBA (CR 704.5f) immediately puts -20/-20 Scourge of the Skyclaves back into the graveyard."
+          },
+          "checkpoint": {
+            "id": "three-ten-power-creatures-stay-while-scourge-dies-to-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "twin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "colossus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "breaker",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "scourge",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-cda-negative-power-reduces-total-power-sum",
+          "rules": [
+            "107.1b",
+            "604.3",
+            "704.5f"
+          ],
+          "description": "Characteristic-defining power/toughness abilities function in the graveyard, and negative values participate directly in sums and comparisons such as Nethroi's total-power targeting check."
+        }
+      ]
+    }
+  ]
+}

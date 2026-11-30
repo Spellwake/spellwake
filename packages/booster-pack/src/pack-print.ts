@@ -1,16 +1,26 @@
 import * as THREE from "three";
 
 /**
- * The wrapper's print. Its only artwork is official: the set's own symbol,
- * stamped in gold foil. Everything else is typography (the set's name and
- * the product kind) and material: metallic foil in the set's colours,
- * embossing, crimp ridges and the crinkles of a sealed pouch. No generated
- * or invented artwork is drawn.
+ * Pack Architecture v3: Full-bleed Scryfall-driven metallic foil booster packs
+ * supporting all five approved product tiers (Draft, Play, Set, Collector,
+ * Jumpstart). Every wrapper carries official Scryfall set key art (when
+ * provided) blended directly into brushed metallic foil, an embossed official
+ * set emblem, tier-authentic corrugated crimps, and floating bottom typography
+ * with zero boxed frames.
  *
- * Layout is authored in the 2D wrapper's own units (238 × 420), so both
- * read as the same design.
+ * Layout is authored in the 2D wrapper's own units (238 x 420), so shelf stills
+ * and the 3D opening tear stage render the exact same object.
  */
+export type PackTier =
+  | "draft"
+  | "play"
+  | "set"
+  | "collector"
+  | "jumpstart"
+  | "vintage";
+
 export type PackPalette = { hue: string; deep: string; glow: string };
+
 export type PackPrint = {
   setName: string;
   /** The product kind under the set's name, such as "Play Booster". Empty for none. */
@@ -20,6 +30,12 @@ export type PackPrint = {
   symbolUrl: string | null;
   /** Typeface for the printed words. */
   serif: string;
+  /** Full-bleed official Scryfall key artwork for this set, or null for foil-only fallback. */
+  artUrl?: string | null;
+  /** Product tier controlling crimps, foil roughness/metalness, and shader sheen. */
+  tier?: PackTier;
+  /** Micro-caption under the product type, e.g. "14 MAGIC CARDS". */
+  cardCountText?: string;
 };
 
 /** Colour, relief and finish for one side of the wrapper. */
@@ -30,17 +46,218 @@ export type SidePrint = {
   finish: THREE.CanvasTexture;
 };
 
+/** Infers the approved Pack Architecture v3 product tier from the product label. */
+export function inferPackTier(kind: string): PackTier {
+  const lower = kind.toLowerCase();
+  if (lower.includes("collector")) return "collector";
+  if (lower.includes("draft")) return "draft";
+  if (lower.includes("set")) return "set";
+  if (lower.includes("jumpstart")) return "jumpstart";
+  if (
+    lower.includes("vintage") ||
+    lower.includes("alpha") ||
+    lower.includes("beta") ||
+    lower.includes("unlimited") ||
+    lower.includes("revised") ||
+    lower.includes("arabian") ||
+    lower.includes("antiquities") ||
+    lower.includes("legends")
+  )
+    return "vintage";
+  return "play";
+}
+
+type TierVisualSpec = {
+  artOverscan: number;
+  artFilter: string;
+  baseFoilColor: string;
+  crimpColor: string;
+  crimpHighlight: string;
+  crimpShadow: string;
+  topMistColor: string;
+  bottomMistColor: string;
+  bottomSolidColor: string;
+  backTopColor: string;
+  backMidColor: string;
+  baseRoughness: number;
+  baseMetalness: number;
+  crimpRoughness: number;
+  crimpMetalness: number;
+  iridescence: number;
+  emblemFill: string;
+  emblemStroke: string;
+  emblemHalo: string;
+  titleTopColor: string;
+  titleMidColor: string;
+  titleBotColor: string;
+  typeTextColor: string;
+  defaultCountText: string;
+};
+
+const TIER_SPECS: Record<PackTier, TierVisualSpec> = {
+  draft: {
+    artOverscan: 1.05,
+    artFilter: "brightness(0.84) contrast(1.18) saturate(1.18)",
+    baseFoilColor: "#1b2230",
+    crimpColor: "#8c96a8",
+    crimpHighlight: "#cfd7e6",
+    crimpShadow: "#4a5262",
+    topMistColor: "rgba(24, 32, 48, 0.78)",
+    bottomMistColor: "rgba(18, 23, 34, 0.72)",
+    bottomSolidColor: "rgba(15, 20, 30, 0.94)",
+    backTopColor: "#252d3c",
+    backMidColor: "#404b60",
+    baseRoughness: 0.4,
+    baseMetalness: 0.48,
+    crimpRoughness: 0.26,
+    crimpMetalness: 0.86,
+    iridescence: 0.12,
+    emblemFill: "#eef3fc",
+    emblemStroke: "#253042",
+    emblemHalo: "rgba(14, 20, 34, 0.62)",
+    titleTopColor: "#ffffff",
+    titleMidColor: "#dde6f5",
+    titleBotColor: "#9eaec9",
+    typeTextColor: "#c8d8f2",
+    defaultCountText: "15 MAGIC CARDS",
+  },
+  play: {
+    artOverscan: 1.04,
+    artFilter: "contrast(1.08) saturate(1.14)",
+    baseFoilColor: "#0e172a",
+    crimpColor: "#7485a0",
+    crimpHighlight: "#c4d4ec",
+    crimpShadow: "#354055",
+    topMistColor: "rgba(16, 26, 48, 0.76)",
+    bottomMistColor: "rgba(11, 18, 38, 0.74)",
+    bottomSolidColor: "rgba(9, 15, 32, 0.95)",
+    backTopColor: "#162038",
+    backMidColor: "#2b3e62",
+    baseRoughness: 0.28,
+    baseMetalness: 0.68,
+    crimpRoughness: 0.22,
+    crimpMetalness: 0.9,
+    iridescence: 0.34,
+    emblemFill: "#e4f4ff",
+    emblemStroke: "#152645",
+    emblemHalo: "rgba(20, 48, 92, 0.58)",
+    titleTopColor: "#f4fbff",
+    titleMidColor: "#c4e4ff",
+    titleBotColor: "#7fb2e4",
+    typeTextColor: "#a6d8ff",
+    defaultCountText: "14 MAGIC CARDS",
+  },
+  set: {
+    artOverscan: 1.04,
+    artFilter: "contrast(1.1) saturate(1.16)",
+    baseFoilColor: "#24122e",
+    crimpColor: "#9c7c48",
+    crimpHighlight: "#dfc289",
+    crimpShadow: "#523d1e",
+    topMistColor: "rgba(40, 20, 52, 0.76)",
+    bottomMistColor: "rgba(28, 14, 38, 0.72)",
+    bottomSolidColor: "rgba(22, 11, 32, 0.94)",
+    backTopColor: "#2d1a38",
+    backMidColor: "#543458",
+    baseRoughness: 0.28,
+    baseMetalness: 0.58,
+    crimpRoughness: 0.24,
+    crimpMetalness: 0.9,
+    iridescence: 0.42,
+    emblemFill: "#f5d38c",
+    emblemStroke: "#2c1830",
+    emblemHalo: "rgba(38, 16, 48, 0.64)",
+    titleTopColor: "#fff4d9",
+    titleMidColor: "#f2cd86",
+    titleBotColor: "#c49445",
+    typeTextColor: "#f4d08c",
+    defaultCountText: "12 MAGIC CARDS",
+  },
+  collector: {
+    artOverscan: 1.03,
+    artFilter: "contrast(1.12) saturate(1.15) brightness(1.04)",
+    baseFoilColor: "#0c0d11",
+    crimpColor: "#b8903c",
+    crimpHighlight: "#f5da8c",
+    crimpShadow: "#5c4314",
+    topMistColor: "rgba(14, 14, 18, 0.8)",
+    bottomMistColor: "rgba(10, 11, 15, 0.76)",
+    bottomSolidColor: "rgba(9, 10, 14, 0.96)",
+    backTopColor: "#14151b",
+    backMidColor: "#2a2722",
+    baseRoughness: 0.26,
+    baseMetalness: 0.72,
+    crimpRoughness: 0.2,
+    crimpMetalness: 0.94,
+    iridescence: 0.82,
+    emblemFill: "#f4cf72",
+    emblemStroke: "#1a1408",
+    emblemHalo: "rgba(12, 11, 14, 0.76)",
+    titleTopColor: "#fff5d2",
+    titleMidColor: "#f1c869",
+    titleBotColor: "#b5842a",
+    typeTextColor: "#f0cc75",
+    defaultCountText: "15 FOIL & ALT-ART CARDS",
+  },
+  jumpstart: {
+    artOverscan: 1.05,
+    artFilter: "contrast(1.09) saturate(1.16) brightness(1.04)",
+    baseFoilColor: "#0e291c",
+    crimpColor: "#2c5442",
+    crimpHighlight: "#5c8c72",
+    crimpShadow: "#142a20",
+    topMistColor: "rgba(14, 41, 28, 0.86)",
+    bottomMistColor: "rgba(10, 34, 22, 0.76)",
+    bottomSolidColor: "rgba(8, 26, 17, 0.95)",
+    backTopColor: "#11281d",
+    backMidColor: "#214635",
+    baseRoughness: 0.42,
+    baseMetalness: 0.52,
+    crimpRoughness: 0.34,
+    crimpMetalness: 0.78,
+    iridescence: 0.22,
+    emblemFill: "#ecd18c",
+    emblemStroke: "#0d2417",
+    emblemHalo: "rgba(8, 28, 18, 0.62)",
+    titleTopColor: "#fff6dc",
+    titleMidColor: "#e6ca82",
+    titleBotColor: "#a88740",
+    typeTextColor: "#9ee2b0",
+    defaultCountText: "20 READY-TO-PLAY CARDS",
+  },
+  vintage: {
+    artOverscan: 1.05,
+    artFilter: "brightness(0.86) contrast(1.16) sepia(0.16) saturate(0.95)",
+    baseFoilColor: "#1d1812",
+    crimpColor: "#8a785c",
+    crimpHighlight: "#ccb894",
+    crimpShadow: "#3d3326",
+    topMistColor: "rgba(28, 22, 16, 0.84)",
+    bottomMistColor: "rgba(22, 18, 12, 0.78)",
+    bottomSolidColor: "rgba(18, 14, 10, 0.96)",
+    backTopColor: "#241e16",
+    backMidColor: "#3c3224",
+    baseRoughness: 0.46,
+    baseMetalness: 0.44,
+    crimpRoughness: 0.32,
+    crimpMetalness: 0.8,
+    iridescence: 0.08,
+    emblemFill: "#efe0bd",
+    emblemStroke: "#241c12",
+    emblemHalo: "rgba(20, 15, 10, 0.7)",
+    titleTopColor: "#fbf1da",
+    titleMidColor: "#dec592",
+    titleBotColor: "#9e824c",
+    typeTextColor: "#d9c39a",
+    defaultCountText: "15 COLLECTIBLE CARDS",
+  },
+};
+
 const UNITS_WIDE = 238;
 const UNITS_TALL = 420;
-const CRIMP = UNITS_TALL * 0.054;
-const GOLD = "#f2dba6";
-const CREAM = "#fbf3e4";
-/** Where the set symbol is stamped, and the largest it may be. */
-const EMBLEM = { x: 119, y: 166, size: 104, glow: 80 };
-const BACK_EMBLEM = { x: 119, y: 186, size: 42 };
-/** The back's rule and set name, under its small symbol. */
-const BACK_RULE_Y = 226;
-const BACK_NAME_Y = 246;
+const CRIMP = UNITS_TALL * 0.052;
+const EMBLEM = { x: 119, y: UNITS_TALL * 0.635, size: 70 };
+const BACK_EMBLEM = { x: 119, y: UNITS_TALL * 0.36, size: 52 };
 
 /** A repeatable random stream, so a set always crinkles the same way. */
 function stream(seedText: string): () => number {
@@ -71,56 +288,166 @@ function canvas(width: number): {
 }
 
 /** An official set symbol, ready to stamp. */
-type SetSymbol = { image: HTMLImageElement; aspect: number };
+type SetSymbol = {
+  image: HTMLImageElement;
+  mask: HTMLImageElement;
+  aspect: number;
+};
+
+const MAX_ART_IMAGE_CACHE = 96;
+const artImageCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+function loadArtImage(url: string): Promise<HTMLImageElement | null> {
+  const cached = artImageCache.get(url);
+  if (cached) return cached;
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      artImageCache.delete(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+  if (artImageCache.size >= MAX_ART_IMAGE_CACHE) {
+    const oldest = artImageCache.keys().next().value;
+    if (oldest !== undefined) artImageCache.delete(oldest);
+  }
+  artImageCache.set(url, promise);
+  return promise;
+}
 
 /**
- * Load a set symbol SVG at a known size. Symbols are drawn from their
- * viewBox, so they are sized here rather than trusting an intrinsic size.
+ * Load a set symbol SVG at a known size, tinted with the tier's metallic fill
+ * and dark outline stroke, plus a clean white silhouette mask for embossing.
  */
 async function loadSymbol(
   url: string,
+  spec: TierVisualSpec,
   signal?: AbortSignal,
 ): Promise<SetSymbol> {
   const response = await fetch(url, signal ? { signal } : {});
   if (!response.ok) throw new Error(`Could not load ${url}.`);
-  const document = new DOMParser().parseFromString(
-    await response.text(),
-    "image/svg+xml",
-  );
-  const svg = document.documentElement;
-  const box = (svg.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
-  const width = box[2] ?? Number(svg.getAttribute("width"));
-  const height = box[3] ?? Number(svg.getAttribute("height"));
-  if (!(width > 0 && height > 0)) throw new Error(`${url} has no size.`);
-  svg.setAttribute("width", String(width * 8));
-  svg.setAttribute("height", String(height * 8));
-  const blob = new Blob([new XMLSerializer().serializeToString(svg)], {
-    type: "image/svg+xml",
-  });
-  const source = URL.createObjectURL(blob);
-  try {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = source;
-    await image.decode();
-    return { image, aspect: width / height };
-  } finally {
-    URL.revokeObjectURL(source);
-  }
+  const raw = await response.text();
+  const buildSvgImage = async (
+    fill: string,
+    stroke: string | null,
+  ): Promise<{ image: HTMLImageElement; aspect: number }> => {
+    const doc = new DOMParser().parseFromString(raw, "image/svg+xml");
+    const svg = doc.documentElement;
+    const box = (svg.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+    const width = box[2] ?? Number(svg.getAttribute("width"));
+    const height = box[3] ?? Number(svg.getAttribute("height"));
+    if (!(width > 0 && height > 0)) throw new Error(`${url} has no size.`);
+    const shapes = svg.querySelectorAll("path, circle, polygon, rect, g");
+    const strokeW = Math.max(width, height) * 0.028;
+    shapes.forEach((el) => {
+      if (el.tagName.toLowerCase() !== "g" || el.hasAttribute("fill")) {
+        el.setAttribute("fill", fill);
+      }
+      if (stroke && el.tagName.toLowerCase() !== "g") {
+        el.setAttribute("stroke", stroke);
+        el.setAttribute("stroke-width", String(strokeW));
+        el.setAttribute("stroke-linejoin", "round");
+        el.setAttribute("paint-order", "stroke fill");
+      }
+    });
+    svg.setAttribute("width", String(Math.round(width * 8)));
+    svg.setAttribute("height", String(Math.round(height * 8)));
+    const blob = new Blob([new XMLSerializer().serializeToString(svg)], {
+      type: "image/svg+xml",
+    });
+    const source = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = source;
+      await img.decode();
+      return { image: img, aspect: width / height };
+    } finally {
+      URL.revokeObjectURL(source);
+    }
+  };
+  const [colored, masked] = await Promise.all([
+    buildSvgImage(spec.emblemFill, spec.emblemStroke),
+    buildSvgImage("#ffffff", null),
+  ]);
+  return { image: colored.image, mask: masked.image, aspect: colored.aspect };
 }
 
-/**
- * Stamp the symbol, centred at (x, y) within a `size` square, in one fill:
- * gold foil on the print, white on the relief, the gold finish on the
- * finish map.
- */
-function stamp(
+function stampEmblem(
   c: CanvasRenderingContext2D,
   symbol: SetSymbol,
-  fill: (
-    context: CanvasRenderingContext2D,
-    height: number,
-  ) => string | CanvasGradient,
+  place: { x: number; y: number; size: number },
+  scale: number,
+  haloColor: string,
+): void {
+  const width = symbol.aspect >= 1 ? place.size : place.size * symbol.aspect;
+  const height = symbol.aspect >= 1 ? place.size / symbol.aspect : place.size;
+  const pw = Math.max(1, Math.round(width * scale));
+  const ph = Math.max(1, Math.round(height * scale));
+
+  // Pre-shade emblem on offscreen canvas with metallic bevel gradient + upper specular rim.
+  const emb = document.createElement("canvas");
+  emb.width = pw;
+  emb.height = ph;
+  const eCtx = emb.getContext("2d");
+  if (!eCtx) return;
+  eCtx.drawImage(symbol.image, 0, 0, pw, ph);
+  eCtx.globalCompositeOperation = "source-atop";
+  const bevel = eCtx.createLinearGradient(0, 0, 0, ph);
+  bevel.addColorStop(0.0, "rgba(255, 255, 255, 0.44)");
+  bevel.addColorStop(0.28, "rgba(255, 255, 255, 0.16)");
+  bevel.addColorStop(0.55, "rgba(255, 255, 255, 0)");
+  bevel.addColorStop(0.84, "rgba(0, 0, 0, 0.18)");
+  bevel.addColorStop(1.0, "rgba(0, 0, 0, 0.34)");
+  eCtx.fillStyle = bevel;
+  eCtx.fillRect(0, 0, pw, ph);
+  eCtx.globalCompositeOperation = "lighter";
+  eCtx.globalAlpha = 0.2;
+  eCtx.drawImage(symbol.mask, 0, -Math.max(1, scale * 0.6), pw, ph);
+
+  const left = place.x - width / 2;
+  const top = place.y - height / 2;
+  c.save();
+  // Atmospheric radial halo behind emblem so it pops crisply over full-bleed art.
+  const halo = c.createRadialGradient(
+    place.x,
+    place.y,
+    place.size * 0.15,
+    place.x,
+    place.y,
+    place.size * 0.85,
+  );
+  halo.addColorStop(0, haloColor);
+  halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+  c.fillStyle = halo;
+  c.fillRect(
+    place.x - place.size,
+    place.y - place.size,
+    place.size * 2,
+    place.size * 2,
+  );
+
+  // Double embossed shadow matching Pack Architecture v3.
+  c.shadowColor = "rgba(0, 0, 0, 0.92)";
+  c.shadowBlur = 5.5 * scale;
+  c.shadowOffsetY = 2.1 * scale;
+  c.drawImage(emb, left, top, width, height);
+
+  c.shadowColor = "rgba(0, 0, 0, 0.72)";
+  c.shadowBlur = 1.6 * scale;
+  c.shadowOffsetY = 0.7 * scale;
+  c.drawImage(emb, left, top, width, height);
+  c.restore();
+}
+
+function stampMask(
+  c: CanvasRenderingContext2D,
+  symbol: SetSymbol,
+  fill: string,
   place: { x: number; y: number; size: number },
   scale: number,
 ): void {
@@ -131,29 +458,15 @@ function stamp(
   ink.height = Math.max(1, Math.round(height * scale));
   const context = ink.getContext("2d");
   if (!context) return;
-  context.drawImage(symbol.image, 0, 0, ink.width, ink.height);
+  context.drawImage(symbol.mask, 0, 0, ink.width, ink.height);
   context.globalCompositeOperation = "source-in";
-  context.fillStyle = fill(context, ink.height);
+  context.fillStyle = fill;
   context.fillRect(0, 0, ink.width, ink.height);
   c.drawImage(ink, place.x - width / 2, place.y - height / 2, width, height);
 }
 
-/** Gold foil, bright at the top and deepening down the symbol. */
-const goldFoil = (
-  context: CanvasRenderingContext2D,
-  height: number,
-): CanvasGradient => {
-  const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, "#fbecc4");
-  gradient.addColorStop(0.55, GOLD);
-  gradient.addColorStop(1, "#c39a52");
-  return gradient;
-};
-const flat = (color: string) => (): string => color;
+// ─── Shared typography & geometry helpers ────────────────────────────────────
 
-// ─── Shared drawing ─────────────────────────────────────────────────────────
-
-/** Fit the set's name into at most two balanced lines no wider than `limit`. */
 function fitTitle(
   c: CanvasRenderingContext2D,
   text: string,
@@ -162,21 +475,22 @@ function fitTitle(
 ): { lines: string[]; size: number } {
   const words = text.toUpperCase().split(/\s+/).filter(Boolean);
   const candidates: string[][] = [[words.join(" ")]];
-  for (let split = 1; split < words.length; split += 1)
+  for (let split = 1; split < words.length; split += 1) {
     candidates.push([
       words.slice(0, split).join(" "),
       words.slice(split).join(" "),
     ]);
+  }
   let best = { lines: [words.join(" ")], size: 0 };
   for (const lines of candidates) {
-    let size = 22.6;
-    c.font = `${size}px ${serif}`;
+    let size = 16.5;
+    c.font = `700 ${size}px ${serif}`;
     const widest = Math.max(...lines.map((line) => c.measureText(line).width));
     if (widest > limit) size *= limit / widest;
-    // Two lines only when one would have to shrink noticeably.
-    const score = lines.length === 1 ? size : size * 0.86;
-    if (score > (best.lines.length === 1 ? best.size : best.size * 0.86))
+    const score = lines.length === 1 ? size : size * 0.88;
+    if (score > (best.lines.length === 1 ? best.size : best.size * 0.88)) {
       best = { lines, size };
+    }
   }
   return best;
 }
@@ -188,12 +502,11 @@ function spaced(
   y: number,
   tracking: number,
 ): void {
-  // letterSpacing is not on every canvas; lay the glyphs out by hand.
   const glyphs = [...text];
   const widths = glyphs.map((glyph) => c.measureText(glyph).width);
   const total =
     widths.reduce((sum, width) => sum + width, 0) +
-    tracking * (glyphs.length - 1);
+    tracking * Math.max(0, glyphs.length - 1);
   let cursor = x - total / 2;
   c.textAlign = "left";
   glyphs.forEach((glyph, index) => {
@@ -202,47 +515,10 @@ function spaced(
   });
 }
 
-type Layout = {
-  title: { lines: string[]; size: number };
-  kind: string;
-  /** Baselines, top to bottom. */
-  titleY: number[];
-  ruleY: number;
-  kindY: number;
-};
-function layoutLabel(c: CanvasRenderingContext2D, print: PackPrint): Layout {
-  const title = fitTitle(c, print.setName, print.serif, UNITS_WIDE * 0.86);
-  const kindY = UNITS_TALL * 0.88 - 2;
-  const ruleY = print.kind ? kindY - 20 : kindY - 4;
-  const lineHeight = title.size * 1.02;
-  const lastTitle = ruleY - 12;
-  const titleY = title.lines.map(
-    (_, index) => lastTitle - (title.lines.length - 1 - index) * lineHeight,
-  );
-  return { title, kind: print.kind.toUpperCase(), titleY, ruleY, kindY };
-}
-
-function traceRule(c: CanvasRenderingContext2D, y: number, width = 0.74): void {
-  const half = (UNITS_WIDE * width) / 2;
-  const gradient = c.createLinearGradient(119 - half, 0, 119 + half, 0);
-  gradient.addColorStop(0, "#0000");
-  gradient.addColorStop(0.5, c.fillStyle as string);
-  gradient.addColorStop(1, "#0000");
-  const previous = c.fillStyle;
-  c.fillStyle = gradient;
-  c.fillRect(119 - half, y - 0.5, half * 2, 1);
-  c.fillStyle = previous;
-  c.save();
-  c.translate(119, y);
-  c.rotate(Math.PI / 4);
-  c.fillRect(-3, -3, 6, 6);
-  c.restore();
-}
-
 /** Pinked edges at both crimps, cut through the alpha. */
 function cutSerration(c: CanvasRenderingContext2D): void {
-  const teeth = 34;
-  const depth = 2.6;
+  const teeth = 36;
+  const depth = 2.4;
   c.save();
   c.globalCompositeOperation = "destination-out";
   c.fillStyle = "#000";
@@ -253,8 +529,9 @@ function cutSerration(c: CanvasRenderingContext2D): void {
     for (let tooth = 0; tooth <= teeth; tooth += 1) {
       const x = (tooth / teeth) * UNITS_WIDE;
       c.lineTo(x, edge - inward);
-      if (tooth < teeth)
+      if (tooth < teeth) {
         c.lineTo(x + UNITS_WIDE / teeth / 2, edge + inward * depth);
+      }
     }
     c.lineTo(UNITS_WIDE + 1, edge - inward);
     c.closePath();
@@ -263,280 +540,327 @@ function cutSerration(c: CanvasRenderingContext2D): void {
   c.restore();
 }
 
-// ─── Colour ─────────────────────────────────────────────────────────────────
-
-/** "#rrggbb" (or "#rrggbbaa") as its three channels. */
-function channels(hex: string): [number, number, number] {
-  const value = hex.replace("#", "");
-  return [0, 2, 4].map((at) => parseInt(value.slice(at, at + 2), 16)) as [
-    number,
-    number,
-    number,
-  ];
-}
-/** A palette colour at an opacity. */
-const tint = (hex: string, alpha: number): string =>
-  `rgba(${channels(hex).join(",")},${alpha})`;
-/** Two palette colours mixed, `amount` of the way from the first, as "#rrggbb". */
-function blend(from: string, to: string, amount: number): string {
-  const a = channels(from);
-  const b = channels(to);
-  return `#${a
-    .map((value, index) =>
-      Math.round(value + ((b[index] ?? 0) - value) * amount)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-}
-
-/**
- * Paint on a separate layer in the same coordinates, then lay it down.
- * Lets a gradient be shaped by another (rays fading with distance).
- */
-function layer(
+function paintTierCrimps(
   c: CanvasRenderingContext2D,
-  paint: (layer: CanvasRenderingContext2D) => void,
+  spec: TierVisualSpec,
 ): void {
-  const element = document.createElement("canvas");
-  element.width = c.canvas.width;
-  element.height = c.canvas.height;
-  const context = element.getContext("2d");
-  if (!context) return;
-  context.setTransform(c.getTransform());
-  paint(context);
-  c.save();
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.drawImage(element, 0, 0);
-  c.restore();
-}
-
-/**
- * A sunburst of soft rays around the set symbol, faded with distance: a
- * conic gradient shaped by a radial one.
- */
-function paintRays(
-  c: CanvasRenderingContext2D,
-  color: (alpha: number) => string,
-  reach: number,
-): void {
-  if (!("createConicGradient" in c)) return;
-  layer(c, (rays) => {
-    const conic = rays.createConicGradient(-Math.PI / 2, EMBLEM.x, EMBLEM.y);
-    // A few broad, soft rays: a glow with direction, not a starburst.
-    const count = 12;
-    for (let ray = 0; ray < count; ray += 1) {
-      conic.addColorStop(ray / count, color(0));
-      conic.addColorStop((ray + 0.5) / count, color(1));
+  for (const isTop of [true, false]) {
+    const cy0 = isTop ? 0 : UNITS_TALL - CRIMP;
+    const cg = c.createLinearGradient(0, cy0, 0, cy0 + CRIMP);
+    if (isTop) {
+      cg.addColorStop(0, spec.crimpHighlight);
+      cg.addColorStop(0.55, spec.crimpColor);
+      cg.addColorStop(0.92, spec.crimpShadow);
+      cg.addColorStop(1, "rgba(0,0,0,0.42)");
+    } else {
+      cg.addColorStop(0, "rgba(0,0,0,0.42)");
+      cg.addColorStop(0.08, spec.crimpShadow);
+      cg.addColorStop(0.45, spec.crimpColor);
+      cg.addColorStop(1, spec.crimpHighlight);
     }
-    conic.addColorStop(1, color(0));
-    rays.fillStyle = conic;
-    rays.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-    rays.globalCompositeOperation = "destination-in";
-    const fade = rays.createRadialGradient(
-      EMBLEM.x,
-      EMBLEM.y,
-      EMBLEM.size * 0.3,
-      EMBLEM.x,
-      EMBLEM.y,
-      reach,
-    );
-    fade.addColorStop(0, "#000");
-    fade.addColorStop(1, "#0000");
-    rays.fillStyle = fade;
-    rays.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  });
-}
+    c.fillStyle = cg;
+    c.fillRect(0, cy0, UNITS_WIDE, CRIMP);
 
-function paintField(
-  c: CanvasRenderingContext2D,
-  palette: PackPalette,
-  side: "front" | "back",
-): void {
-  const angle = ((side === "front" ? 172 : 188) * Math.PI) / 180;
-  const dx = Math.sin(angle) * UNITS_TALL * 0.5;
-  const dy = -Math.cos(angle) * UNITS_TALL * 0.5;
-  const field = c.createLinearGradient(119 - dx, 210 - dy, 119 + dx, 210 + dy);
-  field.addColorStop(0, blend(palette.hue, "#ffffff", 0.16));
-  field.addColorStop(0.34, palette.hue);
-  field.addColorStop(0.7, palette.deep);
-  field.addColorStop(1, blend(palette.deep, "#000000", 0.3));
-  c.fillStyle = field;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  // A printed ombré band crossing the foil on the diagonal.
-  const band = c.createLinearGradient(0, 70, UNITS_WIDE, 250);
-  band.addColorStop(0, tint(palette.hue, 0));
-  band.addColorStop(0.42, tint(blend(palette.hue, "#ffffff", 0.45), 0.3));
-  band.addColorStop(0.5, tint(blend(palette.hue, "#ffffff", 0.6), 0.42));
-  band.addColorStop(0.6, tint(blend(palette.hue, "#ffffff", 0.45), 0.24));
-  band.addColorStop(1, tint(palette.hue, 0));
-  c.fillStyle = band;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  const glow = c.createRadialGradient(119, 160, 0, 119, 160, 150);
-  glow.addColorStop(0, palette.glow);
-  glow.addColorStop(1, "#0000");
-  c.fillStyle = glow;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  const pool = c.createRadialGradient(48, 420, 0, 48, 420, 220);
-  pool.addColorStop(0, palette.deep);
-  pool.addColorStop(1, "#0000");
-  c.fillStyle = pool;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  // The set's glow rising from the lower crimp.
-  const rise = c.createLinearGradient(0, UNITS_TALL - CRIMP, 0, 250);
-  rise.addColorStop(0, tint(palette.glow, 0.32));
-  rise.addColorStop(1, tint(palette.glow, 0));
-  c.fillStyle = rise;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  // Fine engraved hatching across the whole field.
-  c.save();
-  c.globalAlpha = 0.07;
-  c.strokeStyle = "#fff";
-  c.lineWidth = 0.3;
-  for (let line = -UNITS_TALL; line < UNITS_WIDE + UNITS_TALL; line += 3.2) {
-    c.beginPath();
-    c.moveTo(line, 0);
-    c.lineTo(line - UNITS_TALL * 0.55, UNITS_TALL);
-    c.stroke();
-  }
-  c.restore();
-  // Inner shading towards the folds, as on the 2D wrapper.
-  const fold = c.createLinearGradient(0, 0, UNITS_WIDE, 0);
-  fold.addColorStop(0, "#0008");
-  fold.addColorStop(0.1, "#0000");
-  fold.addColorStop(0.9, "#0000");
-  fold.addColorStop(1, "#0008");
-  c.fillStyle = fold;
-  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-}
+    // Fine vertical corrugated crimp ribs.
+    const ribCount = 52;
+    const ribW = UNITS_WIDE / ribCount;
+    for (let r = 0; r < ribCount; r += 1) {
+      c.fillStyle =
+        r % 2 === 0 ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.24)";
+      c.fillRect(r * ribW, cy0, ribW * 0.48, CRIMP);
+    }
 
-function paintCrimps(c: CanvasRenderingContext2D, palette: PackPalette): void {
-  for (const top of [0, UNITS_TALL - CRIMP]) {
-    const band = c.createLinearGradient(0, top, 0, top + CRIMP);
-    band.addColorStop(0, blend(palette.hue, "#ffffff", 0.22));
-    band.addColorStop(0.45, palette.hue);
-    band.addColorStop(1, palette.deep);
-    c.fillStyle = band;
-    c.fillRect(0, top, UNITS_WIDE, CRIMP);
-    // Brighter across the middle, falling off towards the folds.
-    const across = c.createLinearGradient(0, 0, UNITS_WIDE, 0);
-    across.addColorStop(0, "#00000059");
-    across.addColorStop(0.5, "#ffffff21");
-    across.addColorStop(1, "#00000059");
-    c.fillStyle = across;
-    c.fillRect(0, top, UNITS_WIDE, CRIMP);
-    c.fillStyle = "#0000004d";
-    for (let x = 0; x < UNITS_WIDE; x += UNITS_WIDE / 46)
-      c.fillRect(x + 2.4, top, 2.2, CRIMP);
-    // The seal line where the crimp meets the pillow.
-    c.fillStyle = "#00000066";
-    c.fillRect(0, top === 0 ? CRIMP - 0.8 : top, UNITS_WIDE, 0.8);
+    // Subtle heat-seal seam separating crimp from pillow body.
+    const seamY = isTop ? CRIMP - 0.7 : cy0;
+    c.fillStyle = "rgba(0,0,0,0.36)";
+    c.fillRect(0, seamY, UNITS_WIDE, 0.8);
+    c.fillStyle = "rgba(255,255,255,0.16)";
+    c.fillRect(0, isTop ? seamY + 0.8 : seamY - 0.6, UNITS_WIDE, 0.6);
   }
 }
+
+// ─── Front & Back Colour Painting (Pack Architecture v3) ─────────────────────
 
 function paintFront(
   c: CanvasRenderingContext2D,
   print: PackPrint,
+  tier: PackTier,
+  spec: TierVisualSpec,
   symbol: SetSymbol | null,
+  art: HTMLImageElement | null,
   scale: number,
 ): void {
-  paintField(c, print.palette, "front");
-  // Light pooled behind the set symbol, in the set's glow.
-  const orb = c.createRadialGradient(
-    EMBLEM.x - 11,
-    EMBLEM.y - 18,
-    0,
-    EMBLEM.x,
-    EMBLEM.y,
-    EMBLEM.glow,
-  );
-  orb.addColorStop(0, "#ffffff3d");
-  orb.addColorStop(0.45, print.palette.glow);
-  orb.addColorStop(1, "#0000");
-  c.fillStyle = orb;
+  const random = stream(`${print.setName}:${tier}:front`);
+
+  // 1. Base metallic foil substrate.
+  c.fillStyle = spec.baseFoilColor;
   c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  const ray = blend(print.palette.glow, "#ffffff", 0.35);
-  paintRays(c, (alpha) => tint(ray, alpha * 0.26), 125);
-  if (symbol) {
+
+  // 2. Full-bleed Scryfall key artwork (or rich metallic gradient fallback when art is absent).
+  if (art && art.naturalWidth > 0 && art.naturalHeight > 0) {
+    const targetY = UNITS_TALL * 0.035;
+    const targetH = UNITS_TALL * 0.93;
+    const srcRatio = art.naturalWidth / art.naturalHeight;
+    const dstRatio = UNITS_WIDE / targetH;
+    let sx: number;
+    let sy: number;
+    let sw: number;
+    let sh: number;
+    if (srcRatio > dstRatio) {
+      sh = art.naturalHeight / spec.artOverscan;
+      sw = sh * dstRatio;
+      sx = (art.naturalWidth - sw) * 0.5;
+      sy = (art.naturalHeight - sh) * 0.36;
+    } else {
+      sw = art.naturalWidth / spec.artOverscan;
+      sh = sw / dstRatio;
+      sx = (art.naturalWidth - sw) * 0.5;
+      sy = (art.naturalHeight - sh) * 0.36;
+    }
     c.save();
-    c.shadowColor = "#000a";
-    c.shadowBlur = 5 * scale;
-    c.shadowOffsetY = 2 * scale;
-    stamp(c, symbol, goldFoil, EMBLEM, scale);
+    c.filter = spec.artFilter;
+    c.drawImage(art, sx, sy, sw, sh, 0, targetY, UNITS_WIDE, targetH);
+    c.restore();
+  } else {
+    const fallback = c.createLinearGradient(0, 0, UNITS_WIDE, UNITS_TALL);
+    fallback.addColorStop(0, print.palette.hue);
+    fallback.addColorStop(0.65, print.palette.deep);
+    fallback.addColorStop(1, spec.baseFoilColor);
+    c.fillStyle = fallback;
+    c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+    const orb = c.createRadialGradient(119, 175, 0, 119, 175, 130);
+    orb.addColorStop(0, print.palette.glow);
+    orb.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = orb;
+    c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+  }
+
+  // 3. Continuous metallic foil sheen + vertical brushed foil micro-grain right over the artwork.
+  c.save();
+  c.globalCompositeOperation = "soft-light";
+  const foilSheen = c.createLinearGradient(0, 0, UNITS_WIDE, UNITS_TALL * 0.9);
+  foilSheen.addColorStop(0, "rgba(255,255,255,0.22)");
+  foilSheen.addColorStop(0.28, "rgba(255,255,255,0.03)");
+  foilSheen.addColorStop(0.52, "rgba(255,255,255,0.25)");
+  foilSheen.addColorStop(0.76, "rgba(0,0,0,0.14)");
+  foilSheen.addColorStop(1, "rgba(255,255,255,0.18)");
+  c.fillStyle = foilSheen;
+  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+  c.restore();
+
+  c.save();
+  c.globalCompositeOperation = "overlay";
+  for (let i = 0; i < 120; i += 1) {
+    const lx = random() * UNITS_WIDE;
+    c.fillStyle =
+      i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.035)";
+    c.fillRect(lx, 0, 0.7, UNITS_TALL);
+  }
+  c.restore();
+
+  // 4. Organic top & bottom atmospheric foil mists melting into crimps + curved-pouch side vignette.
+  const topMeltH = UNITS_TALL * 0.135;
+  const topMelt = c.createLinearGradient(0, 0, 0, topMeltH);
+  topMelt.addColorStop(0, spec.crimpColor);
+  topMelt.addColorStop(0.36, spec.crimpColor);
+  topMelt.addColorStop(0.62, spec.topMistColor);
+  topMelt.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = topMelt;
+  c.fillRect(0, 0, UNITS_WIDE, topMeltH);
+
+  const botStart = UNITS_TALL * 0.64;
+  const botMelt = c.createLinearGradient(0, botStart, 0, UNITS_TALL);
+  botMelt.addColorStop(0, "rgba(0,0,0,0)");
+  botMelt.addColorStop(0.38, spec.bottomMistColor);
+  botMelt.addColorStop(0.78, spec.bottomSolidColor);
+  botMelt.addColorStop(0.87, spec.crimpColor);
+  botMelt.addColorStop(1, spec.crimpColor);
+  c.fillStyle = botMelt;
+  c.fillRect(0, botStart, UNITS_WIDE, UNITS_TALL - botStart);
+
+  const sideVig = c.createLinearGradient(0, 0, UNITS_WIDE, 0);
+  sideVig.addColorStop(0, "rgba(6,8,14,0.48)");
+  sideVig.addColorStop(0.06, "rgba(6,8,14,0.12)");
+  sideVig.addColorStop(0.14, "rgba(6,8,14,0)");
+  sideVig.addColorStop(0.86, "rgba(6,8,14,0)");
+  sideVig.addColorStop(0.94, "rgba(6,8,14,0.12)");
+  sideVig.addColorStop(1, "rgba(6,8,14,0.48)");
+  c.fillStyle = sideVig;
+  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+
+  // 5. Tier-specific optical accents (zero boxes or frames).
+  if (tier === "play") {
+    c.save();
+    c.globalCompositeOperation = "screen";
+    const rays = 24;
+    for (let r = 0; r < rays; r += 1) {
+      const ang = (r / rays) * Math.PI * 2;
+      const rg = c.createLinearGradient(
+        EMBLEM.x,
+        EMBLEM.y,
+        EMBLEM.x + Math.cos(ang) * 84,
+        EMBLEM.y + Math.sin(ang) * 84,
+      );
+      rg.addColorStop(0, "rgba(130, 212, 255, 0.18)");
+      rg.addColorStop(0.45, "rgba(96, 152, 238, 0.05)");
+      rg.addColorStop(1, "rgba(96, 152, 238, 0)");
+      c.strokeStyle = rg;
+      c.lineWidth = r % 2 === 0 ? 3 : 1.3;
+      c.beginPath();
+      c.moveTo(EMBLEM.x, EMBLEM.y);
+      c.lineTo(
+        EMBLEM.x + Math.cos(ang) * 84,
+        EMBLEM.y + Math.sin(ang) * 84,
+      );
+      c.stroke();
+    }
+    c.restore();
+  } else if (tier === "set") {
+    c.save();
+    c.globalCompositeOperation = "screen";
+    const dg = c.createLinearGradient(0, UNITS_TALL * 0.15, UNITS_WIDE, UNITS_TALL * 0.72);
+    dg.addColorStop(0, "rgba(255,214,152,0)");
+    dg.addColorStop(0.44, "rgba(255,214,152,0)");
+    dg.addColorStop(0.5, "rgba(255,226,178,0.16)");
+    dg.addColorStop(0.56, "rgba(255,214,152,0)");
+    dg.addColorStop(1, "rgba(255,214,152,0)");
+    c.fillStyle = dg;
+    c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+    c.restore();
+  } else if (tier === "collector") {
+    c.save();
+    c.globalCompositeOperation = "screen";
+    const hg = c.createLinearGradient(0, UNITS_TALL * 0.1, UNITS_WIDE, UNITS_TALL * 0.85);
+    hg.addColorStop(0, "rgba(42, 214, 158, 0.1)");
+    hg.addColorStop(0.35, "rgba(164, 96, 255, 0.11)");
+    hg.addColorStop(0.68, "rgba(246, 200, 96, 0.14)");
+    hg.addColorStop(1, "rgba(42, 214, 158, 0.06)");
+    c.fillStyle = hg;
+    c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+    c.restore();
+  } else if (tier === "jumpstart") {
+    c.save();
+    c.globalCompositeOperation = "soft-light";
+    const eg = c.createRadialGradient(
+      UNITS_WIDE * 0.5,
+      UNITS_TALL * 0.45,
+      20,
+      UNITS_WIDE * 0.5,
+      UNITS_TALL * 0.45,
+      UNITS_WIDE * 0.78,
+    );
+    eg.addColorStop(0, "rgba(134, 240, 152, 0.22)");
+    eg.addColorStop(0.6, "rgba(22, 92, 54, 0.24)");
+    eg.addColorStop(1, "rgba(8, 30, 20, 0.52)");
+    c.fillStyle = eg;
+    c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
     c.restore();
   }
-  c.textBaseline = "alphabetic";
-  const layout = layoutLabel(c, print);
-  // A dark band seats the label, edged in gold hairlines.
-  const bandTop = (layout.titleY[0] ?? 0) - layout.title.size - 12;
-  const bandBottom = layout.kindY + 12;
-  const seat = c.createLinearGradient(0, 0, UNITS_WIDE, 0);
-  seat.addColorStop(0, tint(print.palette.deep, 0));
-  seat.addColorStop(0.22, tint(print.palette.deep, 0.62));
-  seat.addColorStop(0.78, tint(print.palette.deep, 0.62));
-  seat.addColorStop(1, tint(print.palette.deep, 0));
-  c.fillStyle = seat;
-  c.fillRect(0, bandTop, UNITS_WIDE, bandBottom - bandTop);
-  for (const edge of [bandTop, bandBottom]) {
-    const hairline = c.createLinearGradient(0, 0, UNITS_WIDE, 0);
-    hairline.addColorStop(0, "#f2dba600");
-    hairline.addColorStop(0.5, "#f2dba6b3");
-    hairline.addColorStop(1, "#f2dba600");
-    c.fillStyle = hairline;
-    c.fillRect(0, edge - 0.3, UNITS_WIDE, 0.6);
+
+  // 6. Tier metallic corrugated crimps.
+  paintTierCrimps(c, spec);
+
+  // 7. Floating embossed Scryfall set emblem.
+  if (symbol) {
+    stampEmblem(c, symbol, EMBLEM, scale, spec.emblemHalo);
   }
-  const lettering = c.createLinearGradient(0, bandTop, 0, layout.ruleY);
-  lettering.addColorStop(0, "#fffaf0");
-  lettering.addColorStop(1, "#ecd6a8");
-  c.fillStyle = lettering;
-  c.font = `${layout.title.size}px ${print.serif}`;
-  c.shadowColor = "#000c";
-  c.shadowBlur = 6;
-  c.shadowOffsetY = 2;
-  layout.title.lines.forEach((line, index) =>
-    spaced(c, line, 119, layout.titleY[index] ?? 0, layout.title.size * 0.02),
+
+  // 8. Floating metallic typography over the bottom atmospheric mist.
+  c.save();
+  c.textBaseline = "middle";
+  c.shadowColor = "rgba(0, 0, 0, 0.9)";
+  c.shadowBlur = 4 * scale;
+  c.shadowOffsetY = 1.2 * scale;
+
+  const title = fitTitle(c, print.setName, print.serif, UNITS_WIDE * 0.84);
+  const titleCenterY =
+    title.lines.length > 1 ? UNITS_TALL * 0.785 : UNITS_TALL * 0.806;
+  const titleGrad = c.createLinearGradient(
+    0,
+    titleCenterY - title.size,
+    0,
+    titleCenterY + title.size,
   );
-  c.shadowColor = "#0000";
-  c.fillStyle = GOLD;
-  traceRule(c, layout.ruleY);
-  if (layout.kind) {
-    c.fillStyle = CREAM;
-    c.font = `13px ${print.serif}`;
-    spaced(c, layout.kind, 119, layout.kindY, 13 * 0.24);
-  }
-  paintCrimps(c, print.palette);
+  titleGrad.addColorStop(0, spec.titleTopColor);
+  titleGrad.addColorStop(0.55, spec.titleMidColor);
+  titleGrad.addColorStop(1, spec.titleBotColor);
+  c.fillStyle = titleGrad;
+  c.font = `700 ${title.size}px ${print.serif}`;
+  title.lines.forEach((line, index) => {
+    const offset =
+      (index - (title.lines.length - 1) / 2) * (title.size * 1.12);
+    spaced(c, line, 119, titleCenterY + offset, 1.35);
+  });
+
+  const productLabel = (print.kind || `${tier} booster`).toUpperCase();
+  c.shadowBlur = 2.6 * scale;
+  c.font = '700 8px "Inter", system-ui, sans-serif';
+  c.fillStyle = spec.typeTextColor;
+  spaced(c, productLabel, 119, UNITS_TALL * 0.864, 2.2);
+
+  const countText = (print.cardCountText ?? spec.defaultCountText).toUpperCase();
+  c.shadowBlur = 1.6 * scale;
+  c.font = '600 5.4px "Inter", system-ui, sans-serif';
+  c.fillStyle = "rgba(235, 240, 248, 0.76)";
+  spaced(c, countText, 119, UNITS_TALL * 0.902, 1.0);
+  c.restore();
+
   cutSerration(c);
 }
 
 function paintBack(
   c: CanvasRenderingContext2D,
   print: PackPrint,
+  tier: PackTier,
+  spec: TierVisualSpec,
   symbol: SetSymbol | null,
   scale: number,
 ): void {
-  paintField(c, print.palette, "back");
-  // The fin seal running down the back.
-  const fin = c.createLinearGradient(107, 0, 131, 0);
-  fin.addColorStop(0, "#0000");
-  fin.addColorStop(0.2, "#00000059");
-  fin.addColorStop(0.5, "#ffffff1a");
-  fin.addColorStop(0.8, "#00000059");
-  fin.addColorStop(1, "#0000");
+  const random = stream(`${print.setName}:${tier}:back`);
+  const bg = c.createLinearGradient(0, 0, UNITS_WIDE, UNITS_TALL);
+  bg.addColorStop(0, spec.backTopColor);
+  bg.addColorStop(0.5, spec.backMidColor);
+  bg.addColorStop(1, spec.backTopColor);
+  c.fillStyle = bg;
+  c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
+
+  // Center vertical fin seal shading.
+  const fin = c.createLinearGradient(104, 0, 134, 0);
+  fin.addColorStop(0, "rgba(0,0,0,0)");
+  fin.addColorStop(0.35, "rgba(0,0,0,0.34)");
+  fin.addColorStop(0.5, "rgba(255,255,255,0.16)");
+  fin.addColorStop(0.65, "rgba(0,0,0,0.34)");
+  fin.addColorStop(1, "rgba(0,0,0,0)");
   c.fillStyle = fin;
-  c.fillRect(107, 0, 24, UNITS_TALL);
-  if (symbol) stamp(c, symbol, goldFoil, BACK_EMBLEM, scale);
-  c.fillStyle = GOLD;
-  traceRule(c, BACK_RULE_Y, 0.42);
-  c.fillStyle = CREAM;
-  c.font = `11px ${print.serif}`;
-  spaced(c, print.setName.toUpperCase(), 119, BACK_NAME_Y, 1.6);
-  paintCrimps(c, print.palette);
+  c.fillRect(104, CRIMP, 30, UNITS_TALL - CRIMP * 2);
+
+  // Subtle watermark emblem.
+  if (symbol) {
+    c.save();
+    c.globalAlpha = 0.22;
+    stampMask(c, symbol, spec.emblemFill, BACK_EMBLEM, scale);
+    c.restore();
+  }
+
+  // Minimal retail barcode panel at lower-right back.
+  const bx = UNITS_WIDE * 0.58;
+  const by = UNITS_TALL * 0.72;
+  const bw = UNITS_WIDE * 0.28;
+  const bh = UNITS_TALL * 0.11;
+  c.fillStyle = "rgba(244, 246, 250, 0.82)";
+  c.fillRect(bx, by, bw, bh);
+  c.fillStyle = "#111318";
+  for (let i = 0; i < 30; i += 1) {
+    const wBar = random() > 0.52 ? 1.15 : 0.55;
+    c.fillRect(bx + 4 + i * 1.9, by + 4, wBar, bh - 10);
+  }
+
+  paintTierCrimps(c, spec);
   cutSerration(c);
 }
 
-// ─── Relief ─────────────────────────────────────────────────────────────────
+// ─── Relief & Normal Map ────────────────────────────────────────────────────
 
-/** Height field: mid-grey rest, white raised, black pressed. */
 function paintRelief(
   c: CanvasRenderingContext2D,
   print: PackPrint,
@@ -547,27 +871,28 @@ function paintRelief(
   const random = stream(`${print.setName}:${side}`);
   c.fillStyle = "#808080";
   c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  // Broad dents: slow undulation that makes reflections wander like real foil.
-  for (let dent = 0; dent < 22; dent += 1) {
+
+  // Broad foil handling dents so reflections wander organically like real Mylar.
+  for (let dent = 0; dent < 20; dent += 1) {
     const x = random() * UNITS_WIDE;
     const y = CRIMP + random() * (UNITS_TALL - CRIMP * 2);
-    const radius = 26 + random() * 60;
+    const radius = 26 + random() * 58;
     const lift = random() < 0.5 ? "255,255,255" : "0,0,0";
     const dentGradient = c.createRadialGradient(x, y, 0, x, y, radius);
-    dentGradient.addColorStop(0, `rgba(${lift},0.13)`);
+    dentGradient.addColorStop(0, `rgba(${lift},0.12)`);
     dentGradient.addColorStop(1, `rgba(${lift},0)`);
     c.fillStyle = dentGradient;
     c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
-  // Soft folds where the pillow gathers into each crimp: broad, rounded
-  // swells rather than lines, so the shine bends instead of breaking.
+
+  // Soft folds gathering into top & bottom crimps.
   for (const [from, direction] of [
     [CRIMP, 1],
     [UNITS_TALL - CRIMP, -1],
   ] as const) {
     for (let fold = 0; fold < 9; fold += 1) {
       const x = 14 + (fold / 8) * (UNITS_WIDE - 28) + (random() - 0.5) * 10;
-      const reach = 22 + random() * 26;
+      const reach = 20 + random() * 24;
       const lean = ((x - 119) / 119) * 0.35;
       c.save();
       c.translate(x, from + direction * reach * 0.5);
@@ -575,38 +900,27 @@ function paintRelief(
       c.scale(1, reach / 7);
       const swell = c.createRadialGradient(0, 0, 0, 0, 0, 7);
       const lift = fold % 2 === 0 ? "255,255,255" : "0,0,0";
-      swell.addColorStop(0, `rgba(${lift},0.16)`);
+      swell.addColorStop(0, `rgba(${lift},0.14)`);
       swell.addColorStop(1, `rgba(${lift},0)`);
       c.fillStyle = swell;
       c.fillRect(-7, -7, 14, 14);
       c.restore();
     }
   }
-  // Embossing: the set symbol and the label stand proud of the foil.
-  const raised = "rgba(255,255,255,0.7)";
-  c.fillStyle = raised;
-  c.strokeStyle = raised;
+
+  // Embossed Scryfall set emblem stands proud of the foil.
+  const raised = "rgba(255,255,255,0.72)";
   if (side === "front") {
-    if (symbol) stamp(c, symbol, flat(raised), EMBLEM, scale);
-    c.fillStyle = raised;
-    const layout = layoutLabel(c, print);
-    c.font = `${layout.title.size}px ${print.serif}`;
-    layout.title.lines.forEach((line, index) =>
-      spaced(c, line, 119, layout.titleY[index] ?? 0, layout.title.size * 0.02),
-    );
-    traceRule(c, layout.ruleY);
+    if (symbol) stampMask(c, symbol, raised, EMBLEM, scale);
   } else {
-    if (symbol) stamp(c, symbol, flat(raised), BACK_EMBLEM, scale);
-    // Fin seal: a raised strip with pressed bars across it.
+    if (symbol) stampMask(c, symbol, "rgba(255,255,255,0.45)", BACK_EMBLEM, scale);
     c.fillStyle = "rgba(255,255,255,0.4)";
     c.fillRect(110, CRIMP, 18, UNITS_TALL - CRIMP * 2);
-    c.fillStyle = "rgba(0,0,0,0.3)";
-    for (let y = CRIMP; y < UNITS_TALL - CRIMP; y += 4.2)
-      c.fillRect(110, y, 18, 1.6);
   }
-  // Crimps: deep vertical ridges, pressed below the pillow.
+
+  // Deep vertical corrugated heat-seal crimp flutes.
   for (const top of [0, UNITS_TALL - CRIMP]) {
-    const period = UNITS_WIDE / 46;
+    const period = UNITS_WIDE / 52;
     for (let x = 0; x < UNITS_WIDE; x += 0.5) {
       const ridge = 0.5 + 0.5 * Math.cos((x / period) * Math.PI * 2);
       const level = Math.round(40 + ridge * 175);
@@ -616,7 +930,6 @@ function paintRelief(
   }
 }
 
-/** Box-blur a height channel in place, in both directions. */
 function blur(
   heights: Float32Array,
   width: number,
@@ -627,8 +940,9 @@ function blur(
   const span = radius * 2 + 1;
   for (let y = 0; y < height; y += 1) {
     let sum = 0;
-    for (let x = -radius; x <= radius; x += 1)
+    for (let x = -radius; x <= radius; x += 1) {
       sum += heights[y * width + Math.min(width - 1, Math.max(0, x))] ?? 0;
+    }
     for (let x = 0; x < width; x += 1) {
       scratch[y * width + x] = sum / span;
       const out = heights[y * width + Math.max(0, x - radius)] ?? 0;
@@ -639,8 +953,9 @@ function blur(
   }
   for (let x = 0; x < width; x += 1) {
     let sum = 0;
-    for (let y = -radius; y <= radius; y += 1)
+    for (let y = -radius; y <= radius; y += 1) {
       sum += scratch[Math.min(height - 1, Math.max(0, y)) * width + x] ?? 0;
+    }
     for (let y = 0; y < height; y += 1) {
       heights[y * width + x] = sum / span;
       const out = scratch[Math.max(0, y - radius) * width + x] ?? 0;
@@ -651,10 +966,6 @@ function blur(
   }
 }
 
-/**
- * Turn a painted height field into a tangent-space normal map. `grain` adds
- * a fine, even tooth across the foil, which glitters where light catches it.
- */
 function reliefToNormals(
   element: HTMLCanvasElement,
   strength: number,
@@ -666,13 +977,15 @@ function reliefToNormals(
   const { width, height } = element;
   const image = context.getImageData(0, 0, width, height);
   const heights = new Float32Array(width * height);
-  for (let index = 0; index < heights.length; index += 1)
+  for (let index = 0; index < heights.length; index += 1) {
     heights[index] = (image.data[index * 4] ?? 128) / 255;
+  }
   blur(heights, width, height, Math.max(1, Math.round(width / 700)));
   if (grain > 0) {
     const random = stream(seed);
-    for (let index = 0; index < heights.length; index += 1)
+    for (let index = 0; index < heights.length; index += 1) {
       heights[index] = (heights[index] ?? 0) + (random() - 0.5) * grain;
+    }
   }
   const scale = strength * (width / 1024);
   const at = (x: number, y: number): number =>
@@ -682,7 +995,6 @@ function reliefToNormals(
     ] ?? 0;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      // Canvas rows run down the texture; v runs up.
       const nx = -(at(x + 1, y) - at(x - 1, y)) * scale;
       const ny = (at(x, y + 1) - at(x, y - 1)) * scale;
       const length = Math.hypot(nx, ny, 1);
@@ -696,76 +1008,62 @@ function reliefToNormals(
   context.putImageData(image, 0, 0);
 }
 
-// ─── Finish ─────────────────────────────────────────────────────────────────
+// ─── Finish (R iridescence, G roughness, B metalness) ────────────────────────
 
-/** R iridescence, G roughness, B metalness. */
 function paintFinish(
   c: CanvasRenderingContext2D,
   print: PackPrint,
+  tier: PackTier,
+  spec: TierVisualSpec,
   side: "front" | "back",
   symbol: SetSymbol | null,
   scale: number,
 ): void {
   const random = stream(`${print.setName}:${side}:finish`);
-  // Foil field: metallic, satin.
-  c.fillStyle = "rgb(0,70,226)";
+  const irid = Math.round(spec.iridescence * 255);
+  const rough = Math.round(spec.baseRoughness * 255);
+  const metal = Math.round(spec.baseMetalness * 255);
+
+  c.fillStyle = `rgb(${irid},${rough},${metal})`;
   c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-  // Roughness wanders a little, like handled foil.
-  for (let patch = 0; patch < 30; patch += 1) {
+
+  // Subtle vertical brushed metallic streaks.
+  for (let i = 0; i < 160; i += 1) {
     const x = random() * UNITS_WIDE;
-    const y = random() * UNITS_TALL;
-    const radius = 20 + random() * 50;
-    const gradient = c.createRadialGradient(x, y, 0, x, y, radius);
-    const g = random() < 0.5 ? 48 : 104;
-    gradient.addColorStop(0, `rgba(0,${g},226,0.5)`);
-    gradient.addColorStop(1, "rgba(0,70,226,0)");
-    c.fillStyle = gradient;
-    c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    const w = 0.5 + random() * 1.4;
+    const delta = i % 2 === 0 ? 12 : -12;
+    const rVal = Math.max(20, Math.min(240, rough + delta));
+    c.fillStyle = `rgba(${irid},${rVal},${metal},0.26)`;
+    c.fillRect(x, 0, w, UNITS_TALL);
   }
-  const gilt = flat("rgb(30,40,255)");
-  // Cream ink: matte, barely metallic.
-  const ink = "rgb(0,150,40)";
+
   if (side === "front") {
-    // Holographic glow behind the set symbol.
-    const holo = c.createRadialGradient(
+    // Spot-UV gloss + metallic boost around the floating set emblem.
+    const embGlow = c.createRadialGradient(
       EMBLEM.x,
       EMBLEM.y,
-      0,
+      4,
       EMBLEM.x,
       EMBLEM.y,
-      EMBLEM.glow,
+      EMBLEM.size * 0.9,
     );
-    holo.addColorStop(0, "rgba(255,58,240,1)");
-    holo.addColorStop(0.8, "rgba(200,70,236,0.8)");
-    holo.addColorStop(1, "rgba(0,70,226,0)");
-    c.fillStyle = holo;
+    const embIrid = tier === "collector" ? 255 : Math.min(255, irid + 80);
+    embGlow.addColorStop(0, `rgba(${embIrid},34,242,0.85)`);
+    embGlow.addColorStop(1, `rgba(${irid},${rough},${metal},0)`);
+    c.fillStyle = embGlow;
     c.fillRect(0, 0, UNITS_WIDE, UNITS_TALL);
-    // The sunburst's rays shimmer holographically.
-    paintRays(c, (alpha) => `rgba(255,50,240,${alpha * 0.45})`, 120);
-    // Gold stamping: bright and smooth.
-    if (symbol) stamp(c, symbol, gilt, EMBLEM, scale);
-    const layout = layoutLabel(c, print);
-    c.fillStyle = gilt();
-    traceRule(c, layout.ruleY);
-    c.fillStyle = ink;
-    c.font = `${layout.title.size}px ${print.serif}`;
-    layout.title.lines.forEach((line, index) =>
-      spaced(c, line, 119, layout.titleY[index] ?? 0, layout.title.size * 0.02),
-    );
-    if (layout.kind) {
-      c.font = `13px ${print.serif}`;
-      spaced(c, layout.kind, 119, layout.kindY, 13 * 0.24);
+
+    if (symbol) {
+      stampMask(c, symbol, `rgb(${embIrid},28,255)`, EMBLEM, scale);
     }
-  } else {
-    if (symbol) stamp(c, symbol, gilt, BACK_EMBLEM, scale);
-    c.fillStyle = ink;
-    c.font = `11px ${print.serif}`;
-    spaced(c, print.setName.toUpperCase(), 119, BACK_NAME_Y, 1.6);
-    c.fillStyle = gilt();
-    traceRule(c, BACK_RULE_Y, 0.42);
+  } else if (symbol) {
+    stampMask(c, symbol, "rgb(40,48,240)", BACK_EMBLEM, scale);
   }
-  // Crimps: pressed, less mirror-like.
-  c.fillStyle = "rgb(0,120,200)";
+
+  // Crisp metallic crimps.
+  const cRough = Math.round(spec.crimpRoughness * 255);
+  const cMetal = Math.round(spec.crimpMetalness * 255);
+  c.fillStyle = `rgb(${Math.round(irid * 0.4)},${cRough},${cMetal})`;
   c.fillRect(0, 0, UNITS_WIDE, CRIMP);
   c.fillRect(0, UNITS_TALL - CRIMP, UNITS_WIDE, CRIMP);
 }
@@ -785,9 +1083,7 @@ function texture(
 }
 
 /**
- * Print both sides. The front carries the detail and gets the larger
- * canvases; the back is mostly seen in passing. With `back: false` the
- * front is used for both, for views that never turn the pack round.
+ * Print both sides of the Pack Architecture v3 wrapper.
  */
 export async function printPack(
   print: PackPrint,
@@ -797,35 +1093,57 @@ export async function printPack(
     back?: boolean;
     signal?: AbortSignal;
   },
-): Promise<{ front: SidePrint; back: SidePrint; dispose: () => void }> {
-  // A missing symbol leaves the emblem to the set's glow and name; nothing stands in for it.
-  const symbol = print.symbolUrl
-    ? await loadSymbol(print.symbolUrl, options.signal).catch(
-        (error: unknown) => {
-          options.signal?.throwIfAborted();
-          console.warn("Printing the pack without its set symbol.", error);
-          return null;
-        },
-      )
-    : null;
+): Promise<{
+  front: SidePrint;
+  back: SidePrint;
+  tier: PackTier;
+  dispose: () => void;
+}> {
+  const tier = print.tier ?? inferPackTier(print.kind);
+  const spec = TIER_SPECS[tier];
+
+  const [symbol, art] = await Promise.all([
+    print.symbolUrl
+      ? loadSymbol(print.symbolUrl, spec, options.signal).catch(
+          (error: unknown) => {
+            options.signal?.throwIfAborted();
+            console.warn("Printing the pack without its set symbol.", error);
+            return null;
+          },
+        )
+      : Promise.resolve(null),
+    print.artUrl ? loadArtImage(print.artUrl) : Promise.resolve(null),
+  ]);
   options.signal?.throwIfAborted();
+
   const large = options.detail === "full" ? 1024 : 640;
   const small = options.detail === "full" ? 512 : 384;
   const make = (side: "front" | "back"): SidePrint => {
     const colorWidth = side === "front" ? large : small;
     const color = canvas(colorWidth);
-    if (side === "front") paintFront(color.context, print, symbol, color.scale);
-    else paintBack(color.context, print, symbol, color.scale);
-    const relief = canvas(colorWidth);
+    if (side === "front") {
+      paintFront(color.context, print, tier, spec, symbol, art, color.scale);
+    } else {
+      paintBack(color.context, print, tier, spec, symbol, color.scale);
+    }
+    const relief = canvas(small);
     paintRelief(relief.context, print, side, symbol, relief.scale);
     reliefToNormals(
       relief.element,
-      3.2,
-      0.012,
+      3.0,
+      0.01,
       `${print.setName}:${side}:grain`,
     );
     const finish = canvas(small);
-    paintFinish(finish.context, print, side, symbol, finish.scale);
+    paintFinish(
+      finish.context,
+      print,
+      tier,
+      spec,
+      side,
+      symbol,
+      finish.scale,
+    );
     return {
       color: texture(color.element, THREE.SRGBColorSpace, options.anisotropy),
       normal: texture(relief.element, THREE.NoColorSpace, options.anisotropy),
@@ -837,6 +1155,7 @@ export async function printPack(
   return {
     front,
     back,
+    tier,
     dispose: () => {
       for (const side of new Set([front, back])) {
         side.color.dispose();

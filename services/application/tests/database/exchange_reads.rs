@@ -1,7 +1,7 @@
 //! Actual caller projections over guarded synthetic economy fixtures.
 use super::{
-    TestResult, connection, economy_commands::execute_for_actor, pricing::buyer, set_auth_claims,
-    social::friend,
+    TestResult, connection, economy_commands::execute_for_actor, pricing::mature_buyer as buyer,
+    set_auth_claims, social::friend,
 };
 use serde_json::{Value, json};
 use tokio_postgres::{Client, types::ToSql};
@@ -35,8 +35,8 @@ async fn trade_reads_are_participant_only_paged_and_anonymous_after_retirement()
     let (right, right_subject) = buyer(&client).await?;
     let (_, outsider) = buyer(&client).await?;
     friend(&client, left, right).await?;
-    let a = resource(super::trades::offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
-    let b = resource(super::trades::offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    let a = resource(super::trades::offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
+    let b = resource(super::trades::offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     let old_name: String = client
         .query_one("SELECT username FROM app.account WHERE id=$1", &[&left])
         .await?
@@ -169,7 +169,8 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
     serde_json::from_value::<spellwake_application::exchange_reads::ListingPage>(own.clone())?
         .validate(None, 8, true)?;
     assert_eq!(own["items"].as_array().unwrap().len(), 1);
-    assert!(own["items"][0]["participant"].is_object());
+    assert_eq!(own["items"][0]["isOwnListing"], true);
+    assert!(own["items"][0]["seller"].is_null());
     client.batch_execute("RESET ROLE").await?;
     resource(super::market::buy(&client, buyer, listing, "1500", Uuid::new_v4()).await?);
     set_auth_claims(&client, outsider).await?;
@@ -206,11 +207,9 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
     );
     serde_json::from_value::<spellwake_application::exchange_reads::OwnedListing>(sold.clone())?
         .validate(listing)?;
-    assert_eq!(
-        sold["listing"]["participant"]["buyer"]["id"],
-        buyer.to_string()
-    );
+    assert!(sold["listing"]["seller"].is_null());
     assert_eq!(sold["listing"]["participant"]["paidCoins"], "1500");
+    assert_eq!(sold["listing"]["participant"]["feeCoins"], "45");
     assert!(sold["listing"]["participant"]["settlement"]["outgoing"]["policyId"].is_string());
     assert_eq!(
         sold["listing"]["participant"]["settlement"]["outgoing"]["catalogueRevision"],
@@ -237,7 +236,7 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
         anonymous.clone(),
     )?
     .validate(listing)?;
-    assert_eq!(anonymous["listing"]["seller"]["username"], "Deleted player");
+    assert!(anonymous["listing"]["seller"].is_null());
     assert_eq!(
         anonymous["listing"]["participant"],
         sold["listing"]["participant"]

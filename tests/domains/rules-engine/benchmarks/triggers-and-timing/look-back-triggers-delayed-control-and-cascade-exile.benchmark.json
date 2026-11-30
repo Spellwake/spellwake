@@ -1,0 +1,955 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/look-back-triggers-delayed-control-and-cascade-exile",
+  "title": "Look-back-in-time triggers (CR 603.10a), stolen delayed-sacrifice tokens (Calamity + Reins of Power), and sequential Cascade exile (Laelia)",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.7b",
+        "summary": "A delayed triggered ability without a duration triggers only once, the next time its event occurs."
+      },
+      {
+        "rule": "603.7e",
+        "summary": "The controller of a delayed triggered ability created by a resolving activated or triggered ability is the controller of that ability as it resolved."
+      },
+      {
+        "rule": "603.10",
+        "summary": "Normally, objects existing immediately after an event are checked for trigger conditions."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Zone-change triggers that look back in time include leaves-the-battlefield abilities, sacrifice triggers, leaves-graveyard triggers, and abilities that trigger when an object is put into a library or hand, but NOT 'put into a graveyard from anywhere' triggers."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "A player can only sacrifice a permanent they control."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade exiles cards from the top of the library one at a time until a nonland card with lesser mana value is exiled."
+      },
+      {
+        "rule": "702.171a",
+        "summary": "Saddle N is an activated ability activated only as a sorcery; tapping other untapped creatures with total power N or greater causes the Mount to become saddled until end of turn."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 603.7b, 603.7e, 603.10, 603.10a, 701.21a, 702.85a, and 702.171a via Keeping It Casual (@keepingitcasualmtg) shorts on Blood Artist vs Bloodchief Ascension, Wan Shi Tong + Sway of the Stars, Calamity + Reins of Power, and Laelia + Etali vs Cascade.",
+    "scope_notes": "Preemptive declarative benchmark verifying exact CR 603.10a look-back boundaries, delayed trigger controller ownership vs sacrifice legality, and sequential vs batch exile events."
+  },
+  "required_capabilities": [
+    "keywords.cascade-sequential-one-by-one-exile",
+    "triggers.delayed-sacrifice-requires-control",
+    "triggers.look-back-in-time-603-10a"
+  ],
+  "cards": {
+    "culling_ritual": {
+      "name": "Culling Ritual",
+      "oracle_id": "15e5136e-ed15-49a8-b027-e09436673fb4",
+      "mana_cost": "{2}{B}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy each nonland permanent with mana value 2 or less. Add {B} or {G} for each permanent destroyed this way."
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature \u2014 Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "bloodchief_ascension": {
+      "name": "Bloodchief Ascension",
+      "oracle_id": "d5ea905b-4bb6-48d0-9082-c472703db550",
+      "mana_cost": "{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each end step, if an opponent lost 2 or more life this turn, you may put a quest counter on this enchantment. (Damage causes loss of life.)\nWhenever a card is put into an opponent's graveyard from anywhere, if this enchantment has three or more quest counters on it, you may have that player lose 2 life. If you do, you gain 2 life."
+    },
+    "sway_of_the_stars": {
+      "name": "Sway of the Stars",
+      "oracle_id": "c4fccdd5-5b51-46b9-9937-9167c108743d",
+      "mana_cost": "{8}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player shuffles their hand, graveyard, and all permanents they own into their library, then draws seven cards. Each player's life total becomes 7."
+    },
+    "wan_shi_tong": {
+      "name": "Wan Shi Tong, All-Knowing",
+      "oracle_id": "6927bd2e-cb05-487a-af86-89ede6e8dabd",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature \u2014 Bird Spirit",
+      "oracle_text": "Flying\nWhen Wan Shi Tong enters, target nonland permanent's owner puts it into their library second from the top or on the bottom.\nWhenever one or more cards are put into a library from anywhere, create two 1/1 colorless Spirit creature tokens with \"This token can't block or be blocked by non-Spirit creatures.\"",
+      "power": "4",
+      "toughness": "4"
+    },
+    "calamity": {
+      "name": "Calamity, Galloping Inferno",
+      "oracle_id": "eb37496e-374f-41b9-bd52-f52f37bdac31",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature \u2014 Horse Mount",
+      "oracle_text": "Haste\nWhenever Calamity attacks while saddled, choose a nonlegendary creature that saddled it this turn and create a tapped and attacking token that's a copy of it. Sacrifice that token at the beginning of the next end step. Repeat this process once.\nSaddle 1",
+      "power": "4",
+      "toughness": "6"
+    },
+    "twinflame_tyrant": {
+      "name": "Twinflame Tyrant",
+      "oracle_id": "321b5cc6-8df6-4292-97a0-a6a3a22f3b55",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature \u2014 Dragon",
+      "oracle_text": "Flying\nIf a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "reins_of_power": {
+      "name": "Reins of Power",
+      "oracle_id": "96381388-1e82-411c-8290-1f3e909d3b5f",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Untap all creatures you control and all creatures target opponent controls. You and that opponent each gain control of all creatures the other controls until end of turn. Those creatures gain haste until end of turn."
+    },
+    "laelia": {
+      "name": "Laelia, the Blade Reforged",
+      "oracle_id": "a0be9bb2-3234-4c6c-b8ce-0879b1f43003",
+      "mana_cost": "{2}{R}",
+      "type_line": "Legendary Creature \u2014 Spirit Warrior",
+      "oracle_text": "Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\nWhenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "etali": {
+      "name": "Etali, Primal Storm",
+      "oracle_id": "078def07-ae5d-4591-8db6-d156834aab97",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature \u2014 Elder Dinosaur",
+      "oracle_text": "Whenever Etali attacks, exile the top card of each player's library, then you may cast any number of spells from among those cards without paying their mana costs.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bloodbraid_marauder": {
+      "name": "Bloodbraid Marauder",
+      "oracle_id": "25ca4b6c-2c4a-40f1-aee8-3bd373572eb7",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature \u2014 Human Berserker",
+      "oracle_text": "This creature can't block.\nDelirium \u2014 This spell has cascade as long as there are four or more card types among cards in your graveyard. (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "3",
+      "toughness": "1"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "culling-ritual-triggers-blood-artist-but-not-bloodchief-ascension",
+      "name": "Culling Ritual destroying Blood Artist and Bloodchief Ascension simultaneously triggers Blood Artist but NOT Bloodchief Ascension",
+      "summary": "Blood Artist's 'dies' trigger is a leaves-the-battlefield ability that looks back in time under CR 603.10a and triggers for itself. Bloodchief Ascension watches cards 'put into an opponent's graveyard from anywhere', which is NOT a look-back trigger (CR 603.10), so when destroyed simultaneously with other permanents it triggers 0 times.",
+      "rules": [
+        "603.10",
+        "603.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ritual",
+            "card": "culling_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "artist",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ascension",
+            "card": "bloodchief_ascension",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "quest": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ritual",
+            "description": "Player A casts Culling Ritual destroying all nonland permanents with mana value 2 or less."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Culling Ritual simultaneously destroys Blood Artist (MV 2) and Bloodchief Ascension (MV 1)."
+          },
+          "checkpoint": {
+            "id": "artist-triggers-ascension-does-not",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "artist",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ascension",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "artist",
+                "ability": "dies-drain",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ascension",
+                "ability": "graveyard-drain"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "from-anywhere-graveyard-trigger-does-not-look-back",
+          "rules": [
+            "603.10",
+            "603.10a"
+          ],
+          "description": "Triggers checking cards put into a graveyard 'from anywhere' cannot look back in time when simultaneously destroyed."
+        }
+      ]
+    },
+    {
+      "id": "sway-of-the-stars-triggers-wan-shi-tong-library-look-back",
+      "name": "Sway of the Stars shuffling Wan Shi Tong into its owner's library DOES trigger Wan Shi Tong under CR 603.10a",
+      "summary": "Unlike 'put into a graveyard from anywhere', CR 603.10a explicitly includes abilities that trigger when an object is put into a library as look-back-in-time triggers. With 7 starting library cards each so neither player decks on the draw-7, Sway of the Stars shuffles Wan Shi Tong and other permanents into libraries, sets life totals to 7, and Wan Shi Tong looks back in time to trigger once and create two 1/1 Spirit tokens.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sway",
+            "card": "sway_of_the_stars",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wan",
+            "card": "wan_shi_tong",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_a",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_a4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_a5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_a6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_a7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_b3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_b4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_b5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_b6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_b7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sway",
+            "description": "Player A casts Sway of the Stars."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sway of the Stars shuffles all permanents (including Wan Shi Tong) into 8-card libraries, draws 7 cards for each player (neither decks), sets life totals to 7, and stacks Wan Shi Tong's CR 603.10a look-back trigger."
+          },
+          "checkpoint": {
+            "id": "wan-shi-tong-looks-back-for-library-trigger",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "wan",
+                "ability": "put-into-library-trigger",
+                "count": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 7
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wan Shi Tong's look-back trigger resolves, creating two 1/1 colorless Spirit tokens under Player B's control."
+          },
+          "checkpoint": {
+            "id": "wan-shi-tong-creates-two-spirit-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Spirit",
+                "count": 2
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "put-into-library-trigger-is-explicit-603-10a-exception",
+          "rules": [
+            "603.10a"
+          ],
+          "description": "Abilities triggering when objects are put into a library or hand look back in time even when worded 'from anywhere'."
+        }
+      ]
+    },
+    {
+      "id": "calamity-reins-of-power-prevents-delayed-token-sacrifice",
+      "name": "Reins of Power prevents Calamity's delayed sacrifice trigger from sacrificing Twinflame Tyrant tokens so Player A keeps them permanently",
+      "summary": "Player A saddles Calamity, Galloping Inferno with Twinflame Tyrant in Precombat Main (CR 702.171a) and attacks, creating two Twinflame Tyrant tokens and scheduling a delayed sacrifice trigger controlled by A (CR 603.7e) at the beginning of the next end step (CR 603.7b). Player B casts Reins of Power swapping creature control until end of turn. At the end step, A cannot sacrifice tokens B controls (CR 701.21a); the trigger expires and A regains the tokens permanently at cleanup.",
+      "rules": [
+        "603.7b",
+        "603.7e",
+        "701.21a",
+        "702.171a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "calamity",
+            "card": "calamity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tyrant",
+            "card": "twinflame_tyrant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reins",
+            "card": "reins_of_power",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "calamity",
+            "ability": "saddle-1",
+            "description": "In Precombat Main (sorcery speed, CR 702.171a), Player A activates Calamity's Saddle 1 ability by tapping Twinflame Tyrant (power 3 >= 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Saddle 1 resolves; Calamity, Galloping Inferno is now saddled by Twinflame Tyrant until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "calamity",
+            "targets": [
+              "calamity"
+            ],
+            "description": "Player A attacks with saddled Calamity (saddled by Twinflame Tyrant), triggering its attack ability to create 2 Twinflame Tyrant tokens with a delayed sacrifice trigger controlled by A (CR 603.7e)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Two Twinflame Tyrant tokens enter tapped and attacking under Player A's control."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reins",
+            "target": "A",
+            "description": "Before combat damage, Player B taps four Islands to cast Reins of Power exchanging control of all creatures until end of turn."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B now controls both Twinflame Tyrant tokens until end of turn."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "END_STEP",
+            "description": "At the beginning of A's end step, A's delayed trigger resolves (CR 603.7b, 603.7e) but fails to sacrifice tokens controlled by B (CR 701.21a)."
+          },
+          "checkpoint": {
+            "id": "tokens-survive-end-step-delayed-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "token_name": "Twinflame Tyrant",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Reins of Power ends at cleanup; Player B draws lib_b1 on Turn 8, and Player A regains both Twinflame Tyrant tokens permanently."
+          },
+          "checkpoint": {
+            "id": "player-a-keeps-tokens-permanently",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_name": "Twinflame Tyrant",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "delayed-trigger-controller-cannot-sacrifice-stolen-tokens",
+          "rules": [
+            "603.7b",
+            "603.7e",
+            "701.21a",
+            "702.171a"
+          ],
+          "description": "A delayed sacrifice trigger created by a triggered ability fires once under that ability's controller (CR 603.7e) and does nothing if another player controls the tokens when it resolves."
+        }
+      ]
+    },
+    {
+      "id": "laelia-etali-single-event-vs-cascade-one-at-a-time",
+      "name": "Etali triggers Laelia once for simultaneous exile while Bloodbraid Marauder's Cascade triggers Laelia once per exiled card",
+      "summary": "Etali, Primal Storm exiles top cards simultaneously (1 trigger for Laelia -> 1 +1/+1 counter). With Delirium active (4 distinct card types in Player A's graveyard), Bloodbraid Marauder's Cascade (CR 702.85a) exiles the remaining 2 lands from the top of the library ONE AT A TIME, triggering Laelia 2 separate times (+2/+2, for 3 +1/+1 counters total).",
+      "rules": [
+        "702.85a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "laelia",
+            "card": "laelia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "etali",
+            "card": "etali",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "marauder",
+            "card": "bloodbraid_marauder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_artifact",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_creature",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_instant",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_land",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_b",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "etali",
+            "description": "Player A attacks with Etali, Primal Storm (exiling 1 card from each library simultaneously)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Etali's simultaneous exile triggers Laelia once (+1/+1 counter on Laelia)."
+          },
+          "checkpoint": {
+            "id": "etali-grants-one-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "laelia",
+                "counter": "+1/+1",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "A",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Player A's postcombat main phase (Delirium is active with Artifact, Creature, Instant, and Land in Player A's graveyard)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "marauder",
+            "description": "Player A taps two Mountains to cast Bloodbraid Marauder with Delirium active, triggering Cascade across the remaining 2 lands in library."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cascade exiles forest and island one at a time, triggering Laelia twice more (total 3 +1/+1 counters)."
+          },
+          "checkpoint": {
+            "id": "cascade-triggers-laelia-once-per-card",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "laelia",
+                "ability": "exile-plus-one-counter",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "laelia",
+                "counter": "+1/+1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-until-effects-exile-sequentially",
+          "rules": [
+            "702.85a"
+          ],
+          "description": "Cascade and similar 'exile until' effects exile one card per event rather than as a single batch event."
+        }
+      ]
+    }
+  ]
+}

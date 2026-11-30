@@ -80,57 +80,31 @@ fn chapter_body(
         ));
     }
     match text {
-        "Exile up to two target cards from graveyards. For each creature card exiled this way, you gain 1 life." => {
-            Some(ExecutableBody::new(
-                BodyTarget::AnyGraveyardCard,
-                vec![Instruction::ExileUpToTwoGraveyardTargetsGainLife],
-            ))
-        }
         "For each player, exile up to one target non-Saga, nonland permanent that player controls until this Saga leaves the battlefield." => {
             Some(ExecutableBody::new(
-                BodyTarget::FilteredPermanent(ObjectFilter::nonland().non_saga()),
-                vec![Instruction::ExileOnePerPlayerUntilSourceLeaves],
-            ))
-        }
-        "Choose any number of artifact tokens and/or creature tokens you control with different names. For each of them, create a token that's a copy of it." => {
-            Some(ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::CopyDifferentlyNamedTokens],
-            ))
-        }
-        "Mill two cards, then you may return a creature card from your graveyard to your hand." => {
-            Some(ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::Mill {
-                        player: spellwake_engine::program::ResolvingPlayer::Controller,
-                        amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-                    },
-                    Instruction::ReturnUpToOneOwnGraveyardCreatureToHand,
-                ],
-            ))
-        }
-        "Return all land cards from your graveyard to the battlefield, then shuffle your graveyard into your library." => {
-            Some(ExecutableBody::new(
-                BodyTarget::None,
-                vec![
-                    Instruction::ReturnGraveyardCohort(
-                        spellwake_engine::program::GraveyardCohortReturn::own(
-                            spellwake_engine::program::GraveyardReturnFilter::CardType(
-                                CardType::Land,
-                            ),
-                        ),
-                    ),
-                    Instruction::ShuffleOwnGraveyardIntoLibrary,
-                ],
+                BodyTarget::filtered_permanent(ObjectFilter::nonland().non_saga()),
+                vec![Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::exile_one_per_player_until_source_leaves(),
+                ))],
             ))
         }
         "Put target creature or planeswalker card from a graveyard onto the battlefield under your control." => {
             Some(graveyard_return::eldest_reborn_third_chapter())
         }
         "Destroy target nonland permanent an opponent controls." => Some(ExecutableBody::new(
-            BodyTarget::FilteredPermanent(ObjectFilter::nonland().opposing()),
-            vec![Instruction::DestroyTarget],
+            BodyTarget::filtered_permanent(ObjectFilter::nonland().opposing()),
+            vec![
+                crate::keyword_creatures::toolbox_emit::zone_op(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                allow_regenerate: true,
+                            },
+                        },
+                    ),
+                ),
+            ],
         )),
         _ => basic_land_search::body(text)
             .or_else(|| spells::ordinary_effects::body(text, name))

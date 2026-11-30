@@ -184,9 +184,6 @@ impl GameObject {
     pub fn prototype(&self) -> bool {
         self.prototype
     }
-    pub(crate) fn last_transformed_at(&self) -> Option<u64> {
-        self.last_transformed_at
-    }
     /// Public face-down status of this incarnation, including the casting announcement.
     pub fn face_down(&self) -> Option<crate::face_down::FaceDownKind> {
         self.face_down
@@ -268,6 +265,10 @@ impl GameObject {
     }
     pub fn controller(&self) -> Option<SeatId> {
         self.controller
+    }
+    /// Selected half of a split spell on the stack (CR 709.3).
+    pub(crate) fn split_half(&self) -> Option<crate::program::SplitHalf> {
+        self.split_half
     }
     /// Malformed appearance probe only; no admitted registry transition uses this.
     #[cfg(test)]
@@ -1341,6 +1342,7 @@ impl GameObjects {
                     before.face_down,
                     Some(
                         crate::face_down::FaceDownKind::Manifest
+                            | crate::face_down::FaceDownKind::Cloak
                             | crate::face_down::FaceDownKind::Forest
                     )
                 ) {

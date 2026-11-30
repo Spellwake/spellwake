@@ -1,0 +1,1297 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/preparation-room-and-prototype-copy-semantics",
+  "title": "Preparation copy exceptions (CR 722.3c), exile copy lifecycle (CR 704.5e), Room spell-copy vs permanent-copy locked doors (CR 709.5b/d/e/h), and Prototype spell/permanent copies vs flicker (CR 718.3c/d)",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "105.2",
+        "summary": "An object is the color or colors of the mana symbols in its mana cost (so a prototyped Phyrexian Fleshgorger with cost {1}{B}{B} is black, while a non-prototyped {7} one is colorless)."
+      },
+      {
+        "rule": "116.2m",
+        "summary": "Paying the mana cost of a locked half of a Room permanent to unlock it is a special action available during the controller's main phase with priority and an empty stack."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "A spell becomes cast once steps 601.2a-h complete; when a controller casts a prepare spell copy from exile, the prepared permanent loses its prepared designation at this moment."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "A resolving copy of a permanent spell ceases being a copy of a spell and enters the battlefield as a token permanent without being created."
+      },
+      {
+        "rule": "702.160a",
+        "summary": "Prototype lets a player cast a prototype card using its alternative power, toughness, and mana cost characteristics."
+      },
+      {
+        "rule": "704.5e",
+        "summary": "A copy of a card in any zone other than the stack or the battlefield ceases to exist as a state-based action unless a rule exception (such as CR 722.3c) applies."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a permanent copies only its copiable values and does not copy designations such as unlocked Room halves."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Modifications to characteristics specified by a copy effect (such as Croaking Counterpart's 1/1 green Frog exception) become part of the copy's copiable values."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell puts a copy onto the stack that is not cast, copying characteristics and casting choices made for the original spell."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "As a copy of a permanent spell resolves, it ceases being a copy of a spell and becomes a token permanent."
+      },
+      {
+        "rule": "709.5",
+        "summary": "A split permanent with a shared type line has two copiable static abilities that suppress the name, mana cost, and rules text of any half lacking its unlocked designation."
+      },
+      {
+        "rule": "709.5b",
+        "summary": "The existence of each half of a Room card is part of its copiable values even while it is a spell on the stack."
+      },
+      {
+        "rule": "709.5c",
+        "summary": "'Left half unlocked' and 'right half unlocked' are battlefield designations; a half without its designation is locked."
+      },
+      {
+        "rule": "709.5d",
+        "summary": "A Room enters with a half unlocked only if that half was cast as a spell; if neither half was cast as a spell (such as a spell copy or Clone/Copy Enchantment), it enters with neither half unlocked."
+      },
+      {
+        "rule": "709.5e",
+        "summary": "A Room's controller may pay a locked half's mana cost as a main-phase special action with an empty stack to give the Room that unlocked designation."
+      },
+      {
+        "rule": "709.5h",
+        "summary": "Unlock triggered abilities trigger whenever a permanent receives the corresponding unlocked designation, whether while entering or later via special action."
+      },
+      {
+        "rule": "718.3",
+        "summary": "When casting a prototype card, the player chooses whether to cast it normally or as a prototyped spell."
+      },
+      {
+        "rule": "718.3a",
+        "summary": "While casting a prototyped spell, only its alternative power, toughness, and mana cost are used."
+      },
+      {
+        "rule": "718.3b",
+        "summary": "A prototyped spell and the permanent it becomes have only its alternative power, toughness, mana cost, and resulting colors."
+      },
+      {
+        "rule": "718.3c",
+        "summary": "A copy of a prototyped spell is also a prototyped spell with the alternative power, toughness, mana cost, and colors."
+      },
+      {
+        "rule": "718.3d",
+        "summary": "A copy of a permanent that was a prototyped spell has the alternative power, toughness, mana cost, and colors of that permanent."
+      },
+      {
+        "rule": "718.4",
+        "summary": "When a prototype card enters the battlefield without having been cast as a prototyped spell (such as after a flicker), it has only its normal characteristics."
+      },
+      {
+        "rule": "722.2b",
+        "summary": "The existence and values of a preparation card's inset prepare spell are part of the object's copiable values."
+      },
+      {
+        "rule": "722.3a",
+        "summary": "An effect stating a permanent enters prepared gives that permanent the 'prepared' designation if it has a prepare spell."
+      },
+      {
+        "rule": "722.3b",
+        "summary": "Becoming unprepared removes the prepared designation from that permanent."
+      },
+      {
+        "rule": "722.3c",
+        "summary": "Gaining the prepared designation creates a copy in exile with only the prepare spell's characteristics, ignoring copy exceptions on the permanent; the copy is exempt from CR 704.5e only while the permanent remains on the battlefield and prepared, and casting it unprepares the permanent at CR 601.2i."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 105.2, 116.2m, 400.7, 601.2i, 608.3f, 702.160a, 704.5e, 707.2, 707.9b, 707.10, 707.10f, 709.5, 709.5b-e, 709.5h, 718.3, 718.3a-d, 718.4, 722.2b, and 722.3a-c (2026-09-25 Comprehensive Rules).",
+    "scope_notes": "Preemptive declarative benchmark covering four high-value copy-semantics gaps in CR 2026-09-25: (1) Preparation token copies ignoring copy exceptions when creating exile prepare-spell copies (CR 722.3c); (2) exile prepare-spell copy cessation when the prepared permanent leaves the battlefield (CR 722.3c + 704.5e); (3) Room spell copies and permanent copies entering with both doors locked while retaining both halves in copiable values for special-action unlocking (CR 709.5b/d/e/h); and (4) Prototype spell copies and permanent copies retaining prototyped characteristics while flickering resets to normal characteristics (CR 718.3c/d + 718.4 + 400.7)."
+  },
+  "required_capabilities": [
+    "copy.preparation-exile-copy-ignores-copy-exceptions-722-3c",
+    "copy.preparation-exile-copy-sba-cessation-on-ltb-704-5e",
+    "copy.prototype-spell-and-permanent-copy-vs-flicker-718-3c-d",
+    "copy.room-spell-copy-and-permanent-copy-enter-locked-709-5b-d-e"
+  ],
+  "cards": {
+    "croaking_counterpart": {
+      "name": "Croaking Counterpart",
+      "oracle_id": "142b2f24-49f6-4ef8-9731-9ae2e513f796",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target non-Frog creature, except it's a 1/1 green Frog.\nFlashback {3}{G}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "adventurous_eater": {
+      "name": "Adventurous Eater // Have a Bite",
+      "oracle_id": "02125db4-4507-467a-ac0c-406de2c7d533",
+      "mana_cost": "{2}{B} // {B}",
+      "type_line": "Creature — Human Warlock // Sorcery",
+      "oracle_text": "Adventurous Eater ({2}{B}, Creature — Human Warlock): This creature enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\n//\nHave a Bite ({B}, Sorcery): Put a +1/+1 counter on target creature. You gain 1 life.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "roaring_furnace_sauna": {
+      "name": "Roaring Furnace // Steaming Sauna",
+      "oracle_id": "d5f31713-d380-42ba-8052-4b8d9beb3958",
+      "mana_cost": "{1}{R} // {3}{U}{U}",
+      "type_line": "Enchantment — Room // Enchantment — Room",
+      "oracle_text": "Roaring Furnace ({1}{R}, Enchantment — Room): When you unlock this door, this Room deals damage equal to the number of cards in your hand to target creature an opponent controls.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)\n//\nSteaming Sauna ({3}{U}{U}, Enchantment — Room): You have no maximum hand size.\nAt the beginning of your end step, draw a card.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+    },
+    "lithoform_engine": {
+      "name": "Lithoform Engine",
+      "oracle_id": "0bf299da-1854-4153-baea-3cee2eb01ee8",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "{2}, {T}: Copy target activated or triggered ability you control. You may choose new targets for the copy.\n{3}, {T}: Copy target instant or sorcery spell you control. You may choose new targets for the copy.\n{4}, {T}: Copy target permanent spell you control. (The copy becomes a token.)"
+    },
+    "copy_enchantment": {
+      "name": "Copy Enchantment",
+      "oracle_id": "87bc0b1f-49ef-4c06-9049-2c148b467882",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may have this enchantment enter as a copy of any enchantment on the battlefield."
+    },
+    "phyrexian_fleshgorger": {
+      "name": "Phyrexian Fleshgorger",
+      "oracle_id": "d3a5a830-cd14-49da-9412-c50049c74c92",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Phyrexian Wurm",
+      "oracle_text": "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nMenace, lifelink\nWard—Pay life equal to this creature's power.",
+      "power": "7",
+      "toughness": "5"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "preparation-token-copy-exception-722-3c",
+      "name": "Croaking Counterpart token copy of Adventurous Eater creates a {B} Sorcery Have a Bite in exile ignoring the 1/1 green Frog copy exception",
+      "summary": "Player A casts Croaking Counterpart targeting Adventurous Eater // Have a Bite on the battlefield. Under CR 707.9b and 722.2b, the created token is a 1/1 green Frog copy of Adventurous Eater that retains the prepare spell Have a Bite in its copiable values and enters prepared (CR 722.3a). Under CR 722.3c, gaining the prepared designation creates a copy in exile with ONLY the characteristics of Have a Bite ({B} black Sorcery, NOT a 1/1 green Frog), ignoring Croaking Counterpart's copy exceptions and remaining in exile despite CR 704.5e. Casting Have a Bite from exile for {B} targeting the Frog token unprepares the Frog token at CR 601.2i and resolves to put a +1/+1 counter on the Frog token (becoming 2/2) and gain Player A 1 life.",
+      "rules": [
+        "601.2i",
+        "704.5e",
+        "707.9b",
+        "722.2b",
+        "722.3a",
+        "722.3b",
+        "722.3c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "eater_orig",
+            "card": "adventurous_eater",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "croaking",
+            "card": "croaking_counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "croaking",
+            "target": "eater_orig",
+            "description": "Player A casts Croaking Counterpart ({1}{G}{U}) targeting non-Frog creature Adventurous Eater."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Croaking Counterpart resolves, creating a 1/1 green Frog token copy (eater_frog_token) that enters prepared (CR 722.3a) and creates exile copy have_a_bite_exile_copy ignoring the 1/1 green Frog copy exception (CR 722.3c)."
+          },
+          "checkpoint": {
+            "id": "frog-token-prepared-and-exile-copy-is-black-sorcery",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Adventurous Eater",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "eater_frog_token",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-colors",
+                "object": "eater_frog_token",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "eater_frog_token",
+                "subtypes": [
+                  "Frog"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "have_a_bite_exile_copy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-name",
+                "object": "have_a_bite_exile_copy",
+                "name": "Have a Bite"
+              },
+              {
+                "kind": "object-colors",
+                "object": "have_a_bite_exile_copy",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "have_a_bite_exile_copy",
+                "types": [
+                  "Sorcery"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "have_a_bite_exile_copy",
+                "subtypes": []
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Verify state-based actions do not delete have_a_bite_exile_copy from exile under the CR 722.3c exception to CR 704.5e while eater_frog_token remains on the battlefield and prepared."
+          },
+          "checkpoint": {
+            "id": "exile-copy-survives-sba-704-5e",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "have_a_bite_exile_copy",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "have_a_bite_exile_copy",
+            "from_zone": "EXILE",
+            "target": "eater_frog_token",
+            "description": "Player A casts Have a Bite from exile for {B} targeting eater_frog_token; at CR 601.2i, eater_frog_token loses the prepared designation."
+          },
+          "checkpoint": {
+            "id": "prepare-spell-cast-on-stack-unprepares-frog-token",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "have_a_bite_exile_copy"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "have_a_bite_exile_copy",
+                "mana_value": 1
+              },
+              {
+                "kind": "object-colors",
+                "object": "have_a_bite_exile_copy",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "have_a_bite_exile_copy",
+                "types": [
+                  "Sorcery"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Have a Bite resolves, putting a +1/+1 counter on eater_frog_token (now 2/2) and gaining Player A 1 life (20 -> 21)."
+          },
+          "checkpoint": {
+            "id": "have-a-bite-resolves-and-frog-token-is-2-2",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "eater_frog_token",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "eater_frog_token",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prepare-spell-exile-copy-ignores-permanent-copy-exceptions",
+          "rules": [
+            "601.2i",
+            "704.5e",
+            "707.9b",
+            "722.2b",
+            "722.3a",
+            "722.3c"
+          ],
+          "description": "When a copy with characteristic exceptions (1/1 green Frog) enters prepared, its CR 722.3c exile copy ignores those exceptions and has only the prepare spell's characteristics ({B} black Sorcery Have a Bite), remains in exile despite CR 704.5e, and unprepares the permanent upon becoming cast at CR 601.2i."
+        }
+      ]
+    },
+    {
+      "id": "preparation-exile-copy-ceases-when-unprepared-or-leaves-722-3c",
+      "name": "Exile copy of Have a Bite ceases to exist immediately under CR 722.3c and 704.5e once Adventurous Eater leaves the battlefield",
+      "summary": "Player A casts and resolves Adventurous Eater // Have a Bite, which enters prepared (CR 722.3a) and creates an exile copy of Have a Bite exempt from CR 704.5e while Adventurous Eater stays prepared on the battlefield (CR 722.3c). Player B destroys Adventurous Eater with Murder before Player A casts the exile copy. Once Adventurous Eater leaves the battlefield, the CR 722.3c exception ends and CR 704.5e deletes the exile copy as a state-based action; attempting to cast Have a Bite from exile is rejected.",
+      "rules": [
+        "704.5e",
+        "722.3a",
+        "722.3c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "eater",
+            "card": "adventurous_eater",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "eater",
+            "description": "Player A casts Adventurous Eater ({2}{B}) from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Adventurous Eater enters the battlefield prepared (CR 722.3a), creating have_a_bite_exile_copy in exile (CR 722.3c)."
+          },
+          "checkpoint": {
+            "id": "eater-on-battlefield-and-exile-copy-present",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "eater",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "have_a_bite_exile_copy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-name",
+                "object": "have_a_bite_exile_copy",
+                "name": "Have a Bite"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A passes priority in PRECOMBAT_MAIN after Adventurous Eater resolves."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "eater",
+            "description": "Player B casts Murder ({1}{B}{B}) targeting Adventurous Eater."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder resolves, destroying Adventurous Eater (moving it to Player A's graveyard)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions run: because Adventurous Eater is no longer on the battlefield with the prepared designation, CR 722.3c's exception to CR 704.5e ends and have_a_bite_exile_copy immediately ceases to exist."
+          },
+          "checkpoint": {
+            "id": "eater-in-graveyard-and-exile-copy-ceased",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "eater",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "have_a_bite_exile_copy",
+            "from_zone": "EXILE",
+            "target": "bears_a",
+            "description": "Player A attempts to cast have_a_bite_exile_copy from exile for {B} targeting Grizzly Bears after Adventurous Eater died."
+          },
+          "checkpoint": {
+            "id": "casting-ceased-exile-copy-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "exile-copy-ceased-to-exist-under-cr-722-3c-and-704-5e"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_a",
+                "counters": {}
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-prepare-copy-ceases-when-permanent-leaves-battlefield",
+          "rules": [
+            "704.5e",
+            "722.3a",
+            "722.3c"
+          ],
+          "description": "Under CR 722.3c, a prepare spell copy in exile is exempt from CR 704.5e only while its source permanent remains on the battlefield and prepared; once that permanent leaves the battlefield, the exile copy ceases to exist and cannot be cast."
+        }
+      ]
+    },
+    {
+      "id": "room-spell-copy-vs-permanent-copy-locked-doors-709-5b-d-e",
+      "name": "Room spell copy (Lithoform Engine) and permanent copy (Copy Enchantment) both enter with neither door unlocked, while spell copy retains both halves for special-action unlocking",
+      "summary": "Player A casts the left half (Roaring Furnace) of Roaring Furnace // Steaming Sauna and copies the permanent spell on the stack with Lithoform Engine's third ability ({4}, {T}). Under CR 709.5b, 707.10, 707.10f, and 608.3f, the spell copy retains both halves in its copiable values but was not cast, so it becomes a token permanent with neither door unlocked (CR 709.5d) and does not trigger Roaring Furnace (CR 709.5h). The cast original then resolves with its left half unlocked, triggering Roaring Furnace to deal 2 damage (2 cards in hand) to Player B's first Grizzly Bears. Copying that unlocked Room with Copy Enchantment also enters with neither door unlocked because unlocked designations are not copiable (CR 707.2, 709.5c-d). Finally, Player A takes the CR 709.5e / 116.2m special action to unlock Roaring Furnace on the token copy for {1}{R}, proving both halves existed in its copiable values and triggering Roaring Furnace for 1 damage to Player B's second Grizzly Bears.",
+      "rules": [
+        "116.2m",
+        "608.3f",
+        "707.2",
+        "707.10",
+        "707.10f",
+        "709.5",
+        "709.5b",
+        "709.5c",
+        "709.5d",
+        "709.5e",
+        "709.5h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "U": 1,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "engine",
+            "card": "lithoform_engine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "room_orig",
+            "card": "roaring_furnace_sauna",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "copy_ench",
+            "card": "copy_enchantment",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mountain_hand",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_bear_1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bear_2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "room_orig",
+            "description": "Player A casts the left half (Roaring Furnace, {1}{R}) of Roaring Furnace // Steaming Sauna from hand (2 cards remain in hand: copy_ench and mountain_hand)."
+          },
+          "checkpoint": {
+            "id": "roaring-furnace-cast-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "room_orig"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "room_orig",
+                "mana_value": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "engine",
+            "target": "room_orig",
+            "ability": "copy-permanent-spell",
+            "description": "Holding priority, Player A activates Lithoform Engine's third ability ({4}, {T}) targeting the Roaring Furnace permanent spell on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lithoform Engine's ability resolves, placing a spell copy (room_spell_copy) onto the stack that was not cast (CR 707.10) while retaining both halves in its copiable values (CR 709.5b)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "room_spell_copy resolves and becomes token permanent room_token (CR 707.10f, 608.3f) with neither half unlocked (CR 709.5d), so Roaring Furnace's unlock ability does not trigger (CR 709.5h)."
+          },
+          "checkpoint": {
+            "id": "room-token-enters-with-both-doors-locked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "room_token",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "room_token",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "room_token",
+                "subtypes": [
+                  "Room"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "room_token"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "opp_bear_1",
+                "damage": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Original cast room_orig resolves and enters with 'left half unlocked' (CR 709.5d), triggering Roaring Furnace's unlock ability targeting opp_bear_1 (CR 709.5h)."
+          },
+          "checkpoint": {
+            "id": "original-room-enters-left-unlocked-and-triggers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "room_orig",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "room_orig",
+                "name": "Roaring Furnace"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "room_orig",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "room_orig's Roaring Furnace trigger resolves, dealing 2 damage (2 cards in Player A's hand) to opp_bear_1; opp_bear_1 dies to lethal damage SBA."
+          },
+          "checkpoint": {
+            "id": "original-room-trigger-kills-opp-bear-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bear_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "copy_ench",
+            "description": "Player A casts Copy Enchantment ({2}{U}) from hand (1 card remains in hand: mountain_hand)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Copy Enchantment resolves and enters copying unlocked room_orig; because unlocked designations are not copiable (CR 707.2, 709.5c) and neither half was cast as a spell (CR 709.5d), copy_ench enters with both doors locked and does not trigger Roaring Furnace."
+          },
+          "checkpoint": {
+            "id": "copy-enchantment-enters-with-both-doors-locked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "copy_ench",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "copy_ench",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "copy_ench",
+                "subtypes": [
+                  "Room"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "copy_ench"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "room_token",
+            "ability": "unlock-left-door-roaring-furnace",
+            "target": "opp_bear_2",
+            "description": "Player A takes the CR 709.5e / 116.2m special action, paying {1}{R} to unlock the locked left door (Roaring Furnace) on room_token; Roaring Furnace triggers targeting opp_bear_2 (CR 709.5h)."
+          },
+          "checkpoint": {
+            "id": "room-token-unlocks-left-door-via-special-action",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "room_token",
+                "name": "Roaring Furnace"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "room_token",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "room_token's Roaring Furnace unlock trigger resolves, dealing 1 damage (1 card in hand: mountain_hand) to opp_bear_2."
+          },
+          "checkpoint": {
+            "id": "room-token-unlock-trigger-deals-1-damage",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "opp_bear_2",
+                "damage": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bear_2",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "room-copies-enter-locked-while-retaining-both-halves-copiable",
+          "rules": [
+            "116.2m",
+            "707.2",
+            "707.10",
+            "707.10f",
+            "709.5b",
+            "709.5d",
+            "709.5e",
+            "709.5h"
+          ],
+          "description": "Both a copied Room spell on the stack and a permanent copy of an unlocked Room enter the battlefield with neither door unlocked and zero unlock triggers, yet retain both halves in copiable values so locked doors can later be unlocked via CR 709.5e special actions."
+        }
+      ]
+    },
+    {
+      "id": "prototype-permanent-copy-vs-flicker-718-3c-d",
+      "name": "Prototyped Phyrexian Fleshgorger spell copy (CR 718.3c) and Clone permanent copy (CR 718.3d) stay 3/3 black MV 3 while Cloudshift flickers the original into a 7/5 colorless MV 7 creature",
+      "summary": "Player A casts Phyrexian Fleshgorger for its Prototype cost {1}{B}{B} (3/3 black Artifact Creature, MV 3 per CR 702.160a, 718.3a-b, and 105.2) and copies the prototyped spell on the stack with Lithoform Engine's third ability (CR 718.3c), creating a 3/3 black prototyped token permanent (CR 707.10f). After the original enters as a 3/3 black prototyped permanent, Player A casts Clone copying it; under CR 718.3d, Clone also becomes a 3/3 black prototyped copy (MV 3). Finally, Player A casts Cloudshift flickering the original Phyrexian Fleshgorger: under CR 400.7 and 718.4, it returns as a new non-prototyped 7/5 colorless Artifact Creature (MV 7), while both the token copy and Clone remain 3/3 black.",
+      "rules": [
+        "105.2",
+        "400.7",
+        "608.3f",
+        "702.160a",
+        "707.10f",
+        "718.3",
+        "718.3a",
+        "718.3b",
+        "718.3c",
+        "718.3d",
+        "718.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "U": 1,
+              "W": 1,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "engine",
+            "card": "lithoform_engine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fleshgorger",
+            "card": "phyrexian_fleshgorger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fleshgorger",
+            "description": "Player A casts Phyrexian Fleshgorger as a prototyped spell for its Prototype cost {1}{B}{B} (CR 702.160a, 718.3a-b)."
+          },
+          "checkpoint": {
+            "id": "prototyped-fleshgorger-on-stack-is-black-mv3",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "fleshgorger",
+                "mana_value": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "engine",
+            "target": "fleshgorger",
+            "ability": "copy-permanent-spell",
+            "description": "Holding priority, Player A activates Lithoform Engine's third ability ({4}, {T}) targeting the prototyped Phyrexian Fleshgorger spell."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lithoform Engine creates fleshgorger_spell_copy on the stack; under CR 718.3c it is also a prototyped black spell with mana value 3."
+          },
+          "checkpoint": {
+            "id": "spell-copy-is-prototyped-mv3-black",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "fleshgorger_spell_copy",
+                "mana_value": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger_spell_copy",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "fleshgorger_spell_copy becomes 3/3 black token permanent fleshgorger_token (CR 707.10f, 718.3c) and original fleshgorger enters as a 3/3 black prototyped permanent (CR 718.3b)."
+          },
+          "checkpoint": {
+            "id": "both-token-and-original-are-3-3-black-prototyped",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "fleshgorger_token",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger_token",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "fleshgorger",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "fleshgorger",
+                "abilities": [
+                  "menace",
+                  "lifelink",
+                  "ward"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "Player A casts Clone ({3}{U}) from hand."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clone enters copying prototyped fleshgorger; under CR 718.3d, Clone inherits the prototyped 3/3 black MV 3 characteristics."
+          },
+          "checkpoint": {
+            "id": "clone-is-3-3-black-prototyped-copy",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "clone",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone",
+                "subtypes": [
+                  "Phyrexian",
+                  "Wurm"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone",
+                "abilities": [
+                  "menace",
+                  "lifelink",
+                  "ward"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "fleshgorger",
+            "description": "Player A casts Cloudshift ({W}) targeting their own prototyped Phyrexian Fleshgorger (Ward does not trigger for a controller's own spell)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudshift exiles fleshgorger and returns it to the battlefield; under CR 400.7 and 718.4, it enters as a new non-prototyped 7/5 colorless creature (MV 7) while fleshgorger_token and clone remain 3/3 black."
+          },
+          "checkpoint": {
+            "id": "flickered-fleshgorger-is-7-5-colorless-while-copies-stay-3-3-black",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "fleshgorger",
+                "power": 7,
+                "toughness": 5
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger",
+                "colors": []
+              },
+              {
+                "kind": "object-types",
+                "object": "fleshgorger",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "fleshgorger_token",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "fleshgorger_token",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone",
+                "colors": [
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prototype-copies-keep-alternative-characteristics-while-flicker-resets",
+          "rules": [
+            "105.2",
+            "400.7",
+            "718.3b",
+            "718.3c",
+            "718.3d",
+            "718.4"
+          ],
+          "description": "Copying a prototyped spell or prototyped permanent preserves its alternative P/T, mana cost, and colors (3/3 black, MV 3), whereas flickering the prototyped permanent returns it via CR 400.7 and 718.4 with its normal non-prototyped characteristics (7/5 colorless, MV 7)."
+        }
+      ]
+    }
+  ]
+}

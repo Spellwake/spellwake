@@ -118,6 +118,9 @@ impl CharacteristicTimestamp {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StaticAbilityId(pub u64);
+
+/// High-bit flag marking synthetic `StaticAbilityId` values allocated for Layer 6 granted statics.
+pub const GRANTED_STATIC_ID_FLAG: u64 = 1u64 << 63;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedDuration {
     NoStatedDuration,
@@ -129,6 +132,18 @@ pub enum ResolvedDuration {
     UntilPlayerNextTurn {
         player: SeatId,
         created_in_turn: u64,
+    },
+    /// Authored duration bound to the resolving controller's next end step start.
+    UntilControllerNextEndStep,
+    /// Materialized duration expiring at the beginning of `player`'s next end step.
+    UntilPlayerNextEndStep {
+        player: SeatId,
+    },
+    /// Authored duration bound to the resolving controller's next upkeep start.
+    UntilControllerNextUpkeep,
+    /// Materialized duration expiring at the beginning of `player`'s next upkeep.
+    UntilPlayerNextUpkeep {
+        player: SeatId,
     },
     /// Authored duration bound to the resolving controller's next turn cleanup.
     ThroughControllerNextTurn,
@@ -160,6 +175,15 @@ pub enum ResolvedDuration {
         controller: SeatId,
         epoch: crate::object_identity::ControlEpoch,
     },
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// with at least one counter of the given kind (CR 611.2b).
+    WhileTargetHasCounter(crate::effects::CounterKind),
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// and enchanted by at least one Aura (CR 611.2b).
+    WhileTargetEnchanted,
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// and tapped (CR 611.2b).
+    WhileTargetTapped,
     /// Expire during the given player's first cleanup after the creation turn.
     ThroughNextTurn {
         player: SeatId,
@@ -191,11 +215,25 @@ impl ResolvedDuration {
         )
     }
 
+    /// Whether this duration tracks a live per-target condition on the affected object
+    /// (or watched `condition_object`).
+    #[must_use]
+    pub const fn is_target_bound(self) -> bool {
+        matches!(
+            self,
+            Self::WhileTargetHasCounter(_) | Self::WhileTargetEnchanted | Self::WhileTargetTapped
+        )
+    }
+
     pub(crate) fn expires_at_cleanup(self, active: SeatId, turn: u64) -> bool {
         match self {
             Self::NoStatedDuration
             | Self::UntilControllerNextTurn
             | Self::UntilPlayerNextTurn { .. }
+            | Self::UntilControllerNextEndStep
+            | Self::UntilPlayerNextEndStep { .. }
+            | Self::UntilControllerNextUpkeep
+            | Self::UntilPlayerNextUpkeep { .. }
             | Self::ThroughControllerNextTurn
             | Self::WhileControllingAbilitySource
             | Self::WhileSourceControlled { .. }
@@ -204,7 +242,10 @@ impl ResolvedDuration {
             | Self::WhileAbilitySourceTapped
             | Self::WhileSourceTapped { .. }
             | Self::WhileControllingTappedAbilitySource
-            | Self::WhileSourceControlledAndTapped { .. } => false,
+            | Self::WhileSourceControlledAndTapped { .. }
+            | Self::WhileTargetHasCounter(_)
+            | Self::WhileTargetEnchanted
+            | Self::WhileTargetTapped => false,
             Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
             Self::ThroughNextTurn {
                 player,
@@ -225,6 +266,18 @@ impl ResolvedDuration {
                 created_in_turn,
             } if player == active && turn > created_in_turn
         )
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expires_at_end_step_start(self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextEndStep { player } if player == active)
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expires_at_upkeep_start(self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextUpkeep { player } if player == active)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -327,6 +380,18 @@ pub enum ProtectionFromQuality {
     CardType(CardType),
     Everything,
     Player(crate::priority::SeatId),
+    /// Protection from sources with mana value `<= n` (Reaver Titan).
+    ManaValueAtMost(u8),
+    /// Protection from sources with mana value `>= n` (Mistmeadow Skulk).
+    ManaValueAtLeast(u8),
+    /// Protection from snow sources (Ronom Hulk).
+    Snow,
+    /// Protection from legendary creatures (Tsabo Tavoc).
+    LegendaryCreatures,
+    /// Protection from each of this permanent's controller's opponents (Cliffside Rescuer).
+    Opponents,
+    /// Protection from creatures controlled by this permanent's controller's opponents (Crypsis).
+    OpponentCreatures,
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -448,6 +513,18 @@ pub enum KeywordAbility {
     Devoid,
     /// CR 702.179. A state-based action starts the controller at speed one.
     StartYourEngines,
+    /// CR 702.34: granted flashback with flashback cost equal to the card's mana cost.
+    FlashbackEqualToManaCost,
+    /// CR 702.138: granted escape with escape cost equal to the card's mana cost plus exiling
+    /// `exile` other cards from the controller's graveyard (e.g. Underworld Breach, The Master of Keys).
+    EscapeEqualToManaCost {
+        exile: u8,
+    },
+    /// CR 702.143: granted foretell with foretell cost equal to the card's mana cost reduced by
+    /// `generic_discount` generic mana (e.g. Dream Devourer).
+    ForetellReduced {
+        generic_discount: u8,
+    },
 }
 /// Scope of activated abilities suppressed on a permanent by a layer-6 ability effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -465,6 +542,8 @@ pub struct AbilityChange {
     pub removal: Option<AbilityRemoval>,
     /// Redundant instances of these keywords do not stack (CR 702.10d/702.20c).
     pub granted_keywords: BTreeSet<KeywordAbility>,
+    /// Lose these keywords in Layer 6 timestamp order without suppressing later grants (CR 613.7).
+    pub removed_keywords: BTreeSet<KeywordAbility>,
     /// Lose these keywords and suppress later grants while this effect lasts.
     pub suppressed_keywords: BTreeSet<KeywordAbility>,
     /// Suppress activating abilities of this permanent while this effect lasts.
@@ -597,6 +676,19 @@ pub enum NameFilter {
     SharesWithSource,
     /// The candidate must be named and disjoint from the source (CR 201.2c).
     DifferentFromSource,
+    /// The candidate must have the card name chosen for the ability source.
+    MatchesSourceChosenName,
+}
+/// Evasion keyword family ignored during blocker legality checks (CR 509.1b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BlockingKeywordIgnore {
+    /// `None` ignores all landwalk abilities; `Some(lt)` ignores landwalk for that basic land type.
+    Landwalk(Option<BasicLandType>),
+    Shadow,
+    Flying,
+    Horsemanship,
+    Fear,
+    Intimidate,
 }
 /// A restriction on which creatures may block an attacker; this is not an ability grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -689,6 +781,16 @@ pub enum BlockingRestriction {
     CannotBeRegenerated,
     /// Blocker must block each attacking creature this turn if able (CR 509.1c, Blaze of Glory).
     MustBlockAllAttackers,
+    /// Creature cannot attack its owner or planeswalkers/battles controlled by its owner.
+    CannotAttackOwner,
+    /// Attacker must be blocked by two or more creatures if able (CR 509.1c).
+    MustBeBlockedByTwoOrMore,
+    /// Creature cannot be tapped to pay a Vehicle's crew cost.
+    CannotCrewVehicles,
+    /// Blocker can block attackers with this keyword as though they did not have it (Street Savvy, Aetherflame Wall).
+    CanBlockIgnoringKeyword(BlockingKeywordIgnore),
+    /// Attacker can be blocked as though it did not have this keyword (Quagmire, Undertow, Great Wall, Staff of the Ages).
+    BeBlockedIgnoringKeyword(BlockingKeywordIgnore),
 }
 // Embeds `Copy` `BlockingRestriction` inline to avoid indirection in small resolved part lists.
 #[allow(clippy::large_enum_variant)]
@@ -720,6 +822,12 @@ pub enum ResolvedPart {
         ability: Box<crate::activated::ActivatedAbility>,
         restriction: Box<crate::activated::ActivationRestriction>,
     },
+    /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
+    GrantLoyalty {
+        ability: Box<crate::activated::ActivatedAbility>,
+        loyalty: Option<i32>,
+        variable_loyalty: bool,
+    },
     InheritedAbilities(Box<super::InheritedAbilities>),
     /// Grant an independent tap ability that adds one mana of any color.
     GrantAnyColorMana,
@@ -734,9 +842,14 @@ pub enum ResolvedPart {
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
     /// Layer 6 effect granting a static restriction to this permanent.
     GrantRestriction(Box<StaticRestriction>),
+    /// Layer 6 effect granting a static continuous ability to this permanent (CR 613.1f).
+    GrantStatic(Box<StaticContinuousAbility>),
+    /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
+    RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
+    SetPower(RulesInteger),
     SetToughness(RulesInteger),
     ModifyPT(PowerToughness),
     SwitchPT,
@@ -752,6 +865,7 @@ impl ResolvedPart {
             Self::InheritedAbilities(_)
             | Self::GrantActivated(_)
             | Self::GrantActivatedRestricted { .. }
+            | Self::GrantLoyalty { .. }
             | Self::GrantTrigger(_)
             | Self::GrantAnyColorMana
             | Self::GrantFixedColorMana(_)
@@ -761,8 +875,12 @@ impl ResolvedPart {
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
+            | Self::GrantStatic(_)
+            | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
-            Self::SetPT(_) | Self::SetToughness(_) => CharacteristicBucket::SetPT,
+            Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
+                CharacteristicBucket::SetPT
+            }
             Self::ModifyPT(_) => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
@@ -788,11 +906,11 @@ pub enum ResolvedPartSpec {
         >,
     },
     Color(ColorOperation<BTreeSet<Color>>),
-    /// Set or add the color chosen earlier during resolution via `Instruction::ChooseValue(Color)`.
+    /// Set or add the color chosen earlier during resolution via `Instruction::PromptChoice`.
     ChosenColor {
         add: bool,
     },
-    /// Set or add the basic land type chosen earlier during resolution via `Instruction::ChooseValue(BasicLandType)`.
+    /// Set or add the basic land type chosen earlier during resolution via `Instruction::PromptChoice`.
     ChosenBasicLandType {
         add: bool,
     },
@@ -801,6 +919,11 @@ pub enum ResolvedPartSpec {
     GrantActivatedRestricted {
         ability: Box<crate::activated::ActivatedAbility>,
         restriction: Box<crate::activated::ActivationRestriction>,
+    },
+    GrantLoyalty {
+        ability: Box<crate::activated::ActivatedAbility>,
+        loyalty: Option<i32>,
+        variable_loyalty: bool,
     },
     GrantAnyColorMana,
     GrantFixedColorMana(crate::mana::ManaType),
@@ -827,6 +950,10 @@ pub enum ResolvedPartSpec {
         power: Box<crate::program::ValueExpr>,
         toughness: Box<crate::program::ValueExpr>,
     },
+    /// Dynamic base power setter evaluated at resolution time, preserving toughness (Layer 7b).
+    SetPower(Box<crate::program::ValueExpr>),
+    /// Dynamic base toughness setter evaluated at resolution time, preserving power (Layer 7b).
+    SetToughness(Box<crate::program::ValueExpr>),
     SwitchPT,
 }
 impl ResolvedPartSpec {
@@ -841,6 +968,7 @@ impl ResolvedPartSpec {
             Self::GrantTrigger(_)
             | Self::GrantActivated(_)
             | Self::GrantActivatedRestricted { .. }
+            | Self::GrantLoyalty { .. }
             | Self::GrantAnyColorMana
             | Self::GrantFixedColorMana(_)
             | Self::GrantMana(_)
@@ -850,7 +978,9 @@ impl ResolvedPartSpec {
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::MustBlockSubject(_) => CharacteristicBucket::Abilities,
-            Self::SetPT(_) | Self::SetPTExpr { .. } => CharacteristicBucket::SetPT,
+            Self::SetPT(_) | Self::SetPTExpr { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
+                CharacteristicBucket::SetPT
+            }
             Self::ModifyPT(_) | Self::ModifyPTExpr { .. } => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
@@ -871,6 +1001,29 @@ pub enum ControllerSelector {
     SourceController,
     Opponents,
     EnchantedPlayer,
+    /// Permanents owned by the source's controller (for example, Backgrounds).
+    OwnerIsSourceController,
+    /// Permanents owned by an opponent of the source's controller.
+    OwnerIsOpponent,
+}
+
+/// Independent owner predicate on a [`PermanentSelector`] when both controller
+/// and owner are specified (for example, "permanents you own that your opponents control").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerSelector {
+    SourceController,
+    Opponents,
+}
+
+/// Typed subtype atom for conjunctive, disjunctive, and negated subtype sets on [`PermanentSelector`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SelectorSubtype {
+    Creature(CreatureTypeId),
+    Land(LandType),
+    Artifact(crate::program::ArtifactSubtype),
+    Enchantment(crate::program::EnchantmentSubtype),
+    Planeswalker(crate::program::PlaneswalkerSubtype),
+    Aura,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CombatSelector {
@@ -884,9 +1037,28 @@ pub enum CombatSelector {
     BlockedBySource,
     BlockingOrBlockedBySource,
     NotAttacking,
+    /// Creature currently attacking the ability source's controller directly (not a planeswalker).
+    AttackingController,
+    /// Creature currently attacking the player enchanted by the ability source Aura.
+    AttackingEnchantedPlayer,
+    /// Creature currently attacking the player last chosen for the ability source.
+    AttackingChosenPlayer,
 }
+/// Physical zone scope targeted by a [`PermanentSelector`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SelectorZoneScope {
+    #[default]
+    Battlefield,
+    Hand(ControllerSelector),
+    Graveyard(ControllerSelector),
+    Library(ControllerSelector),
+    Exile(ControllerSelector),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentSelector {
+    /// Physical zone scanned by this selector (defaults to Battlefield).
+    pub zone_scope: SelectorZoneScope,
     /// Require that a recipient be attacking, blocking, in combat, or outside combat.
     pub combat_role: Option<CombatSelector>,
     /// Require this permanent to be untapped.
@@ -910,9 +1082,17 @@ pub struct PermanentSelector {
     pub land_subtype: Option<LandType>,
     /// Disjunctive land-subtype predicate: when nonempty, recipient must have at least one of these land subtypes.
     pub any_land_subtypes: BTreeSet<LandType>,
+    /// Conjunctive subtype set: recipient must currently have every subtype listed here.
+    pub required_subtypes: BTreeSet<SelectorSubtype>,
+    /// Disjunctive cross-category subtype set: when nonempty, recipient must have at least one.
+    pub any_subtypes: BTreeSet<SelectorSubtype>,
+    /// Negated subtype set: recipient must lack every subtype listed here.
+    pub forbidden_subtypes: BTreeSet<SelectorSubtype>,
     pub color: ColorFilter,
     pub name: NameFilter,
     pub controller: ControllerSelector,
+    /// Optional independent owner predicate on the recipient.
+    pub owner: Option<OwnerSelector>,
     /// Restrict this selector to the current permanent attached to the source.
     pub attached_to_source: bool,
     /// A station symbol affects its source only once it has the indicated charge counters.
@@ -938,7 +1118,7 @@ pub struct PermanentSelector {
     pub matches_source_entry_type: bool,
     pub controller_type_threshold: Option<(CardType, std::num::NonZeroU16)>,
     /// Additional condition on the source and its evaluated controller.
-    pub source_condition: Option<StaticSourceCondition>,
+    pub source_condition: Option<crate::toolbox::ConditionExpr>,
     /// Require flying when evaluating this selector.
     pub requires_flying: bool,
     /// Require a specific keyword ability on this recipient.
@@ -957,14 +1137,31 @@ pub struct PermanentSelector {
     pub equipped_by_at_least: u16,
     /// Require at least one Aura currently attached to this recipient.
     pub requires_enchanted: bool,
+    /// Require at least one Aura controlled by the ability source's controller to be attached to this recipient.
+    pub enchanted_by_controller_aura: bool,
+    /// Forbid any Aura from being attached to this recipient.
+    pub forbids_enchanted: bool,
+    /// Forbid any Equipment from being attached to this recipient.
+    pub forbids_equipped: bool,
+    /// Require the recipient to have no abilities (CR 113.1).
+    pub no_abilities: bool,
+    /// Forbid any counter of this specific permanent counter kind on this recipient.
+    pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Optional minimum current power required on this recipient.
     pub min_power: Option<i64>,
     /// Optional maximum current power allowed on this recipient.
     pub max_power: Option<i64>,
+    /// Optional dynamic power comparison against a world anchor (e.g. `SourcePower`, `ControllerHandSize`).
+    pub power_anchor: Option<(
+        crate::program::Comparison,
+        crate::program::DynamicStatAnchor,
+    )>,
     /// Optional minimum current toughness required on this recipient.
     pub min_toughness: Option<i64>,
     /// Optional maximum current toughness allowed on this recipient.
     pub max_toughness: Option<i64>,
+    /// Require the recipient's current toughness to be strictly greater than its power.
+    pub toughness_greater_than_power: bool,
     /// Optional minimum mana value required on this recipient.
     pub min_mana_value: Option<u32>,
     /// Optional maximum mana value allowed on this recipient.
@@ -973,10 +1170,55 @@ pub struct PermanentSelector {
     pub devotion_below: Option<(Color, u8)>,
     pub station_at: Option<std::num::NonZeroU16>,
     pub exclude_source: bool,
+    /// Optional commander designation predicate (`Some(true)` requires commander, `Some(false)` forbids).
+    pub commander: Option<bool>,
+    /// Require the recipient to be modified under CR 700.9 (Equipment, Aura controlled by its controller, or counter).
+    pub requires_modified: bool,
+    /// Optional face-down status predicate (`Some(true)` face-down, `Some(false)` face-up).
+    pub face_down: Option<bool>,
+    /// Require the recipient to have entered the battlefield this turn.
+    pub entered_this_turn: bool,
+    /// Require the recipient to share the color chosen as the ability source entered.
+    pub matches_source_entry_color: bool,
+    /// Require the recipient to have zero counters of any kind.
+    pub without_counters: bool,
+    /// Require the recipient to be attached to the ability source permanent.
+    pub attached_to_source_permanent: bool,
+    /// Require the recipient to be attached to the same host permanent as the ability source.
+    pub attached_to_source_host: bool,
+    /// Disjunctive required keywords: when nonempty, recipient must have at least one keyword in this set.
+    pub any_required_keywords: BTreeSet<KeywordAbility>,
+    /// Optional historic predicate (artifact, legendary, or Saga; CR 700.6).
+    pub historic: Option<bool>,
+    /// Optional turn-history attack predicate (`Some(true)` attacked this turn, `Some(false)` did not).
+    pub attacked_this_turn: Option<bool>,
+    /// Require the recipient to have been dealt damage this turn.
+    pub dealt_damage_this_turn: bool,
+    /// Require the recipient to have been kicked (CR 702.33).
+    pub kicked: bool,
+    /// Require the recipient to be renowned (CR 702.112).
+    pub renowned: bool,
+    /// Require the recipient to be saddled this turn (CR 702.171).
+    pub saddled: bool,
+    /// Require the recipient to be monstrous (CR 701.31).
+    pub monstrous: bool,
+    /// Require the recipient to be suspected (CR 701.58).
+    pub suspected: bool,
+    /// Require the recipient to be solved (CR 719.3).
+    pub solved: bool,
+    /// Require the recipient to have been exerted this turn (CR 701.39).
+    pub exerted: bool,
+    /// Optional turn-history block predicate (`Some(true)` blocked this turn, `Some(false)` did not).
+    pub blocked_this_turn: Option<bool>,
+    /// Require the recipient to be currently paired with the ability source via soulbond.
+    pub paired_with_source: bool,
+    /// Disjunctive sub-selectors: when nonempty, recipient must match at least one branch in addition to outer predicates.
+    pub any_of: Vec<PermanentSelector>,
 }
 impl Default for PermanentSelector {
     fn default() -> Self {
         Self {
+            zone_scope: SelectorZoneScope::Battlefield,
             combat_role: None,
             requires_untapped: false,
             requires_tapped: false,
@@ -992,9 +1234,13 @@ impl Default for PermanentSelector {
             forbidden_creature_subtype: None,
             land_subtype: None,
             any_land_subtypes: BTreeSet::new(),
+            required_subtypes: BTreeSet::new(),
+            any_subtypes: BTreeSet::new(),
+            forbidden_subtypes: BTreeSet::new(),
             color: ColorFilter::Any,
             name: NameFilter::Any,
             controller: ControllerSelector::Any,
+            owner: None,
             attached_to_source: false,
             requires_flying: false,
             required_keyword: None,
@@ -1013,10 +1259,17 @@ impl Default for PermanentSelector {
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,
+            enchanted_by_controller_aura: false,
+            forbids_enchanted: false,
+            forbids_equipped: false,
+            no_abilities: false,
+            forbidden_counter_kind: None,
             min_power: None,
             max_power: None,
+            power_anchor: None,
             min_toughness: None,
             max_toughness: None,
+            toughness_greater_than_power: false,
             min_mana_value: None,
             max_mana_value: None,
             devotion_below: None,
@@ -1027,104 +1280,32 @@ impl Default for PermanentSelector {
             while_controlling_own_commander: false,
             station_at: None,
             exclude_source: false,
+            commander: None,
+            requires_modified: false,
+            face_down: None,
+            entered_this_turn: false,
+            matches_source_entry_color: false,
+            without_counters: false,
+            attached_to_source_permanent: false,
+            attached_to_source_host: false,
+            any_required_keywords: BTreeSet::new(),
+            historic: None,
+            attacked_this_turn: None,
+            dealt_damage_this_turn: false,
+            kicked: false,
+            renowned: false,
+            saddled: false,
+            monstrous: false,
+            suspected: false,
+            solved: false,
+            exerted: false,
+            blocked_this_turn: None,
+            paired_with_source: false,
+            any_of: Vec::new(),
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StaticSourceCondition {
-    ControllerLifeAtMost(u16),
-    ControllerLifeAtLeast(u16),
-    ControllerControlsSubtype(CreatureTypeId),
-    OpponentControlsSubtype(CreatureTypeId),
-    OpponentsTurn,
-    ControllersTurn,
-    HasKeyword(KeywordAbility),
-    Delirium,
-    Metalcraft,
-    Threshold,
-    ControlsCardType {
-        kind: CardType,
-        minimum: u16,
-    },
-    GraveyardCountAtLeast {
-        types: crate::program::CardTypeMask,
-        minimum: u16,
-    },
-    HandCountAtMost(u16),
-    HandCountAtLeast(u16),
-    SourceCounterAtLeast {
-        kind: crate::effects::CounterKind,
-        minimum: u16,
-    },
-    /// Active while this permanent has at least `minimum` total counters of any kind.
-    SourceAnyCounterAtLeast(u16),
-    /// Active while at least one Equipment is attached to this permanent.
-    SourceIsEquipped,
-    /// Active while at least one Aura enchantment is attached to this permanent.
-    SourceIsEnchanted,
-    /// Active while this Aura or Equipment is attached to a permanent matching `selector`.
-    AttachedHostMatches(Box<PermanentSelector>),
-    /// Active while the source controller controls exactly `count` permanents matching `selector`.
-    ControlsExactCount {
-        selector: Box<PermanentSelector>,
-        count: u16,
-    },
-    SourceIsTapped,
-    SourceIsUntapped,
-    /// Active while this Class permanent's current level is at least the given level (CR 716).
-    SourceClassLevelAtLeast(u8),
-    /// Active while this Case permanent is solved (CR 719).
-    SourceIsSolved,
-    /// Active while this permanent entered the battlefield during the current turn.
-    SourceEnteredThisTurn,
-    /// Active while this permanent is currently paired with another creature via soulbond.
-    SourcePaired,
-    /// Active while this permanent is currently in the prepared state.
-    SourceIsPrepared,
-    /// Active while this permanent's entry option index equals the given value (e.g. Siege Khans/Dragons).
-    EntryOptionChosen(u8),
-    /// Active while at least `minimum` nonland permanents entered under controller's control this turn (Celebration).
-    NonlandPermanentsEnteredThisTurnAtLeast(u16),
-    /// Active while any participant's library has at most `maximum` cards in it.
-    AnyLibraryAtMost(u16),
-    /// Active while any participant has at most `maximum` cards in hand.
-    AnyPlayerHandCountAtMost(u16),
-    /// Active while `color` is the most common color (or tied for most common when `or_tied`) among all permanents.
-    MostCommonPermanentColor {
-        color: Color,
-        or_tied: bool,
-    },
-    ControllerHasCityBlessing,
-    ControllerGainedLifeThisTurn,
-    ControllerLostLifeThisTurn,
-    OpponentLostLifeThisTurn,
-    ControllerAttackedThisTurn,
-    ControllerCastSpellsThisTurn(u16),
-    ControllerDiscardedThisTurn,
-    ControllerSacrificedThisTurn,
-    PermanentLeftBattlefieldThisTurn,
-    CreatureEnteredUnderControlThisTurn,
-    DescendedThisTurn,
-    CommittedCrimeThisTurn,
-    ControllerDrewCardsThisTurn(u16),
-    ControlsMatching {
-        selector: Box<PermanentSelector>,
-        minimum: u16,
-    },
-    OpponentControlsMatching {
-        selector: Box<PermanentSelector>,
-        minimum: u16,
-    },
-    /// General world-evaluable condition expression evaluated against the current scratch world.
-    Eval(Box<crate::program::ResolutionCondition>),
-    /// Active while the given Room door half is unlocked on the source permanent (CR 709.5).
-    RoomDoorUnlocked(crate::program::SplitHalf),
-    /// Active while both Room doors are unlocked on the source permanent (CR 709.5).
-    RoomFullyUnlocked,
-    Not(Box<StaticSourceCondition>),
-    And(Box<StaticSourceCondition>, Box<StaticSourceCondition>),
-    Or(Box<StaticSourceCondition>, Box<StaticSourceCondition>),
-}
+
 /// Zone scanned by [`NumericExpression::ZoneCount`] during static characteristic evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticZone {
@@ -1134,6 +1315,14 @@ pub enum StaticZone {
     OwnGraveyard,
     /// Cards currently in the source controller's hand.
     OwnHand,
+    /// Cards in all players' graveyards.
+    AllGraveyards,
+    /// Permanents on the battlefield under any player's control.
+    AnyBattlefield,
+    /// Cards owned by the source controller in exile.
+    OwnExile,
+    /// Cards exiled with / imprinted by the ability source.
+    LinkedExile,
 }
 
 /// Player-level scalar statistic evaluated by [`NumericExpression::PlayerStat`].
@@ -1143,10 +1332,16 @@ pub enum StaticPlayerStat {
     Devotion(Color),
     /// Mana of the given type currently in the source controller's mana pool.
     ManaInPool(crate::mana::ManaType),
+    /// Total unspent mana of all types currently in the source controller's mana pool.
+    TotalUnspentMana,
     /// Half the highest life total among opponents, rounded up.
     HalfHighestOpponentLife,
     /// Highest current power among creature cards in the source controller's graveyard.
     OwnGraveyardGreatestCreaturePower,
+    /// Total counters of `kind` on other creatures controlled by the source controller.
+    OtherControlledCreatureCounters(crate::effects::CounterKind),
+    /// Number of cards with cycling in the source controller's graveyard.
+    OwnGraveyardWithCycling,
 }
 
 /// Condition gating a [`NumericExpression::ConditionalBonus`].
@@ -1197,6 +1392,19 @@ pub enum NumericExpression {
     },
     /// General world-evaluable numeric expression evaluated against the current scratch world.
     Eval(Box<crate::program::ValueExpr>),
+    /// Sum of two numeric expressions.
+    Add(Box<NumericExpression>, Box<NumericExpression>),
+    /// Linear scaling of a numeric expression (`expr * multiplier + offset`).
+    Scale {
+        expr: Box<NumericExpression>,
+        multiplier: RulesInteger,
+        offset: RulesInteger,
+    },
+    /// Upper-bounded numeric expression (`min(expr, max)`).
+    Cap {
+        expr: Box<NumericExpression>,
+        max: RulesInteger,
+    },
 }
 impl NumericExpression {
     /// Author an unadjusted exact permanent count; wire operands remain explicit.
@@ -1227,6 +1435,11 @@ impl NumericExpression {
                 expr.validate_world_expr(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)
             }
+            Self::Add(lhs, rhs) => {
+                lhs.validate(vocabulary)?;
+                rhs.validate(vocabulary)
+            }
+            Self::Scale { expr, .. } | Self::Cap { expr, .. } => expr.validate(vocabulary),
         }
     }
 }
@@ -1235,6 +1448,8 @@ pub struct NumericPair {
     pub power: NumericExpression,
     pub toughness: NumericExpression,
 }
+// `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticPart {
     /// Set the affected permanents' controller to the source's current controller.
@@ -1261,7 +1476,19 @@ pub enum StaticPart {
         ability: Box<crate::activated::ActivatedAbility>,
         restriction: Box<crate::activated::ActivationRestriction>,
     },
+    /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
+    GrantLoyalty {
+        ability: Box<crate::activated::ActivatedAbility>,
+        loyalty: Option<i32>,
+        variable_loyalty: bool,
+    },
     InheritCounteredCreatureAbilities,
+    /// Inherit activated (or loyalty-only) abilities from objects in `zone` matching `filter`.
+    InheritZoneAbilities {
+        zone: StaticZone,
+        filter: Box<crate::program::ObjectFilter>,
+        loyalty_only: bool,
+    },
     InheritExiledCreatureAbilities,
     /// Grant an independent tap ability that adds one mana of any color.
     GrantAnyColorMana,
@@ -1277,13 +1504,23 @@ pub enum StaticPart {
     GrantProtectionChosenColor,
     /// Grant layer-six protection against the player chosen as the source entered the battlefield (e.g. True-Name Nemesis).
     GrantProtectionChosenPlayer,
+    /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
+    RetainSourceAttachmentOnProtection,
+    /// Grant layer-six protection from each color among permanents controlled by the source's controller (Empty-Shrine Kannushi, Pledge of Loyalty).
+    GrantProtectionControlledColors,
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
     GrantRestriction(Box<StaticRestriction>),
+    /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
+    GrantStatic(Box<StaticContinuousAbility>),
     /// Set each recipient’s base power and toughness to its own mana value.
     SetPTToOwnManaValue,
     SetPT(NumericPair),
+    /// Set each recipient's base power in Layer 7b, preserving toughness.
+    SetPower(NumericExpression),
+    /// Set each recipient's base toughness in Layer 7b, preserving power.
+    SetToughness(NumericExpression),
     ModifyPT(NumericPair),
     /// Modify each recipient's power and toughness by `(power, toughness)` for each of its own colors.
     ModifyPTPerOwnColor {
@@ -1300,9 +1537,11 @@ impl StaticPart {
             Self::Type(_) | Self::TypeWithSubtypes { .. } => CharacteristicBucket::Type,
             Self::Color(_) => CharacteristicBucket::Color,
             Self::InheritCounteredCreatureAbilities
+            | Self::InheritZoneAbilities { .. }
             | Self::InheritExiledCreatureAbilities
             | Self::GrantActivated(_)
             | Self::GrantActivatedRestricted { .. }
+            | Self::GrantLoyalty { .. }
             | Self::GrantTrigger(_)
             | Self::GrantAnyColorMana
             | Self::GrantFixedColorMana(_)
@@ -1310,10 +1549,16 @@ impl StaticPart {
             | Self::GrantSubtypeProtection { .. }
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
+            | Self::RetainSourceAttachmentOnProtection
+            | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
-            | Self::GrantRestriction(_) => CharacteristicBucket::Abilities,
-            Self::SetPT(_) | Self::SetPTToOwnManaValue => CharacteristicBucket::SetPT,
+            | Self::GrantRestriction(_)
+            | Self::GrantStatic(_) => CharacteristicBucket::Abilities,
+            Self::SetPT(_)
+            | Self::SetPower(_)
+            | Self::SetToughness(_)
+            | Self::SetPTToOwnManaValue => CharacteristicBucket::SetPT,
             Self::ModifyPT(_) | Self::ModifyPTPerOwnColor { .. } => CharacteristicBucket::ModifyPT,
             Self::SwitchPT => CharacteristicBucket::SwitchPT,
         }
@@ -1410,6 +1655,39 @@ impl PermanentSelector {
         {
             return Err(CharacteristicDefinitionError::ContradictorySelector);
         }
+        if !self.required_subtypes.is_disjoint(&self.forbidden_subtypes)
+            || self.creature_subtype.is_some_and(|ct| {
+                self.forbidden_subtypes
+                    .contains(&SelectorSubtype::Creature(ct))
+            })
+            || self.forbidden_creature_subtype.is_some_and(|ct| {
+                self.required_subtypes
+                    .contains(&SelectorSubtype::Creature(ct))
+            })
+            || self
+                .land_subtype
+                .is_some_and(|lt| self.forbidden_subtypes.contains(&SelectorSubtype::Land(lt)))
+            || self.artifact_subtype.is_some_and(|at| {
+                self.forbidden_subtypes
+                    .contains(&SelectorSubtype::Artifact(at))
+            })
+            || self.planeswalker_subtype.is_some_and(|pw| {
+                self.forbidden_subtypes
+                    .contains(&SelectorSubtype::Planeswalker(pw))
+            })
+            || (self.exclude_auras && self.required_subtypes.contains(&SelectorSubtype::Aura))
+        {
+            return Err(CharacteristicDefinitionError::ContradictorySelector);
+        }
+        if self.without_counters
+            && (self.any_counter
+                || self.plus_one_counter
+                || self.minus_one_counter
+                || self.minimum_plus_one_counters > 0
+                || self.required_counter_kind.is_some())
+        {
+            return Err(CharacteristicDefinitionError::ContradictorySelector);
+        }
         if [
             self.creature_subtype,
             self.forbidden_creature_subtype,
@@ -1418,12 +1696,32 @@ impl PermanentSelector {
         .into_iter()
         .flatten()
         .chain(self.any_creature_subtypes.iter().copied())
+        .chain(
+            self.required_subtypes
+                .iter()
+                .chain(self.any_subtypes.iter())
+                .chain(self.forbidden_subtypes.iter())
+                .filter_map(|sub| match sub {
+                    SelectorSubtype::Creature(ct) => Some(*ct),
+                    SelectorSubtype::Land(_)
+                    | SelectorSubtype::Artifact(_)
+                    | SelectorSubtype::Enchantment(_)
+                    | SelectorSubtype::Planeswalker(_)
+                    | SelectorSubtype::Aura => None,
+                }),
+        )
         .any(|kind| vocabulary.label(kind).is_none())
         {
             return Err(CharacteristicDefinitionError::ForeignCreatureType);
         }
+        if self.enchanted_by_controller_aura && self.forbids_enchanted {
+            return Err(CharacteristicDefinitionError::ContradictorySelector);
+        }
         if let Some(cond) = &self.source_condition {
-            validate_static_source_condition(cond, vocabulary)?;
+            cond.validate_static_world(vocabulary)?;
+        }
+        for branch in &self.any_of {
+            branch.validate(vocabulary)?;
         }
         if self.controlled_creatures_and_typed_tokens.is_some()
             && *self
@@ -1439,41 +1737,6 @@ impl PermanentSelector {
     }
 }
 
-pub(crate) fn validate_static_source_condition(
-    cond: &StaticSourceCondition,
-    vocabulary: &CreatureTypeVocabulary,
-) -> Result<(), CharacteristicDefinitionError> {
-    match cond {
-        StaticSourceCondition::ControllerControlsSubtype(kind)
-        | StaticSourceCondition::OpponentControlsSubtype(kind) => {
-            if vocabulary.label(*kind).is_none() {
-                return Err(CharacteristicDefinitionError::ForeignCreatureType);
-            }
-            Ok(())
-        }
-        StaticSourceCondition::ControlsMatching { selector, minimum }
-        | StaticSourceCondition::OpponentControlsMatching { selector, minimum } => {
-            if *minimum == 0 {
-                return Err(CharacteristicDefinitionError::ContradictorySelector);
-            }
-            selector.validate(vocabulary)
-        }
-        StaticSourceCondition::Eval(cond) => {
-            cond.validate_world(vocabulary).map_err(|err| match err {
-                crate::program::DefinitionError::ForeignCreatureType => {
-                    CharacteristicDefinitionError::ForeignCreatureType
-                }
-                _ => CharacteristicDefinitionError::ContradictorySelector,
-            })
-        }
-        StaticSourceCondition::Not(inner) => validate_static_source_condition(inner, vocabulary),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            validate_static_source_condition(a, vocabulary)?;
-            validate_static_source_condition(b, vocabulary)
-        }
-        _ => Ok(()),
-    }
-}
 /// Finite type-changing effects operate on battlefield objects only.
 pub(super) fn validate_battlefield_types(
     operation: &TypeOperation,
@@ -1597,7 +1860,8 @@ impl ResolvedPartsSpec {
                     .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
             }
             if let ResolvedPartSpec::GrantActivated(ability)
-            | ResolvedPartSpec::GrantActivatedRestricted { ability, .. } = part
+            | ResolvedPartSpec::GrantActivatedRestricted { ability, .. }
+            | ResolvedPartSpec::GrantLoyalty { ability, .. } = part
             {
                 if !ability.mana_cost.valid() {
                     return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
@@ -1658,6 +1922,10 @@ impl ResolvedPartsSpec {
                         }
                     }
                 }
+            }
+            if let ResolvedPartSpec::SetPower(expr) | ResolvedPartSpec::SetToughness(expr) = part {
+                expr.validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
             }
         }
         Ok(())
@@ -1861,6 +2129,15 @@ impl ResolvedPartsSpec {
                         ability: ability.clone(),
                         restriction: restriction.clone(),
                     },
+                    ResolvedPartSpec::GrantLoyalty {
+                        ability,
+                        loyalty,
+                        variable_loyalty,
+                    } => ResolvedPart::GrantLoyalty {
+                        ability: ability.clone(),
+                        loyalty: *loyalty,
+                        variable_loyalty: *variable_loyalty,
+                    },
                     ResolvedPartSpec::GrantAnyColorMana => ResolvedPart::GrantAnyColorMana,
                     ResolvedPartSpec::GrantFixedColorMana(color) => {
                         ResolvedPart::GrantFixedColorMana(*color)
@@ -1914,6 +2191,10 @@ impl ResolvedPartsSpec {
                             toughness: eval(toughness)?,
                         })
                     }
+                    ResolvedPartSpec::SetPower(power) => ResolvedPart::SetPower(eval(power)?),
+                    ResolvedPartSpec::SetToughness(toughness) => {
+                        ResolvedPart::SetToughness(eval(toughness)?)
+                    }
                     ResolvedPartSpec::SwitchPT => ResolvedPart::SwitchPT,
                 })
             })
@@ -1957,6 +2238,11 @@ pub struct ResolvedContinuousEffect {
     pub affected: BTreeSet<ObjectId>,
     pub parts: ResolvedParts,
     pub duration: ResolvedDuration,
+    /// Optional watched permanent for target-bound durations (`WhileTargetTapped`,
+    /// `WhileTargetHasCounter`, `WhileTargetEnchanted`) when the watched object differs
+    /// from the affected object (for example Zygon Infiltrator). When `None`, each
+    /// affected object is watched individually.
+    pub condition_object: Option<ObjectId>,
 }
 /// Duration-scoped battlefield static ability installed by a resolving spell or ability (CR 611.2a).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1967,6 +2253,8 @@ pub struct TemporaryBattlefieldStatic {
     pub timestamp: CharacteristicTimestamp,
     pub duration: ResolvedDuration,
     pub ability: StaticContinuousAbility,
+    /// Optional resolution-locked set of affected objects (CR 611.2c).
+    pub locked_objects: Option<BTreeSet<ObjectId>>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CharacteristicsError {
@@ -2038,6 +2326,7 @@ pub struct DefinedCharacteristics {
     pub printed_pt: Option<PrintedPowerToughness>,
     /// Whether this object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
+    pub has_x_in_cost: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PrintedAbilityKind {
@@ -2069,6 +2358,9 @@ pub struct PrintedAbilityRoster {
     pub face_up: Vec<usize>,
     /// Currently surviving replacement definitions, never inferred from retained text.
     pub zone_replacements: Vec<crate::program::ZoneReplacementAbilityId>,
+    /// Whether printed non-activated cast/zone abilities (flashback, escape, disturb, aftermath,
+    /// mayhem, harmonize, foretell, graveyard self-cast) were removed in Layer 6 (CR 613.1f).
+    pub cast_abilities_removed: bool,
     pub source: ObjectId,
     pub card: Option<CardId>,
     pub mana: Vec<ManaAbilityId>,
@@ -2087,6 +2379,7 @@ impl PrintedAbilityRoster {
             entry_counter_abilities: false,
             face_up: Vec::new(),
             zone_replacements: Vec::new(),
+            cast_abilities_removed: false,
             source,
             card: None,
             mana: Vec::new(),
@@ -2104,6 +2397,7 @@ impl PrintedAbilityRoster {
             AbilityRemoval::All => self.mana.clear(),
             AbilityRemoval::NonMana => {}
         }
+        self.cast_abilities_removed = true;
         self.attack_requirement = None;
         self.additional_attack_requirements.clear();
         self.combat_limits = Default::default();
@@ -2233,7 +2527,8 @@ pub struct PrintedText {
     pub triggered: Vec<TriggeredAbility>,
     pub continuous: Option<StaticContinuousAbility>,
     pub additional_battlefield_abilities: Vec<StaticContinuousAbility>,
-    pub static_conditions: std::collections::BTreeMap<StaticAbilityId, StaticSourceCondition>,
+    pub static_conditions:
+        std::collections::BTreeMap<StaticAbilityId, crate::toolbox::ConditionExpr>,
 }
 impl PrintedText {
     pub(crate) fn from_program(program: &Program) -> Self {
@@ -2282,6 +2577,139 @@ impl PrintedText {
             static_conditions: program.static_conditions.clone(),
         }
     }
+
+    /// Evaluate printed non-static keyword flags (flashback, cycling, mutate, dash, etc.).
+    #[must_use]
+    pub(crate) fn matches_non_static_keyword_flags(
+        &self,
+        flags: crate::program::ObjectFilterFlags,
+    ) -> bool {
+        use crate::{
+            activated::{HandDiscardKeyword, SourceCost},
+            program::{ConditionalCastCost, EndStepCast, ExileAction, ObjectFilterFlags},
+        };
+        if flags.contains(ObjectFilterFlags::HAS_FLASHBACK) && self.flashback.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_CYCLING)
+            && !self.activated.iter().any(|a| {
+                matches!(
+                    a.source_cost,
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                )
+            })
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MUTATE)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FORETELL)
+            && !matches!(self.exile_action, Some(ExileAction::Foretell(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
+            && !matches!(self.exile_action, Some(ExileAction::Suspend { .. }))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PLOT) && self.plot.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MADNESS) && self.madness.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MIRACLE) && self.miracle.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_DASH)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Dash,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BLITZ)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Blitz,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_WARP)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Warp,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_EVOKE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Evoke(_) | ConditionalCastCost::EvokeExtra { .. })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_AWAKEN)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Awaken { .. })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Freerunning(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PROWL)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Prowl(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BESTOW)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_HARMONIZE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Harmonize(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_ESCAPE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Escape { .. })
+            )
+        {
+            return false;
+        }
+        true
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectCharacteristics {
@@ -2308,10 +2736,36 @@ pub struct ObjectCharacteristics {
     /// Exact +1/+1 counter count on this incarnation.
     pub plus_one_counters: RulesInteger,
     pub has_any_counter: bool,
+    /// Permanent counter kinds currently present with positive count on this incarnation.
+    pub present_counter_kinds: BTreeSet<crate::effects::CounterKind>,
     pub attacking: bool,
     pub blocking: bool,
     /// This exact permanent has resolved a saddle ability this turn.
     pub saddled: bool,
+    /// True while this physical permanent is face down.
+    pub is_face_down: bool,
+    /// True if this permanent entered the battlefield during the current turn.
+    pub entered_this_turn: bool,
+    /// Color chosen as this permanent entered the battlefield, if any.
+    pub entry_color: Option<Color>,
+    /// True if this permanent attacked during the current turn.
+    pub attacked_this_turn: bool,
+    /// True if this permanent blocked during the current turn.
+    pub blocked_this_turn: bool,
+    /// True if this permanent was dealt damage during the current turn.
+    pub dealt_damage_this_turn: bool,
+    /// True if this permanent was kicked (CR 702.33).
+    pub kicked: bool,
+    /// True if this permanent is renowned (CR 702.112).
+    pub renowned: bool,
+    /// True if this permanent is monstrous (CR 701.31).
+    pub monstrous: bool,
+    /// True if this permanent is suspected (CR 701.58).
+    pub suspected: bool,
+    /// True if this Case permanent is solved (CR 719.3).
+    pub solved: bool,
+    /// True if this permanent was exerted this turn (CR 701.39).
+    pub exerted: bool,
     pub object: ObjectId,
     /// Speed of the controller after applying control-changing effects.
     pub controller_speed: u8,
@@ -2362,6 +2816,16 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_colors: crate::program::ColorMask,
     /// Active restriction prevents spells (but not abilities) of any color in this mask from targeting this permanent.
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
+    /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
+    pub cannot_be_targeted_by_spells: bool,
+    /// Active restrictions preventing spells or abilities lacking a color in each mask from targeting this permanent (Gaea's Revenge: non-green).
+    pub cannot_be_targeted_by_non_colors: Vec<crate::program::ColorMask>,
+    /// Active restriction prevents spells of any color in this mask controlled by an opponent from targeting this permanent (Fiendslayer Paladin).
+    pub cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask,
+    /// Source Aura object IDs that grant "can't be enchanted by other Auras" to this permanent (Anti-Magic Aura).
+    pub cannot_be_enchanted_by_other_auras: BTreeSet<ObjectId>,
+    /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
+    pub protection_exempt_attachments: BTreeSet<ObjectId>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
     /// Sum of surviving printed and granted toxic values (CR 702.164b).
@@ -2384,6 +2848,243 @@ pub struct ObjectCharacteristics {
     pub power_toughness: Option<PowerToughnessEvaluation>,
 }
 impl ObjectCharacteristics {
+    /// Whether this object currently has at least one activated ability (CR 602.1).
+    #[must_use]
+    pub fn has_activated_ability(&self) -> bool {
+        !self.abilities.activated.is_empty()
+            || !self.abilities.mana.is_empty()
+            || !self.intrinsic_mana.is_empty()
+    }
+
+    /// True when this object has no surviving abilities after layers (CR 113.1 / CR 613.1f).
+    #[must_use]
+    pub fn has_no_abilities(&self) -> bool {
+        self.keywords.is_empty()
+            && self.intrinsic_mana.is_empty()
+            && !self
+                .toxic_value
+                .as_ref()
+                .is_some_and(RulesInteger::is_positive)
+            && self.abilities.attack_requirement.is_none()
+            && self.abilities.additional_attack_requirements.is_empty()
+            && self.abilities.combat_limits == crate::program::CombatDeclarationLimits::default()
+            && self.abilities.entry_tap.is_none()
+            && !self.abilities.entry_counter_abilities
+            && self.abilities.face_up.is_empty()
+            && self.abilities.zone_replacements.is_empty()
+            && self.abilities.mana.is_empty()
+            && self.abilities.activated.is_empty()
+            && self.abilities.triggered.is_empty()
+            && self.abilities.continuous.is_none()
+            && self.abilities.additional_battlefield_abilities.is_empty()
+            && self.granted_exalted.is_empty()
+            && self.granted_triggers.is_empty()
+            && self.inherited_activation_terms.is_empty()
+            && self.inherited_mana.is_empty()
+            && self.granted_activated.is_empty()
+            && self.granted_any_color_mana.is_empty()
+            && self.granted_fixed_mana.is_empty()
+            && self.granted_combat_keywords.is_empty()
+            && self.blocking_restrictions.is_empty()
+            && self.granted_restrictions.is_empty()
+            && !self.granted_unblockable
+            && !self.doesnt_untap_during_untap_step
+            && (self.abilities.cast_abilities_removed
+                || self.printed_text.conditional_cost.is_none())
+            && !self.defined.has_adventure
+    }
+
+    /// Evaluate non-static keyword flags (flashback, cycling, foretell, escape, etc.)
+    /// against both surviving printed abilities and Layer 6 granted keywords/abilities.
+    #[must_use]
+    pub(crate) fn matches_non_static_keyword_flags(
+        &self,
+        flags: crate::program::ObjectFilterFlags,
+    ) -> bool {
+        use crate::{
+            activated::{HandDiscardKeyword, SourceCost},
+            program::{ConditionalCastCost, EndStepCast, ExileAction, ObjectFilterFlags},
+        };
+        if flags.contains(ObjectFilterFlags::HAS_FLASHBACK) {
+            let printed =
+                !self.abilities.cast_abilities_removed && self.printed_text.flashback.is_some();
+            let granted = self.has_keyword(KeywordAbility::FlashbackEqualToManaCost);
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_CYCLING) {
+            let printed = self.printed_text.activated.iter().any(|a| {
+                self.abilities.activated.contains(&a.id)
+                    && matches!(
+                        a.source_cost,
+                        SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                    )
+            });
+            let granted = self.granted_activated.values().any(|a| {
+                matches!(
+                    a.source_cost,
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                )
+            });
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FORETELL) {
+            let printed = !self.abilities.cast_abilities_removed
+                && matches!(
+                    self.printed_text.exile_action,
+                    Some(ExileAction::Foretell(_))
+                );
+            let granted = self
+                .keywords
+                .iter()
+                .any(|kw| matches!(kw, KeywordAbility::ForetellReduced { .. }));
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_ESCAPE) {
+            let printed = !self.abilities.cast_abilities_removed
+                && matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Escape { .. })
+                );
+            let granted = self
+                .keywords
+                .iter()
+                .any(|kw| matches!(kw, KeywordAbility::EscapeEqualToManaCost { .. }));
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MUTATE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Mutate(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.exile_action,
+                    Some(ExileAction::Suspend { .. })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PLOT)
+            && (self.abilities.cast_abilities_removed || self.printed_text.plot.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MADNESS)
+            && (self.abilities.cast_abilities_removed || self.printed_text.madness.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MIRACLE)
+            && (self.abilities.cast_abilities_removed || self.printed_text.miracle.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_DASH)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Dash,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BLITZ)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Blitz,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_WARP)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Warp,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_EVOKE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Evoke(_) | ConditionalCastCost::EvokeExtra { .. })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_AWAKEN)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Awaken { .. })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Freerunning(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PROWL)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Prowl(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BESTOW)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Bestow(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_HARMONIZE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Harmonize(_))
+                ))
+        {
+            return false;
+        }
+        true
+    }
+
     /// Highest chapter number among this Saga's current chapter abilities.
     pub(crate) fn final_saga_chapter(&self) -> Option<u8> {
         if !self
@@ -2548,12 +3249,15 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFromSubtype(quality) if quality.matches(subtypes, is_creature)))
     }
     /// Unified CR 702.16 protection check covering colors, multicolored, subtypes, card types,
-    /// colorless, monocolored, everything, and player qualities.
+    /// colorless, monocolored, everything, player, mana value, snow, legendary creatures, and opponent qualities.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn protected_from_source(
         &self,
         colors: &BTreeSet<Color>,
         card_types: &BTreeSet<CardType>,
         subtypes: &BTreeSet<CreatureTypeId>,
+        supertypes: &BTreeSet<Supertype>,
+        mana_value: Option<&RulesInteger>,
         is_creature: bool,
         controller: Option<SeatId>,
     ) -> bool {
@@ -2570,6 +3274,26 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Everything) => true,
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(seat)) => {
                 controller == Some(*seat)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtMost(max)) => {
+                mana_value.is_some_and(|mv| *mv <= i64::from(*max).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtLeast(min)) => {
+                mana_value.is_some_and(|mv| *mv >= i64::from(*min).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Snow) => {
+                supertypes.contains(&Supertype::Snow)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::LegendaryCreatures) => {
+                is_creature && supertypes.contains(&Supertype::Legendary)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Opponents) => {
+                controller.is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::OpponentCreatures) => {
+                is_creature
+                    && controller
+                        .is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
             }
             _ => false,
         })
@@ -2931,18 +3655,6 @@ impl EvaluatedCharacteristics {
                     && permanent.is_creature()
             })
             .count()
-    }
-
-    pub(crate) fn total_creature_power(&self, controller: SeatId) -> RulesInteger {
-        self.objects
-            .values()
-            .filter(|permanent| {
-                permanent.zone == ObjectZone::Battlefield
-                    && permanent.controller == Some(controller)
-                    && permanent.is_creature()
-            })
-            .filter_map(|permanent| permanent.power_toughness.as_ref())
-            .fold(0.into(), |sum, stats| sum.plus(&stats.derived.power))
     }
 
     pub(crate) fn auras_and_equipment_attached_to(&self, host: ObjectId) -> RulesInteger {

@@ -143,6 +143,9 @@ pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) 
         KeywordAbility::Changeling => PlayerKeyword::Changeling,
         KeywordAbility::StartYourEngines => PlayerKeyword::StartYourEngines,
         KeywordAbility::Devoid => PlayerKeyword::Devoid,
+        KeywordAbility::FlashbackEqualToManaCost => PlayerKeyword::Flashback,
+        KeywordAbility::EscapeEqualToManaCost { .. } => PlayerKeyword::Escape,
+        KeywordAbility::ForetellReduced { .. } => PlayerKeyword::Foretell,
     }
 }
 pub(super) fn phase(value: spellwake_engine::turn::Phase) -> PlayerPhase {

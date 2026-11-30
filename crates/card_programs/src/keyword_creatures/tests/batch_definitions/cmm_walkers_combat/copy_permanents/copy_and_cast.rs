@@ -226,7 +226,15 @@ fn cmm_mirrorpool_enters_tapped_produces_colorless_and_sacrifices_to_copy_an_own
         .program
         .activated
         .iter()
-        .find(|ab| matches!(ab.body.target, BodyTarget::SingleSpell(_)))
+        .find(|ab| {
+            matches!(
+                ab.body.target,
+                BodyTarget::Spell {
+                    include_abilities: false,
+                    ..
+                }
+            )
+        })
         .unwrap()
         .id;
     let creature_ability = land
@@ -245,8 +253,12 @@ fn cmm_mirrorpool_enters_tapped_produces_colorless_and_sacrifices_to_copy_an_own
             A,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 2.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(2),
+                    false,
+                ),
             ),
         ),
         seed(
@@ -254,8 +266,12 @@ fn cmm_mirrorpool_enters_tapped_produces_colorless_and_sacrifices_to_copy_an_own
             B,
             ObjectDestination::Hand,
             free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::Damage { amount: 1.into() },
+                BodyTarget::SINGLE_CREATURE,
+                crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    spellwake_engine::program::ValueExpr::literal(1),
+                    false,
+                ),
             ),
         ),
         super::super::loyalty::mana_source(6, &[(Colourless, 5)]),

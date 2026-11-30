@@ -27,9 +27,9 @@ pub enum EnchantRestriction {
 impl EnchantRestriction {
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Player => BodyTarget::SinglePlayer,
-            Self::Matching(filter) => BodyTarget::FilteredPermanent(filter),
-            _ => BodyTarget::SinglePermanent,
+            Self::Player => BodyTarget::SINGLE_PLAYER,
+            Self::Matching(filter) => BodyTarget::filtered_permanent(filter),
+            _ => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn permits(self, object: &ObjectCharacteristics, controller: SeatId) -> bool {
@@ -70,7 +70,8 @@ impl EnchantRestriction {
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
-                            | ControllerFilter::FirstTargetController => false,
+                            | ControllerFilter::FirstTargetController
+                            | ControllerFilter::EnchantedPlayer => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -86,17 +87,15 @@ impl EnchantRestriction {
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
-                            | ControllerFilter::FirstTargetController => false,
+                            | ControllerFilter::FirstTargetController
+                            | ControllerFilter::EnchantedPlayer => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok
                             && owner_ok
                             && clause.matches_static_characteristics(object, &excluded, mv)
                     };
-                    match filter {
-                        ObjectFilter::Clause(a) => matches_clause(a),
-                        ObjectFilter::Either(a, b) => matches_clause(a) || matches_clause(b),
-                    }
+                    filter.any_clause(|&clause| matches_clause(clause))
                 }
             }
     }
@@ -128,8 +127,8 @@ impl AttachAbility {
     }
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Equip | Self::Reconfigure => BodyTarget::SingleCreature,
-            Self::Fortify => BodyTarget::SinglePermanent,
+            Self::Equip | Self::Reconfigure => BodyTarget::SINGLE_CREATURE,
+            Self::Fortify => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn host_type(self) -> CardType {

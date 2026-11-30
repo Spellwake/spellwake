@@ -18,6 +18,7 @@ pub mod catalog_support;
 pub mod commander;
 pub mod custom_card;
 mod keyword_creatures;
+pub mod v2_lowering;
 pub use keyword_creatures::{
     CURRENT_KEYWORD_PROFILE, KEYWORD_CREATURE_PROFILE, KEYWORD_CREATURE_REGISTRY_VERSION,
     KEYWORD_GAMEPLAY_PROFILE, KEYWORD_GAMEPLAY_REGISTRY_VERSION, KEYWORD_GAMEPLAY_V3_PROFILE,
@@ -608,8 +609,17 @@ fn definition(id: &OracleId) -> Option<Definition> {
         program: Program::instant(
             ManaCost::one(ManaType::Red),
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 3.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
     };
@@ -623,8 +633,13 @@ fn definition(id: &OracleId) -> Option<Definition> {
             def.program = Program::instant(
                 ManaCost::one(ManaType::Blue),
                 ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Hand,
+                        ),
+                    ))],
                 ),
             );
         }
@@ -637,8 +652,12 @@ fn definition(id: &OracleId) -> Option<Definition> {
             def.program = Program::instant(
                 ManaCost::specific(ManaType::Blue, 2.into()),
                 ExecutableBody::new(
-                    BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                    vec![Instruction::CounterSpell],
+                    BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                    vec![Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                            spellwake_engine::toolbox::CounterDestination::Graveyard,
+                        ),
+                    ))],
                 ),
             );
         }
@@ -652,10 +671,12 @@ fn definition(id: &OracleId) -> Option<Definition> {
             def.program = Program::instant(
                 ManaCost::specific(ManaType::Blue, 2.into()),
                 ExecutableBody::new(
-                    BodyTarget::SingleSpell(
+                    BodyTarget::single_spell(
                         spellwake_engine::program::SpellFilter::copyable_instruction(),
                     ),
-                    vec![Instruction::CopySpell],
+                    vec![Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                    ))],
                 ),
             );
         }

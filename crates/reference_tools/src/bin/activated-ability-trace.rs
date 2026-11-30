@@ -499,7 +499,7 @@ fn run_probe(
         id: ActivatedAbilityId(probe.ability),
         mana_cost: probe.cost.clone(),
         source_cost: probe.source_cost,
-        body: ExecutableBody::new(BodyTarget::SingleCreature, probe.instructions.clone()),
+        body: ExecutableBody::new(BodyTarget::SINGLE_CREATURE, probe.instructions.clone()),
     }];
     if probe.initially_tapped {
         abilities.push(ActivatedAbility {
@@ -507,8 +507,17 @@ fn run_probe(
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::Tap,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         });
     }
@@ -534,8 +543,13 @@ fn run_probe(
             program: Program::instant(
                 ManaCost::one(ManaType::Blue),
                 ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Hand,
+                        ),
+                    ))],
                 ),
             ),
         });
@@ -718,7 +732,16 @@ fn fixtures() -> Vec<Probe> {
             ability: 31,
             cost: ManaCost::generic(3.into()),
             source_cost: SourceCost::Tap,
-            instructions: vec![Instruction::Damage { amount: 1.into() }],
+            instructions: vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
             spend: vec![ManaType::Blue, ManaType::Red, ManaType::Colourless],
             effect: "1",
         });
@@ -739,7 +762,16 @@ fn fixtures() -> Vec<Probe> {
             ability: 43,
             cost: ManaCost::one(ManaType::Red),
             source_cost: SourceCost::Sacrifice,
-            instructions: vec![Instruction::Damage { amount: 2.into() }],
+            instructions: vec![Instruction::DealDamage(Box::new(
+                spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::literal(2),
+                    ),
+                    exile_if_dies: false,
+                },
+            ))],
             spend: vec![ManaType::Red],
             effect: "2",
         });
@@ -760,7 +792,12 @@ fn fixtures() -> Vec<Probe> {
             ability: 59,
             cost: ManaCost::one(ManaType::Blue),
             source_cost: SourceCost::Sacrifice,
-            instructions: vec![Instruction::ReturnToOwnersHand],
+            instructions: vec![Instruction::ZoneOp(Box::new(
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Hand,
+                ),
+            ))],
             spend: vec![ManaType::Blue],
             effect: "bounce",
         });

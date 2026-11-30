@@ -1,0 +1,701 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/panglacial-wurm-selvala-rollback",
+  "title": "Panglacial Wurm mid-search library order, Selvala 605.1a mana-ability exclusion, and Treasonous Ogre + Ashiok 733.1 partial rollback",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "400.5",
+        "summary": "The order of objects in a library, in a graveyard, or on the stack can't be changed except when effects or rules allow it."
+      },
+      {
+        "rule": "401.2",
+        "summary": "Each library must be kept in a single face-down pile, and players can't look at or change the order of cards in a library unless allowed by rules or effects."
+      },
+      {
+        "rule": "401.5",
+        "summary": "If an effect tells a player to play with or look at the top card of their library and that top card changes while a spell is being cast, the new top card is not revealed or looked at until casting completes."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "A player may activate mana abilities while casting a spell whose total cost includes mana, before paying costs."
+      },
+      {
+        "rule": "602.5e",
+        "summary": "Activated abilities that read 'Activate only as an instant' require the player to follow instant timing rules (including having priority)."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability only if it does not require a target, could add mana to a player's mana pool when it resolves, is not a loyalty ability, and its cost and effect do not move any card to or from a library; non-self replacement effects are not taken into account when evaluating these criteria."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority or while asked to pay a mana cost during spell casting."
+      },
+      {
+        "rule": "605.5",
+        "summary": "Abilities that do not meet the criteria specified in rules 605.1a-b and spells are not mana abilities."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search for a card in a zone, look at all cards in that zone (even if it is a hidden zone) and find a card that matches the given description."
+      },
+      {
+        "rule": "733.1",
+        "summary": "Reversing an illegal cast returns the spell to its previous zone and cancels payments, but players may not reverse actions that moved cards from a library to any zone other than the stack or revealed cards from a library."
+      },
+      {
+        "rule": "733.2",
+        "summary": "When reversing illegal spells and abilities, the player who had priority retains it and may take another action or pass."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 400.5, 401.2, 401.5, 601.2g, 602.5e, 605.1a, 605.3a, 605.5, 701.23a, 733.1, and 733.2 via Panglacial Wurm + Demonic Tutor with Selvala, Explorer Returned (CR 2026-09-25 605.1a library-movement exclusion) and Treasonous Ogre + Ashiok, Wicked Manipulator (non-self replacement partial rollback under CR 733.1).",
+    "scope_notes": "Preemptive declarative benchmark verifying library order preservation during search (CR 400.5, 401.2), rejection of Selvala's non-mana library-drawing ability during CR 601.2g under CR 2026-09-25 605.1a, and CR 733.1 non-reversible library exile when a legal CR 605.1a mana ability is modified by a non-self replacement effect."
+  },
+  "required_capabilities": [
+    "casting.cast-from-library-during-search",
+    "casting.illegal-cast-partial-rollback-733-1",
+    "mana-abilities.library-movement-exclusion-605-1a",
+    "mana-abilities.non-self-replacement-exile-rollback",
+    "zones.library-order-preservation-during-search"
+  ],
+  "cards": {
+    "wurm": {
+      "name": "Panglacial Wurm",
+      "oracle_id": "49d4aef7-d2d1-4f66-bc2a-79ec8cc96565",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature \u2014 Wurm",
+      "oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
+      "power": "9",
+      "toughness": "5"
+    },
+    "tutor": {
+      "name": "Demonic Tutor",
+      "oracle_id": "82004860-e589-4e38-8d61-8c0210e4ea39",
+      "mana_cost": "{1}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a card, put that card into your hand, then shuffle."
+    },
+    "selvala": {
+      "name": "Selvala, Explorer Returned",
+      "oracle_id": "b628a39b-c923-473d-900a-1617f47ecb76",
+      "mana_cost": "{1}{G}{W}",
+      "type_line": "Legendary Creature \u2014 Elf Scout",
+      "oracle_text": "Parley \u2014 {T}: Each player reveals the top card of their library. For each nonland card revealed this way, add {G} and you gain 1 life. Then each player draws a card. (Activate only as an instant.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "treasonous_ogre": {
+      "name": "Treasonous Ogre",
+      "oracle_id": "826d4279-1576-4898-a1c2-26fd547fb0d0",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature \u2014 Ogre Shaman",
+      "oracle_text": "Dethrone (Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)\nPay 3 life: Add {R}.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "ashiok": {
+      "name": "Ashiok, Wicked Manipulator",
+      "oracle_id": "67d66678-a8e6-4f80-bade-1f1daf4b0610",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Planeswalker \u2014 Ashiok",
+      "oracle_text": "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n\u22122: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n\u22127: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "panglacial-wurm-cast-mid-search-preserves-library-order",
+      "name": "Casting Panglacial Wurm while searching with Demonic Tutor preserves remaining library order",
+      "summary": "While searching the library during Demonic Tutor (CR 701.23a), Player A casts Panglacial Wurm from the library while keeping the order of all other library cards intact under CR 400.5 and 401.2 until Demonic Tutor finishes and shuffles.",
+      "rules": [
+        "400.5",
+        "401.2",
+        "701.23a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "G": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tutor",
+            "card": "tutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_top",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "wurm",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "plains_mid",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "swamp_bot",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tutor",
+            "description": "Player A casts Demonic Tutor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "wurm",
+            "from_zone": "LIBRARY",
+            "description": "While resolving Demonic Tutor's search, Player A casts Panglacial Wurm from the library without reordering remaining cards (CR 400.5, 401.2)."
+          },
+          "checkpoint": {
+            "id": "wurm-on-stack-library-order-intact",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "wurm"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "top_to_bottom": [
+                  "forest_top",
+                  "plains_mid",
+                  "swamp_bot"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "search_choice": "swamp_bot",
+            "description": "Demonic Tutor puts Swamp into hand and shuffles."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Panglacial Wurm resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "wurm-resolved-after-tutor",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "swamp_bot",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "library-order-must-not-change-mid-search",
+          "rules": [
+            "400.5",
+            "401.2",
+            "701.23a"
+          ],
+          "description": "Searching a library must preserve exact card order under CR 400.5 and 401.2 until an explicit shuffle occurs."
+        }
+      ]
+    },
+    {
+      "id": "panglacial-wurm-selvala-insufficient-mana-partial-rollback",
+      "name": "Selvala Parley is not a mana ability under CR 2026-09-25 605.1a and is rejected during Panglacial Wurm's CR 601.2g window",
+      "summary": "Under CR 2026-09-25 605.1a, an activated ability whose cost or effect moves any card to or from a library is not a mana ability (CR 605.5). Because Selvala, Explorer Returned's Parley ability draws cards and carries '(Activate only as an instant.)' (CR 602.5e), attempting to activate Selvala during CR 601.2g while casting Panglacial Wurm mid-search is rejected: Selvala stays untapped, no cards are drawn, and the insufficient-mana Wurm cast fully reverses under CR 733.1.",
+      "rules": [
+        "400.5",
+        "401.2",
+        "601.2g",
+        "602.5e",
+        "605.1a",
+        "605.3a",
+        "605.5",
+        "701.23a",
+        "733.1",
+        "733.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "G": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "selvala",
+            "card": "selvala",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "tutor",
+            "card": "tutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_top",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "wurm",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "plains_mid",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "swamp_b",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tutor",
+            "description": "Player A casts Demonic Tutor paying {1}{B} (leaving {G}x6 in pool) and begins resolving its search."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "selvala",
+            "during_cast": "wurm",
+            "description": "While proposing Panglacial Wurm mid-search during CR 601.2g, Player A attempts to activate Selvala's Parley ability; rejected because drawing moves cards from libraries (CR 605.1a, 605.5) and Parley is restricted to instant timing requiring priority (CR 602.5e)."
+          },
+          "checkpoint": {
+            "id": "selvala-rejected-during-601-2g",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "source": "selvala",
+                "reason": "library-moving-ability-is-not-mana-ability-under-605-1a"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "selvala",
+                "tapped": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_top",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swamp_b",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wurm",
+            "from_zone": "LIBRARY",
+            "description": "Player A still lacks {5}{G}{G} (only 6 mana available); CR 733.1 fully reverses Panglacial Wurm back to Player A's library with both libraries completely untouched."
+          },
+          "checkpoint": {
+            "id": "wurm-cast-reversed-with-libraries-untouched",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "source": "wurm"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "top_to_bottom": [
+                  "forest_top",
+                  "wurm",
+                  "plains_mid"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "swamp_b",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "library-moving-activated-ability-not-mana-ability-under-605-1a",
+          "rules": [
+            "601.2g",
+            "602.5e",
+            "605.1a",
+            "605.5"
+          ],
+          "description": "Under CR 2026-09-25 605.1a, an activated ability whose cost or effect moves any card to or from a library (such as Selvala's Parley draw) is not a mana ability and cannot be activated during CR 601.2g."
+        }
+      ]
+    },
+    {
+      "id": "treasonous-ogre-ashiok-replacement-mana-ability-733-1-partial-rollback",
+      "name": "Treasonous Ogre + Ashiok remains a CR 605.1a mana ability whose library exile cannot be undone by CR 733.1",
+      "summary": "Under CR 605.1a, non-self replacement effects are ignored when determining whether an activated ability is a mana ability. Treasonous Ogre ('Pay 3 life: Add {R}.') is still a legal mana ability during CR 601.2g even while Ashiok, Wicked Manipulator replaces paying 3 life with exiling the top 3 cards of Player A's library. When Player A still lacks {G}{G} for Panglacial Wurm, CR 733.1 reverses the Wurm back to the library but cannot undo the 3 cards exiled from the library.",
+      "rules": [
+        "400.5",
+        "401.2",
+        "601.2g",
+        "605.1a",
+        "605.3a",
+        "701.23a",
+        "733.1",
+        "733.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "G": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ogre",
+            "card": "treasonous_ogre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ashiok",
+            "card": "ashiok",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "tutor",
+            "card": "tutor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_top",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "plains_top2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "swamp_top3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "wurm",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "plains_bot",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tutor",
+            "description": "Player A casts Demonic Tutor paying {1}{B} (leaving {G} and {C}x5 in pool, only one green mana) and begins resolving its search."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ogre",
+            "ability": "pay-3-life-add-r",
+            "during_cast": "wurm",
+            "description": "While proposing Panglacial Wurm mid-search during CR 601.2g, Player A legally activates Treasonous Ogre (CR 605.1a ignores Ashiok's non-self replacement effect). Ashiok replaces paying 3 life by exiling forest_top, plains_top2, and swamp_top3 from the top of Player A's library, and Player A adds {R}."
+          },
+          "checkpoint": {
+            "id": "ogre-mana-ability-exiles-three-cards-via-ashiok",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_top",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plains_top2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swamp_top3",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 1,
+                  "R": 1,
+                  "C": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wurm",
+            "from_zone": "LIBRARY",
+            "description": "Player A has only one {G} and cannot pay Panglacial Wurm's {5}{G}{G} cost; CR 733.1 reverses Panglacial Wurm back to the library while leaving the three exiled library cards in exile and the non-reversible {R} in Player A's mana pool."
+          },
+          "checkpoint": {
+            "id": "partial-rollback-keeps-ashiok-library-exiles",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "source": "wurm"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "top_to_bottom": [
+                  "wurm",
+                  "plains_bot"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_top",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plains_top2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swamp_top3",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 1,
+                  "R": 1,
+                  "C": 5
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-self-replacement-does-not-disqualify-mana-ability-605-1a",
+          "rules": [
+            "601.2g",
+            "605.1a",
+            "605.3a"
+          ],
+          "description": "CR 605.1a excludes non-self replacement effects like Ashiok, Wicked Manipulator when evaluating whether an activated ability is a mana ability."
+        },
+        {
+          "id": "library-exiles-never-rewound-on-illegal-cast-733-1",
+          "rules": [
+            "733.1",
+            "733.2"
+          ],
+          "description": "CR 733.1 prohibits reversing actions that moved cards from a library to any zone other than the stack, leaving Ashiok's exiled cards in exile when the illegal spell cast is reversed."
+        }
+      ]
+    }
+  ]
+}

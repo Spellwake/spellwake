@@ -41,16 +41,51 @@ export function readDeckIntake(text: string) {
   const lines: DeckTextLine[] = [];
   const errors: DeckTextError[] = [];
   let section: (typeof DECK_TEXT_SECTIONS)[number] = "main";
+  let skipAboutBlock = false;
   for (const [index, sourceText] of text.split(/\r?\n/).entries()) {
     const trimmed = sourceText.trim();
-    if (!trimmed) continue;
-    const header = trimmed.replace(/:$/, "").toLowerCase();
-    const next = Object.hasOwn(sections, header) ? sections[header] : undefined;
+    if (!trimmed) {
+      skipAboutBlock = false;
+      continue;
+    }
+    // Ignore MTG Arena metadata headers ("About", "Name ...", "Author ...") cleanly.
+    if (/^about$/i.test(trimmed)) {
+      skipAboutBlock = true;
+      continue;
+    }
+    if (skipAboutBlock && /^(?:name|author)(?:\s+|$)/i.test(trimmed)) {
+      continue;
+    }
+    skipAboutBlock = false;
+
+    // Normalize comment-style section headings ("// Sideboard", "// Commander", "SIDEBOARD:").
+    const headerCandidate = trimmed
+      .replace(/^\/\/\s*/, "")
+      .replace(/:$/, "")
+      .trim()
+      .toLowerCase();
+    const next = Object.hasOwn(sections, headerCandidate)
+      ? sections[headerCandidate]
+      : undefined;
     if (next) {
       section = next;
       continue;
     }
-    const match = /^(\d+)(?:x)?\s+(.+)$/i.exec(trimmed);
+    // Ignore standalone comment lines ("// Ramp", "# Notes").
+    if (trimmed.startsWith("//") || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    // Support MTGO "SB: 2 Flusterstorm" inline sideboard prefix.
+    let lineSection = section;
+    let body = trimmed;
+    const sbPrefix = /^SB:\s*(.+)$/i.exec(body);
+    if (sbPrefix) {
+      lineSection = "sideboard";
+      body = (sbPrefix[1] ?? "").trim();
+    }
+
+    const match = /^(\d+)(?:x)?\s+(.+)$/i.exec(body);
     if (!match) {
       errors.push({
         line: index + 1,
@@ -59,19 +94,64 @@ export function readDeckIntake(text: string) {
       });
       continue;
     }
-    const suppliedName = (match[2] ?? "").trim();
-    const hint = /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)\s+(\S{1,128})$/u.exec(
-      suppliedName,
-    );
+    let suppliedName = (match[2] ?? "").trim();
+
+    // Strip trailing Archidekt color/tag annotations (^Have,#37d67a^), foil/etched markers
+    // (*F*, *E*, *Foil*, *Etched*), and inline category tags ([Commander{top}], [Sideboard],
+    // [Maybeboard], [Ramp]) in any trailing order.
+    let stripped = true;
+    while (stripped) {
+      stripped = false;
+      const nextColor = suppliedName.replace(/\s*\^[^^]*\^\s*$/, "").trim();
+      if (nextColor !== suppliedName) {
+        suppliedName = nextColor;
+        stripped = true;
+        continue;
+      }
+      const nextFoil = suppliedName
+        .replace(/\s+\*(?:F|E|Foil|Etched)\*$/i, "")
+        .trim();
+      if (nextFoil !== suppliedName) {
+        suppliedName = nextFoil;
+        stripped = true;
+        continue;
+      }
+      const bracketTag = /\s*\[([^\]]+)\]\s*$/.exec(suppliedName);
+      if (bracketTag) {
+        const tags = (bracketTag[1] ?? "")
+          .split(",")
+          .map((tag) => tag.replace(/\{[^}]*\}/g, "").trim().toLowerCase());
+        if (tags.includes("commander")) lineSection = "commander";
+        else if (tags.includes("companion")) lineSection = "companion";
+        else if (tags.includes("sideboard")) lineSection = "sideboard";
+        else if (tags.includes("maybeboard") || tags.includes("considering"))
+          lineSection = "considering";
+        suppliedName = suppliedName.slice(0, bracketTag.index).trim();
+        stripped = true;
+      }
+    }
+
+    // Match "(SET) 123" (Moxfield/Archidekt/Arena, including promo/slash collector numbers)
+    // OR "(SET)" without collector number.
+    const hintWithNumber =
+      /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)\s+(\S{1,128})$/u.exec(suppliedName);
+    const hintSetOnly =
+      !hintWithNumber
+        ? /^(.*\S)\s+\(([A-Za-z0-9]{1,16})\)$/u.exec(suppliedName)
+        : null;
+    const cardName =
+      hintWithNumber?.[1] ?? hintSetOnly?.[1] ?? suppliedName;
+    const printingHint = hintWithNumber
+      ? { setCode: hintWithNumber[2]!, collectorNumber: hintWithNumber[3]! }
+      : null;
+
     const parsed = lineSchema.safeParse({
       line: index + 1,
       sourceText,
       quantity: match[1],
-      section,
-      name: hint?.[1] ?? suppliedName,
-      printingHint: hint
-        ? { setCode: hint[2], collectorNumber: hint[3] }
-        : null,
+      section: lineSection,
+      name: cardName,
+      printingHint,
     });
     if (!parsed.success)
       errors.push({

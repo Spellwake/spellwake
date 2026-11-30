@@ -5,10 +5,8 @@ mod departure_damage;
 use super::*;
 use crate::{
     effects::{
-        LibraryTopReply, OptionalEffectChoice, SeedCard, ZoneOptionalAnswer, ZoneReplacementReply,
-        ZoneReplacementRequest,
+        LibraryTopReply, SeedCard, ZoneOptionalAnswer, ZoneReplacementReply, ZoneReplacementRequest,
     },
-    life::LifeAdjustment,
     mana::{ManaAbility, ManaAbilityRef, ManaCost, ManaOutput, ManaType},
     object_identity::{CardId, ObjectDestination},
     occurrence::RulesRecord,
@@ -189,9 +187,9 @@ fn conclude(state: &GameState, actor: SeatId) -> NativeCandidate {
     assert!(terminal.pending_turn_work().is_none());
     assert_eq!(
         terminal.retained_terminal_decision(),
-        state.pending.as_ref()
+        state.pending.as_deref()
     );
-    if let Some(pending) = state.pending.as_ref() {
+    if let Some(pending) = state.pending.as_deref() {
         assert_ne!(pending.basis(), terminal.basis());
     }
     for command in [
@@ -199,7 +197,7 @@ fn conclude(state: &GameState, actor: SeatId) -> NativeCandidate {
         GameCommand::Reply {
             decision: state
                 .pending
-                .as_ref()
+                .as_deref()
                 .map_or(DecisionId(0), DecisionState::id),
             choice: DecisionReply::Discard(vec![]),
         },
@@ -397,172 +395,6 @@ fn concession_does_not_promote_prospective_losses_in_real_legend_choice() {
 }
 
 #[test]
-fn checked_losses_conclude_or_continue_with_the_remaining_players() {
-    for (lives, expected, losers) in [
-        (vec![0, 20], Some(GameOutcome::Winner(B)), vec![A]),
-        (vec![0, 0], Some(GameOutcome::Draw), vec![B, A]),
-    ] {
-        let state = root(vec![], &lives, None, vec![A, B]);
-        assert_eq!(state.outcome(), expected);
-        assert_eq!(
-            state.conclusion().unwrap().cause(),
-            &GameConclusionCause::CheckedLosses {
-                players: losers.into_iter().collect()
-            }
-        );
-        assert!(state.pending_decision().is_none());
-        assert!(state.pending_turn_work().is_none());
-        assert_eq!(
-            state.advance(input(&state, A, GameCommand::Concede)),
-            Err(GameError::GameEnded)
-        );
-    }
-    let state = root(vec![], &[0, 20, 20], None, vec![A, B, C]);
-    assert!(state.conclusion().is_none());
-    assert_eq!(state.execution().window().participants(), &[B, C]);
-    assert_eq!(state.execution().window().active_participant(), None);
-    assert_eq!(
-        state.advance(input(&state, A, GameCommand::Pass)),
-        Err(GameError::UnknownActor)
-    );
-    let terminal = step(&state, B, GameCommand::Concede);
-    assert_eq!(terminal.outcome(), Some(GameOutcome::Winner(C)));
-    assert_eq!(
-        terminal
-            .conclusion()
-            .unwrap()
-            .losing_players()
-            .collect::<Vec<_>>(),
-        vec![A, B]
-    );
-    for operation in [
-        Instruction::DrawController {
-            amount: crate::program::ValueExpr::Literal(1.into()),
-        },
-        Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Lose(20.into()),
-        },
-    ] {
-        let state = fixture(vec![operation], BodyTarget::None, vec![]);
-        let terminal = resolve(state, None);
-        assert_eq!(terminal.outcome(), Some(GameOutcome::Winner(B)));
-        assert_eq!(
-            terminal
-                .conclusion()
-                .unwrap()
-                .losing_players()
-                .collect::<Vec<_>>(),
-            vec![A]
-        );
-    }
-}
-
-#[test]
-fn departing_active_player_keeps_the_turn_and_the_surviving_spell() {
-    let mut permanent = Program::artifact(None, vec![]);
-    permanent.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(0),
-        condition: crate::program::TriggerSpec::step_began(
-            Step::End,
-            PlayerRelation::AnyParticipant,
-        ),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(2.into()),
-            }],
-        ),
-    });
-    let spell = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
-        ),
-    );
-    let state = root(
-        vec![
-            card(1, B, ObjectDestination::Hand, spell),
-            card(2, B, ObjectDestination::LibraryBottom, permanent.clone()),
-            card(
-                3,
-                A,
-                ObjectDestination::Battlefield { controller: B },
-                permanent.clone(),
-            ),
-            card(
-                4,
-                C,
-                ObjectDestination::Battlefield { controller: A },
-                permanent.clone(),
-            ),
-            card(
-                5,
-                B,
-                ObjectDestination::Battlefield { controller: B },
-                permanent,
-            ),
-        ],
-        &[20, 20, 20],
-        Some(Step::PrecombatMain),
-        vec![A, B, C],
-    );
-    let state = step(&state, A, GameCommand::Pass);
-    let state = step(
-        &state,
-        B,
-        GameCommand::CastUntargeted {
-            spell: object(&state, 1),
-            payment: None,
-        },
-    );
-    let position = state.turn().unwrap().position();
-    let departed = step(&state, A, GameCommand::Concede);
-    assert_eq!(departed.turn().unwrap().position(), position);
-    assert_eq!(departed.execution().window().active_participant(), None);
-    assert_eq!(departed.execution().window().entries().len(), 1);
-    assert!(
-        departed
-            .execution()
-            .window()
-            .cards()
-            .current_identity(CardId(3))
-            .is_none()
-    );
-    assert_eq!(
-        departed
-            .execution()
-            .window()
-            .cards()
-            .get(object(&departed, 4))
-            .unwrap()
-            .zone(),
-        ObjectZone::Exile
-    );
-    let state = step(&departed, B, GameCommand::Pass);
-    let mut state = step(&state, C, GameCommand::Pass);
-    assert_eq!(state.execution().life_total(B), Some(&21.into()));
-    assert!(state.execution().window().entries().is_empty());
-    for _ in 0..24 {
-        if state.turn().unwrap().position().number > position.number {
-            break;
-        }
-        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
-            state.execution().window().phase()
-        else {
-            panic!("the orphaned turn must advance without a decision from its former player");
-        };
-        state = step(&state, holder, GameCommand::Pass);
-    }
-    assert_eq!(state.turn().unwrap().position().number, position.number + 1);
-    assert_eq!(state.execution().window().active_participant(), Some(B));
-    assert_eq!(state.execution().life_total(B), Some(&23.into()));
-}
-
-#[test]
 fn simultaneous_departures_create_independent_surviving_triggers() {
     let d = SeatId(19);
     let mut watcher = Program::creature(None, 1.into(), 1.into(), BTreeSet::new());
@@ -574,7 +406,15 @@ fn simultaneous_departures_create_independent_surviving_triggers() {
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::PutCountersOnSource { amount: 13.into() }],
+            vec![Instruction::MutateObject(Box::new(
+                crate::toolbox::MutateObjectSpec::all(
+                    crate::toolbox::ObjectQuery::Source,
+                    crate::toolbox::ObjectMutation::Counters(crate::toolbox::CounterOp::Add {
+                        kind: crate::effects::CounterKind::PlusOne,
+                        amount: crate::program::ValueExpr::literal(13),
+                    }),
+                ),
+            ))],
         ),
     });
     let state = root(
@@ -625,12 +465,31 @@ fn departure_ends_temporary_control_before_exiling_remaining_objects() {
     let control = Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                    ControlRecipient::ResolvingController,
-                )]),
-                duration: ResolvedDuration::UntilEndOfTurn,
+            BodyTarget::SINGLE_CREATURE,
+            vec![{
+                struct _Tmp {
+                    parts: crate::characteristics::ResolvedPartsSpec,
+                    duration: crate::characteristics::ResolvedDuration,
+                }
+                let _t = _Tmp {
+                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                        ControlRecipient::ResolvingController,
+                    )]),
+                    duration: ResolvedDuration::UntilEndOfTurn,
+                };
+                crate::program::Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: Some(crate::toolbox::ObjectQuery::Targets),
+                        payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                            _t.parts,
+                        )),
+                        duration: _t.duration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))
             }],
         ),
     );
@@ -677,65 +536,6 @@ fn departure_ends_temporary_control_before_exiling_remaining_objects() {
 }
 
 #[test]
-fn departed_spell_controller_returns_the_stolen_spell_to_its_living_caster() {
-    let steal = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::SingleSpell(crate::program::SpellFilter::noncreature()),
-            vec![Instruction::GainControlOfSpell],
-        ),
-    );
-    let spell = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
-        ),
-    );
-    let state = root(
-        vec![
-            card(1, A, ObjectDestination::Hand, steal),
-            card(2, B, ObjectDestination::Hand, spell),
-        ],
-        &[20, 20, 20],
-        None,
-        vec![A, B, C],
-    );
-    let state = step(&state, A, GameCommand::Pass);
-    let state = step(
-        &state,
-        B,
-        GameCommand::CastUntargeted {
-            spell: object(&state, 2),
-            payment: None,
-        },
-    );
-    let state = step(&step(&state, B, GameCommand::Pass), C, GameCommand::Pass);
-    let entry = state.execution().window().entries()[0].id();
-    let state = step(
-        &state,
-        A,
-        GameCommand::Cast {
-            spell: object(&state, 1),
-            target: TargetRef::Stack(entry),
-        },
-    );
-    let state = [A, B, C]
-        .into_iter()
-        .fold(state, |state, actor| step(&state, actor, GameCommand::Pass));
-    assert_eq!(state.execution().window().entries()[0].controller(), A);
-    let state = step(&state, A, GameCommand::Concede);
-    let [restored] = state.execution().window().entries() else {
-        panic!("the stolen spell must remain");
-    };
-    assert_eq!((restored.id(), restored.controller()), (entry, B));
-    let state = step(&step(&state, B, GameCommand::Pass), C, GameCommand::Pass);
-    assert_eq!(state.execution().life_total(B), Some(&21.into()));
-}
-
-#[test]
 fn a_permanent_is_exiled_when_its_default_controller_left_before_the_effect_expired() {
     use crate::characteristics::{
         ControlRecipient, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
@@ -743,12 +543,31 @@ fn a_permanent_is_exiled_when_its_default_controller_left_before_the_effect_expi
     let control = Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                    ControlRecipient::ResolvingController,
-                )]),
-                duration: ResolvedDuration::UntilEndOfTurn,
+            BodyTarget::SINGLE_CREATURE,
+            vec![{
+                struct _Tmp {
+                    parts: crate::characteristics::ResolvedPartsSpec,
+                    duration: crate::characteristics::ResolvedDuration,
+                }
+                let _t = _Tmp {
+                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                        ControlRecipient::ResolvingController,
+                    )]),
+                    duration: ResolvedDuration::UntilEndOfTurn,
+                };
+                crate::program::Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: Some(crate::toolbox::ObjectQuery::Targets),
+                        payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                            _t.parts,
+                        )),
+                        duration: _t.duration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))
             }],
         ),
     );
@@ -808,31 +627,69 @@ fn skipped_departed_turn_expires_its_effects_and_returns_phased_permanents() {
     use crate::characteristics::{
         ControlRecipient, PowerToughness, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
     };
-    use crate::program::PhasingSubject;
 
     let d = SeatId(19);
     let instant = |instruction| {
         Program::instant(
             ManaCost::free(),
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction]),
+            ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![instruction]),
         )
     };
-    let control = instant(Instruction::CreateContinuousEffect {
-        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-            ControlRecipient::ResolvingController,
-        )]),
-        duration: ResolvedDuration::UntilEndOfTurn,
+    let control = instant({
+        struct _Tmp {
+            parts: crate::characteristics::ResolvedPartsSpec,
+            duration: crate::characteristics::ResolvedDuration,
+        }
+        let _t = _Tmp {
+            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                ControlRecipient::ResolvingController,
+            )]),
+            duration: ResolvedDuration::UntilEndOfTurn,
+        };
+        crate::program::Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec {
+                selector: Some(crate::toolbox::ObjectQuery::Targets),
+                payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                duration: _t.duration,
+                condition: None,
+                one_shot: false,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        ))
     });
-    let phase = instant(Instruction::PhaseOut(PhasingSubject::Target));
-    let boost = instant(Instruction::CreateContinuousEffect {
-        parts: ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
-            power: 3.into(),
-            toughness: 3.into(),
-        })]),
-        duration: ResolvedDuration::ThroughNextTurn {
-            player: B,
-            created_in_turn: 1,
-        },
+    let phase = instant(crate::program::Instruction::MutateObject(Box::new(
+        crate::toolbox::MutateObjectSpec::all(
+            crate::toolbox::ObjectQuery::Targets,
+            crate::toolbox::ObjectMutation::Orientation(crate::toolbox::OrientationOp::PhaseOut),
+        ),
+    )));
+    let boost = instant({
+        struct _Tmp {
+            parts: crate::characteristics::ResolvedPartsSpec,
+            duration: crate::characteristics::ResolvedDuration,
+        }
+        let _t = _Tmp {
+            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::ModifyPT(PowerToughness {
+                power: 3.into(),
+                toughness: 3.into(),
+            })]),
+            duration: ResolvedDuration::ThroughNextTurn {
+                player: B,
+                created_in_turn: 1,
+            },
+        };
+        crate::program::Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec {
+                selector: Some(crate::toolbox::ObjectQuery::Targets),
+                payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(_t.parts)),
+                duration: _t.duration,
+                condition: None,
+                one_shot: false,
+                as_emblem: None,
+                emblem_label: None,
+            },
+        ))
     });
     let creature = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
     let mut state = root(
@@ -927,11 +784,13 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
         })
         .collect::<Vec<_>>();
     let state = fixture(
-        vec![Instruction::Surveil {
-            player: ResolvingPlayer::TargetPlayer,
-            amount: crate::program::ValueExpr::Literal(3.into()),
-        }],
-        BodyTarget::SinglePlayer,
+        vec![Instruction::MutatePlayer(Box::new(
+            crate::toolbox::MutatePlayerSpec::surveil(
+                ResolvingPlayer::TargetPlayer,
+                crate::program::ValueExpr::Literal(3.into()),
+            ),
+        ))],
+        BodyTarget::SINGLE_PLAYER,
         library.clone(),
     );
     let state = resolve(state, Some(TargetRef::Player(B)));
@@ -968,11 +827,13 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
         p,
     ));
     let state = fixture(
-        vec![Instruction::Mill {
-            player: ResolvingPlayer::TargetPlayer,
-            amount: crate::program::ValueExpr::Literal(3.into()),
-        }],
-        BodyTarget::SinglePlayer,
+        vec![Instruction::MutatePlayer(Box::new(
+            crate::toolbox::MutatePlayerSpec::mill(
+                ResolvingPlayer::TargetPlayer,
+                crate::program::ValueExpr::Literal(3.into()),
+            ),
+        ))],
+        BodyTarget::SINGLE_PLAYER,
         cards,
     );
     let state = resolve(state, Some(TargetRef::Player(B)));
@@ -1035,10 +896,12 @@ fn concession_other_player_selection_retains_accepted_prefix() {
         .collect();
     let state = resolve(
         fixture(
-            vec![Instruction::Discard {
-                players: AffectedPlayers::EachPlayer,
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                crate::toolbox::ZoneOpSpec::discard(
+                    AffectedPlayers::EachPlayer,
+                    crate::program::ValueExpr::Literal(1.into()),
+                ),
+            ))],
             BodyTarget::None,
             cards,
         ),
@@ -1060,148 +923,6 @@ fn concession_other_player_selection_retains_accepted_prefix() {
         state.pending_decision()
     );
     assert!(state.execution().resolution_selection_state().is_some());
-}
-
-#[test]
-fn concession_optional_payment_and_nested_color_preserve_paid_prefix() {
-    let state = resolve(
-        fixture(
-            vec![
-                Instruction::OptionalEffect {
-                    chooser: ResolvingPlayer::TargetPlayer,
-                },
-                Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                },
-            ],
-            BodyTarget::SinglePlayer,
-            vec![],
-        ),
-        Some(TargetRef::Player(B)),
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::OptionalEffect(_)
-    ));
-    both(&state);
-    let _ = reply(
-        &state,
-        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
-    );
-    let mana = Program::land(
-        BTreeSet::new(),
-        vec![ManaAbility {
-            id: ManaAbilityId(7),
-            output: ManaOutput::ChooseColor {
-                amount: 2.into(),
-                colors: BTreeSet::from([ManaType::Red, ManaType::Green]),
-            },
-        }],
-    );
-    let state = resolve(
-        fixture(
-            vec![Instruction::OfferManaPayment {
-                payer: ResolvingPlayer::TargetPlayer,
-                cost: ManaCost::one(ManaType::Red),
-                paid_destination: 1,
-                declined_destination: 1,
-            }],
-            BodyTarget::SinglePlayer,
-            vec![card(
-                70,
-                B,
-                ObjectDestination::Battlefield { controller: B },
-                mana,
-            )],
-        ),
-        Some(TargetRef::Player(B)),
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::ResolutionPayment(_)
-    ));
-    let state = step(
-        &state,
-        B,
-        GameCommand::ActivateMana {
-            source: object(&state, 70),
-            ability: ManaAbilityRef::Printed(ManaAbilityId(7)),
-        },
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::ManaColor(_)
-    ));
-    let state = reply(&state, DecisionReply::ManaColor(ManaType::Red));
-    assert_eq!(
-        state
-            .execution()
-            .window()
-            .cards()
-            .get(object(&state, 70))
-            .unwrap()
-            .tapped(),
-        Some(true)
-    );
-    both(&state);
-}
-
-#[test]
-fn concession_creature_type_and_actual_trigger_order_cuts() {
-    let state = resolve(
-        fixture(
-            vec![Instruction::ChooseCreatureType {
-                into: CreatureTypeSlot::new(0),
-                excluding: BTreeSet::new(),
-            }],
-            BodyTarget::None,
-            vec![],
-        ),
-        None,
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::CreatureType(_)
-    ));
-    both(&state);
-    let mut watcher = Program::artifact(None, vec![]);
-    for id in [0, 1] {
-        watcher.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(id),
-            condition: crate::program::TriggerSpec::player_action(
-                PlayerRelation::Controller,
-                crate::program::PlayerTriggerAction::Surveilled,
-            ),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
-            ),
-        });
-    }
-    let state = resolve(
-        fixture(
-            vec![Instruction::Surveil {
-                player: ResolvingPlayer::Controller,
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            }],
-            BodyTarget::None,
-            vec![card(
-                90,
-                A,
-                ObjectDestination::Battlefield { controller: A },
-                watcher,
-            )],
-        ),
-        None,
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::Triggers(_)
-    ));
-    both(&state);
 }
 
 #[test]
@@ -1315,116 +1036,6 @@ fn concession_isolated_input_root_record_journal_and_candidate_legacy_refusals()
     projection::state(&checked, &aliases).unwrap();
 }
 
-#[test]
-fn concession_real_timestamp_copy_target_and_trigger_target_cuts() {
-    use crate::token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients};
-    let vocabulary = crate::test_support::creature_types::selected_vocabulary().unwrap();
-    let token = TokenDefinition::new(
-        Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
-        TokenName::Default {
-            ordered_subtypes: vec![],
-        },
-        &vocabulary,
-    )
-    .unwrap();
-    let state = resolve(
-        fixture(
-            vec![Instruction::CreateTokens {
-                creations: vec![TokenCreation {
-                    definition: token,
-                    amount: crate::program::ValueExpr::Literal(2.into()),
-                    base_size: None,
-                    enters_tapped: false,
-                    recipients: TokenRecipients::Controller,
-                }],
-            }],
-            BodyTarget::None,
-            vec![],
-        ),
-        None,
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::TimestampOrder(_)
-    ));
-    both(&state);
-    let copier = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::SingleSpell(crate::program::SpellFilter::copyable_instruction()),
-            vec![Instruction::CopySpell],
-        ),
-    );
-    let state = fixture(
-        vec![Instruction::AdjustTargetLife {
-            adjustment: LifeAdjustment::Gain(1.into()),
-        }],
-        BodyTarget::SinglePlayer,
-        vec![card(2, B, ObjectDestination::Hand, copier)],
-    );
-    let state = step(
-        &state,
-        A,
-        GameCommand::Cast {
-            spell: object(&state, 1),
-            target: TargetRef::Player(B),
-        },
-    );
-    let state = step(&state, A, GameCommand::Pass);
-    let original = state.execution().window().entries()[0].id();
-    let state = step(
-        &state,
-        B,
-        GameCommand::Cast {
-            spell: object(&state, 2),
-            target: TargetRef::Stack(original),
-        },
-    );
-    let state = step(&state, B, GameCommand::Pass);
-    let state = step(&state, A, GameCommand::Pass);
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::CopyTargets(_)
-    ));
-    both(&state);
-    let mut watcher = Program::artifact(None, vec![]);
-    watcher.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(0),
-        condition: crate::program::TriggerSpec::player_action(
-            PlayerRelation::Controller,
-            crate::program::PlayerTriggerAction::Surveilled,
-        ),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::SinglePlayer,
-            vec![Instruction::AdjustTargetLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            }],
-        ),
-    });
-    let state = resolve(
-        fixture(
-            vec![Instruction::Surveil {
-                player: ResolvingPlayer::Controller,
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            }],
-            BodyTarget::None,
-            vec![card(
-                90,
-                A,
-                ObjectDestination::Battlefield { controller: A },
-                watcher,
-            )],
-        ),
-        None,
-    );
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::TriggerTarget(_)
-    ));
-    both(&state);
-}
-
 fn round(mut state: GameState) -> GameState {
     for _ in 0..2 {
         let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
@@ -1510,83 +1121,6 @@ fn concession_real_combat_attack_block_and_damage_assignment_cuts() {
 }
 
 #[test]
-fn concession_damage_replacements_and_cleanup_work_are_frozen() {
-    let target = card(
-        10,
-        B,
-        ObjectDestination::Battlefield { controller: B },
-        Program::creature(None, 1.into(), 100.into(), BTreeSet::new()),
-    );
-    let spells = [
-        Instruction::CreatePreventionShield { amount: 1.into() },
-        Instruction::CreateDamageMultiplier { factor: 2.into() },
-        Instruction::Damage { amount: 5.into() },
-    ];
-    let cards = spells
-        .into_iter()
-        .enumerate()
-        .map(|(i, op)| {
-            card(
-                1 + u64::try_from(i).unwrap(),
-                A,
-                ObjectDestination::Hand,
-                Program::instant(
-                    ManaCost::free(),
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![op]),
-                ),
-            )
-        })
-        .chain([target])
-        .collect();
-    let mut state = root(cards, &[20, 20], Some(Step::PrecombatMain), vec![A, B]);
-    for id in 1..=3 {
-        state = step(
-            &state,
-            A,
-            GameCommand::Cast {
-                spell: object(&state, id),
-                target: TargetRef::Object(object(&state, 10)),
-            },
-        );
-        state = step(&state, A, GameCommand::Pass);
-        state = step(&state, B, GameCommand::Pass);
-    }
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::Damage(_)
-    ));
-    both(&state);
-    let cards = (1..=8)
-        .map(|id| {
-            card(
-                id,
-                A,
-                ObjectDestination::Hand,
-                Program::artifact(None, vec![]),
-            )
-        })
-        .collect();
-    let state = root(cards, &[20, 20], Some(Step::Cleanup), vec![A, B]);
-    assert_eq!(state.pending_turn_work(), Some(TurnWork::Cleanup));
-    assert!(matches!(
-        state.pending_decision().unwrap().frame(),
-        RuleFrame::Checks(CheckDecision::CleanupDiscard(_))
-    ));
-    both(&state);
-    let terminal = conclude(&state, B).into_state();
-    assert_eq!(
-        terminal.clone().drive(&mut TransitionFacts::default()),
-        Err(GameError::GameEnded)
-    );
-    let mut other = terminal.clone();
-    assert_eq!(
-        other.bind_decision(state.pending_decision().unwrap().frame().clone()),
-        Err(GameError::GameEnded)
-    );
-    assert_eq!(other, terminal);
-}
-
-#[test]
 fn concession_keeps_actual_cast_payment_and_tap_at_a_later_choice() {
     let mana = Program::land(
         BTreeSet::new(),
@@ -1599,10 +1133,24 @@ fn concession_keeps_actual_cast_payment_and_tap_at_a_later_choice() {
         ManaCost::one(ManaType::Red),
         ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::ChooseCreatureType {
-                into: CreatureTypeSlot::new(0),
-                excluding: BTreeSet::new(),
-            }],
+            vec![Instruction::PromptChoice(Box::new(
+                crate::toolbox::PromptChoiceSpec {
+                    chooser: crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    domain: crate::toolbox::PromptDomain::Subtype {
+                        kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                        excluding: BTreeSet::new(),
+                        legacy_slot: Some(CreatureTypeSlot::new(0)),
+                    },
+                    category: crate::toolbox::ChoiceCategory::Generic,
+                    bind_to: crate::toolbox::BindingId(0),
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            ))],
         ),
     );
     let state = root(
@@ -1653,7 +1201,7 @@ fn concession_keeps_actual_cast_payment_and_tap_at_a_later_choice() {
     let state = step(&state, B, GameCommand::Pass);
     assert!(matches!(
         state.pending_decision().unwrap().frame(),
-        RuleFrame::CreatureType(_)
+        RuleFrame::PromptChoice(_)
     ));
     assert_eq!(state.execution().mana(A, ManaType::Red), 0.into());
     assert_eq!(

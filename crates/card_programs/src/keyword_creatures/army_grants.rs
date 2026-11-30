@@ -98,11 +98,12 @@ pub(super) fn granted_creature_ability(
             body: spellwake_engine::program::ExecutableBody::new(
                 spellwake_engine::program::BodyTarget::None,
                 vec![
-                    spellwake_engine::program::Instruction::ExileAbilitySource,
-                    spellwake_engine::program::Instruction::ReturnExiledTargetCohort {
-                        next_end_step: false,
-                        owner_controls: false,
-                    },
+                    crate::keyword_creatures::toolbox_emit::exile_ability_source(),
+                    spellwake_engine::program::Instruction::ZoneOp(Box::new(
+                        spellwake_engine::toolbox::ZoneOpSpec::return_exiled_target_cohort(
+                            false, false,
+                        ),
+                    )),
                 ],
             ),
         })));

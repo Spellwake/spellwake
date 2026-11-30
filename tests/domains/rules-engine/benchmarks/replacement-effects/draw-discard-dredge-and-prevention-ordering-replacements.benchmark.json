@@ -1,0 +1,1379 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/draw-discard-dredge-and-prevention-ordering-replacements",
+  "title": "Draw, discard, Dredge, and damage prevention replacement ordering (Library of Leng, Abundance, Teferi's Ageless Insight, Alhammarret's Archive, Narset + Dredge, The Mindskinner + City on Fire)",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states it cannot happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "121.2",
+        "summary": "Cards may only be drawn one at a time; an instruction to draw multiple cards performs that many individual card draws."
+      },
+      {
+        "rule": "602.1",
+        "summary": "Activated abilities have a cost and an effect separated by a colon."
+      },
+      {
+        "rule": "602.1a",
+        "summary": "Everything before the colon in an activated ability is an activation cost, not an effect."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect does not invoke itself repeatedly; it gets only one opportunity to affect an event or any modified event replacing it."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs instead."
+      },
+      {
+        "rule": "614.7",
+        "summary": "If a replacement effect would replace an event that never happens, the replacement effect simply does nothing."
+      },
+      {
+        "rule": "614.17",
+        "summary": "Effects stating that something cannot happen are not replacement effects, though they follow similar timing rules."
+      },
+      {
+        "rule": "614.17c",
+        "summary": "If an event cannot happen, it can only be replaced by a self-replacement effect; other replacement and prevention effects cannot replace it."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects are continuous effects that watch for a damage event and completely or partially prevent it."
+      },
+      {
+        "rule": "615.1a",
+        "summary": "Effects that use the word 'prevent' are prevention effects."
+      },
+      {
+        "rule": "615.6",
+        "summary": "If damage that would be dealt is prevented, it never happens and any modified event occurs instead."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When two or more replacement and/or prevention effects attempt to modify an event, the affected player or controller of the affected object chooses their application order."
+      },
+      {
+        "rule": "616.1e",
+        "summary": "Any applicable non-prioritized replacement or prevention effect may be chosen by the affected player."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "Once the chosen effect has been applied, the ordering process repeats for any replacement or prevention effects that are still applicable to the modified event."
+      },
+      {
+        "rule": "701.9a",
+        "summary": "To discard a card, move it from its owner's hand to that player's graveyard."
+      },
+      {
+        "rule": "701.9c",
+        "summary": "If a card is discarded into a hidden zone instead of its owner's graveyard without being revealed by the discard event, all values of its characteristics are undefined."
+      },
+      {
+        "rule": "702.52a",
+        "summary": "Dredge N is a static ability in the graveyard allowing a player with at least N cards in library to replace drawing a card with milling N cards and returning the dredge card to hand."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 121.2, 602.1a, 614.5, 614.17c, 615.1a, 616.1, 701.9c, and 702.52a via Keeping It Casual (@keepingitcasualmtg) shorts lqBC6gw0R9Y, RU_SPKiRlDM, oZQKL7USLmk, and _QDGtqGsemw.",
+    "scope_notes": "Preemptive declarative benchmark covering Library of Leng cost vs effect discards and CR 701.9c undefined hidden characteristics under Lantern of Insight, Abundance + Teferi's Ageless Insight affected-player ordering, Teferi's Ageless Insight + Alhammarret's Archive 4-draw CR 614.5 cap, Dredge vs Narset draw limits, and The Mindskinner prevention ordered against City on Fire damage tripling."
+  },
+  "required_capabilities": [
+    "replacement.discard-cost-vs-effect-602-1a",
+    "replacement.draw-ordering-and-individual-draws-121-2",
+    "replacement.dredge-vs-cant-draw-614-17c",
+    "replacement.hidden-zone-discard-undefined-701-9c",
+    "replacement.prevention-vs-damage-replacement-616-1",
+    "replacement.single-application-draw-doublers-614-5"
+  ],
+  "cards": {
+    "library_of_leng": {
+      "name": "Library of Leng",
+      "oracle_id": "867def48-4be8-4056-bcf1-d6b00450b9a3",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard."
+    },
+    "hashaton": {
+      "name": "Hashaton, Scarab's Fist",
+      "oracle_id": "db266661-f783-4907-9e52-6963eec05431",
+      "mana_cost": "{W}{B}",
+      "type_line": "Legendary Creature — Zombie Wizard",
+      "oracle_text": "Whenever you discard a creature card, you may pay {2}{U}. If you do, create a tapped token that's a copy of that card, except it's a 4/4 black Zombie.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "tortured_existence": {
+      "name": "Tortured Existence",
+      "oracle_id": "fa9dfcf7-069c-4441-9ea0-133de47ecada",
+      "mana_cost": "{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "{B}, Discard a creature card: Return target creature card from your graveyard to your hand."
+    },
+    "merfolk_looter": {
+      "name": "Merfolk Looter",
+      "oracle_id": "67362406-b1ca-49e2-800d-9050bfe8742a",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Merfolk Rogue",
+      "oracle_text": "{T}: Draw a card, then discard a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "lantern_of_insight": {
+      "name": "Lantern of Insight",
+      "oracle_id": "e4d9c9c9-90e4-4397-9a88-9457fc6854fa",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Players play with the top card of their libraries revealed.\n{T}, Sacrifice this artifact: Target player shuffles."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "abundance": {
+      "name": "Abundance",
+      "oracle_id": "eccc9a54-2b56-4a02-9926-258d5b2e25fb",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in any order."
+    },
+    "ageless_insight": {
+      "name": "Teferi's Ageless Insight",
+      "oracle_id": "1c9e1f75-73f0-4846-b53f-458a0984b1bb",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Enchantment",
+      "oracle_text": "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
+    },
+    "archive": {
+      "name": "Alhammarret's Archive",
+      "oracle_id": "d5c4d36c-54b3-4149-906b-a57a670260fc",
+      "mana_cost": "{5}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "howling_mine": {
+      "name": "Howling Mine",
+      "oracle_id": "d26b27db-a567-4631-b4b6-7294222fbdd1",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card."
+    },
+    "narset": {
+      "name": "Narset, Parter of Veils",
+      "oracle_id": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Narset",
+      "oracle_text": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order."
+    },
+    "life_from_the_loam": {
+      "name": "Life from the Loam",
+      "oracle_id": "ac8fba34-512c-4f24-999a-ab72f1ce4acb",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return up to three target land cards from your graveyard to your hand.\nDredge 3 (If you would draw a card, you may mill three cards instead. If you do, return this card from your graveyard to your hand.)"
+    },
+    "dakmor_salvage": {
+      "name": "Dakmor Salvage",
+      "oracle_id": "cdc4048a-73ec-4ec1-a179-2b36c397bf1a",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B}.\nDredge 2 (If you would draw a card, you may mill two cards instead. If you do, return this card from your graveyard to your hand.)"
+    },
+    "mindskinner": {
+      "name": "The Mindskinner",
+      "oracle_id": "2e3ec514-fc9e-4964-a493-2a6cc9e63630",
+      "mana_cost": "{U}{U}{U}",
+      "type_line": "Legendary Enchantment Creature — Nightmare",
+      "oracle_text": "The Mindskinner can't be blocked.\nIf a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.",
+      "power": "10",
+      "toughness": "1"
+    },
+    "city_on_fire": {
+      "name": "City on Fire",
+      "oracle_id": "41eec4e8-92d3-4f98-9346-3a3e3cc602ce",
+      "mana_cost": "{5}{R}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nIf a source you control would deal damage to a permanent or player, it deals triple that damage instead."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "library-of-leng-ignores-discard-cost-and-hides-effect-discard-from-hashaton",
+      "name": "Library of Leng cannot replace Tortured Existence's discard cost, and hides Merfolk Looter's effect-discard from Hashaton even under Lantern of Insight",
+      "summary": "Activating Tortured Existence discards a creature card as an activation cost before the colon (CR 602.1a), so Library of Leng cannot apply and Hashaton, Scarab's Fist triggers. Activating Merfolk Looter discards as an effect, allowing Library of Leng to place the creature card on top of the library (a hidden zone) without revealing it; under CR 701.9c its characteristics are undefined for the discard event, so Hashaton does not trigger even with Lantern of Insight on the battlefield.",
+      "rules": [
+        "602.1",
+        "602.1a",
+        "614.1a",
+        "614.6",
+        "701.9a",
+        "701.9c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leng",
+            "card": "library_of_leng",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hashaton",
+            "card": "hashaton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tortured",
+            "card": "tortured_existence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "looter",
+            "card": "merfolk_looter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lantern",
+            "card": "lantern_of_insight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_elves",
+            "card": "elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "tortured",
+            "target": "gy_elves",
+            "ability": "discard-creature-return-creature",
+            "description": "Player A activates Tortured Existence, paying {B} and discarding bears_1 as a cost (CR 602.1a). Library of Leng cannot replace a cost discard, so bears_1 goes to the graveyard and Hashaton triggers."
+          },
+          "checkpoint": {
+            "id": "cost-discard-goes-to-graveyard-and-triggers-hashaton",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "hashaton",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "hashaton"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A declines Hashaton's optional {2}{U} payment and Tortured Existence returns gy_elves to Player A's hand."
+          },
+          "checkpoint": {
+            "id": "tortured-existence-resolves-after-cost-discard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_elves",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "looter",
+            "ability": "draw-then-discard",
+            "description": "Player A activates Merfolk Looter to draw a card and then discard a card as an effect."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A draws lib_forest and discards bears_2 via Library of Leng onto the top of the library; under CR 701.9c its characteristics are undefined despite Lantern of Insight, so Hashaton does not trigger."
+          },
+          "checkpoint": {
+            "id": "effect-discard-to-library-suppresses-hashaton-despite-lantern",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_forest",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "bears_2"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "hashaton",
+                "event": "effect-discard-bears-2"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cost-vs-effect-discard-and-hidden-characteristics-701-9c",
+          "rules": [
+            "602.1a",
+            "614.6",
+            "701.9c"
+          ],
+          "description": "Library of Leng never applies to activation-cost discards, and effect discards redirected to the library have undefined characteristics under CR 701.9c even when Lantern of Insight reveals the top card."
+        }
+      ]
+    },
+    {
+      "id": "abundance-and-teferis-ageless-insight-affected-player-ordering",
+      "name": "Abundance + Teferi's Ageless Insight yields 1 card when Abundance applies first and 2 cards when Insight applies first",
+      "summary": "Outside the first draw of the draw step, both Abundance and Teferi's Ageless Insight apply to Player A's draw. Under CR 616.1, Player A (the affected player) chooses the order: applying Abundance first replaces the draw with a non-draw reveal so Insight cannot apply (1 card); applying Insight first turns 1 draw into 2 individual draws (CR 121.2), and Abundance can replace each draw separately (2 chosen cards).",
+      "rules": [
+        "121.2",
+        "614.1a",
+        "614.6",
+        "616.1",
+        "616.1e",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "abundance",
+            "card": "abundance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "insight",
+            "card": "ageless_insight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt_1",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt_2",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_land_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_land_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_creature",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt_1",
+            "description": "Player A casts Opt #1 during Precombat Main (outside the first draw of the draw step)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "abundance",
+              "insight"
+            ],
+            "description": "Affected player A chooses Abundance before Teferi's Ageless Insight."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt #1 keeps lib_land_1 on top; Abundance chooses land and puts lib_land_1 into hand. Because the draw event was replaced, Insight does not apply."
+          },
+          "checkpoint": {
+            "id": "abundance-first-yields-one-card-zero-draws",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_land_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_land_2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt_2",
+            "description": "Player A casts Opt #2 during Precombat Main."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "insight",
+              "abundance"
+            ],
+            "description": "Affected player A chooses Teferi's Ageless Insight before Abundance."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt #2 keeps lib_land_2 on top; Insight replaces 1 draw with 2 individual draws (CR 121.2), and Abundance replaces draw 1 (choosing land -> lib_land_2) and draw 2 (choosing nonland -> lib_creature)."
+          },
+          "checkpoint": {
+            "id": "insight-first-allows-abundance-on-both-individual-draws",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_land_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_creature",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-player-draw-replacement-order-and-one-at-a-time-draws",
+          "rules": [
+            "121.2",
+            "614.6",
+            "616.1",
+            "616.1f"
+          ],
+          "description": "The drawing player orders competing draw replacements under CR 616.1; Insight first expands 1 draw into 2 separate draws that Abundance can each replace."
+        }
+      ]
+    },
+    {
+      "id": "teferis-ageless-insight-and-alhammarrets-archive-draw-four-under-614-5",
+      "name": "Teferi's Ageless Insight + Alhammarret's Archive draw exactly 4 cards under CR 614.5 without looping",
+      "summary": "With both Teferi's Ageless Insight and Alhammarret's Archive on the battlefield outside the first draw of the draw step, a single draw is replaced by Insight with 2 draws, and each of those 2 individual draws (CR 121.2) is replaced by Archive with 2 draws, resulting in 4 cards drawn total. CR 614.5 forbids either effect from re-applying to the modified event.",
+      "rules": [
+        "121.2",
+        "614.1a",
+        "614.5",
+        "614.6",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "insight",
+            "card": "ageless_insight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "archive",
+            "card": "archive",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt during Precombat Main while controlling Teferi's Ageless Insight and Alhammarret's Archive."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt keeps lib_1 on top and instructs Player A to draw 1 card; Insight and Archive apply once each (CR 614.5), drawing exactly 4 cards (lib_1 through lib_4)."
+          },
+          "checkpoint": {
+            "id": "insight-and-archive-draw-four-cards-total",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_4",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_5",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "two-draw-doublers-multiply-to-four-without-loop",
+          "rules": [
+            "121.2",
+            "614.5",
+            "614.6"
+          ],
+          "description": "Each draw-doubling replacement effect applies at most once per draw event under CR 614.5, turning 1 draw into exactly 4 draws."
+        }
+      ]
+    },
+    {
+      "id": "dredge-bypasses-narset-draw-cap-until-card-is-actually-drawn",
+      "name": "Dredge bypasses Narset, Parter of Veils across multiple draws until an actual draw occurs, after which CR 614.17c blocks Dredge",
+      "summary": "With opponent's Narset, Parter of Veils and an untapped Howling Mine on the battlefield, replacing the turn-based draw with Life from the Loam (Dredge 3) leaves Player A at 0 cards drawn (CR 614.6), so Howling Mine's draw is not blocked and may be replaced with Dakmor Salvage (Dredge 2). On a subsequent turn, drawing 1 card normally triggers Narset's limit; under CR 101.2 and CR 614.17c, Howling Mine's draw cannot happen and therefore cannot be replaced by Dredge.",
+      "rules": [
+        "101.2",
+        "121.2",
+        "614.6",
+        "614.7",
+        "614.17",
+        "614.17c",
+        "702.52a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "mine",
+            "card": "howling_mine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "narset",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "loam",
+            "card": "life_from_the_loam",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "dakmor_1",
+            "card": "dakmor_salvage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "dakmor_2",
+            "card": "dakmor_salvage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DRAW",
+            "description": "Enter Player A's Turn 5 draw step; Player A replaces the turn-based draw with Life from the Loam's Dredge 3 (milling lib_1..lib_3 and returning loam to hand). Howling Mine triggers."
+          },
+          "checkpoint": {
+            "id": "turn-5-dredge-3-leaves-zero-cards-drawn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "loam",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "stack-contains",
+                "source": "mine"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Howling Mine's draw is not blocked by Narset (0 cards drawn so far); Player A replaces it with dakmor_1's Dredge 2 (milling lib_4..lib_5 and returning dakmor_1 to hand)."
+          },
+          "checkpoint": {
+            "id": "turn-5-second-dredge-succeeds-under-narset",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dakmor_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_5",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "phase": "END_STEP",
+            "description": "Pass through Player B's turn 6."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "phase": "DRAW",
+            "description": "Enter Player A's Turn 7 draw step; Player A draws lib_6 normally (1 card drawn this turn) and Howling Mine triggers."
+          },
+          "checkpoint": {
+            "id": "turn-7-normal-draw-reaches-narset-cap",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_6",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "mine"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Howling Mine resolves: Narset prohibits a second draw (CR 101.2), so under CR 614.17c and CR 614.7 dakmor_2 cannot dredge a draw event that cannot occur."
+          },
+          "checkpoint": {
+            "id": "turn-7-narset-blocks-howling-mine-and-dredge",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "dakmor_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_7",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dredge-is-not-a-draw-but-cannot-replace-prohibited-draw",
+          "rules": [
+            "101.2",
+            "614.6",
+            "614.7",
+            "614.17c",
+            "702.52a"
+          ],
+          "description": "Replacing draws with Dredge leaves cards drawn at zero under CR 614.6, but once Narset's draw limit is reached, CR 614.17c prevents Dredge from replacing prohibited draws."
+        }
+      ]
+    },
+    {
+      "id": "the-mindskinner-prevention-ordered-against-city-on-fire-tripling",
+      "name": "Affected opponent orders The Mindskinner prevention before City on Fire tripling under CR 616.1 to mill 3 instead of 9",
+      "summary": "Under CR 616.1, prevention effects (CR 615.1a, The Mindskinner) and replacement effects (CR 614.1a, City on Fire) affecting the same damage event are ordered together by the damaged player. When Player A casts Lightning Bolt at Player B, Player B can apply The Mindskinner first to prevent 3 damage and mill 3 cards (leaving 0 damage so City on Fire no longer applies under CR 615.6 and CR 616.1f); choosing City on Fire first triples 3 to 9 and then mills 9.",
+      "rules": [
+        "614.1a",
+        "615.1",
+        "615.1a",
+        "615.6",
+        "616.1",
+        "616.1e",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mindskinner",
+            "card": "mindskinner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "city_on_fire",
+            "card": "city_on_fire",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_1",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_2",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_lib_9",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "b_lib_10",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "b_lib_11",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "b_lib_12",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 11
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt_1",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt #1 targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "mindskinner",
+              "city_on_fire"
+            ],
+            "description": "Affected player B chooses The Mindskinner's prevention effect before City on Fire's tripling replacement."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The Mindskinner prevents 3 damage and Player B mills 3 cards (b_lib_1..b_lib_3); 0 damage remains so City on Fire does not apply."
+          },
+          "checkpoint": {
+            "id": "mindskinner-first-mills-3-and-skips-city-on-fire",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "B"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_4",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt_2",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt #2 targeting Player B to verify the reverse CR 616.1 ordering."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "city_on_fire",
+              "mindskinner"
+            ],
+            "description": "Affected player B chooses City on Fire before The Mindskinner."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "City on Fire triples 3 damage to 9 damage, and The Mindskinner then prevents 9 damage and mills 9 cards (b_lib_4..b_lib_12)."
+          },
+          "checkpoint": {
+            "id": "city-on-fire-first-then-mindskinner-mills-9",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "B"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_12",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prevention-and-replacement-ordered-together-by-affected-player",
+          "rules": [
+            "615.1a",
+            "615.6",
+            "616.1",
+            "616.1f"
+          ],
+          "description": "Damage prevention effects and damage replacement effects compete in the same CR 616.1 ordering pool chosen by the damaged player."
+        }
+      ]
+    }
+  ]
+}

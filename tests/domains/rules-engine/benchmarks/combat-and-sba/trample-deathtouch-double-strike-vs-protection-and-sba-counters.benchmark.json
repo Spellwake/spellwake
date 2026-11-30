@@ -1,0 +1,653 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/trample-deathtouch-double-strike-vs-protection-and-sba-counters",
+  "title": "Trample + Deathtouch + Double Strike vs Protection, removed blockers, +1/+1 & -1/-1 annihilation, Regeneration, and Phasing",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "509.1h",
+        "summary": "An attacking creature with one or more creatures declared as blockers for it becomes a blocked creature and remains blocked for the rest of combat even if all blockers are removed."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature with no creatures currently blocking it assigns no combat damage (unless it has trample)."
+      },
+      {
+        "rule": "701.19a",
+        "summary": "Regenerate creates a replacement shield: the next time the permanent would be destroyed this turn, instead remove all damage marked on it, tap it, and remove it from combat."
+      },
+      {
+        "rule": "702.2c",
+        "summary": "Any nonzero amount of combat damage assigned to a creature by a source with deathtouch is considered lethal damage for determining excess damage."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike deals combat damage in both the first-strike and regular combat damage steps."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "Damage from a source with a quality a permanent has protection from is prevented when dealt, after combat damage assignment."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample determines lethal damage assignment ignoring prevention effects such as protection."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out or phasing in does not cause a permanent to leave or enter the battlefield, so ETB and LTB abilities do not trigger."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "If a permanent has both a +1/+1 counter and a -1/-1 counter on it, N +1/+1 and N -1/-1 counters are removed as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 509.1h, 510.1c, 701.19a, 702.2c, 702.4b, 702.16e, 702.19b, 702.26d, and 704.5q covering iconic MTG rules iceberg interactions.",
+    "scope_notes": "Preemptive declarative benchmark verifying combat damage assignment with deathtouch/trample/double strike against protection, blocked-creature persistence after blocker removal, counter annihilation, regeneration replacement shields, and non-LTB phasing."
+  },
+  "required_capabilities": [
+    "combat.blocked-without-blockers-509-1h",
+    "combat.double-strike-trample-deathtouch-vs-protection",
+    "keywords.phasing-no-etb-ltb-702-26d",
+    "keywords.regeneration-shield-701-19a",
+    "sba.plus-minus-counter-annihilation-704-5q"
+  ],
+  "cards": {
+    "glissa": {
+      "name": "Glissa Sunslayer",
+      "oracle_id": "8859a692-d107-4de2-9110-4681fc2761c7",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature \u2014 Phyrexian Zombie Elf",
+      "oracle_text": "First strike, deathtouch\nWhenever Glissa Sunslayer deals combat damage to a player, choose one \u2014\n\u2022 You draw a card and lose 1 life.\n\u2022 Destroy target enchantment.\n\u2022 Remove up to three counters from target permanent.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "embercleave": {
+      "name": "Embercleave",
+      "oracle_id": "4d6120d6-fcce-40bc-9fc6-e1f5beb6c728",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Artifact \u2014 Equipment",
+      "oracle_text": "Flash\nThis spell costs {1} less to cast for each attacking creature you control.\nWhen Embercleave enters, attach it to target creature you control.\nEquipped creature gets +1/+1 and has double strike and trample.\nEquip {3}"
+    },
+    "white_knight": {
+      "name": "White Knight",
+      "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature \u2014 Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "drudge": {
+      "name": "Drudge Skeletons",
+      "oracle_id": "c180ed02-07f4-4538-9bea-8c249234a8e2",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature \u2014 Skeleton",
+      "oracle_text": "{B}: Regenerate this creature. (The next time this creature would be destroyed this turn, instead tap it, remove it from combat, and heal all damage on it.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "syr_konrad": {
+      "name": "Syr Konrad, the Grim",
+      "oracle_id": "14c3ff84-1e82-4606-a433-869fc52cc382",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature \u2014 Human Knight",
+      "oracle_text": "Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card. (They each put the top card of their library into their graveyard.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "oring": {
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "teferis_protection": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    }
+  },
+  "cases": [
+    {
+      "id": "deathtouch-trample-double-strike-assigns-1-to-protection-blocker-twice",
+      "name": "Embercleave-equipped Glissa Sunslayer tramples 3 past Protection White Knight in BOTH combat damage steps",
+      "summary": "Glissa Sunslayer equipped with Embercleave is a 4/4 Black/Green creature with Double strike, Deathtouch, and Trample. Blocked by White Knight (Protection from Black), Player A assigns 1 lethal deathtouch damage (CR 702.2c, 702.19b) to White Knight (prevented by Protection, CR 702.16e) and 3 trample damage to Player B in BOTH first-strike and regular damage steps (CR 702.4b), dealing 6 total while White Knight lives (selecting mode 3 removing 0 counters on Glissa's combat damage triggers).",
+      "rules": [
+        "702.2c",
+        "702.4b",
+        "702.16e",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "glissa",
+            "card": "glissa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cleave",
+            "card": "embercleave",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "glissa"
+          },
+          {
+            "alias": "knight",
+            "card": "white_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "glissa",
+            "description": "Player A attacks with Embercleave-equipped Glissa Sunslayer (4/4 Double strike, Deathtouch, Trample)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "knight",
+            "target": "glissa",
+            "description": "Player B blocks Glissa with White Knight (Protection from Black)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "glissa",
+            "phase": "COMBAT_FIRST_STRIKE_DAMAGE",
+            "description": "First-strike step: Glissa assigns 1 to White Knight (prevented) and 3 trample to Player B (for Glissa's combat-damage trigger, Player A chooses mode 3 removing 0 counters from glissa)."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-damage-step",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "knight",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "knight",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "glissa",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Regular combat damage step: Glissa again assigns 1 to White Knight (prevented) and 3 trample to Player B (again choosing mode 3 removing 0 counters from glissa on its trigger)."
+          },
+          "checkpoint": {
+            "id": "after-regular-combat-damage-step",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "knight",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "knight",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-ignores-protection-prevention",
+          "rules": [
+            "702.2c",
+            "702.16e",
+            "702.19b"
+          ],
+          "description": "Trample lethal assignment checks only toughness/deathtouch and never accounts for protection damage prevention."
+        }
+      ]
+    },
+    {
+      "id": "removed-blocker-leaves-attacker-blocked-with-zero-damage",
+      "name": "Bouncing a blocker leaves a non-trample attacker blocked and dealing zero combat damage",
+      "summary": "After White Knight blocks Grizzly Bears, bouncing White Knight with Unsummon leaves Grizzly Bears blocked with zero blockers (CR 509.1h). Without trample, Grizzly Bears assigns zero combat damage to Player B (CR 510.1c).",
+      "rules": [
+        "509.1h",
+        "510.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "knight",
+            "card": "white_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "bears",
+            "description": "Player A attacks with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "knight",
+            "target": "bears",
+            "description": "Player B blocks Grizzly Bears with White Knight."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "knight",
+            "description": "Player B casts Unsummon on White Knight before combat damage."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unsummon returns White Knight to hand."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "bears",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage step: Grizzly Bears remains blocked with 0 blockers and deals 0 damage."
+          },
+          "checkpoint": {
+            "id": "blocked-attacker-deals-zero-damage",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "object": "bears",
+                "blocked": true
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "bears",
+                "target": "B",
+                "amount": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "removing-blocker-never-unblocks-attacker",
+          "rules": [
+            "509.1h",
+            "510.1c"
+          ],
+          "description": "Once blocked, an attacker without trample cannot assign damage to the defending player if its blockers leave combat."
+        }
+      ]
+    },
+    {
+      "id": "counter-annihilation-regeneration-shield-and-phasing-no-ltb",
+      "name": "+1/+1 and -1/-1 counters cancel via SBA, Regeneration prevents dying, and Phasing does not trigger LTB",
+      "summary": "SBA 704.5q annihilates matching +1/+1 and -1/-1 counters on Drudge Skeletons (leaving 1 +1/+1 counter). Regenerating Drudge Skeletons replaces Murder's destruction (CR 701.19a) without triggering Syr Konrad. Teferi's Protection phases out Oblivion Ring (CR 702.26d) without triggering its LTB return ability.",
+      "rules": [
+        "701.19a",
+        "702.26d",
+        "704.5q"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "W": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "drudge",
+            "card": "drudge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 2,
+              "-1/-1": 1
+            },
+            "tapped": false
+          },
+          {
+            "alias": "konrad",
+            "card": "syr_konrad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "oring",
+            "card": "oring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exiled_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "tpro",
+            "card": "teferis_protection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBA 704.5q removes one +1/+1 and one -1/-1 counter from Drudge Skeletons."
+          },
+          "checkpoint": {
+            "id": "counters-annihilated-by-sba",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "drudge",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "drudge",
+                "counter": "-1/-1",
+                "count": 0
+              },
+              {
+                "kind": "object-stats",
+                "object": "drudge",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "drudge",
+            "ability": "regenerate",
+            "description": "Player A activates and resolves Drudge Skeletons' regeneration shield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Regeneration shield is now active on Drudge Skeletons."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "drudge",
+            "description": "Player B casts Murder targeting Drudge Skeletons."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Regeneration shield replaces destruction: Drudge Skeletons taps and stays on the battlefield; Syr Konrad does not trigger."
+          },
+          "checkpoint": {
+            "id": "regeneration-prevents-death-and-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drudge",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "drudge",
+                "tapped": true
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "konrad",
+                "ability": "creature-dies-damage"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tpro",
+            "description": "Player A casts Teferi's Protection to phase out all permanents they control."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A's permanents (including Oblivion Ring) phase out without leaving the battlefield."
+          },
+          "checkpoint": {
+            "id": "phasing-does-not-trigger-oring-ltb",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "oring",
+                "phased_out": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "oring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "oring",
+                "ability": "ltb-return"
+              },
+              {
+                "kind": "object-zone",
+                "object": "exiled_bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "counter-annihilation-removes-pairs",
+          "rules": [
+            "704.5q"
+          ],
+          "description": "Matching +1/+1 and -1/-1 counters cancel 1-for-1 as an SBA."
+        },
+        {
+          "id": "regeneration-is-replacement-not-zone-change",
+          "rules": [
+            "701.19a"
+          ],
+          "description": "Regeneration prevents destruction so the permanent never dies and never triggers dies abilities."
+        },
+        {
+          "id": "phasing-is-not-leaving-the-battlefield",
+          "rules": [
+            "702.26d"
+          ],
+          "description": "Phasing out changes only phased status and must never trigger leaves-the-battlefield abilities."
+        }
+      ]
+    }
+  ]
+}

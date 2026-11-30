@@ -26,17 +26,101 @@ tests/
       suite.json                   # Hold full suite until engine completes; regression checks + benchmarks
       benchmarks/
         schema.json                # JSON Schema for declarative MTG rules interaction benchmarks
-        layers-and-sagas/
-          urzas-saga-blood-moon.benchmark.json
-          humility-opalescence-timestamps.benchmark.json
-        replacement-effects/
-          rest-in-peace-and-doubling-season.benchmark.json
-        copy-effects/
-          clone-and-copyable-values.benchmark.json
+        casting-and-costs/
+          affinity-x-converge-storm-stolen-miracle-and-mayhem-adventures.benchmark.json
+          alternative-costs-601-2g-hickory-woodlot-and-keyword-granter-sac.benchmark.json
+          cost-lockin-601-2f-and-phyrexian-compleated-601-2b.benchmark.json
+          cost-reductions-kicker-sacrifice-led-and-workhorse-convoke.benchmark.json
+          lier-adventures-flashback-x-mv-and-life-payment-locks.benchmark.json
+          panglacial-wurm-selvala-rollback.benchmark.json
+          payment-order-halo-fountain-permission-stacking-powerbalance-and-search.benchmark.json
+          pre-cast-legality-split-jumpstart-and-cascade-layouts.benchmark.json
+          trinisphere-kci-and-bone-splinters.benchmark.json
+          villainous-choice-unless-costs-exotic-orchard-and-put-cast-play.benchmark.json
         combat-and-sba/
+          bolt-the-tarmogoyf-and-sba-timing.benchmark.json
+          combat-damage-division-arcbond-redirect-annihilator-and-poison-stacking.benchmark.json
           deathtouch-trample-lifelink-and-sba.benchmark.json
+          double-strike-trample-indestructible-vs-protection-adeline-and-progenitus.benchmark.json
+          exquisite-archangel-darkness-crystal-and-double-negative-sbas.benchmark.json
+          firebending-combat-windows-goad-requirements-and-banding.benchmark.json
+          flash-foliage-crafty-mobilize-creature-planeswalkers-and-attacking-puts.benchmark.json
+          sba-loops-saga-assault-suit-role-tokens-and-soulless-one-cda.benchmark.json
+          trample-damage-doubling-and-life-exchange-locks.benchmark.json
+          trample-deathtouch-double-strike-vs-protection-and-sba-counters.benchmark.json
+          undying-lki-sba-mid-combat-strike-and-siege-battles.benchmark.json
+        copy-effects/
+          bestow-three-dog-mutate-walkers-saga-mutate-and-copy-status.benchmark.json
+          card-copy-zones-permanent-spell-tokens-and-panglacial-copy.benchmark.json
+          clone-and-copyable-values.benchmark.json
+          copiable-exceptions-face-down-layer1b-morph-mutate-and-tdfc-tokens.benchmark.json
+          dfc-transform-copies-monstrous-designations-and-face-down-layer1a.benchmark.json
+          paradigm-702-192a-panoptic-mirror-linked-and-cast-vs-resolution-choices.benchmark.json
+          preparation-room-and-prototype-copy-semantics.benchmark.json
+          princess-yue-orvar-mirage-saga-and-earthbending-copies.benchmark.json
+          spell-copies-splice-overload-impending-and-ertais-meddling.benchmark.json
+          thespians-stage-moon-and-copy-chain-layer1.benchmark.json
+        layers-and-sagas/
+          blood-moon-urborg-dependency-and-pt-switch.benchmark.json
+          deadpool-layer3-text-swaps-swirl-and-volraths-licid.benchmark.json
+          dralnus-crusade-non-transitive-dependency-devoid-kindred-and-layer3-vs-4.benchmark.json
+          humility-opalescence-timestamps.benchmark.json
+          kudo-layer7b-after-layer6-toph-dependency-and-color-timestamps.benchmark.json
+          layer4-dependencies-gods-aetherspark-ashaya-and-magus-moon.benchmark.json
+          layer6-timestamps-xui-fit-inkmoth-gravity-sphere-and-kardur-611-2c.benchmark.json
+          layer7-sublayers-cdas-saga-tba-doubling-and-worldspine-hushbringer.benchmark.json
+          read-ahead-sagas-mutual-dependency-and-counter-timestamps.benchmark.json
+          static-timestamps-layer6-after-layer4-and-batching-text.benchmark.json
+          stations-timestamps-bello-impending-and-xu-ifit-grist-306-5b.benchmark.json
+          tifa-about-face-layer7d-keyword-counter-timestamps-and-arixmethes-toxicrene.benchmark.json
+          urzas-saga-blood-moon.benchmark.json
+        replacement-effects/
+          academy-manufactor-token-replacements-and-miirym-sequential-doubling.benchmark.json
+          collective-inferno-double-and-imposter-mech-redirect.benchmark.json
+          draw-discard-dredge-and-prevention-ordering-replacements.benchmark.json
+          etb-lookahead-god-devotion-echoing-deeps-hexproof-counters-and-exile-sacrifice.benchmark.json
+          lookahead-614-12-volraths-shapeshifter-clone-and-multiversal-passage-blood-moon.benchmark.json
+          quantum-riddler-alms-collector-pariah-sivvi-and-chains-sylvan-library.benchmark.json
+          rain-of-gore-kalitas-and-angraths-marauders.benchmark.json
+          ranar-samurai-crafty-cutpurse-brenard-manufactor-mobilize-and-rip-self-exile.benchmark.json
+          replacement-priority-616-1-chain-and-unpreventable-615-12.benchmark.json
+          rest-in-peace-and-doubling-season.benchmark.json
         stack-and-priority/
+          extra-turns-lifo-leonin-arbiter-priority-and-target-counting.benchmark.json
+          farewell-mode-order-pyroblast-vs-reb-lki-lifelink-and-branch-mana-triggers.benchmark.json
+          manifest-priority-reset-deflecting-swat-redirect-and-beating-split-second.benchmark.json
+          sequential-copy-fizzles-countered-sevinne-approach-and-no-priority-windows.benchmark.json
           split-second-and-apnap-triggers.benchmark.json
+          ulalek-copy-order-and-aeon-engine-apnap.benchmark.json
+          untargeted-resolution-choices-phasing-target-persistence-and-non-hexproof-protection.benchmark.json
+        state-triggers-and-loops/
+          caged-sun-mana-loop-and-transcendence-lichs-mastery.benchmark.json
+          endangered-armodon-mandatory-loop.benchmark.json
+          fragmented-loops-optional-exits-and-state-trigger-stifle.benchmark.json
+        triggers-and-timing/
+          cast-ownership-multi-storm-doppelgang-and-trigger-doublers.benchmark.json
+          cleanup-commander-sba-overkill-lki-aetherspark-equipment-and-linked-spy-kit.benchmark.json
+          cleanup-step-sba-before-necromancy-earthbend-negative-clamp-and-koh-linked-abilities.benchmark.json
+          cleanup-step-triggers-zidane-mirage-tower-and-gitrog-orims-chant.benchmark.json
+          cross-player-two-part-apnap-trigger-stacking.benchmark.json
+          end-step-delayed-triggers-and-oblivion-ring.benchmark.json
+          intervening-if-transform-limits-mutate-phage-and-valakut-mind-bend.benchmark.json
+          look-back-triggers-delayed-control-and-cascade-exile.benchmark.json
+          once-each-turn-limits-birgi-apnap-intervening-vs-trailing-if-and-cat-reflex.benchmark.json
+          reflexive-persist-miracle-random-discard-braid-copy-and-linked-summation.benchmark.json
+          token-exile-cavalier-vs-gerrard-yorion-steal-willbreaker-and-multiplayer-phasing.benchmark.json
+          zone-change-triggers-leaves-graveyard-same-zone-shufflers-and-mayhem-devil.benchmark.json
+        zones-and-special-actions/
+          commander-zone-changes-commanderness-meld-and-mutate-traps.benchmark.json
+          exile-ownership-re-exile-multiplayer-leave-and-aura-protection.benchmark.json
+          instant-sorcery-battlefield-bars-suspended-lands-max-speed-and-lotus-vale.benchmark.json
+          mdfc-graveyard-flicker-nameless-objects-animate-dead-stifle-and-suspend-haste.benchmark.json
+          modern-special-actions-116-2-under-split-second.benchmark.json
+          multiplayer-departure-800-4-phased-exilers-piles-700-3-and-bare-subtypes-109-2.benchmark.json
+          name-stickers-across-public-zones-and-karn-restart-companions.benchmark.json
+          ozolith-skullbriar-out-of-time-and-opposition-wurm.benchmark.json
+          threaten-phasing-summoning-sickness-and-vraska-non-planeswalker-ugin.benchmark.json
+          zone-transitions-and-instant-suspend.benchmark.json
     ai/suite.json                  # Hold gameplay AI expansion until rules engine completes; offline quota/slot checks active
   catalogue/                       # Card catalogue fixtures and health/refresh unit tests
   reference/                       # Forge and XMage reference harnesses, evidence, and guards

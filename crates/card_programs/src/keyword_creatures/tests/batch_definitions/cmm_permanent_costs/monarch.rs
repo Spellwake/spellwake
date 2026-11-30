@@ -24,7 +24,14 @@ fn monarch_game(name: &str, price: &[(ManaType, i64)]) -> (GameState, GameState)
             6,
             B,
             ObjectDestination::Hand,
-            free_instant(BodyTarget::None, Instruction::BecomeMonarch(None)),
+            free_instant(
+                BodyTarget::None,
+                crate::keyword_creatures::toolbox_emit::become_monarch(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                ),
+            ),
         ),
     ]);
     cards.extend((20..25).map(|n| {
@@ -249,7 +256,20 @@ fn cmm_loyal_apprentice_drake_guardian_and_subordinate_check_their_own_commander
                     3,
                     A,
                     ObjectDestination::LibraryBottom,
-                    free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                    free_instant(
+                        BodyTarget::SINGLE_CREATURE,
+                        crate::keyword_creatures::toolbox_emit::zone_op(
+                            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics:
+                                        spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                            allow_regenerate: true,
+                                        },
+                                },
+                            ),
+                        ),
+                    ),
                 ),
                 seed(
                     4,
@@ -348,7 +368,19 @@ fn cmm_angelic_field_marshal_gains_two_power_and_toughness_and_grants_vigilance_
                 3,
                 A,
                 ObjectDestination::LibraryBottom,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
             seed(
                 4,
@@ -750,7 +782,19 @@ fn partners_with_campfire() -> GameState {
                 3,
                 A,
                 ObjectDestination::LibraryBottom,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
             seed(
                 4,

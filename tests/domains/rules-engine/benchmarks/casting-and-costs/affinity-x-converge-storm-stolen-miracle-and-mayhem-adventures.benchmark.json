@@ -1,0 +1,1081 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/affinity-x-converge-storm-stolen-miracle-and-mayhem-adventures",
+  "title": "Mandatory Affinity vs choosing X first, Converge Storm copies seeing 0 colors, stealing opponent Miracle triggers, and Green Goblin Mayhem with Land Adventures",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.1",
+        "summary": "Whenever a card's text directly contradicts the general rules, the card takes precedence for that specific situation."
+      },
+      {
+        "rule": "108.4a",
+        "summary": "If anything asks for the controller of a card that does not have one (because it is not a permanent or spell), use its owner instead."
+      },
+      {
+        "rule": "109.1",
+        "summary": "An object is an ability on the stack, a card, a copy of a card, a token, a spell, a permanent, or an emblem; mana is not an object."
+      },
+      {
+        "rule": "109.4",
+        "summary": "Only objects on the stack or on the battlefield have a controller; objects in other zones such as exile are not controlled by any player."
+      },
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object refer to the object's controller."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Abilities reading 'you may [do something]. If you do, [effect]' define that action (such as Lorehold's discard) as an optional cost paid during resolution."
+      },
+      {
+        "rule": "307.1",
+        "summary": "A player who has priority may normally cast a sorcery card from their hand during a main phase of their turn when the stack is empty."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "A player announces modes, alternative or additional costs, and the value of variable X before total cost is determined."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost starts from mana cost or alternative cost, adds increases, and then mandatorily applies all cost reductions."
+      },
+      {
+        "rule": "601.3",
+        "summary": "A player can begin to cast a spell only if a rule or effect allows them to cast it and no rule or effect prohibits casting it."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "Alternative characteristics (such as an Adventure) replace a card's normal characteristics when determining whether it can be cast from a zone."
+      },
+      {
+        "rule": "608.2g",
+        "summary": "If an effect specifically instructs or allows a player to cast a spell during resolution, they do so immediately without waiting for main-phase timing or priority."
+      },
+      {
+        "rule": "702.94a",
+        "summary": "Miracle is a static ability linked to a triggered ability: revealing the card as you draw it triggers an ability permitting you to cast it for its miracle cost."
+      },
+      {
+        "rule": "702.187a",
+        "summary": "Mayhem is a static ability that functions while the card with mayhem is in a player's graveyard."
+      },
+      {
+        "rule": "702.187b",
+        "summary": "Mayhem [cost] means as long as you discarded the card this turn, you may cast it from your graveyard by paying [cost] rather than paying its mana cost."
+      },
+      {
+        "rule": "707.10",
+        "summary": "A copy of a spell or ability is controlled by the player who created the copy; spell copies refer to objects used to pay costs, not mana spent."
+      },
+      {
+        "rule": "715.2",
+        "summary": "The inset Adventure frame defines alternative characteristics the adventurer card may have while it is a spell."
+      },
+      {
+        "rule": "715.3",
+        "summary": "As a player plays an adventurer card, they choose whether to play it normally or cast it as an Adventure."
+      },
+      {
+        "rule": "715.3a",
+        "summary": "When casting an adventurer card as an Adventure, only the alternative characteristics are evaluated to see if it can be cast."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "Instead of putting a spell that was cast as an Adventure into its owner's graveyard as it resolves, its controller exiles it and may play it normally while it remains exiled."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, an adventurer card has only its normal characteristics unless 601.3e evaluates alternative characteristics for casting."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.1, 108.4a, 109.1, 109.4, 109.5, 118.12, 307.1, 601.2b, 601.2f, 601.3, 601.3e, 608.2g, 702.94a, 702.187a-b, 707.10, 715.2, 715.3, 715.3a, 715.3d, and 715.4 via Keeping It Casual (@keepingitcasualmtg) shorts gNtAs4y4b_4, AGR8yX_Kc7I, HLnTsmEL_7A, and qo-ATIb1xyY.",
+    "scope_notes": "Preemptive declarative benchmark covering mandatory cost reductions versus X selection order, non-object mana exclusion on Converge Storm copies, stealing an opponent's Miracle cast permission by copying the Miracle trigger, and casting Land-Adventure cards via Mayhem."
+  },
+  "required_capabilities": [
+    "casting.adventure-alternative-characteristics-601-3e",
+    "casting.mandatory-cost-reduction-after-x-choice-601-2b",
+    "casting.miracle-trigger-copy-casts-from-opponent-hand-702-94a",
+    "copy.spell-copy-sees-zero-colors-of-mana-707-10"
+  ],
+  "cards": {
+    "witherbloom": {
+      "name": "Witherbloom, the Balancer",
+      "oracle_id": "fbb04a21-e513-4317-aac8-fa6df91c3438",
+      "mana_cost": "{6}{B}{G}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Affinity for creatures (This spell costs {1} less to cast for each creature you control.)\nFlying, deathtouch\nInstant and sorcery spells you cast have affinity for creatures.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "once_future": {
+      "name": "Once and Future",
+      "oracle_id": "f666c38d-e601-4aa9-b140-4b6607bb12dd",
+      "mana_cost": "{3}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Return target card from your graveyard to your hand. Put up to one other target card from your graveyard on top of your library. Exile Once and Future.\nAdamant — If at least three green mana was spent to cast this spell, instead return those cards to your hand and exile Once and Future."
+    },
+    "starstorm": {
+      "name": "Starstorm",
+      "oracle_id": "34d112c3-cc2d-4428-bd7f-568bda61bd30",
+      "mana_cost": "{X}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Starstorm deals X damage to each creature.\nCycling {3} ({3}, Discard this card: Draw a card.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "prismari": {
+      "name": "Prismari, the Inspiration",
+      "oracle_id": "258f5045-3aa7-4b95-a15f-3172577294a8",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying\nWard—Pay 5 life.\nInstant and sorcery spells you cast have storm. (Whenever you cast an instant or sorcery spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    },
+    "brilliant": {
+      "name": "Brilliant Spectrum",
+      "oracle_id": "88ed66fc-7068-44a7-b00f-3be22fb500cb",
+      "mana_cost": "{3}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Converge — Draw X cards, where X is the number of colors of mana spent to cast this spell. Then discard two cards."
+    },
+    "lorehold": {
+      "name": "Lorehold, the Historian",
+      "oracle_id": "61a41cf1-60cc-45ba-aa98-493c14e87d9d",
+      "mana_cost": "{3}{R}{W}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying, haste\nEach instant and sorcery card in your hand has miracle {2}. (You may cast a card for its miracle cost when you draw it if it's the first card you drew this turn.)\nAt the beginning of each opponent's upkeep, you may discard a card. If you do, draw a card.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "rise_eldrazi": {
+      "name": "Rise of the Eldrazi",
+      "oracle_id": "982f70af-077f-40df-b2fe-7c80ebcc7712",
+      "mana_cost": "{9}{C}{C}{C}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell can't be countered.\nDestroy target permanent. Target player draws four cards. Take an extra turn after this one.\nExile Rise of the Eldrazi."
+    },
+    "return_favor": {
+      "name": "Return the Favor",
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — Copy target instant spell, sorcery spell, activated ability, or triggered ability. You may choose new targets for the copy.\n+ {1} — Change the target of target spell or ability with a single target."
+    },
+    "green_goblin": {
+      "name": "Norman Osborn // Green Goblin",
+      "oracle_id": "aa5b06a4-90c3-45e7-ab83-cb5c96ded21d",
+      "mana_cost": "{1}{U} // {1}{U}{B}{R}",
+      "type_line": "Legendary Creature — Human Scientist Villain // Legendary Creature — Goblin Human Villain",
+      "oracle_text": "Norman Osborn ({1}{U}, Legendary Creature — Human Scientist Villain): Norman Osborn can't be blocked.\nWhenever Norman Osborn deals combat damage to a player, he connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)\n{1}{U}{B}{R}: Transform Norman Osborn. Activate only as a sorcery.\n//\nGreen Goblin ({1}{U}{B}{R}, Legendary Creature — Goblin Human Villain): Flying, menace\nSpells you cast from your graveyard cost {2} less to cast.\nGoblin Formula — Each nonland card in your graveyard has mayhem. The mayhem cost is equal to its mana cost. (You may cast a card from your graveyard for its mayhem cost if you discarded it this turn. Timing rules still apply.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "lindblum": {
+      "name": "Lindblum, Industrial Regency // Mage Siege",
+      "oracle_id": "4cc014f3-05e0-442e-9dee-03eab1aa65a3",
+      "mana_cost": " // {2}{R}",
+      "type_line": "Land — Town // Instant — Adventure",
+      "oracle_text": "Lindblum, Industrial Regency (, Land — Town): This land enters tapped.\n{T}: Add {R}.\n//\nMage Siege ({2}{R}, Instant — Adventure): Create a 0/1 black Wizard creature token with \"Whenever you cast a noncreature spell, this token deals 1 damage to each opponent.\""
+    },
+    "merfolk_looter": {
+      "name": "Merfolk Looter",
+      "oracle_id": "67362406-b1ca-49e2-800d-9050bfe8742a",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Merfolk Rogue",
+      "oracle_text": "{T}: Draw a card, then discard a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "affinity-mandatory-reduction-vs-choosing-x-first",
+      "name": "Witherbloom forces Once and Future down to {G} (blocking Adamant), while Starstorm chooses X=1 before Affinity reduction",
+      "summary": "With Witherbloom, the Balancer and three creatures controlled, Affinity for creatures is a mandatory cost reduction under CR 601.2f: Once and Future ({3}{G}) MUST be reduced to {G}, preventing Player A from spending three green mana for Adamant. For Starstorm ({X}{R}{R}), Player A chooses X=1 first in CR 601.2b, then Affinity reduces the generic {1} to {0}, dealing 1 damage rather than being forced to choose X=4.",
+      "rules": [
+        "601.2b",
+        "601.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "witherbloom",
+            "card": "witherbloom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "once_future",
+            "card": "once_future",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "starstorm",
+            "card": "starstorm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_card1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_card2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "once_future",
+            "targets": [
+              "gy_card1",
+              "gy_card2"
+            ],
+            "description": "Player A casts Once and Future; mandatory Affinity for 4 creatures reduces {3}{G} to {G}, so Adamant (3 green mana spent) cannot be met."
+          },
+          "checkpoint": {
+            "id": "once-and-future-forced-to-single-green",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "once_future",
+                "cost": "{G}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Once and Future resolves without Adamant: gy_card1 returns to hand and gy_card2 goes on top of library."
+          },
+          "checkpoint": {
+            "id": "adamant-not-triggered-due-to-mandatory-affinity",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_card1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_card2",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "starstorm",
+            "description": "Player A chooses X=1 in CR 601.2b for Starstorm ({X}{R}{R}), then Affinity reduces {1}{R}{R} to {R}{R}."
+          },
+          "checkpoint": {
+            "id": "starstorm-x1-costs-rr",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "starstorm",
+                "cost": "{R}{R}"
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "starstorm",
+                "mana_value": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Starstorm deals 1 damage to each creature; Grizzly Bears (2/2) all survive with 1 damage marked."
+          },
+          "checkpoint": {
+            "id": "bears-survive-starstorm-x1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bear1",
+                "damage": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cost-reductions-mandatory-but-x-chosen-first",
+          "rules": [
+            "601.2b",
+            "601.2f"
+          ],
+          "description": "Players cannot opt out of cost reductions to pay extra colored mana, yet variable X is still chosen freely before reductions apply."
+        }
+      ]
+    },
+    {
+      "id": "converge-storm-copies-see-zero-colors-of-mana",
+      "name": "Storm copies of Brilliant Spectrum have 0 colors of mana spent under CR 109.1 and 707.10, drawing 0 and discarding 2 each",
+      "summary": "Player A casts Consider, then casts Brilliant Spectrum spending 4 colors of mana ({W}{U}{B}{R}) while controlling Prismari, the Inspiration (giving instants and sorceries Storm). Under CR 109.1 and 707.10, mana is not an object, so the Storm copy does not inherit the colors of mana spent: the copy draws 0 cards and forces Player A to discard 2 cards before the original draws 4 and discards 2.",
+      "rules": [
+        "109.1",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 2,
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "prismari",
+            "card": "prismari",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "brilliant",
+            "card": "brilliant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consider",
+            "description": "Player A casts Consider (spell 1 of turn) and resolves it drawing lib1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Consider resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brilliant",
+            "description": "Player A casts Brilliant Spectrum spending {W}{U}{B}{R} (4 colors); Prismari's Storm triggers creating 1 copy."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Storm trigger resolves, placing 1 copy of Brilliant Spectrum on top of the stack above the original spell."
+          },
+          "checkpoint": {
+            "id": "storm-trigger-creates-brilliant-spectrum-copy",
+            "assertions": [
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "brilliant:storm-copy",
+                  "brilliant"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The Storm copy of Brilliant Spectrum resolves seeing 0 colors of mana spent (CR 109.1, 707.10): Player A draws 0 cards and discards 2 cards (hand1 and hand2), leaving only lib1 in hand."
+          },
+          "checkpoint": {
+            "id": "storm-copy-draws-0-discards-2",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib1",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Original Brilliant Spectrum resolves seeing 4 colors spent: draws 4 cards (total 5 drawn this turn) and discards 2 cards."
+          },
+          "checkpoint": {
+            "id": "original-brilliant-spectrum-draws-4",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 5
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mana-spent-is-not-an-object-copied-by-spell-copies",
+          "rules": [
+            "109.1",
+            "707.10"
+          ],
+          "description": "Spell copies never inherit mana or colors of mana spent to cast the original spell."
+        }
+      ]
+    },
+    {
+      "id": "copied-miracle-trigger-casts-opponents-card-from-their-hand",
+      "name": "Copying an opponent's Miracle trigger with Return the Favor lets you cast their revealed card straight from their hand",
+      "summary": "On Player B's upkeep, Lorehold, the Historian's trigger lets Player A pay its optional CR 118.12 discard cost and draw Rise of the Eldrazi from the top of their library as their first card drawn this turn, revealing it for Miracle {2} (CR 702.94a). Player B copies the Miracle trigger with Return the Favor (CR 707.10). Because 'you' on the copied trigger refers to Player B (CR 109.5) and the resolving trigger grants casting permission during resolution (CR 101.1, 601.3, 608.2g), Player B casts Player A's Rise of the Eldrazi onto the stack under Player B's control before it resolves and exiles itself (where CR 109.4 / 108.4a leave it without a controller).",
+      "rules": [
+        "101.1",
+        "108.4a",
+        "109.4",
+        "109.5",
+        "118.12",
+        "307.1",
+        "601.3",
+        "608.2g",
+        "702.94a",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "lorehold",
+            "card": "lorehold",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "discard_fodder",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rise_eldrazi",
+            "card": "rise_eldrazi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Lorehold's upkeep trigger resolves: Player A pays the CR 118.12 cost by discarding discard_fodder and draws Rise of the Eldrazi from library_index 0, revealing it and putting its Miracle triggered ability on the stack (CR 702.94a)."
+          },
+          "checkpoint": {
+            "id": "miracle-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "discard_fodder",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "rise_eldrazi",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "rise_eldrazi",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "target": "rise_eldrazi",
+            "description": "Player B casts Return the Favor (paying {R}{R} plus {1} spree copy mode) targeting Player A's Miracle trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Return the Favor resolves, placing Player B's copy of the Miracle trigger on top of the stack above Player A's original Miracle trigger (CR 707.10)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "B",
+            "description": "Player B's copy of the Miracle trigger resolves first; Player B pays {2} and casts Player A's Rise of the Eldrazi directly from Player A's hand onto the stack targeting lorehold and Player B (CR 101.1, 109.5, 601.3, 608.2g)."
+          },
+          "checkpoint": {
+            "id": "player-b-casts-opponents-rise-onto-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "rise_eldrazi"
+                ]
+              },
+              {
+                "kind": "object-controller",
+                "object": "rise_eldrazi",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rise of the Eldrazi resolves under Player B's control (destroying lorehold, drawing 4 cards for Player B, granting Player B an extra turn, and exiling rise_eldrazi where it has no controller per CR 109.4 / 108.4a); Player A's original Miracle trigger resolves doing nothing."
+          },
+          "checkpoint": {
+            "id": "rise-resolved-exiled-and-extra-turn-granted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rise_eldrazi",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lorehold",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 4
+              },
+              {
+                "kind": "turn-order",
+                "order": [
+                  "B",
+                  "A"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-miracle-trigger-grants-copier-permission-to-cast-from-opponents-hand",
+          "rules": [
+            "101.1",
+            "109.5",
+            "601.3",
+            "608.2g",
+            "702.94a",
+            "707.10"
+          ],
+          "description": "Copying a Miracle trigger transfers the cast permission to the copy's controller, allowing them to cast the revealed card from its owner's hand onto the stack under their control."
+        }
+      ]
+    },
+    {
+      "id": "green-goblin-mayhem-casts-land-adventure-via-alternative-characteristics",
+      "name": "Green Goblin lets you cast Mage Siege via Mayhem from a discarded Lindblum Land-Adventure under CR 601.3e",
+      "summary": "After transforming Norman Osborn into Green Goblin and discarding Lindblum, Industrial Regency // Mage Siege this turn (satisfying CR 702.187a-b), Lindblum is a Land card in the graveyard (CR 715.4). When Green Goblin grants Mayhem to each nonland card in your graveyard, CR 601.3e and 715.3a evaluate the Adventure's alternative characteristics (Mage Siege, Instant - Adventure, CR 715.2) when determining legality to cast, letting Player A cast Mage Siege for Mayhem (reduced by {2} to {R}), exile it on an Adventure (CR 715.3d), and play Lindblum as a land from exile.",
+      "rules": [
+        "601.3e",
+        "702.187a",
+        "702.187b",
+        "715.2",
+        "715.3",
+        "715.3a",
+        "715.3d",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 1,
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "green_goblin",
+            "card": "green_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "looter",
+            "card": "merfolk_looter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "lindblum",
+            "card": "lindblum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "green_goblin",
+            "ability": "transform",
+            "description": "Player A pays {1}{U}{B}{R} during Precombat Main to activate Norman Osborn's transform ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Norman Osborn transforms into Green Goblin (back face up), enabling its graveyard cost reduction and Goblin Formula Mayhem ability."
+          },
+          "checkpoint": {
+            "id": "norman-osborn-transformed-to-green-goblin",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "green_goblin",
+                "name": "Green Goblin"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "looter",
+            "ability": "loot",
+            "description": "Player A taps Merfolk Looter to draw lib1 and discard Lindblum, Industrial Regency // Mage Siege this turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Merfolk Looter resolves: Player A draws lib1 and discards lindblum into the graveyard this turn, satisfying CR 702.187b."
+          },
+          "checkpoint": {
+            "id": "lindblum-discarded-this-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lindblum",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lindblum",
+            "from_zone": "GRAVEYARD",
+            "description": "Having discarded lindblum this turn, Player A casts its Instant Adventure half Mage Siege via Green Goblin's Mayhem (CR 601.3e, 702.187a-b, 715.3a), reduced by {2} to {R}."
+          },
+          "checkpoint": {
+            "id": "mage-siege-legally-cast-from-graveyard-via-mayhem",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "lindblum"
+                ]
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "lindblum",
+                "cost": "{R}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mage Siege resolves creating a 0/1 Wizard token and exiling lindblum on an Adventure (CR 715.3d)."
+          },
+          "checkpoint": {
+            "id": "lindblum-exiled-on-adventure-and-wizard-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lindblum",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Wizard",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lindblum",
+            "from_zone": "EXILE",
+            "description": "Player A plays Lindblum, Industrial Regency as a land from Adventure exile (CR 715.3d)."
+          },
+          "checkpoint": {
+            "id": "lindblum-played-as-land-from-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lindblum",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lindblum",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "alternative-characteristics-satisfy-nonland-mayhem-permission",
+          "rules": [
+            "601.3e",
+            "702.187a",
+            "702.187b",
+            "715.2",
+            "715.3a",
+            "715.3d",
+            "715.4"
+          ],
+          "description": "Nonland graveyard Mayhem permissions evaluate Adventure alternative characteristics under CR 601.3e and 715.3a even when the card's normal half is a Land, provided it was discarded this turn under CR 702.187b."
+        }
+      ]
+    }
+  ]
+}

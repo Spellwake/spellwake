@@ -21,7 +21,38 @@ use spellwake_engine::{
 };
 
 fn adjust(adjustment: LifeAdjustment) -> Instruction {
-    Instruction::AdjustControllerLife { adjustment }
+    match adjustment {
+        spellwake_engine::life::LifeAdjustment::Gain(n) => {
+            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(n),
+                ),
+            ))
+        }
+        spellwake_engine::life::LifeAdjustment::Lose(n) => {
+            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(n),
+                ),
+            ))
+        }
+        spellwake_engine::life::LifeAdjustment::Set(n) => {
+            spellwake_engine::program::Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::set(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(n),
+                ),
+            ))
+        }
+    }
 }
 
 #[test]
@@ -110,8 +141,22 @@ fn direct_life_loss_is_not_damage_and_does_not_consume_a_prevention_shield() {
             ),
             spell(
                 2,
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield { amount: 7.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 7.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
             spell(
                 3,
@@ -178,9 +223,14 @@ fn observer(kind: LifeChangeKind) -> Program {
         ),
         body: ExecutableBody::new(
             BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-            }],
+            vec![spellwake_engine::program::Instruction::DrawCards(Box::new(
+                spellwake_engine::toolbox::DrawCardsSpec::simple(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(0.into()),
+                ),
+            ))],
         ),
     });
     program

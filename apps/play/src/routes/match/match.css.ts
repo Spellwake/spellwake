@@ -224,6 +224,9 @@ export const emptyShell = style({
 
 export const statusBadge = style({
   alignSelf: "center",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
   padding: "5px 12px",
   borderRadius: 999,
   border: `1px solid ${t.color.edge}`,
@@ -232,6 +235,27 @@ export const statusBadge = style({
   fontSize: 13,
   lineHeight: 1.2,
   whiteSpace: "nowrap",
+  selectors: {
+    '&[data-heartbeat="warning"]': {
+      borderColor: t.color.goldEdge,
+      color: t.color.ink,
+    },
+  },
+});
+export const heartbeatDot = style({
+  width: 7,
+  height: 7,
+  borderRadius: 999,
+  background: t.color.muted,
+  flexShrink: 0,
+  selectors: {
+    [`${statusBadge}[data-heartbeat="live"] &`]: {
+      background: t.color.gold,
+    },
+    [`${statusBadge}[data-heartbeat="warning"] &`]: {
+      background: t.color.focus,
+    },
+  },
 });
 
 /** The stack, an opening choice and a pending decision, under the actions. */

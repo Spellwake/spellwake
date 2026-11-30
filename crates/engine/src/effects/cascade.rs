@@ -58,42 +58,61 @@ impl EffectWindow {
             })
         })
     }
+    fn instruction_uses_random(op: &Instruction) -> bool {
+        if let Instruction::ZoneOp(spec) = op {
+            return spec.shuffle_library.is_some()
+                || matches!(spec.selection, crate::toolbox::ZoneSelection::Random { .. })
+                || matches!(
+                    spec.destination,
+                    crate::toolbox::ZoneDest::Library {
+                        position: crate::toolbox::LibraryOrderPos::ShuffleInto
+                            | crate::toolbox::LibraryOrderPos::BottomRandom
+                    }
+                );
+        }
+        if let Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } = op
+        {
+            return body.instructions.iter().any(Self::instruction_uses_random);
+        }
+
+        match op {
+            Instruction::StackOp(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::StackOpKind::Cascade
+                        | crate::toolbox::StackOpKind::CascadeBottom
+                        | crate::toolbox::StackOpKind::Discover { .. }
+                ) =>
+            {
+                true
+            }
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                        | crate::toolbox::PlayerMutation::RandomEvent(
+                            crate::toolbox::RandomEventOp::RollDie { .. }
+                                | crate::toolbox::RandomEventOp::FlipCoins { .. }
+                        )
+                ) =>
+            {
+                true
+            }
+            Instruction::SearchLibrary { .. } => true,
+            Instruction::RepeatLoop { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body) => {
+                body.instructions.iter().any(Self::instruction_uses_random)
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn has_stacked_random_operation(&self) -> bool {
         self.payloads
             .values()
             .filter_map(StackPayload::instructions)
-            .any(|body| {
-                body.iter().any(|op| {
-                    matches!(
-                        op,
-                        Instruction::Cascade
-                            | Instruction::CascadeBottom
-                            | Instruction::ReturnRandomLinkedExile
-                            | Instruction::RevealCreatureOfSacrificedType
-                            | Instruction::ExileNonlandForFormerControllers
-                            | Instruction::DiscardOneAtRandom(_)
-                            | Instruction::SacrificeRandomUntilLand
-                            | Instruction::ReturnRandomGraveyardCards { .. }
-                            | Instruction::FlipCoin { .. }
-                            | Instruction::RollDie { .. }
-                            | Instruction::FlipCoins { .. }
-                            | Instruction::Discover { .. }
-                            | Instruction::ShuffleOwnLibrary
-                            | Instruction::ShufflePlayerLibrary(_)
-                            | Instruction::ShuffleTargetIntoLibrary
-                            | Instruction::RevealPlayerHand(_)
-                            | Instruction::ShuffleAbilitySourceIntoLibrary
-                            | Instruction::ShuffleOwnGraveyardIntoLibrary
-                            | Instruction::ShuffleTargetGraveyardCards { .. }
-                            | Instruction::ShuffleEachHandAndGraveyard
-                            | Instruction::RevealCreatureForEachTargetController
-                            | Instruction::RevealUntilLandKind
-                            | Instruction::LookTopPlaneswalkers
-                            | Instruction::LookTopTakeOne { .. }
-                            | Instruction::LookTopReveal { .. }
-                    )
-                })
-            })
+            .any(|body| body.iter().any(Self::instruction_uses_random))
     }
 
     pub(super) fn cascade_batch(&self, entry: StackEntryId) -> Option<&CascadeBatch> {
@@ -264,17 +283,12 @@ impl EffectWindow {
     ) -> Result<Vec<ObjectId>, EffectError> {
         use crate::program::ResolvingPlayer;
         match instruction {
-            Instruction::DiscardOneAtRandom(role) => {
-                let player = self.resolving_player(*role)?;
-                Ok(self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|object| object.zone() == ObjectZone::Hand(player))
-                    .map(GameObject::id)
-                    .collect())
-            }
-            Instruction::SacrificeRandomUntilLand => {
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                ) =>
+            {
                 let player = self.resolving_player(ResolvingPlayer::TargetPlayer)?;
                 Ok(self
                     .evaluated_characteristics()?
@@ -289,26 +303,6 @@ impl EffectWindow {
             }
             _ => Err(EffectError::InconsistentProgram),
         }
-    }
-
-    pub(super) fn random_graveyard_candidates(
-        &self,
-        player: SeatId,
-        filter: Option<crate::program::ObjectFilter>,
-    ) -> Result<Vec<ObjectId>, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
-        Ok(self
-            .window
-            .cards()
-            .graveyard(player)
-            .iter()
-            .copied()
-            .filter(|object| {
-                evaluated.get(*object).is_some_and(|card| {
-                    filter.is_none_or(|filter| self.matches_graveyard_card(filter, card))
-                })
-            })
-            .collect())
     }
 
     /// A host-owned random-order continuation. It is never published as a player decision.
@@ -330,24 +324,25 @@ impl EffectWindow {
         {
             return true;
         }
-        matches!(
-            self.payloads
-                .get(&work.cursor.entry)
-                .and_then(StackPayload::instructions)
-                .and_then(|body| body.get(work.cursor.instruction)),
-            Some(
-                Instruction::CascadeBottom
-                    | Instruction::ReturnRandomLinkedExile
-                    | Instruction::RevealCreatureOfSacrificedType
-                    | Instruction::ExileNonlandForFormerControllers
-                    | Instruction::DiscardOneAtRandom(_)
-                    | Instruction::SacrificeRandomUntilLand
-                    | Instruction::ReturnRandomGraveyardCards { .. }
-                    | Instruction::FlipCoin { .. }
-                    | Instruction::RollDie { .. }
-                    | Instruction::FlipCoins { .. }
-            )
-        )
+        match self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|body| body.get(work.cursor.instruction))
+        {
+            Some(Instruction::StackOp(spec)) => {
+                matches!(spec.op, crate::toolbox::StackOpKind::CascadeBottom)
+            }
+            Some(Instruction::MutatePlayer(spec)) => matches!(
+                spec.op,
+                crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                    | crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::RollDie { .. }
+                            | crate::toolbox::RandomEventOp::FlipCoins { .. }
+                    )
+            ),
+            _ => false,
+        }
     }
     pub(crate) fn finish_random_resolution(
         mut self,
@@ -418,12 +413,15 @@ impl EffectWindow {
                 entropy,
             ));
         }
-        if let Some(Instruction::RollDie { sides, count, .. }) = self
+        if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
             .get(&work.cursor.entry)
             .and_then(StackPayload::instructions)
             .and_then(|ops| ops.get(work.cursor.instruction))
             .cloned()
+            && let crate::toolbox::PlayerMutation::RandomEvent(
+                crate::toolbox::RandomEventOp::RollDie { sides, count, .. },
+            ) = spec.op
         {
             let player = work.chooser;
             let cursor = work.cursor;
@@ -480,12 +478,15 @@ impl EffectWindow {
                 entropy,
             ));
         }
-        if let Some(Instruction::FlipCoins { mode, .. }) = self
+        if let Some(Instruction::MutatePlayer(spec)) = self
             .payloads
             .get(&work.cursor.entry)
             .and_then(StackPayload::instructions)
             .and_then(|ops| ops.get(work.cursor.instruction))
             .cloned()
+            && let crate::toolbox::PlayerMutation::RandomEvent(
+                crate::toolbox::RandomEventOp::FlipCoins { mode, .. },
+            ) = spec.op
         {
             let player = work.chooser;
             let cursor = work.cursor;
@@ -561,25 +562,29 @@ impl EffectWindow {
                 entropy,
             ));
         }
-        if let Some(Instruction::ChooseValue {
-            chooser,
-            domain: crate::program::ResolutionChoiceDomain::RandomPlayer { opponents_only },
-        }) = self
+        if let Some(Instruction::PromptChoice(spec)) = self
             .payloads
             .get(&work.cursor.entry)
             .and_then(StackPayload::instructions)
             .and_then(|ops| ops.get(work.cursor.instruction))
             .cloned()
+            && let crate::toolbox::PromptDomain::Players {
+                selector,
+                random: true,
+                ..
+            } = &spec.domain
         {
             let cursor = work.cursor;
-            let actor = self.resolving_player_identity_at(chooser, Some(&cursor))?;
-            let seats: Vec<SeatId> = if opponents_only {
-                self.combat_rules
-                    .opponents(self.window.participants(), actor)
-                    .map_err(EffectError::from)?
-            } else {
-                self.window.participants().to_vec()
-            };
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongResolutionFrame)?;
+            let seats = self.eval_player_selector_at(
+                entry.controller(),
+                Some(entry),
+                selector,
+                Some(&cursor),
+            )?;
             self.pending_work = Some(PendingWork::Resolution(cursor));
             let (chosen_seat, entropy) = if seats.is_empty() {
                 (None, tape.clone())
@@ -604,40 +609,20 @@ impl EffectWindow {
                 entropy,
             ));
         }
-        if self
-            .payloads
-            .get(&work.cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|ops| ops.get(work.cursor.instruction))
-            == Some(&Instruction::ReturnRandomLinkedExile)
-        {
-            self.pending_work = Some(PendingWork::Resolution(work.cursor));
-            let candidates = self.exiled_search_results()?;
-            let (order, entropy) = tape.shuffled(candidates)?;
-            let chosen = *order.first().ok_or(EffectError::InconsistentProgram)?;
-            if !self.begin_linked_exile_to_hand(chosen)? {
-                return Err(EffectError::InconsistentProgram.into());
-            }
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
-        }
-        if let Some(
-            instruction @ (Instruction::DiscardOneAtRandom(_)
-            | Instruction::SacrificeRandomUntilLand),
-        ) = self
+        if let Some(instruction) = self
             .payloads
             .get(&work.cursor.entry)
             .and_then(StackPayload::instructions)
             .and_then(|ops| ops.get(work.cursor.instruction))
             .cloned()
+            && matches!(
+                &instruction,
+                Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        crate::toolbox::PlayerMutation::SacrificeRandomUntilLand
+                    )
+            )
         {
             self.pending_work = Some(PendingWork::Resolution(work.cursor));
             let candidates = self.random_move_candidates(&instruction)?;
@@ -645,127 +630,6 @@ impl EffectWindow {
             self.resolution_cursor_mut()
                 .ok_or(EffectError::WrongResolutionFrame)?
                 .random_selection = Some(candidates[index]);
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
-        }
-        if let Some(Instruction::ReturnRandomGraveyardCards { filter, count, .. }) = self
-            .payloads
-            .get(&work.cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|ops| ops.get(work.cursor.instruction))
-            .cloned()
-        {
-            let mut candidates =
-                self.random_graveyard_candidates(work.chooser, filter.as_deref().copied())?;
-            let mut chosen = BTreeSet::new();
-            let mut entropy = tape.clone();
-            for _ in 0..count.get() {
-                let (index, next) = entropy.uniform_index(candidates.len())?;
-                chosen.insert(candidates.swap_remove(index));
-                entropy = next;
-            }
-            let mut cursor = work.cursor;
-            cursor.results.sampled_graveyard_cards = Some(chosen);
-            self.pending_work = Some(PendingWork::Resolution(cursor));
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )?,
-                entropy,
-            ));
-        }
-        if let Some(Instruction::FlipCoin { lose_destination }) = self
-            .payloads
-            .get(&work.cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|ops| ops.get(work.cursor.instruction))
-        {
-            let lose_destination = *lose_destination;
-            let (won, entropy) = tape.flip_coin()?;
-            let player = work.chooser;
-            let cursor = work.cursor;
-            let cause = EventCause::Instruction {
-                entry: cursor.entry,
-                instruction: cursor.instruction,
-            };
-            let before = self.rules_snapshot(None)?;
-            self.pending_work = Some(PendingWork::Resolution(cursor));
-            if won {
-                self.advance_instruction()?;
-            } else {
-                self.set_instruction(lose_destination)?;
-            }
-            let mut append = RulesJournal::default();
-            self.emit_from(cause, &before, None, &mut append, |_, _, _| {
-                Ok(vec![RulesOccurrence::CoinFlipped { player, won }])
-            })?;
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )?,
-                entropy,
-            ));
-        }
-        if self
-            .payloads
-            .get(&work.cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|ops| ops.get(work.cursor.instruction))
-            == Some(&Instruction::RevealCreatureOfSacrificedType)
-        {
-            let kin = work
-                .cursor
-                .impulse
-                .kin_reveal
-                .as_ref()
-                .ok_or(EffectError::InconsistentProgram)?;
-            let (order, entropy) = tape.shuffled(kin.rest.clone())?;
-            self.pending_work = Some(PendingWork::Resolution(work.cursor));
-            let mut journal = RulesJournal::default();
-            self.finish_kin_reveal(order, &mut journal)?;
-            return Ok((
-                self.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    journal,
-                )?,
-                entropy,
-            ));
-        }
-        if self
-            .payloads
-            .get(&work.cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|ops| ops.get(work.cursor.instruction))
-            == Some(&Instruction::ExileNonlandForFormerControllers)
-        {
-            let rewrite = work
-                .cursor
-                .impulse
-                .rewrite
-                .as_ref()
-                .ok_or(EffectError::InconsistentProgram)?;
-            let (order, entropy) = tape.shuffled(rewrite.lands.clone())?;
-            self.pending_work = Some(PendingWork::Resolution(work.cursor));
-            self.begin_rewrite_bottom(order)?;
             return Ok((
                 self.progress_rules(
                     DamageJournal::default(),

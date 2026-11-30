@@ -642,6 +642,55 @@ impl ProliferateChoice {
     }
 }
 impl CharacteristicState {
+    /// Exact map of every permanent counter kind with a positive count currently on `object`.
+    pub(crate) fn all_permanent_counters(
+        &self,
+        object: ObjectId,
+    ) -> std::collections::BTreeMap<CounterKind, RulesInteger> {
+        let mut out = std::collections::BTreeMap::new();
+        let pt = self.counters(object);
+        if pt.plus_one.is_positive() {
+            out.insert(CounterKind::PlusOne, pt.plus_one.clone());
+        }
+        if pt.minus_one.is_positive() {
+            out.insert(CounterKind::MinusOne, pt.minus_one.clone());
+        }
+        for (kind, map) in [
+            (CounterKind::Vow, &self.vow_counters),
+            (CounterKind::Corpse, &self.corpse_counters),
+            (CounterKind::Blessing, &self.blessing_counters),
+            (CounterKind::Despair, &self.despair_counters),
+            (CounterKind::Hatchling, &self.hatchling_counters),
+            (CounterKind::Indestructible, &self.indestructible_counters),
+            (CounterKind::Page, &self.page_counters),
+            (CounterKind::Quest, &self.quest_counters),
+            (CounterKind::Verse, &self.verse_counters),
+            (CounterKind::Suspect, &self.suspect_counters),
+            (CounterKind::Charge, &self.charge),
+            (CounterKind::Defense, &self.defense),
+            (CounterKind::Loyalty, &self.loyalty),
+            (CounterKind::Storage, &self.storage),
+            (CounterKind::Lore, &self.lore),
+            (CounterKind::Time, &self.time_counters),
+            (CounterKind::Fade, &self.fade),
+            (CounterKind::Age, &self.age),
+        ] {
+            if let Some(count) = map.get(&object)
+                && count.is_positive()
+            {
+                out.insert(kind, count.clone());
+            }
+        }
+        for (&kind, map) in &self.named_counters {
+            if let Some(count) = map.get(&object)
+                && count.is_positive()
+            {
+                out.insert(kind, count.clone());
+            }
+        }
+        out
+    }
+
     /// Every permanent counter kind with a positive count currently on `object`.
     pub(crate) fn present_permanent_counter_kinds(
         &self,
@@ -854,7 +903,7 @@ impl EffectWindow {
             CounterKind::Poison => {
                 let before = self.poison_counters(player);
                 let after = before.plus(amount);
-                self.poison.insert(player, after.clone());
+                self.set_poison_counters(player, after.clone());
                 Ok(Some(RulesOccurrence::PlayerPoisoned {
                     player,
                     before,
@@ -879,7 +928,7 @@ impl EffectWindow {
                     after,
                 }))
             }
-            CounterKind::Energy | CounterKind::Rad => {
+            CounterKind::Energy | CounterKind::Rad | CounterKind::Custom(_) => {
                 let before = self.player_counters_of_kind(player, kind);
                 let after = before.plus(amount);
                 self.characteristics
@@ -912,12 +961,17 @@ impl EffectWindow {
     }
 
     pub(super) fn proliferate_choice(&self) -> Result<ProliferateChoice, EffectError> {
-        if !matches!(
+        let is_proliferate = matches!(
             self.current_instruction()?,
-            Instruction::Proliferate
-                | Instruction::DoubleCountersOnTargets
-                | Instruction::DoubleCountersOnSubject { .. }
-        ) {
+            Instruction::MutatePlayer(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::Proliferate
+                    )
+                )
+        );
+        if !is_proliferate {
             return Err(EffectError::WrongResolutionFrame);
         }
         let cursor = self
@@ -976,39 +1030,6 @@ impl EffectWindow {
         self.increase_existing_counters(frame, chosen, false, None, journal)
     }
 
-    pub(super) fn double_target_counters(
-        &mut self,
-        journal: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let frame = self.proliferate_choice()?;
-        let chosen = self
-            .legal_permanent_targets()?
-            .into_iter()
-            .map(TargetRef::Object)
-            .filter(|target| frame.domain.contains_key(target))
-            .collect();
-        self.increase_existing_counters(&frame, chosen, true, None, journal)
-    }
-
-    pub(super) fn double_subject_counters(
-        &mut self,
-        objects: Vec<ObjectId>,
-        kind_filter: Option<CounterKind>,
-        journal: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let frame = self.proliferate_choice()?;
-        let chosen = objects
-            .into_iter()
-            .map(TargetRef::Object)
-            .filter(|target| {
-                frame.domain.get(target).is_some_and(|kinds| {
-                    kind_filter.map_or(!kinds.is_empty(), |k| kinds.contains(&k))
-                })
-            })
-            .collect();
-        self.increase_existing_counters(&frame, chosen, true, kind_filter, journal)
-    }
-
     fn increase_existing_counters(
         &mut self,
         frame: &ProliferateChoice,
@@ -1049,12 +1070,14 @@ impl EffectWindow {
             match selected_object {
                 TargetRef::Player(player) => {
                     if kinds.contains(&CounterKind::Poison) {
-                        let count = self
+                        let before = self
                             .poison
-                            .get_mut(&player)
+                            .get(&player)
+                            .cloned()
                             .ok_or(EffectError::InconsistentProgram)?;
-                        let delta = if double { count.clone() } else { 1.into() };
-                        *count = count.plus(&delta);
+                        let delta = if double { before.clone() } else { 1.into() };
+                        let after = before.plus(&delta);
+                        self.set_poison_counters(player, after);
                     }
                     if kinds.contains(&CounterKind::Experience) {
                         if double {

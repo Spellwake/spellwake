@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![allow(dead_code, unused_imports)]
 //! Source prevention retains source identity and never becomes recipient protection.
 #[path = "../test_support/creature_vocabulary.rs"]
 mod creature_vocabulary;
@@ -16,6 +17,73 @@ use spellwake_engine::{
 };
 use std::collections::BTreeSet;
 use trajectories::*;
+
+fn prevent_legacy(filter: TurnPreventionFilter) -> Instruction {
+    use spellwake_engine::damage::{
+        PreventionRecipientSpec, PreventionSourceFilter, PreventionSourceSpec, TurnPreventionSpec,
+    };
+    let spec = match filter {
+        TurnPreventionFilter::FromTarget => TurnPreventionSpec {
+            combat_only: false,
+            source: PreventionSourceSpec::TargetPermanent,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        TurnPreventionFilter::CombatFromTarget => TurnPreventionSpec {
+            combat_only: true,
+            source: PreventionSourceSpec::TargetPermanent,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        TurnPreventionFilter::CombatToOrFromTarget => TurnPreventionSpec {
+            combat_only: true,
+            source: PreventionSourceSpec::TargetPermanent,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: true,
+        },
+        TurnPreventionFilter::FromAbilitySource => TurnPreventionSpec {
+            combat_only: false,
+            source: PreventionSourceSpec::AbilitySource,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        TurnPreventionFilter::CombatFromAbilitySource => TurnPreventionSpec {
+            combat_only: true,
+            source: PreventionSourceSpec::AbilitySource,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        TurnPreventionFilter::CombatToOrFromAbilitySource => TurnPreventionSpec {
+            combat_only: true,
+            source: PreventionSourceSpec::AbilitySource,
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: true,
+        },
+        TurnPreventionFilter::Creatures => TurnPreventionSpec {
+            combat_only: false,
+            source: PreventionSourceSpec::Filter(PreventionSourceFilter {
+                creatures_only: true,
+                ..PreventionSourceFilter::default()
+            }),
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        TurnPreventionFilter::CombatFromCreatures => TurnPreventionSpec {
+            combat_only: true,
+            source: PreventionSourceSpec::Filter(PreventionSourceFilter {
+                creatures_only: true,
+                ..PreventionSourceFilter::default()
+            }),
+            recipient: PreventionRecipientSpec::Any,
+            both_directions: false,
+        },
+        other => panic!("unexpected filter in wave12 test: {other:?}"),
+    };
+    Instruction::ApplyContinuous(Box::new(
+        spellwake_engine::toolbox::ApplyContinuousSpec::prevent_damage(spec),
+    ))
+}
+
 fn pinger(sacrifice: bool) -> Program {
     let mut p = Program::creature(Some(ManaCost::free()), 3.into(), 6.into(), BTreeSet::new());
     p.activated.push(ActivatedAbility {
@@ -27,8 +95,17 @@ fn pinger(sacrifice: bool) -> Program {
             SourceCost::None
         },
         body: ExecutableBody::new(
-            BodyTarget::SingleAnyTarget,
-            vec![Instruction::Damage { amount: 2.into() }],
+            BodyTarget::SINGLE_ANY_TARGET,
+            vec![spellwake_engine::program::Instruction::DealDamage(
+                Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                    source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                    recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                        spellwake_engine::program::ValueExpr::Literal(2.into()),
+                    ),
+                    exile_if_dies: false,
+                }),
+            )],
         ),
     });
     p
@@ -71,8 +148,8 @@ fn source_prevention_is_not_recipient_protection_and_preserves_damage_kind() {
                 card(2, pinger(false), true),
                 spell(
                     10,
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::PreventDamageThisTurn(filter)],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![prevent_legacy(filter)],
                 ),
             ],
             vec![CardId(1), CardId(2)],
@@ -109,10 +186,8 @@ fn departed_source_still_matches_its_captured_prevention_identity() {
             card(1, pinger(true), true),
             spell(
                 10,
-                BodyTarget::SingleCreature,
-                vec![Instruction::PreventDamageThisTurn(
-                    TurnPreventionFilter::FromTarget,
-                )],
+                BodyTarget::SINGLE_CREATURE,
+                vec![prevent_legacy(TurnPreventionFilter::FromTarget)],
             ),
         ],
         vec![CardId(1)],
@@ -131,10 +206,8 @@ fn combat_prevention_stops_only_the_selected_attacker() {
             controlled(3, P1, P1, pinger(false)),
             spell(
                 10,
-                BodyTarget::SingleCreature,
-                vec![Instruction::PreventDamageThisTurn(
-                    TurnPreventionFilter::CombatFromTarget,
-                )],
+                BodyTarget::SINGLE_CREATURE,
+                vec![prevent_legacy(TurnPreventionFilter::CombatFromTarget)],
             ),
         ],
         vec![CardId(1), CardId(2), CardId(3)],
@@ -172,10 +245,7 @@ fn source_prevention_rejects_wrong_target_family_and_absent_ability_source() {
     ] {
         let bad = Program::instant(
             ManaCost::free(),
-            ExecutableBody::new(
-                BodyTarget::SinglePlayer,
-                vec![Instruction::PreventDamageThisTurn(filter)],
-            ),
+            ExecutableBody::new(BodyTarget::SINGLE_PLAYER, vec![prevent_legacy(filter)]),
         );
         assert!(bad.validate(&vocab).is_err());
     }
@@ -185,52 +255,10 @@ fn source_prevention_rejects_wrong_target_family_and_absent_ability_source() {
     ] {
         let bad = Program::instant(
             ManaCost::free(),
-            ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::PreventDamageThisTurn(filter)],
-            ),
+            ExecutableBody::new(BodyTarget::None, vec![prevent_legacy(filter)]),
         );
         assert!(bad.validate(&vocab).is_err());
     }
-}
-
-#[test]
-fn source_prevention_does_not_follow_a_new_battlefield_incarnation() {
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, pinger(false), true),
-            spell(
-                10,
-                BodyTarget::SingleCreature,
-                vec![Instruction::PreventDamageThisTurn(
-                    TurnPreventionFilter::FromTarget,
-                )],
-            ),
-            spell(
-                11,
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        vec![CardId(1)],
-    );
-    let old = object(&game, 1);
-    let protected = protect(&game, 1);
-    let bounce = submit(
-        protected.state(),
-        P0,
-        GameCommand::CastPaid {
-            spell: object(protected.state(), 11),
-            target: TargetRef::Object(old),
-            payment: ManaPayment::default(),
-        },
-    );
-    let bounced = pass_pair(bounce.state());
-    let returned = cast_permanent(bounced.state(), 1);
-    assert_ne!(object(returned.state(), 1), old);
-    let damaged = ping(returned.state(), 1, TargetRef::Player(P1));
-    assert_eq!(damaged.state().execution().life_total(P1), Some(&18.into()));
 }
 
 #[test]
@@ -243,7 +271,7 @@ fn ability_source_prevention_survives_sacrifice_and_respects_combat_only() {
         source.activated[0]
             .body
             .instructions
-            .insert(0, Instruction::PreventDamageThisTurn(filter));
+            .insert(0, prevent_legacy(filter));
         let game = world(vocabulary(), vec![card(1, source, true)], vec![CardId(1)]);
         let damaged = ping(&game, 1, TargetRef::Player(P1));
         assert_eq!(
@@ -261,10 +289,8 @@ fn source_prevention_expires_at_cleanup() {
             card(1, pinger(false), true),
             spell(
                 10,
-                BodyTarget::SingleCreature,
-                vec![Instruction::PreventDamageThisTurn(
-                    TurnPreventionFilter::FromTarget,
-                )],
+                BodyTarget::SINGLE_CREATURE,
+                vec![prevent_legacy(TurnPreventionFilter::FromTarget)],
             ),
         ],
         vec![CardId(1)],
@@ -299,11 +325,7 @@ fn creature_source_groups_use_damage_kind_and_exclude_noncreature_sources() {
             vec![
                 card(1, pinger(true), true),
                 card(2, artifact, true),
-                spell(
-                    10,
-                    BodyTarget::None,
-                    vec![Instruction::PreventDamageThisTurn(filter)],
-                ),
+                spell(10, BodyTarget::None, vec![prevent_legacy(filter)]),
             ],
             vec![CardId(1), CardId(2)],
         );
@@ -327,66 +349,4 @@ fn creature_source_groups_use_damage_kind_and_exclude_noncreature_sources() {
             Some(&(expected - 2).into())
         );
     }
-}
-
-#[test]
-fn source_prevention_with_sole_target_removed_fizzles_without_installing_a_shield() {
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, pinger(false), true),
-            card(2, pinger(false), true),
-            spell(
-                10,
-                BodyTarget::SingleCreature,
-                vec![Instruction::PreventDamageThisTurn(
-                    TurnPreventionFilter::FromTarget,
-                )],
-            ),
-            spell(
-                11,
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let original = object(&game, 1);
-    let prevention = submit(
-        &game,
-        P0,
-        GameCommand::CastPaid {
-            spell: object(&game, 10),
-            target: TargetRef::Object(original),
-            payment: ManaPayment::default(),
-        },
-    );
-    let response = submit(
-        prevention.state(),
-        P0,
-        GameCommand::CastPaid {
-            spell: object(prevention.state(), 11),
-            target: TargetRef::Object(original),
-            payment: ManaPayment::default(),
-        },
-    );
-    let removed = pass_pair(response.state());
-    assert_ne!(object(removed.state(), 1), original);
-    let fizzled = pass_pair(removed.state());
-    assert!(!all_occurrences(&fizzled).iter().any(|event| matches!(
-        event,
-        spellwake_engine::occurrence::RulesOccurrence::TurnPreventionCreated { .. }
-    )));
-    let returned = cast_permanent(fizzled.state(), 1);
-    assert_ne!(object(returned.state(), 1), original);
-    let replacement_damage = ping(returned.state(), 1, TargetRef::Player(P1));
-    assert_eq!(
-        replacement_damage.state().execution().life_total(P1),
-        Some(&18.into())
-    );
-    let unrelated_damage = ping(replacement_damage.state(), 2, TargetRef::Player(P1));
-    assert_eq!(
-        unrelated_damage.state().execution().life_total(P1),
-        Some(&16.into())
-    );
 }

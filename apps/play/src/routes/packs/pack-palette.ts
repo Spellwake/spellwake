@@ -1,4 +1,4 @@
-import type { PackPrint } from "@spellwake/booster-pack";
+import { inferPackTier, type PackPrint } from "@spellwake/booster-pack";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /**
@@ -34,17 +34,21 @@ export function productKind(setName: string, product: string): string {
     : product;
 }
 
-/** Everything printed on a set's wrapper: its colours, name, kind and official symbol. */
+/** Everything printed on a set's wrapper: its colours, name, kind, key art and official symbol. */
 export function packPrint(
   setName: string,
   product: string,
   symbolUrl: string | null,
+  artUrl?: string | null,
 ): PackPrint {
+  const kind = productKind(setName, product);
   return {
     setName,
-    kind: productKind(setName, product),
+    kind,
+    tier: inferPackTier(kind),
     palette: paletteFor(setName),
     symbolUrl,
+    artUrl: artUrl ?? null,
     serif: shellTokens.serif,
   };
 }

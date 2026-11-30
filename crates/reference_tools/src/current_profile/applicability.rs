@@ -264,6 +264,7 @@ native!(StaticContinuousAbility, self, {
                     | StaticPart::GrantFixedColorMana(_)
                     | StaticPart::BlockingRestriction(_)
                     | StaticPart::GrantRestriction(_)
+                    | StaticPart::GrantStatic(_)
             ) {
                 return Err(ApplicabilityError);
             }
@@ -275,611 +276,305 @@ native!(StaticContinuousAbility, self, {
     Ok(())
 });
 native!(ExecutableBody, self, {
-    if matches!(self.target,spellwake_engine::program::BodyTarget::ControlledAbility {..} | spellwake_engine::program::BodyTarget::SinglePlayerOrPlaneswalker | spellwake_engine::program::BodyTarget::StackEntryTargetingControlledPermanent | spellwake_engine::program::BodyTarget::SingleStackEntry | spellwake_engine::program::BodyTarget::SinglePlaneswalker | spellwake_engine::program::BodyTarget::SingleAnyTarget | spellwake_engine::program::BodyTarget::FilteredPermanent(_)
-        | spellwake_engine::program::BodyTarget::AnyGraveyardCreature
-        | spellwake_engine::program::BodyTarget::AnyGraveyardCard
-        | spellwake_engine::program::BodyTarget::AnyGraveyardCreatureOrPlaneswalker
-        | spellwake_engine::program::BodyTarget::FilteredOwnGraveyardCard(_)
-        | spellwake_engine::program::BodyTarget::FilteredAnyGraveyardCard { .. }
-        | spellwake_engine::program::BodyTarget::SingleOpponentOrPlaneswalker
-        | spellwake_engine::program::BodyTarget::SingleSpell(_)
-            if !matches!(self.target, spellwake_engine::program::BodyTarget::SingleSpell(f)
-                if f != spellwake_engine::program::SpellFilter::creature()
-                    && f != spellwake_engine::program::SpellFilter::noncreature()))
-    {
+    let target_rejected = {
+        use spellwake_engine::program::{
+            AnyTargetKind, BodyTarget, ObjectFilter, SpellFilter, TargetZone,
+        };
+        match self.target {
+            BodyTarget::None | BodyTarget::Player { .. } => false,
+            BodyTarget::Object { zone, filter } => match zone {
+                TargetZone::Battlefield => {
+                    filter != ObjectFilter::any() && filter != ObjectFilter::creature()
+                }
+                TargetZone::OwnGraveyard => filter != ObjectFilter::any(),
+                TargetZone::AnyGraveyard { .. } => true,
+                TargetZone::Exile {
+                    owned_flashback_only,
+                } => !owned_flashback_only || filter != ObjectFilter::any(),
+                TargetZone::RecentlyDiscardedOrFromLibrary => false,
+            },
+            BodyTarget::AnyTarget(kind) => matches!(
+                kind,
+                AnyTargetKind::Any
+                    | AnyTargetKind::PlayerOrPlaneswalker
+                    | AnyTargetKind::OpponentOrPlaneswalker
+            ),
+            BodyTarget::Spell {
+                filter,
+                include_abilities,
+            } => {
+                !include_abilities
+                    && (filter == SpellFilter::creature() || filter == SpellFilter::noncreature())
+            }
+            BodyTarget::StackEntry(_) | BodyTarget::SpellOrPermanent { .. } => true,
+        }
+    };
+    if target_rejected {
         return Err(ApplicabilityError);
     }
-    if self.triggered_modes().is_some() {
+    if self.triggered_modes().is_some() || self.permanent_target_bounds.is_some() {
         return Err(ApplicabilityError);
     }
     self.instructions.iter().try_for_each(|value| match value {
-        Instruction::CopyAbility
-        | Instruction::OfferDynamicManaPayment { .. }
-        | Instruction::PayLife { .. }
-        | Instruction::PayEnergy { .. }
-        | Instruction::ExileFromZone { .. }
-        | Instruction::TapOrUntapControlled { .. }
-        | Instruction::ExertAbilitySource
-        | Instruction::CollectEvidence { .. }
-        | Instruction::Blight { .. }
-        | Instruction::Populate
-        | Instruction::MoveSubject { .. }
-        | Instruction::SelectZoneCardsToZone { .. }
-        | Instruction::ChooseObjects { .. }
-        | Instruction::ChooseOption { .. }
-        | Instruction::DealDamageFrom { .. }
-        | Instruction::DivideDamageAmongTargets { .. }
-        | Instruction::GainControlOfPermanent { .. }
-        | Instruction::GiveFixedTargetControl { .. }
-        | Instruction::BecomeCopy { .. }
-        | Instruction::BecomeCopyFixedTargets { .. }
-        | Instruction::DoublePowerToughnessSubject { .. }
-        | Instruction::DoubleCountersOnSubject { .. }
-        | Instruction::ShuffleSubjectIntoLibrary { .. }
-        | Instruction::WinGame(_)
-        | Instruction::LoseGame(_)
-        | Instruction::DistributeCountersAmongTargets { .. }
-        | Instruction::AttachPermanent { .. }
-        | Instruction::SkipNextUntap { .. }
-        | Instruction::RequireCombatAction { .. }
-        | Instruction::CreateTemporaryRule { .. }
-        | Instruction::CreateTokenCopy { .. }
-        | Instruction::BindResolutionX(_)
-        | Instruction::PutResolvingSpellInLibrary(_)
-        | Instruction::PutSubjectIntoLibraryFromTop { .. }
-        | Instruction::SetDayNight(_)
-        | Instruction::CreateAuraTokenAttached { .. }
-        | Instruction::ExploreSubject(_)
+        Instruction::ForEach { .. }
+        | Instruction::ForEachPlayerQuery { .. }
+        | Instruction::BindEnv { .. }
+        | Instruction::SetObjectTag { .. }
+        | Instruction::UpdateStateTrack { .. }
+        | Instruction::SideDeckOp(_)
         | Instruction::ScheduleDelayedEventTrigger { .. }
-        | Instruction::CounterSpellToExile
-        | Instruction::UntapControlledCreatures
-        | Instruction::SetGroupTapped { .. }
-        | Instruction::TapAttackersAndSkipNextUntap
-        | Instruction::FightSourceWithTarget
-        | Instruction::ClearSourceCounters(_)
-        | Instruction::TransformSource
-        | Instruction::TransformSourceAndAttachToTarget
-        | Instruction::AdvanceClassLevel(_)
-        | Instruction::SolveSourceCase
-        | Instruction::BecomePreparedSource
-        | Instruction::TransformSubtype(_)
-        | Instruction::ModifyAnyNumberOfPermanents { .. }
-        | Instruction::WeakenTargetByChosenX
-        | Instruction::BoostTargetPower { .. }
-        | Instruction::OfferSourceCounters { .. }
-        | Instruction::OptionalSequence { .. }
-        | Instruction::ImpulseCastOrDamage(_)
-        | Instruction::RevealCreatureOfSacrificedType
-        | Instruction::SacrificeCombatContributor
-        | Instruction::ExileNonlandForFormerControllers
-        | Instruction::ExileMilledCreatures { .. }
-        | Instruction::VoteForGraveyardCards { .. }
-        | Instruction::ShuffleOnePermanentPerPlayer
-        | Instruction::ReturnExiledTargetCohort { .. }
-        | Instruction::ReturnCardsDestroyedThisWay
-        | Instruction::RevealCreatureForEachTargetController
-        | Instruction::ReturnOddGraveyardPermanentIfPaid { .. }
-        | Instruction::PutGraveyardCreatureAtMostX
-        | Instruction::PutLandFromExiledCohort
-        | Instruction::ExileTopForEachSpellType(_)
-        | Instruction::ExileTopFreeNoncreatureSpells(_)
-        | Instruction::ExileRelatedTopForCastThisTurn
-        | Instruction::ExileRelatedTopForPlay
-        | Instruction::ExileTopForPlay { .. }
-        | Instruction::ExileTopFaceDown
-        | Instruction::ScheduleCreatedTokenExile(_)
-        | Instruction::ScheduleCreatedTokenSacrifice
-        | Instruction::ExileDelayedObjects(_)
-        | Instruction::ExileRelatedPermanents(_)
-        | Instruction::ExileTargetWithLink(_)
-        | Instruction::ReturnCardsExiledWithLink(_)
-        | Instruction::ChooseAndReturnOwnGraveyardCardsByType
-        | Instruction::ReturnOwnGraveyardCardsOfTypeToHand(_)
-        | Instruction::TargetDamagesItsControllersOtherCreatures
-        | Instruction::OtherCreaturesReturnPowerDamage
-        | Instruction::DestroyCapturedCombatCreature { .. }
-        | Instruction::ReflectAttachedCreatureDamage
-        | Instruction::DestroyAttachedEnchantmentSubtype(_)
-        | Instruction::GrantFlashback(_)
-        | Instruction::TapTargetWhileControllingSource
-        | Instruction::RegisterTokenLinkedExile
-        | Instruction::ReturnTokenLinkedExile
-        | Instruction::IncreaseSpeed
-        | Instruction::BecomeMonarch(_)
-        | Instruction::TapEnchantedCreature
-        | Instruction::RequireCondition(_)
-        | Instruction::PayControllerLife(_)
-        | Instruction::PutEquipmentFromHandOrGraveyard
-        | Instruction::EquipNewToken
-        | Instruction::Encore
-        | Instruction::GrantNewTokensHaste
-        | Instruction::RequireAttackSourceNextTurn
-        | Instruction::SetBlockDeclarations(_)
-        | Instruction::ReselectAttackDefender
-        | Instruction::ChooseAttackDirection
-        | Instruction::AdditionalLoyaltyActivation
-        | Instruction::MoveLoyaltyCounterToEnteringPermanent
-        | Instruction::Ninjutsu
-        | Instruction::Unearth
-        | Instruction::Cascade
-        | Instruction::FlipCoin { .. }
-        | Instruction::CascadeBottom
-        | Instruction::Myriad
-        | Instruction::CopyForOtherCreatures
-        | Instruction::CopyResolvingSpell
-        | Instruction::WatchNextSpellOrLoyaltyTwice
-        | Instruction::WatchNextLoyaltyCopy
-        | Instruction::ChoosePlaneswalkerTypeForCopies
-        | Instruction::CopyCapturedAbility
-        | Instruction::CopyOnCast(_)
-        | Instruction::MadnessCast
-        | Instruction::MiracleCast(_)
-        | Instruction::CastDefeatedSiege
-        | Instruction::CastTargetGraveyardInstant
-        | Instruction::ReboundCast(_)
-        | Instruction::EndStepCast { .. }
-        | Instruction::SacrificeDelayedObjects(_)
-        | Instruction::ScheduleArtifactReturn(_)
-        | Instruction::ScheduleGraveyardReturnAtEndStep(_)
-        | Instruction::ReturnSacrificedCardToBattlefield
-        | Instruction::ReturnDyingCreatureAsForest
-        | Instruction::ReturnDyingSourceTapped
-        | Instruction::ReturnDelayedGraveyardCard(_)
-        | Instruction::ReturnDelayedGraveyardCardTransformed(_)
-        | Instruction::ReturnDelayedPermanentToHand(_)
-        | Instruction::ReturnDelayedExileWithCounters(_)
-        | Instruction::ReturnDelayedExile(_)
-        | Instruction::ExileUnearthed(_)
-        | Instruction::ResolveTransfer(_)
-        | Instruction::ExileDefeatedSiege
-        | Instruction::ExileSourceAndGainLife(_)
-        | Instruction::ExileAbilitySource
-        | Instruction::ReturnSourceToHand
-        | Instruction::PutCounterOnRelatedPermanent
-        | Instruction::PutCountersOnControlledCreatures
-        | Instruction::PutCountersOnControlledSubtype(_)
-        | Instruction::PutCountersOnControlledCreaturesAndGrant(_)
-        | Instruction::PutCountersOnOtherCreatures
-        | Instruction::PutCreatureAndOtherPlaneswalkerCounters
-        | Instruction::PutChargeCounterOnSource
-        | Instruction::PutBlessingCounterOnSource
-        | Instruction::PutNamedCounterOnSource { .. }
-        | Instruction::PutCountersOnSubject { .. }
-        | Instruction::PutQuestCounterOnSource
-        | Instruction::PutStorageCounterOnSource
-        | Instruction::AbilitySourceControllerLosesLife(_)
-        | Instruction::RelatedPlayerLosesLife(_)
-        | Instruction::LinkedPlayerLosesDamageAmount
-        | Instruction::RelatedPlayerLosesHalfLife
-        | Instruction::UntapAbilitySource
-        | Instruction::TapAbilitySource
-        | Instruction::RegenerateSource
-        | Instruction::RegenerateControlledSubtype(_)
-        | Instruction::RegenerateTarget
-        | Instruction::DestroyGroupWithoutRegeneration(_)
-        | Instruction::GoadTarget
-        | Instruction::RequireTargetAttack
-        | Instruction::RemoveTargetFromCombat
-        | Instruction::GoadOtherPlayersCreatures
-        | Instruction::SetControlledCreatureSizeToHand
-        | Instruction::ModifyGroupByAmount { .. }
-        | Instruction::DamageFromPower(_)
-        | Instruction::CreatureDealsPowerDamageToOther { .. }
-        | Instruction::DamageAmount(_)
-        | Instruction::DamageAmountThenExileIfDies(_)
-        | Instruction::DamageCreatureAtSpellMastery { .. }
-        | Instruction::DrainOpponents(_)
-        | Instruction::ExtortDrain
-        | Instruction::ResolveGrowth(_)
-        | Instruction::ResolveCounterKeyword(_)
-        | Instruction::SacrificeEvoked
-        | Instruction::SacrificeStateTriggerSource
-        | Instruction::SacrificeUpkeepSource(_)
-        | Instruction::CounterWardSource
-        | Instruction::ResolveKeywordTrigger(_)
-        | Instruction::GrantProtectionChosenColor(_)
-        | Instruction::PutIndestructibleCounter
-        | Instruction::PutLoyaltyCounter
-        | Instruction::AnimateTargetAsCountedCreature { .. }
-        | Instruction::OfferVariablePayment { .. }
-        | Instruction::DrawEachPlayerForPayments
-        | Instruction::CreateReflexiveGraveyardReturn
-        | Instruction::ReturnGraveyardCreatureWithCorpse(_)
-        | Instruction::ReturnRandomLinkedExile
-        | Instruction::ReturnLinkedSearchCards
-        | Instruction::PutHandPermanentsOntoBattlefield { .. }
-        | Instruction::RevealSharedTypeCreatureCastOrBottom
-        | Instruction::RevealOddCastOrDraw
-        | Instruction::MayTurnControlledCreatureFaceUp
-        | Instruction::ExploreSource
-        | Instruction::MayRevealLibraryTop
-        | Instruction::ManifestTop { .. }
-        | Instruction::ExileNonlandsToHandAndDamage { .. }
-        | Instruction::RevealTopHandLoseManaValue { .. }
-        | Instruction::RevealUntilLandKind
-        | Instruction::RevealOpponentChoosesCreature
-        | Instruction::ShuffleAbilitySourceIntoLibrary
-        | Instruction::RevealToNameAfterSourceShuffle(_)
-        | Instruction::WatchSmallCreatureCombatDraw(_)
-        | Instruction::WatchTargetCombatDamageDraw
-        | Instruction::ChooseOwnCommanderToCast
-        | Instruction::ChooseMatchingHandSpellToCast
-        | Instruction::SearchEachLibraryForFreeCast
-        | Instruction::ChooseFoundSpell
-        | Instruction::CastFoundSpell(_)
-        | Instruction::LookTopOneRestGraveyard { .. }
-        | Instruction::RevealTopHandRestGraveyard { .. }
-        | Instruction::LookTopOneRestBottom { .. }
-        | Instruction::LookTopCreatureSharingAttachedSubtype { .. }
-        | Instruction::RevealTopCreaturesAndLandsRestBottom { .. }
-        | Instruction::RevealHandAndBottomPiles
-        | Instruction::RevealDividePiles
-        | Instruction::DivideTargetPermanentsAndSacrificePile
-        | Instruction::DrawToChosenOpponentHandSize
-        | Instruction::LookTopPlaneswalkers
-        | Instruction::RevealTopPermanentOrHand
-        | Instruction::LookTopLandBattlefieldTapped
-        | Instruction::LookTopReveal { .. }
-        | Instruction::LookTopTakeOne { .. }
-        | Instruction::ReturnChosenXGraveyardCreatures
-        | Instruction::ReturnGraveyardTargetsTapped(_)
-        | Instruction::ReturnCapturedDyingCreature
-        | Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { .. }
-        | Instruction::ReturnGraveyardCreatureWithSubtypeCounters { .. }
-        | Instruction::ReturnGraveyardCohort(_)
-        | Instruction::DivideThreeDamageAmongTargets
-        | Instruction::DistributePlusOneCounters { .. }
-        | Instruction::DamageOrderedTargets { .. }
-        | Instruction::CopyOtherTargetAsArtifact
-        | Instruction::ExileUntilOtherTargetLeaves
         | Instruction::FixedTargetClause(_)
-        | Instruction::ExileResolvingSpell
-        | Instruction::ReturnResolvingSpellToHand
-        | Instruction::Ascend
-        | Instruction::DestroyFixedTargets
-        | Instruction::DestroyTargetAndAttachedEquipment
-        | Instruction::ReturnFixedTargets
-        | Instruction::FightFixedTargets
-        | Instruction::BindOrderedPermanents { .. }
-        | Instruction::ExileOrderedPermanent(_)
-        | Instruction::ExileLibraryTop { .. }
-        | Instruction::PutTargetOwnedExiledLandsOntoBattlefield
-        | Instruction::LookOpponentExileForCast { .. }
-        | Instruction::ExileFromTargetLibrary
         | Instruction::SearchLibrary { .. }
-        | Instruction::Adapt(_)
-        | Instruction::BoostSourceByCastManaValue
-        | Instruction::BoostLoneAttacker
-        | Instruction::CreateTokenAndAttach { .. }
-        | Instruction::BoostSaddledAttacker { .. }
-        | Instruction::AddExperienceCounter
-        | Instruction::ControlManaSourceThroughNextTurn
-        | Instruction::GrantControllerFlashUntilCleanup
-        | Instruction::RequireOpponentsCreaturesBlockThisTurn
-        | Instruction::RequireBlocksAgainstTargetThisTurn
-        | Instruction::SuppressGroupKeywords { .. }
-        | Instruction::ModifyGroupUntilEndOfTurn { .. }
-        | Instruction::AddMana(_)
-        | Instruction::AbandonSourceScheme
-        | Instruction::TabletopHonorAction { .. }
-        | Instruction::CreateNonlegendaryLoyaltyCopy
-        | Instruction::WeakenOpposingAttackersUntilNextTurn
-        | Instruction::PhaseOtherPlaneswalkersNextEndStep
-        | Instruction::ChooseMeldPartner(_)
-        | Instruction::ExileMeldPair
-        | Instruction::MeldExiledPair(_)
-        | Instruction::PairWithCreature { .. }
-        | Instruction::PhaseOut(_)
-        | Instruction::PhaseOutObjects(_)
-        | Instruction::ReturnOneNonlandPerOpponent
-        | Instruction::WeakenDelayedAttacker(_)
-        | Instruction::DrawRevealRemoveLoyalty
-        | Instruction::CreateReflexiveDiscardDamage
         | Instruction::ScheduleDelayedStepTrigger { .. }
-        | Instruction::EmitReflexiveTrigger { .. }
-        | Instruction::RemoveLoyaltyExileTopForPlay
-        | Instruction::DamageDamagedPlayersCreatures
-        | Instruction::DamageOpponentsAmount(_)
-        | Instruction::DamageRelatedPlayerAmount(_)
-        | Instruction::CreateEmblem(_)
-        | Instruction::CreateOpponentEmblems(_)
-        | Instruction::DrawAndLoseLifeForTargetGraveyardCreatures
-        | Instruction::DrawHighestEntrantController
-        | Instruction::DrawRelatedPlayer
-        | Instruction::DrawCombatDamageSourceController
-        | Instruction::DrawControllerAndTarget { .. }
-        | Instruction::DrawEachPlayer { .. }
-        | Instruction::DrawPlayersControllingName(_)
-        | Instruction::DrawTargetPlayer { .. }
-        | Instruction::DrawPlayer { .. }
-        | Instruction::ReturnSourceGraveyardToBattlefield { .. }
-        | Instruction::ReturnUpToOneRecentGraveyardCard
-        | Instruction::ReturnSourceGraveyardToHand
-        | Instruction::ExileUpToTwoGraveyardTargetsGainLife
-        | Instruction::ReturnTargetGraveyardCreatureToHand
-        | Instruction::ReturnRandomGraveyardCards { .. }
-        | Instruction::ChooseRevealedHandCard { .. }
-        | Instruction::ReturnUpToOneOwnGraveyardCreatureToHand
-        | Instruction::ReturnOwnedCommandersToHand
-        | Instruction::ExileTopForFreePlay
-        | Instruction::ExileTargetUntilNonlandForFreeCast
-        | Instruction::ExileTopRepeatOnPermanentEntry
-        | Instruction::ShuffleEachHandAndGraveyard
-        | Instruction::EndControllerTurn
-        | Instruction::ShuffleOwnLibrary
-        | Instruction::ShuffleOwnGraveyardIntoLibrary
-        | Instruction::ShuffleTargetGraveyardCards { .. }
-        | Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue
-        | Instruction::CastLinkedSpellMatchingX
-        | Instruction::DestroyDamagedPlayersNonlandsAtX
-        | Instruction::PutChosenXChargeCounters
-        | Instruction::DestroyNonlandsAtSourceChargeCount
-        | Instruction::AddCounterAndDischargeOnResolution(_)
-        | Instruction::ExileAllGraveyards
-        | Instruction::ExileCreatureAtMostRevealedPower
-        | Instruction::ExileTarget
-        | Instruction::ImprintTargetLand
-        | Instruction::ImprintTargetCreature
-        | Instruction::ExileTargetAsAbilityDonor
-        | Instruction::ExileTargetUntilSourceLeaves
-        | Instruction::ExileUntilNextEndStep
-        | Instruction::ExileTargetUntilOpponentMonarch
-        | Instruction::RememberPermanentTarget
-        | Instruction::ControllerLosesRememberedManaValue
-        | Instruction::ExiledTargetControllerGainsPower
-        | Instruction::RepeatOpponentLifeLoss
-        | Instruction::OpponentsLoseAndControllerGains(_)
-        | Instruction::AdjustEachOpponentLife { .. }
-        | Instruction::AdjustPlayersLife { .. }
-        | Instruction::GainControlOfSpell
-        | Instruction::ChangeOnlyTarget
-        | Instruction::LoseLifeEqualToTargetSpellManaValue
-        | Instruction::ChooseNewTargets
-        | Instruction::AdditionalCombat { .. }
-        | Instruction::AdditionalCombatAfterUntappingAttackers
-        | Instruction::TakeExtraTurn
-        | Instruction::PreventDamageThisTurn(_)
-        | Instruction::MoveGroup { .. }
-        | Instruction::PutTargetInLibrary(_)
-        | Instruction::PutOwnHandCardOnLibraryBottom
-        | Instruction::PutGroupOnLibraryBottom(_)
-        | Instruction::ExileGraveyardTarget
-        | Instruction::ExileCapturedGraveyardCard
-        | Instruction::GrantGraveyardCastAndWatchAbilities
-        | Instruction::GainCastCardAbilities { .. }
-        | Instruction::ExileCardsFromGraveyard { .. }
-        | Instruction::DestroyGroup(_)
-        | Instruction::DoubleCountersOnTargets
-        | Instruction::ExileCombatDamagedCreature
-        | Instruction::DestroyCapturedDamageSource
-        | Instruction::RemoveCreatureCounters { .. }
-        | Instruction::UntapControlledLands
-        | Instruction::AttachOnEntry { .. }
-        | Instruction::ControlledSubtypeDamagesAttacker(_)
-        | Instruction::RevealTopAndRemoveAttackerIfForest
-        | Instruction::DamageCapturedBlocker(_)
-        | Instruction::ChangeControlledPlaneswalkers { .. }
-        | Instruction::ChangeGroup { .. }
-        | Instruction::ChangeAbilitySource { .. }
-        | Instruction::GiveControlOfAbilitySource
-        | Instruction::UntapAndControlCreatures
-        | Instruction::Proliferate
-        | Instruction::DamagePlayersHalfLife
-        | Instruction::DamageGroup { .. }
-        | Instruction::DamageTargetControllersCreatures { .. }
-        | Instruction::DrawAndDamageOpponents { .. }
-        | Instruction::BoostSource { .. }
-        | Instruction::ResolvePowerAbility(_)
-        | Instruction::PutCountersOnSource { .. }
-        | Instruction::UnattachEquipmentAndProtectHost
-        | Instruction::Unattach
-        | Instruction::Attach(_)
-        | Instruction::DestroyTarget
-        | Instruction::DestroyTargetWithoutRegeneration
-        | Instruction::ReturnOwnGraveyardCreatureToBattlefield
-        | Instruction::ReturnAnyGraveyardCreatureBlackSubtype(_)
-        | Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker
-        | Instruction::ReturnOwnGraveyardPermanentToBattlefield { .. }
-        | Instruction::Scry { .. }
-        | Instruction::Surveil { .. }
-        | Instruction::Mill { .. }
-        | Instruction::AffectPermanentTargets { .. }
-        | Instruction::MillEachPlayer(_)
-        | Instruction::PutLibraryCohortIntoGraveyard(_)
-        | Instruction::ExileOnePerPlayerUntilSourceLeaves
-        | Instruction::AttachControlledToSource { .. }
-        | Instruction::AttachBattlefieldAurasToSource
-        | Instruction::EnterHandOrGraveyardAurasAttachedToSource
-        | Instruction::ReturnDelayedGraveyardToHand(_)
-        | Instruction::LoseLifeAndScryForSubtype(_)
-        | Instruction::ExileForBlackToken { .. }
-        | Instruction::ExileForSubtypeToken(_)
-        | Instruction::GiveEquippedCreatureToUpkeepPlayer
-        | Instruction::CopyCreatureExiledForAbility
-        | Instruction::DamageFromGrantingPermanent { .. }
-        | Instruction::CopyEntrantAsArtifact
-        | Instruction::ReplaceSourceCreatedTokens
-        | Instruction::CopyEntrantOnceEachTurn
-        | Instruction::CopyCreatureAsToken
-        | Instruction::CopyDifferentlyNamedTokens
-        | Instruction::CopyOtherControlledNontokensAsEntryHost
-        | Instruction::Bolster(_)
-        | Instruction::CreateArmyIfAbsent { .. }
-        | Instruction::Amass { .. }
-        | Instruction::UntapUpTo { .. }
-        | Instruction::ChooseVowedCreatures
-        | Instruction::ChooseCreaturesToKeep
-        | Instruction::DestroyOtherCreatures
-        | Instruction::SacrificeOtherCreatures
-        | Instruction::SacrificeColoredPermanents
-        | Instruction::ExileChosenPermanents { .. }
-        | Instruction::ExileFromHandOrBattlefield(_)
-        | Instruction::ExileRelatedHandCardForPlay
-        | Instruction::PayLifeOrSacrificeCreatures
-        | Instruction::ReturnControlledPermanents { .. }
-        | Instruction::ChooseOtherControlledCreature { .. }
-        | Instruction::Sacrifice { .. }
-        | Instruction::DiscardOneAtRandom(_)
-        | Instruction::SacrificeRandomUntilLand
-        | Instruction::DiscardUpTo { .. }
-        | Instruction::SacrificeToContinue { .. }
-        | Instruction::SacrificeMatching(_)
-        | Instruction::Discard { .. } => Err(ApplicabilityError),
-        Instruction::ReturnToOwnersHand
-            if self.target == spellwake_engine::program::BodyTarget::SingleOwnGraveyardCard =>
+        | Instruction::EmitReflexiveTrigger { .. } => Err(ApplicabilityError),
+        Instruction::PromptChoice(spec) if spec.as_mana_payment().is_some() => {
+            Err(ApplicabilityError)
+        }
+        Instruction::PromptChoice(spec) => {
+            if matches!(
+                &spec.domain,
+                spellwake_engine::toolbox::PromptDomain::Subtype {
+                    kind: spellwake_engine::toolbox::SubtypeChoiceKind::Creature,
+                    legacy_slot: Some(_),
+                    ..
+                }
+            ) {
+                Ok(())
+            } else {
+                Err(ApplicabilityError)
+            }
+        }
+        Instruction::OptionalSequence {
+            instructions: 1, ..
+        } => Ok(()),
+        Instruction::OptionalSequence { .. } => Err(ApplicabilityError),
+        Instruction::CreateTokens { creations } => creations
+            .iter()
+            .try_for_each(|creation| creation.definition.program().check_current10()),
+        Instruction::ZoneOp(spec)
+            if spec.as_group_sacrifice().is_some() || spec.as_group_discard().is_some() =>
         {
             Err(ApplicabilityError)
         }
-        Instruction::CreatePreventionShield { .. }
+        Instruction::ZoneOp(spec) => {
             if matches!(
-                self.target,
-                spellwake_engine::program::BodyTarget::SinglePlayer
-                    | spellwake_engine::program::BodyTarget::SingleCreatureOrPlayer
+                spec.destination,
+                spellwake_engine::toolbox::ZoneDest::SwapZones { .. }
+            ) || (matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
+                && matches!(
+                    spec.selection,
+                    spellwake_engine::toolbox::ZoneSelection::All
+                )
+                && matches!(spec.destination, spellwake_engine::toolbox::ZoneDest::Hand)
+                && spec.shuffle_library.is_none()
+                && self.target != spellwake_engine::program::BodyTarget::SINGLE_OWN_GRAVEYARD_CARD)
+                || (matches!(
+                    &spec.source,
+                    spellwake_engine::toolbox::ObjectQuery::ZoneScan {
+                        zone: spellwake_engine::toolbox::QueryZone::Library(_),
+                        slice: spellwake_engine::toolbox::QuerySlice::Top(_),
+                        ..
+                    }
+                ) && matches!(
+                    spec.selection,
+                    spellwake_engine::toolbox::ZoneSelection::All
+                ) && matches!(
+                    spec.destination,
+                    spellwake_engine::toolbox::ZoneDest::Exile { .. }
+                ) && spec.shuffle_library.is_none())
+            {
+                Ok(())
+            } else {
+                Err(ApplicabilityError)
+            }
+        }
+        Instruction::ApplyContinuous(spec) => {
+            if spec.condition.is_some() || spec.as_emblem.is_some() {
+                return Err(ApplicabilityError);
+            }
+            match &spec.payload {
+                spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts)
+                    if matches!(
+                        spec.selector.as_ref(),
+                        Some(spellwake_engine::toolbox::ObjectQuery::Targets)
+                    ) =>
+                {
+                    parts.0.iter().try_for_each(|part| {
+                        if matches!(part, ResolvedPartSpec::BlockingRestriction(_)) {
+                            return Err(ApplicabilityError);
+                        }
+                        if let ResolvedPartSpec::Abilities(change) = part {
+                            change.check_current10()?;
+                        }
+                        Ok(())
+                    })
+                }
+                spellwake_engine::toolbox::ContinuousPayload::DoublePt { .. }
+                | spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
+                | spellwake_engine::toolbox::ContinuousPayload::DamageMultiplier { .. }
+                | spellwake_engine::toolbox::ContinuousPayload::ChosenColorProtection { .. } => {
+                    Ok(())
+                }
+                spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { .. } => {
+                    if matches!(
+                        self.target,
+                        spellwake_engine::program::BodyTarget::Player {
+                            opponents_only: false
+                        } | spellwake_engine::program::BodyTarget::AnyTarget(
+                            spellwake_engine::program::AnyTargetKind::CreatureOrPlayer
+                        )
+                    ) {
+                        Err(ApplicabilityError)
+                    } else {
+                        Ok(())
+                    }
+                }
+                _ => Err(ApplicabilityError),
+            }
+        }
+        Instruction::BranchCondition { condition, .. } => match condition.as_ref() {
+            spellwake_engine::toolbox::ConditionExpr::Resolution(condition)
+                if ![&condition.left, &condition.right].iter().any(|value| {
+                    matches!(
+                        value,
+                        spellwake_engine::program::ValueExpr::EventValue(
+                            spellwake_engine::program::EventValueKind::PaidAlternative
+                                | spellwake_engine::program::EventValueKind::Bargained
+                                | spellwake_engine::program::EventValueKind::KickerCount(_)
+                        )
+                    )
+                }) =>
+            {
+                Ok(())
+            }
+            _ => Err(ApplicabilityError),
+        },
+        Instruction::MutatePlayer(spec)
+            if matches!(
+                spec.op,
+                spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::CollectEvidence { .. }
+                        | spellwake_engine::toolbox::PlayerKeywordAction::Blight { .. }
+                        | spellwake_engine::toolbox::PlayerKeywordAction::Populate
+                        | spellwake_engine::toolbox::PlayerKeywordAction::Proliferate
+                        | spellwake_engine::toolbox::PlayerKeywordAction::Bolster(_)
+                        | spellwake_engine::toolbox::PlayerKeywordAction::Amass { .. }
+                        | spellwake_engine::toolbox::PlayerKeywordAction::ExtortDrain
+                ) | spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation
+                        | spellwake_engine::toolbox::TurnFlowOp::AdditionalCombat { .. }
+                ) | spellwake_engine::toolbox::PlayerMutation::LibraryTop(
+                    spellwake_engine::toolbox::LibraryTopAction::ManifestTop(_)
+                        | spellwake_engine::toolbox::LibraryTopAction::Scry(_)
+                        | spellwake_engine::toolbox::LibraryTopAction::Surveil(_)
+                        | spellwake_engine::toolbox::LibraryTopAction::Mill(_)
+                        | spellwake_engine::toolbox::LibraryTopAction::MayRevealTop
+                ) | spellwake_engine::toolbox::PlayerMutation::WatchNextSpellOrLoyalty { .. }
+                    | spellwake_engine::toolbox::PlayerMutation::BindResolutionX(_)
+                    | spellwake_engine::toolbox::PlayerMutation::OfferSourceCounters { .. }
+                    | spellwake_engine::toolbox::PlayerMutation::RequireCondition(_)
+                    | spellwake_engine::toolbox::PlayerMutation::ChooseRevealedHandCard { .. }
+                    | spellwake_engine::toolbox::PlayerMutation::ExileOnePerPlayerUntilSourceLeaves
+                    | spellwake_engine::toolbox::PlayerMutation::SacrificeRandomUntilLand
             ) =>
         {
             Err(ApplicabilityError)
         }
-        Instruction::CreateTokensToFight(_)
-        | Instruction::FightPairedCreatures(_)
-        | Instruction::OfferOpponentsDamage
-        | Instruction::TemptWithTokens { .. }
-        | Instruction::ChooseTypeThenDestroyUnchosen
-        | Instruction::OrderArtifactCreatureLandSacrifices
-        | Instruction::ChooseCreatureTypeForPlayer { .. } => Err(ApplicabilityError),
-        Instruction::CreateTokens { creations }
-        | Instruction::CreateAttackingTokens { creations, .. } => creations
-            .iter()
-            .try_for_each(|creation| creation.definition.program().check_current10()),
-        Instruction::CreateContinuousEffect { parts, .. } => parts.0.iter().try_for_each(|part| {
-            if matches!(part, ResolvedPartSpec::BlockingRestriction(_)) {
-                return Err(ApplicabilityError);
-            }
-            if let ResolvedPartSpec::Abilities(change) = part {
-                change.check_current10()?;
-            }
-            Ok(())
-        }),
-        Instruction::BranchIfFalse { condition, .. }
-            if [&condition.left, &condition.right].iter().any(|value| {
-                matches!(
-                    value,
-                    spellwake_engine::program::ValueExpr::EventValue(
-                        spellwake_engine::program::EventValueKind::PaidAlternative
-                            | spellwake_engine::program::EventValueKind::Bargained
-                            | spellwake_engine::program::EventValueKind::KickerCount(_)
+        Instruction::MutateObject(spec)
+            if matches!(
+                spec.op,
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Distribute { .. }
+                ) | spellwake_engine::toolbox::ObjectMutation::Explore
+                    | spellwake_engine::toolbox::ObjectMutation::StateMarker(
+                        spellwake_engine::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
+                            | spellwake_engine::toolbox::ObjectStateMarkerOp::SolveCase
+                            | spellwake_engine::toolbox::ObjectStateMarkerOp::SetPrepared
+                            | spellwake_engine::toolbox::ObjectStateMarkerOp::RememberPermanentTarget
                     )
-                )
-            }) =>
+                    | spellwake_engine::toolbox::ObjectMutation::Combat(
+                        spellwake_engine::toolbox::ObjectCombatOp::ReselectAttackDefender
+                            | spellwake_engine::toolbox::ObjectCombatOp::SoulbondPair { .. }
+                    )
+                    | spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                        spellwake_engine::toolbox::TokenAttachOp::CreateAuraAttached { .. }
+                            | spellwake_engine::toolbox::TokenAttachOp::CreateAndAttach { .. }
+                    )
+                    | spellwake_engine::toolbox::ObjectMutation::Ninjutsu
+                    | spellwake_engine::toolbox::ObjectMutation::Unearth
+                    | spellwake_engine::toolbox::ObjectMutation::Myriad
+                    | spellwake_engine::toolbox::ObjectMutation::KeywordZoneAction(
+                        spellwake_engine::toolbox::KeywordZoneOp::ScheduleArtifactReturn(_)
+                            | spellwake_engine::toolbox::KeywordZoneOp::ExileUnearthed(_)
+                            | spellwake_engine::toolbox::KeywordZoneOp::ExileDefeatedSiege
+                            | spellwake_engine::toolbox::KeywordZoneOp::SacrificeEvoked
+                            | spellwake_engine::toolbox::KeywordZoneOp::SacrificeStateTriggerSource
+                    )
+                    | spellwake_engine::toolbox::ObjectMutation::ResolveTransfer(_)
+                    | spellwake_engine::toolbox::ObjectMutation::ResolveGrowth(_)
+                    | spellwake_engine::toolbox::ObjectMutation::ResolveCounterKeyword(_)
+                    | spellwake_engine::toolbox::ObjectMutation::ResolveKeywordTrigger(_)
+                    | spellwake_engine::toolbox::ObjectMutation::ResolvePowerAbility(_)
+                    | spellwake_engine::toolbox::ObjectMutation::Attach(
+                        spellwake_engine::toolbox::AttachOp::ToObject {
+                            ability: Some(_), ..
+                        }
+                    )
+            ) =>
         {
             Err(ApplicabilityError)
         }
-        Instruction::BranchIfFalse { .. }
-        | Instruction::Jump { .. }
-        | Instruction::OptionalEffect { .. }
-        | Instruction::OfferManaPayment { .. }
-        | Instruction::GainControllerLife { .. }
-        | Instruction::DrainTargetAndGain(_)
-        | Instruction::AdjustControllerLife { .. }
-        | Instruction::ExchangeLifeWithSourceToughness
-        | Instruction::AdjustTargetLife { .. }
-        | Instruction::ChooseCreatureType { .. }
-        | Instruction::Damage { .. }
-        | Instruction::CreatePreventionShield { .. }
-        | Instruction::CreateReflectingShield
-        | Instruction::CreateDamageMultiplier { .. }
-        | Instruction::ReturnToOwnersHand
-        | Instruction::CounterSpell
-        | Instruction::CopySpell
-        | Instruction::CopyTargetToSource { .. }
-        | Instruction::PutPowerToughnessCounters { .. }
-        | Instruction::PutNamedCounterOnTarget { .. }
-        | Instruction::AddPlayerCounter { .. }
-        | Instruction::DiscardFiltered { .. }
-        | Instruction::ExileTopPlay { .. }
-        | Instruction::LookTopChoose { .. }
-        | Instruction::MoveGraveyardGroup { .. }
-        | Instruction::PutHandPermanentFiltered { .. }
+        Instruction::StackOp(spec)
+            if matches!(
+                spec.op,
+                spellwake_engine::toolbox::StackOpKind::Encore
+                    | spellwake_engine::toolbox::StackOpKind::Cascade
+                    | spellwake_engine::toolbox::StackOpKind::CascadeBottom
+                    | spellwake_engine::toolbox::StackOpKind::CopyCapturedAbility
+                    | spellwake_engine::toolbox::StackOpKind::CopyOnCast(_)
+                    | spellwake_engine::toolbox::StackOpKind::MadnessCast
+                    | spellwake_engine::toolbox::StackOpKind::MiracleCast(_)
+                    | spellwake_engine::toolbox::StackOpKind::CastDefeatedSiege
+                    | spellwake_engine::toolbox::StackOpKind::ReboundCast(_)
+                    | spellwake_engine::toolbox::StackOpKind::EndStepCast { .. }
+                    | spellwake_engine::toolbox::StackOpKind::ChooseFoundSpell
+                    | spellwake_engine::toolbox::StackOpKind::CastFoundSpell(_)
+            ) =>
+        {
+            Err(ApplicabilityError)
+        }
+        Instruction::DealDamage(spec)
+            if matches!(
+                spec.recipients,
+                spellwake_engine::toolbox::DamageTargetQuery::Divided { .. }
+                    | spellwake_engine::toolbox::DamageTargetQuery::FromPower(_)
+                    | spellwake_engine::toolbox::DamageTargetQuery::CreaturePowerToOther { .. }
+                    | spellwake_engine::toolbox::DamageTargetQuery::DivideThree
+                    | spellwake_engine::toolbox::DamageTargetQuery::OrderedTargets { .. }
+                    | spellwake_engine::toolbox::DamageTargetQuery::TargetControllersCreatures {
+                        ..
+                    }
+                    | spellwake_engine::toolbox::DamageTargetQuery::FromGrantingPermanent
+            ) =>
+        {
+            Err(ApplicabilityError)
+        }
+        Instruction::Jump { .. }
         | Instruction::RepeatLoop { .. }
-        | Instruction::RevealUntilMatch { .. }
-        | Instruction::ShufflePlayerLibrary(_)
-        | Instruction::ShuffleTargetIntoLibrary
-        | Instruction::RevealPlayerHand(_)
-        | Instruction::ExilePlayerGraveyards(_)
-        | Instruction::PayControllerEnergy(_)
-        | Instruction::RemoveCountersFromPermanent { .. }
-        | Instruction::DamageGroupAmount { .. }
-        | Instruction::DoublePowerToughness { .. }
-        | Instruction::DisallowDamagePreventionThisTurn
-        | Instruction::GrantNoMaxHandSizeRestOfGame
-        | Instruction::DestroySubject { .. }
-        | Instruction::GrantCardPlayPermission { .. }
-        | Instruction::DrawController { .. }
-        | Instruction::RollDie { .. }
-        | Instruction::FlipCoins { .. }
-        | Instruction::ChooseValue { .. }
-        | Instruction::ChooseOptionForPlayers { .. }
-        | Instruction::Vote { .. }
-        | Instruction::Incubate { .. }
-        | Instruction::Connive { .. }
-        | Instruction::ConniveFinalize { .. }
-        | Instruction::Discover { .. }
-        | Instruction::Clash { .. }
-        | Instruction::RingTemptsYou
-        | Instruction::VentureIntoDungeon { .. }
-        | Instruction::TakeInitiative { .. }
-        | Instruction::UnlockDoor { .. }
-        | Instruction::Behold { .. }
-        | Instruction::ManifestDread
-        | Instruction::Monstrosity { .. }
-        | Instruction::Fight { .. }
-        | Instruction::Exchange(_)
-        | Instruction::CopyStackObject { .. }
-        | Instruction::ExileGroupFromZone { .. }
-        | Instruction::SacrificeSubject { .. }
-        | Instruction::DestroyChosen { .. }
-        | Instruction::CastLinkedFaceDownFree
-        | Instruction::Ripple(_)
-        | Instruction::Demonstrate
-        | Instruction::Enlist
-        | Instruction::CounterSpellToLibrary { .. }
-        | Instruction::CounterTriggeringStackObject
-        | Instruction::SetSubjectTapped { .. }
-        | Instruction::ForEachPlayer { .. }
-        | Instruction::OfferAnyPlayer { .. }
-        | Instruction::DealDamageToAnnouncedTargets { .. }
-        | Instruction::GrantChosenProtection { .. }
-        | Instruction::RemoveCountersFromSubject { .. }
-        | Instruction::MoveGroupToLibrary { .. }
-        | Instruction::ExileLibraryTopLinked { .. }
-        | Instruction::UntapOrTapSelect { .. }
-        | Instruction::MoveGraveyardGroupOwned { .. }
-        | Instruction::LookTopChooseExt { .. }
-        | Instruction::RevealTopTwoPiles { .. }
-        | Instruction::RevealUntilMatchExt { .. }
-        | Instruction::CreateTokenCopyExt { .. }
-        | Instruction::MoveCounters { .. }
-        | Instruction::ExileSubjectUntilSourceLeaves { .. }
-        | Instruction::ReturnCardsExiledWithLinkExt { .. }
-        | Instruction::DrawGame
-        | Instruction::TurnFaceUpSubject { .. }
-        | Instruction::DiscardUpToExt { .. }
-        | Instruction::Earthbend { .. }
-        | Instruction::ReturnEarthbentCard
-        | Instruction::RegenerateSubject { .. }
-        | Instruction::AddManaForPlayer { .. }
-        | Instruction::SkipNextTurns { .. }
-        | Instruction::SelectExtremeLifePlayer { .. }
-        | Instruction::AttachFixedTargets
-        | Instruction::AttachPermanentToPlayer { .. }
-        | Instruction::AttachChoosingPermanent { .. } => Ok(()),
+        | Instruction::DrawCards(_)
+        | Instruction::MutateObject(_)
+        | Instruction::AdjustLife(_)
+        | Instruction::DealDamage(_)
+        | Instruction::MutatePlayer(_)
+        | Instruction::StackOp(_) => Ok(()),
     })
 });
 native!(TriggeredAbility, self, {
     use spellwake_engine::program::{
         AttackTriggerMode, BlockTriggerKind, CardTypeMask, ControllerFilter, CounterTriggerKind,
         DamageTriggerRecipient, DiesTriggerMode, ObjectFilter, ObjectFilterFlags,
-        PlayerTriggerAction, SourceRelation, SpellFilter, StatusTriggerKind, TriggerCondition,
-        TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+        PlayerTriggerAction, SourceRelation, SpellFilter, StatusTriggerKind, TriggerEvent,
+        TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
     };
     if matches!(
         &self.condition.event,
@@ -941,12 +636,10 @@ native!(TriggeredAbility, self, {
             true
         }
         TriggerEvent::Enters { .. }
-            if matches!(
-                self.condition.intervening_if,
-                Some(TriggerCondition::DuringStep(
-                    spellwake_engine::turn::Step::DeclareAttackers
-                ))
-            ) =>
+            if self.condition.intervening_if.as_ref()
+                == Some(&spellwake_engine::toolbox::ConditionExpr::during_step(
+                    spellwake_engine::turn::Step::DeclareAttackers,
+                )) =>
         {
             true
         }
@@ -962,7 +655,8 @@ native!(TriggeredAbility, self, {
                         if c.controller == ControllerFilter::Any
                             && matches!(c.subtypes, spellwake_engine::program::SubtypeFilter::Has(_))
                 )
-                || self.condition.intervening_if == Some(TriggerCondition::UnrenownedSource)
+                || self.condition.intervening_if.as_ref()
+                    == Some(&spellwake_engine::toolbox::ConditionExpr::unrenowned_source())
         }
         TriggerEvent::DealsDamage {
             source,
@@ -1022,7 +716,8 @@ native!(TriggeredAbility, self, {
             ..
         } => true,
         TriggerEvent::StepBegan { .. }
-            if self.condition.intervening_if == Some(TriggerCondition::ControlsMeldPair) =>
+            if self.condition.intervening_if
+                == Some(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair) =>
         {
             true
         }
@@ -1275,6 +970,8 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::TypeWithSubtypes { .. }
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
+        | ResolvedPart::GrantStatic(_)
+        | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
         ResolvedPart::Control(_)
@@ -1285,8 +982,10 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::CannotBeTargetedByColors(_)
         | ResolvedPart::CannotBeTargetedBySpellsOfColors(_)
         | ResolvedPart::SetPT(_)
+        | ResolvedPart::SetPower(_)
         | ResolvedPart::SetToughness(_)
         | ResolvedPart::ModifyPT(_)
+        | ResolvedPart::GrantLoyalty { .. }
         | ResolvedPart::SwitchPT => Ok(()),
     })
 });
@@ -1330,7 +1029,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::DamageReceived { .. }
             | TriggerRelated::CombatDamageToPlayer { .. }
             | TriggerRelated::AbilityForCopy(_)
-            | TriggerRelated::SpellCopied(_)
+            | TriggerRelated::SpellCopied { .. }
             | TriggerRelated::TargetingEntry(_)
             | TriggerRelated::TargetedPermanent(_)
             | TriggerRelated::DamageSource(_)
@@ -1365,6 +1064,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::MiracleRevealed(_)
             | TriggerRelated::Step { .. }
             | TriggerRelated::DamageDealtToPermanent { .. }
+            | TriggerRelated::CounterDelta { .. }
             | TriggerRelated::ReflexiveTrigger { .. } => Ok(()),
         })
 });
@@ -1448,7 +1148,6 @@ native!(EffectWindow, self, {
             | PendingWorkKind::LandPlay
             | PendingWorkKind::ZoneMove
             | PendingWorkKind::ActivationCost
-            | PendingWorkKind::ImpulseReplacement
             | PendingWorkKind::CastRecovery,
         ) => Err(ApplicabilityError),
         Some(
@@ -1506,10 +1205,8 @@ native!(RuleFrame, self, {
         RuleFrame::TransformOrder(_) => Err(ApplicabilityError),
         RuleFrame::Mutation(_)
         | RuleFrame::RevealedPiles(_)
-        | RuleFrame::PlaneswalkerType(_)
-        | RuleFrame::AttackDirection(_)
         | RuleFrame::DrawReplacement(_)
-        | RuleFrame::DamageRecipientChoice(_)
+        | RuleFrame::DamageSourceChoice(_)
         | RuleFrame::OpponentChoice(_)
         | RuleFrame::ReplacementChooser(_)
         | RuleFrame::MyriadDefender(_)
@@ -1530,11 +1227,18 @@ native!(RuleFrame, self, {
         | RuleFrame::CopyTargets(_)
         | RuleFrame::ManaColor(_)
         | RuleFrame::CreatureType(_) => Ok(()),
-        RuleFrame::LoyaltyRemoval(_)
-        | RuleFrame::ResolutionManaColor(_)
+        RuleFrame::PromptChoice(frame)
+            if matches!(
+                frame.domain,
+                spellwake_engine::toolbox::ResolvedPromptDomain::CreatureType { .. }
+            ) =>
+        {
+            Ok(())
+        }
+        RuleFrame::ResolutionManaColor(_)
         | RuleFrame::OptionIndex(_)
+        | RuleFrame::PromptChoice(_)
         | RuleFrame::Proliferate(_)
-        | RuleFrame::CounterRemoval(_)
         | RuleFrame::UntapKeepTapped(_) => Err(ApplicabilityError),
     }
 });
@@ -1558,10 +1262,8 @@ native!(EffectDecision, self, {
         }
         EffectDecision::Mutation(_)
         | EffectDecision::RevealedPiles(_)
-        | EffectDecision::PlaneswalkerType(_)
-        | EffectDecision::AttackDirection(_)
         | EffectDecision::DrawReplacement(_)
-        | EffectDecision::DamageRecipientChoice(_)
+        | EffectDecision::DamageSourceChoice(_)
         | EffectDecision::OpponentChoice(_)
         | EffectDecision::ReplacementChooser(_)
         | EffectDecision::MyriadDefender(_)
@@ -1581,11 +1283,18 @@ native!(EffectDecision, self, {
         | EffectDecision::TriggerTarget(_)
         | EffectDecision::CopyTargets(_)
         | EffectDecision::CreatureType(_) => Ok(()),
-        EffectDecision::LoyaltyRemoval(_)
-        | EffectDecision::ResolutionManaColor(_)
+        EffectDecision::PromptChoice(frame)
+            if matches!(
+                frame.domain,
+                spellwake_engine::toolbox::ResolvedPromptDomain::CreatureType { .. }
+            ) =>
+        {
+            Ok(())
+        }
+        EffectDecision::ResolutionManaColor(_)
         | EffectDecision::OptionIndex(_)
+        | EffectDecision::PromptChoice(_)
         | EffectDecision::Proliferate(_)
-        | EffectDecision::CounterRemoval(_)
         | EffectDecision::UntapKeepTapped(_) => Err(ApplicabilityError),
     }
 });
@@ -1667,14 +1376,17 @@ native!(spellwake_engine::effects::DecisionReply, self, {
         | DecisionReply::TokenAuraChoice(_)
         | DecisionReply::LinkedReturnOrder(_)
         | DecisionReply::LinkedAuraChoice(_) => Err(ApplicabilityError),
-        DecisionReply::TransformOrder(_) => Err(ApplicabilityError),
+        DecisionReply::PromptChoice(
+            spellwake_engine::toolbox::PromptChoiceReply::CreatureType(_),
+        ) => Ok(()),
+        DecisionReply::TransformOrder(_) | DecisionReply::PromptChoice(_) => {
+            Err(ApplicabilityError)
+        }
         DecisionReply::ChooseLandKind(_)
         | DecisionReply::MutateOnTop(_)
         | DecisionReply::ChoosePile(_)
-        | DecisionReply::PlaneswalkerType(_)
-        | DecisionReply::AttackDirection(_)
         | DecisionReply::DrawReplacement(_)
-        | DecisionReply::ChooseDamageRecipient(_)
+        | DecisionReply::ChooseDamageSource(_)
         | DecisionReply::OpponentChoice(_)
         | DecisionReply::ReplacementChooser(_)
         | DecisionReply::MyriadDefender(_)
@@ -1713,7 +1425,6 @@ native!(spellwake_engine::effects::DecisionReply, self, {
         | DecisionReply::CreatureType(_) => Ok(()),
         DecisionReply::Proliferate(_)
         | DecisionReply::OptionIndex(_)
-        | DecisionReply::RemoveCounters(_)
         | DecisionReply::SplitMana(_)
         | DecisionReply::TriggerModes(_)
         | DecisionReply::ApplyCounterDoublersFirst(_)
@@ -2028,6 +1739,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::PermanentTargeted { .. }
         | RulesOccurrence::PlayerTargeted { .. }
         | RulesOccurrence::CommanderTypeManaSpent { .. }
+        | RulesOccurrence::ManaSpendTriggered { .. }
         | RulesOccurrence::ReflexiveDiscardDamage { .. }
         | RulesOccurrence::ManaAddedByEffect { .. }
         | RulesOccurrence::EmblemActivated { .. }
@@ -2037,6 +1749,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::DamageReplacedWithMill { .. }
         | RulesOccurrence::StaticDamageMultiplied { .. }
         | RulesOccurrence::TurnPreventionCreated { .. }
+        | RulesOccurrence::TurnPreventionSpecCreated { .. }
         | RulesOccurrence::TurnDamagePrevented { .. }
         | RulesOccurrence::RegenerationShieldCreated { .. }
         | RulesOccurrence::PermanentRegenerated { .. }
@@ -2166,7 +1879,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::DieRolled { .. }
         | RulesOccurrence::VotesCast { .. }
         | RulesOccurrence::BecameMonstrous { .. }
-        | RulesOccurrence::PermanentFought { .. } => Ok(()),
+        | RulesOccurrence::PermanentFought { .. }
+        | RulesOccurrence::ChoiceMade { .. } => Ok(()),
     }
 });
 

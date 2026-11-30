@@ -15,7 +15,6 @@ use spellwake_engine::{
         RuleFrame,
     },
     land::BasicLandType,
-    life::LifeAdjustment,
     mana::{ManaAbilityRef, ManaCost, ManaType},
     object_identity::{CardId, ObjectDestination, ObjectZone},
     occurrence::{
@@ -29,14 +28,24 @@ use spellwake_engine::{
 use std::collections::BTreeSet;
 
 fn gain() -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(3.into()),
-    }
+    spellwake_engine::program::Instruction::AdjustLife(Box::new(
+        spellwake_engine::toolbox::AdjustLifeSpec::gain(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+            spellwake_engine::program::ValueExpr::Literal(3.into()),
+        ),
+    ))
 }
 fn draw() -> Instruction {
-    Instruction::DrawController {
-        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-    }
+    spellwake_engine::program::Instruction::DrawCards(Box::new(
+        spellwake_engine::toolbox::DrawCardsSpec::simple(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+            spellwake_engine::program::ValueExpr::Literal(1.into()),
+        ),
+    ))
 }
 fn hand(id: u64, actor: SeatId, body: ExecutableBody, paid: bool) -> SeedCard {
     SeedCard {
@@ -70,15 +79,17 @@ fn setup(filter: SpellFilter, source: Vec<Instruction>, copier: Vec<Instruction>
         hand(
             2,
             P1,
-            ExecutableBody::new(BodyTarget::SingleSpell(filter), copier),
+            ExecutableBody::new(BodyTarget::single_spell(filter), copier),
             true,
         ),
         hand(
             3,
             P0,
             ExecutableBody::new(
-                BodyTarget::SingleSpell(filter),
-                vec![Instruction::CopySpell],
+                BodyTarget::single_spell(filter),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
             false,
         ),
@@ -86,8 +97,12 @@ fn setup(filter: SpellFilter, source: Vec<Instruction>, copier: Vec<Instruction>
             4,
             P0,
             ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
             false,
         ),
@@ -268,7 +283,13 @@ fn both_filters_copy_paid_targetless_spells_without_choices_or_recasting_for_ano
         spellwake_engine::program::SpellFilter::any(),
         spellwake_engine::program::SpellFilter::copyable_instruction(),
     ] {
-        let game = setup(filter, vec![draw(), gain()], vec![Instruction::CopySpell]);
+        let game = setup(
+            filter,
+            vec![draw(), gain()],
+            vec![Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            ))],
+        );
         let (game, original, copier) = source_and_copier(&game);
         let physical_count = game.execution().window().cards().iter().count();
         let next_decision = game.next_decision_sequence();
@@ -395,7 +416,14 @@ fn repeated_instructions_create_ordered_copies_and_complete_the_exact_copier() {
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![gain()],
-        vec![Instruction::CopySpell, Instruction::CopySpell],
+        vec![
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+        ],
     );
     let (game, original, copier) = source_and_copier(&game);
     let copier_object = object(&game, 2);
@@ -481,7 +509,9 @@ fn copy_of_copy_owns_body_and_traits_after_the_physical_original_is_countered() 
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![draw(), gain()],
-        vec![Instruction::CopySpell],
+        vec![Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+        ))],
     );
     let (game, original, _) = source_and_copier(&game);
     let first = resolve(&game);
@@ -555,16 +585,24 @@ fn copy_of_copy_owns_body_and_traits_after_the_physical_original_is_countered() 
 
 #[test]
 fn each_targetless_copy_and_original_makes_fresh_resolution_choices_and_controller_counts() {
-    let mut choose = type_choice_body();
-    let Instruction::ChooseCreatureType { excluding, .. } = &mut choose else {
-        panic!("type-choice fixture")
-    };
     let excluded = vocabulary().resolve_label("Dragon").unwrap();
-    excluding.insert(excluded);
+    let choose = Instruction::PromptChoice(Box::new(
+        spellwake_engine::toolbox::PromptChoiceSpec::choose_creature_type(
+            spellwake_engine::program::CreatureTypeSlot::new(0),
+            BTreeSet::from([excluded]),
+        ),
+    ));
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![choose, chosen_draw()],
-        vec![Instruction::CopySpell, Instruction::CopySpell],
+        vec![
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+        ],
     );
     let (game, original, _) = source_and_copier(&game);
     let copies_result = resolve(&game);
@@ -580,15 +618,15 @@ fn each_targetless_copy_and_original_makes_fresh_resolution_choices_and_controll
         let pending = resolve(&state);
         let source = pending.state();
         let decision = source.pending_decision().unwrap();
-        let RuleFrame::CreatureType(frame) = decision.frame() else {
+        let RuleFrame::PromptChoice(frame) = decision.frame() else {
             panic!("actual resolution type choice")
         };
-        assert_eq!(frame.entry(), id);
-        assert_eq!(frame.chooser(), actor);
-        assert_eq!(
-            frame.vocabulary(),
-            source.execution().creature_vocabulary().id()
-        );
+        assert_eq!(frame.entry, id);
+        assert_eq!(frame.chooser, actor);
+        assert!(matches!(
+            frame.domain,
+            spellwake_engine::toolbox::ResolvedPromptDomain::CreatureType { .. }
+        ));
         assert!(
             source
                 .execution()
@@ -608,7 +646,9 @@ fn each_targetless_copy_and_original_makes_fresh_resolution_choices_and_controll
             .unwrap();
         let reply = GameCommand::Reply {
             decision: decision.id(),
-            choice: DecisionReply::CreatureType(selected),
+            choice: DecisionReply::PromptChoice(
+                spellwake_engine::toolbox::PromptChoiceReply::CreatureType(selected),
+            ),
         };
         reject(
             source,
@@ -635,7 +675,9 @@ fn each_targetless_copy_and_original_makes_fresh_resolution_choices_and_controll
                 actor,
                 command: GameCommand::Reply {
                     decision: DecisionId(decision.id().0 + 1),
-                    choice: DecisionReply::CreatureType(selected),
+                    choice: DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::CreatureType(selected),
+                    ),
                 },
             },
             GameError::WrongDecision,
@@ -647,10 +689,12 @@ fn each_targetless_copy_and_original_makes_fresh_resolution_choices_and_controll
                 actor,
                 command: GameCommand::Reply {
                     decision: decision.id(),
-                    choice: DecisionReply::CreatureType(excluded),
+                    choice: DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::CreatureType(excluded),
+                    ),
                 },
             },
-            GameError::Effect(EffectError::IllegalCreatureType),
+            GameError::Effect(EffectError::SelectionOutsideDomain),
         );
         reject(
             source,
@@ -677,25 +721,31 @@ fn automatic_copy_keeps_its_journal_when_a_later_real_choice_suspends() {
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![gain()],
-        vec![Instruction::CopySpell, type_choice_body(), chosen_draw()],
+        vec![
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+            type_choice_body(),
+            chosen_draw(),
+        ],
     );
     let (game, _, copier) = source_and_copier(&game);
     let lower = resolving_lower(&game);
     let saved = lower.clone();
     assert_eq!(
         lower.resolve_top(lower.revision()),
-        Err(EffectError::CreatureTypeChoiceRequired)
+        Err(EffectError::SelectionRequired)
     );
     assert_eq!(
         lower.resolve_top_with_copy_choice(lower.revision(), P1, CopyTargetChoice::Retain),
-        Err(EffectError::CreatureTypeChoiceRequired)
+        Err(EffectError::SelectionRequired)
     );
     assert_eq!(lower, saved);
     let result = resolve(&game);
     assert_eq!(copies(&result).len(), 1);
     let state = result.state();
     let decision = state.pending_decision().unwrap();
-    assert!(matches!(decision.frame(),RuleFrame::CreatureType(f) if f.entry()==copier));
+    assert!(matches!(decision.frame(), RuleFrame::PromptChoice(f) if f.entry == copier));
     assert_eq!(
         state.next_decision_sequence(),
         game.next_decision_sequence() + 1
@@ -705,12 +755,14 @@ fn automatic_copy_keeps_its_journal_when_a_later_real_choice_suspends() {
         P1,
         GameCommand::Reply {
             decision: decision.id(),
-            choice: DecisionReply::CreatureType(
-                state
-                    .execution()
-                    .creature_vocabulary()
-                    .resolve_label("Goblin")
-                    .unwrap(),
+            choice: DecisionReply::PromptChoice(
+                spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+                    state
+                        .execution()
+                        .creature_vocabulary()
+                        .resolve_label("Goblin")
+                        .unwrap(),
+                ),
             ),
         },
     );
@@ -724,7 +776,9 @@ fn unused_explicit_copy_choice_on_automatic_completion_is_rejected_atomically() 
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![gain()],
-        vec![Instruction::CopySpell],
+        vec![Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+        ))],
     );
     let (game, _, _) = source_and_copier(&game);
     let lower = resolving_lower(&game);
@@ -748,7 +802,9 @@ fn targetless_copy_exit_cessation_and_payload_pruning_are_separate_actual_cuts()
     let game = setup(
         spellwake_engine::program::SpellFilter::copyable_instruction(),
         vec![gain()],
-        vec![Instruction::CopySpell],
+        vec![Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+        ))],
     );
     let (game, _, _) = source_and_copier(&game);
     let created = resolve(&game);
@@ -787,9 +843,17 @@ fn copy_then_counter_then_copy_skips_the_departed_source_without_a_false_decisio
         spellwake_engine::program::SpellFilter::any(),
         vec![gain()],
         vec![
-            Instruction::CopySpell,
-            Instruction::CounterSpell,
-            Instruction::CopySpell,
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                    spellwake_engine::toolbox::CounterDestination::Graveyard,
+                ),
+            )),
+            Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+            )),
         ],
     );
     let (game, _, _) = source_and_copier(&game);

@@ -1,0 +1,1534 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/multiplayer-departure-800-4-phased-exilers-piles-700-3-and-bare-subtypes-109-2",
+  "title": "Multiplayer departure cleanup (CR 800.4a/d/j), phased-out Lagrella departure vs CR 610.3, CR 700.3 piles vs CR 406.5 exile tracking, and CR 109.2 bare-subtype permanent targeting",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.5",
+        "summary": "If a player loses the game, that player leaves the game; multiplayer departure rules in CR 800.4 govern all resulting object and turn effects."
+      },
+      {
+        "rule": "109.2",
+        "summary": "If a spell or ability describes an object using a card type or subtype without specifying a zone or the word 'card,' 'spell,' 'source,' or 'scheme,' it means a permanent of that type or subtype on the battlefield."
+      },
+      {
+        "rule": "109.2a",
+        "summary": "A description that includes the word 'card' and a zone name refers to a matching card in that zone."
+      },
+      {
+        "rule": "109.2b",
+        "summary": "A description that includes the word 'spell' refers to a matching spell on the stack."
+      },
+      {
+        "rule": "111.1",
+        "summary": "A token is a marker used to represent a permanent on the battlefield that is not represented by a card."
+      },
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell with 'target [something]' requires choosing legal targets matching that description as the spell is cast."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "308.2",
+        "summary": "Kindred subtypes are drawn from the set of creature types and appear on noncreature spells such as Kindred Instant - Elemental."
+      },
+      {
+        "rule": "406.5",
+        "summary": "Exiled cards that might return to the battlefield or another zone should be kept in separate physical piles to track how they return; this physical bookkeeping guidance is not a CR 700.3 pile-grouping effect."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "During casting, a player must announce a legal target for each target required by the chosen mode or modes; an illegal target causes the cast to be rejected."
+      },
+      {
+        "rule": "603.3a",
+        "summary": "A non-delayed triggered ability is controlled by the player who controlled its source at the time it triggered."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Simultaneous triggers are placed on the stack in APNAP order, starting with the active player (or the next player in turn order when the active player has left under CR 800.4j)."
+      },
+      {
+        "rule": "603.6c",
+        "summary": "Leaves-the-battlefield abilities trigger when a permanent moves from the battlefield to another zone, or when a phased-in permanent leaves the game because its owner leaves the game."
+      },
+      {
+        "rule": "603.7",
+        "summary": "An effect may create a delayed triggered ability that triggers at a later event such as the beginning of the next end step."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers look back in time to immediately before the event to check trigger conditions and determine the trigger's controller."
+      },
+      {
+        "rule": "610.3",
+        "summary": "One-shot effects that change an object's zone 'until' a specified event create a second non-triggered one-shot effect immediately after that event to return the object to its previous zone."
+      },
+      {
+        "rule": "610.3c",
+        "summary": "An object returned to the battlefield by a CR 610.3 one-shot effect returns under its owner's control unless otherwise specified."
+      },
+      {
+        "rule": "700.3",
+        "summary": "Some effects explicitly instruct players to temporarily group objects into piles."
+      },
+      {
+        "rule": "700.3a",
+        "summary": "Each affected object must be put into exactly one pile unless the effect specifies otherwise."
+      },
+      {
+        "rule": "700.3c",
+        "summary": "Objects grouped into piles remain in their current zone while separated until moved by the rest of the effect."
+      },
+      {
+        "rule": "700.3d",
+        "summary": "A pile created under CR 700.3 can contain zero or more objects."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "Except for rules and effects that specifically mention phased-out permanents, a phased-out permanent is treated as though it does not exist."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out does not cause a permanent to change zones or leave the battlefield and does not trigger zone-change abilities."
+      },
+      {
+        "rule": "702.26k",
+        "summary": "Phased-out permanents owned by a player who leaves the game also leave the game, and this does not cause zone-change abilities to trigger."
+      },
+      {
+        "rule": "702.26n",
+        "summary": "In a multiplayer game, game rules (CR 800.4a and 800.4c) may cause a phased-out permanent to leave the game or be exiled when a player leaves the game."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, all objects they own leave the game, effects giving them control end, non-card objects they control on the stack cease to exist, remaining objects they control are exiled, and priority passes to the next player in turn order if they held priority."
+      },
+      {
+        "rule": "800.4d",
+        "summary": "Triggered abilities that would be controlled by a player who has left the game are not put onto the stack, and objects that would be owned by a departed player are not created."
+      },
+      {
+        "rule": "800.4j",
+        "summary": "If a player leaves the game during their own turn, that turn continues to completion through its remaining steps and phases without an active player, with the next player in turn order receiving priority whenever the active player would."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 104.5, 109.2, 109.2a, 109.2b, 111.1, 115.1a, 117.3c, 308.2, 406.5, 601.2c, 603.3a-b, 603.6c, 603.7, 603.10a, 610.3, 610.3c, 700.3, 700.3a, 700.3c-d, 702.26b, 702.26d, 702.26k, 702.26n, 800.4a, 800.4d, and 800.4j via Keeping It Casual YouTube source IDs lgqGd_-vStc, uvQT6L8uwDQ, SQcdY4TiGEI, gsVi-U7W858, and PKcFrK2CdTE.",
+    "scope_notes": "Preemptive declarative benchmark covering four zone and targeting rules boundaries under CR 2026-09-25: (1) multiplayer departure under CR 800.4a/d/j distinguishing Oblivion Ring LTB trigger suppression, Banishing Light CR 610.3 immediate return, donated Nine Lives LTB trigger controlled by remaining Player C, Super Shredder triggers for phased-in departing permanents, and active-playerless turn continuation to end step for Kiki-Jiki's delayed trigger (with C casting Stifle on Nine Lives so the 3-player game stays alive through end step); (2) phased-out Lagrella, the Magpie leaving the game with its owner under CR 702.26b/k/n, where the CR 2026-09-25 Glossary definition of 'Leaves the Battlefield' ('if it's phased in') and CR 702.26b/k prevent both CR 610.3's return event and zone-change triggers; (3) The Celestial Toymaker counting CR 700.3 Oracle pile-grouping effects like Fact or Fiction while ignoring Otherworldly Journey whose physical exile tracking is described in CR 406.5 (numbered 406.5 in CR 2026-09-25, whereas 406.6 covers linked exile abilities); and (4) CR 109.2 restricting Ashling's Command's bare subtype 'target Elemental you control' to permanents on the battlefield rather than a Kindred Instant - Elemental on the stack."
+  },
+  "required_capabilities": [
+    "multiplayer.active-playerless-turn-continuation-800-4j",
+    "multiplayer.departure-trigger-suppression-and-return-800-4",
+    "phasing.phased-out-departure-no-ltb-702-26k",
+    "piles.oracle-pile-grouping-vs-exile-tracking-700-3",
+    "targeting.bare-subtype-battlefield-permanent-only-109-2"
+  ],
+  "cards": {
+    "oblivion_ring": {
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    },
+    "banishing_light": {
+      "name": "Banishing Light",
+      "oracle_id": "f28b21a6-f7ce-437a-8c5b-0423cb55cefb",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "nine_lives": {
+      "name": "Nine Lives",
+      "oracle_id": "236e1f57-7ef5-455a-82a6-8ff6b85d8849",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Hexproof\nIf a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment.\nWhen there are nine or more incarnation counters on this enchantment, exile it.\nWhen this enchantment leaves the battlefield, you lose the game."
+    },
+    "super_shredder": {
+      "name": "Super Shredder",
+      "oracle_id": "b7ee76bf-d15a-489e-8f05-414788f8f649",
+      "mana_cost": "{1}{B}",
+      "type_line": "Legendary Creature — Mutant Ninja Human",
+      "oracle_text": "Menace\nWhenever another permanent leaves the battlefield, put a +1/+1 counter on Super Shredder.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "nevermaker": {
+      "name": "Nevermaker",
+      "oracle_id": "38a2ef3e-3311-4e0a-807d-e5ccdd05af49",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Flying\nWhen this creature leaves the battlefield, put target nonland permanent on top of its owner's library.\nEvoke {3}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "kiki_jiki": {
+      "name": "Kiki-Jiki, Mirror Breaker",
+      "oracle_id": "a34b7416-cfe3-4a1e-a8c1-a3056b747519",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Shaman",
+      "oracle_text": "Haste\n{T}: Create a token that's a copy of target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "lagrella": {
+      "name": "Lagrella, the Magpie",
+      "oracle_id": "6a98b586-5187-48a1-bde3-f6141f3e9cb1",
+      "mana_cost": "{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "When Lagrella enters, exile any number of other target creatures controlled by different players until Lagrella leaves the battlefield. When an exiled card enters under your control this way, put two +1/+1 counters on it.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "guardian_of_faith": {
+      "name": "Guardian of Faith",
+      "oracle_id": "8e04a5e0-e22c-430b-a39a-c9f38e16ea86",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Creature — Spirit Knight",
+      "oracle_text": "Flash\nVigilance\nWhen this creature enters, any number of other target creatures you control phase out. (Treat them and anything attached to them as though they don't exist until their controller's next turn.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "celestial_toymaker": {
+      "name": "The Celestial Toymaker",
+      "oracle_id": "388fe92a-0bc0-4c0a-a7c6-910c5e71e342",
+      "mana_cost": "{W}{U}{B}",
+      "type_line": "Legendary Creature — Rogue Artificer",
+      "oracle_text": "Whenever The Celestial Toymaker attacks, look at the top three cards of your library. Exile any number of them in a face-down pile and the rest in a face-up pile. Defending player chooses one of those piles. Put that pile into your hand.\nAt the beginning of each end step, each opponent loses 2 life for each spell or ability that caused one or more players to guess or to group cards or permanents into a pile this turn.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "fact_or_fiction": {
+      "name": "Fact or Fiction",
+      "oracle_id": "437b2dab-15e0-4b9a-a204-58622d37a3b3",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard."
+    },
+    "otherworldly_journey": {
+      "name": "Otherworldly Journey",
+      "oracle_id": "4a080242-412d-4968-ad57-2667dab977f5",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Exile target creature. At the beginning of the next end step, return that card to the battlefield under its owner's control with a +1/+1 counter on it."
+    },
+    "ashlings_command": {
+      "name": "Ashling's Command",
+      "oracle_id": "9651d197-a408-4665-a292-58d5471f4ffc",
+      "mana_cost": "{3}{U}{R}",
+      "type_line": "Kindred Instant — Elemental",
+      "oracle_text": "Choose two —\n• Create a token that's a copy of target Elemental you control.\n• Target player draws two cards.\n• Ashling's Command deals 2 damage to each creature target player controls.\n• Target player creates two Treasure tokens."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "multiplayer-departure-800-4a-d-j-oring-vs-banishing-light-nine-lives-and-shredder",
+      "name": "Active player departure (CR 800.4a/d/j): Oblivion Ring suppressed, Banishing Light returns immediately, donated Nine Lives triggers for C, Super Shredder triggers, and turn continues to end step",
+      "summary": "In a 3-player game (A, B, C), Active Player A exiles Player B's Grizzly Bears with Oblivion Ring and Player B's Storm Crow with Banishing Light, owns a donated Nine Lives currently controlled by Player C, and controls Nevermaker. Player B controls Super Shredder and activates Kiki-Jiki, Mirror Breaker during A's main phase to create a haste token with an end-step sacrifice trigger. When Active Player A loses and leaves the game (CR 104.5, 800.4a): Oblivion Ring's and Nevermaker's LTB triggers are not put on the stack (CR 800.4d) so Grizzly Bears stays exiled forever; Banishing Light's CR 610.3 non-triggered one-shot return immediately puts Storm Crow back on Player B's battlefield; donated Nine Lives leaves with owner A and triggers Player C's lose-the-game LTB ability (CR 603.3a, 603.6c, 603.10a); Super Shredder triggers 4 times for A's 4 phased-in departing permanents (CR 603.6c); and after C counters Nine Lives's trigger with Stifle, departed Player A's turn continues without an active player through its end step (CR 800.4j), firing Kiki-Jiki's delayed sacrifice trigger.",
+      "rules": [
+        "104.5",
+        "603.3a",
+        "603.3b",
+        "603.6c",
+        "603.7",
+        "603.10a",
+        "610.3",
+        "610.3c",
+        "800.4a",
+        "800.4d",
+        "800.4j"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_oring",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_banishing_light",
+            "card": "banishing_light",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_nine_lives",
+            "card": "nine_lives",
+            "owner": "A",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_nevermaker",
+            "card": "nevermaker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_storm_crow",
+            "card": "storm_crow",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears_copy_target",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_super_shredder",
+            "card": "super_shredder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_kiki_jiki",
+            "card": "kiki_jiki",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_stifle",
+            "card": "stifle",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_oring",
+            "target": "b_bears",
+            "description": "Player A casts Oblivion Ring; its ETB trigger targets and exiles Player B's Grizzly Bears (triggering Super Shredder once for b_bears leaving)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Oblivion Ring, its ETB trigger exiling b_bears, and Super Shredder's first +1/+1 counter trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_banishing_light",
+            "target": "b_storm_crow",
+            "description": "Player A casts Banishing Light; its ETB trigger targets and exiles Player B's Storm Crow until Banishing Light leaves the battlefield (CR 610.3), triggering Super Shredder a second time."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Banishing Light, its ETB trigger exiling b_storm_crow, and Super Shredder's second +1/+1 counter trigger."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A receives priority after the stack resolves (CR 117.3b) and passes priority to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "b_kiki_jiki",
+            "target": "b_bears_copy_target",
+            "ability": "copy-nonlegendary-creature",
+            "description": "During Active Player A's precombat main phase, Player B activates Kiki-Jiki, Mirror Breaker targeting b_bears_copy_target, creating a haste Grizzly Bears token with an end-step delayed sacrifice trigger (CR 603.7)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Kiki-Jiki's activated ability, putting the haste Grizzly Bears token onto the battlefield under Player B's control."
+          },
+          "checkpoint": {
+            "id": "pre-departure-board-state",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_storm_crow",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "A",
+            "description": "Active Player A loses and leaves the game during A's precombat main phase (CR 104.5, 800.4a). All four phased-in permanents owned by A (a_oring, a_banishing_light, a_nine_lives controlled by C, and a_nevermaker) leave the game immediately."
+          },
+          "checkpoint": {
+            "id": "immediate-post-departure-800-4a-d-j",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_storm_crow",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "b_storm_crow",
+                "controller": "B"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "a_oring"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "a_nevermaker"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "b_super_shredder",
+                "count": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "a_nine_lives",
+                "count": 1
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "a_nine_lives:ltb-lose-game",
+                  "b_super_shredder:ltb-counter",
+                  "b_super_shredder:ltb-counter",
+                  "b_super_shredder:ltb-counter",
+                  "b_super_shredder:ltb-counter"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Because Active Player A left the game, the next player in turn order (Player B) receives priority first (CR 800.4a, 800.4j) and passes priority to Player C."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "c_stifle",
+            "target": "a_nine_lives:ltb-lose-game",
+            "description": "Player C receives priority and casts Stifle targeting Player C's own Nine Lives lose-the-game trigger so the 3-player game continues."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Stifle (countering a_nine_lives's LTB trigger) and all four of Player B's Super Shredder triggers."
+          },
+          "checkpoint": {
+            "id": "after-stack-clears-shredder-grows-and-oring-target-stays-exiled",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 6
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_super_shredder",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Departed Player A's turn continues through its remaining steps and phases without an active player (CR 800.4j) until reaching the END_STEP, where Player B's Kiki-Jiki delayed sacrifice trigger fires (CR 603.7)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Kiki-Jiki's delayed end-step sacrifice trigger (sacrificing the Grizzly Bears token, which triggers Super Shredder a seventh time) and resolve that Super Shredder trigger."
+          },
+          "checkpoint": {
+            "id": "active-playerless-end-step-fires-kiki-delayed-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 7
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_super_shredder",
+                "power": 8,
+                "toughness": 8
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_storm_crow",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "turn-order",
+                "order": [
+                  "B",
+                  "C"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "oring-and-nevermaker-ltb-suppressed-800-4d",
+          "rules": [
+            "800.4a",
+            "800.4d"
+          ],
+          "description": "Triggered abilities that would be controlled by departed Player A (Oblivion Ring and Nevermaker LTB triggers) are never put on the stack, leaving Grizzly Bears permanently exiled."
+        },
+        {
+          "id": "banishing-light-one-shot-return-survives-departure",
+          "rules": [
+            "610.3",
+            "610.3c",
+            "800.4a"
+          ],
+          "description": "Banishing Light's CR 610.3 second one-shot return effect does not use the stack or require a controller to remain in the game, so Storm Crow returns immediately under Player B's control."
+        },
+        {
+          "id": "donated-nine-lives-triggers-for-remaining-controller-c",
+          "rules": [
+            "603.3a",
+            "603.6c",
+            "603.10a",
+            "800.4a",
+            "800.4d"
+          ],
+          "description": "When Nine Lives (owned by A, controlled by C) leaves the game with owner A, its LTB trigger looks back in time, is controlled by remaining Player C, and is placed on the stack normally."
+        },
+        {
+          "id": "active-playerless-turn-reaches-end-step-800-4j",
+          "rules": [
+            "603.7",
+            "800.4j"
+          ],
+          "description": "When Active Player A leaves during A's turn, the turn is not aborted; it proceeds through its remaining steps and phases without an active player, firing Kiki-Jiki's end-step delayed trigger."
+        }
+      ]
+    },
+    {
+      "id": "phased-out-lagrella-leaves-game-702-26b-k-n-vs-610-3",
+      "name": "Phased-out Lagrella, the Magpie leaving with its owner (CR 702.26b/k/n) never leaves the battlefield, keeping exiled creatures trapped forever",
+      "summary": "In a 3-player game (A, B, C), Player A casts Lagrella, the Magpie and exiles Player B's Grizzly Bears and Player C's Storm Crow 'until Lagrella leaves the battlefield' (CR 610.3). Player A then flashes in Guardian of Faith and phases Lagrella out (CR 702.26b, 702.26d), which does not count as leaving the battlefield. When Player A then loses and leaves the game (CR 800.4a, 702.26k, 702.26n), phased-out Lagrella leaves the game with A. Because a phased-out permanent is treated as though it does not exist except for rules specifically mentioning phased-out permanents (CR 702.26b), because leaving the game only counts as leaving the battlefield if the permanent is phased in (CR 603.6c and CR 2026-09-25 Glossary 'Leaves the Battlefield'), and because CR 702.26k specifies that a phased-out permanent leaving the game does not cause zone-change triggers, CR 610.3's specified 'leaves the battlefield' event never occurs: Grizzly Bears and Storm Crow remain exiled permanently, and Player B's Super Shredder triggers only once (for phased-in Guardian of Faith, not for phased-out Lagrella).",
+      "rules": [
+        "104.5",
+        "603.6c",
+        "610.3",
+        "702.26b",
+        "702.26d",
+        "702.26k",
+        "702.26n",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 3,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_lagrella",
+            "card": "lagrella",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_guardian",
+            "card": "guardian_of_faith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_super_shredder",
+            "card": "super_shredder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_storm_crow",
+            "card": "storm_crow",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_lagrella",
+            "targets": [
+              "b_bears",
+              "c_storm_crow"
+            ],
+            "description": "Player A casts Lagrella, the Magpie; its ETB trigger targets Player B's Grizzly Bears and Player C's Storm Crow to exile them until Lagrella leaves the battlefield (CR 610.3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Lagrella, its ETB exile trigger (exiling b_bears and c_storm_crow), and Super Shredder's two +1/+1 counter triggers for those two creatures leaving the battlefield."
+          },
+          "checkpoint": {
+            "id": "lagrella-exiled-opponents-creatures",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lagrella",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "a_lagrella",
+                "phased_out": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_storm_crow",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_guardian",
+            "target": "a_lagrella",
+            "description": "Player A casts Guardian of Faith; its ETB trigger targets a_lagrella so Lagrella phases out (CR 702.26b, 702.26d)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Guardian of Faith and its ETB trigger, phasing Lagrella out."
+          },
+          "checkpoint": {
+            "id": "lagrella-phased-out-exiled-cards-stay-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lagrella",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "a_lagrella",
+                "phased_out": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_storm_crow",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "A",
+            "description": "Player A loses and leaves the game while Lagrella is phased out (CR 800.4a, 702.26k, 702.26n). Phased-in Guardian of Faith leaves the battlefield and triggers Super Shredder once; phased-out Lagrella leaves the game without leaving the battlefield under CR 702.26b/k and CR 603.6c."
+          },
+          "checkpoint": {
+            "id": "phased-out-lagrella-departure-never-satisfies-610-3",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_storm_crow",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "b_super_shredder",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Super Shredder's single trigger for Guardian of Faith leaving the battlefield."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's turn to confirm that b_bears and c_storm_crow remain permanently exiled after Lagrella left the game while phased out."
+          },
+          "checkpoint": {
+            "id": "exiled-creatures-trapped-permanently-on-subsequent-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_storm_crow",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "b_super_shredder",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_super_shredder",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phasing-out-is-not-leaving-battlefield-702-26d",
+          "rules": [
+            "610.3",
+            "702.26d"
+          ],
+          "description": "Phasing Lagrella out does not cause it to leave the battlefield and does not trigger CR 610.3's return one-shot effect."
+        },
+        {
+          "id": "phased-out-departure-does-not-leave-battlefield-702-26b-k-n",
+          "rules": [
+            "603.6c",
+            "610.3",
+            "702.26b",
+            "702.26k",
+            "702.26n",
+            "800.4a"
+          ],
+          "description": "Under CR 702.26b, 702.26k, 603.6c, and the CR 2026-09-25 Glossary definition of 'Leaves the Battlefield', leaving the game with an owner only counts as leaving the battlefield if the permanent is phased in; phased-out Lagrella leaves the game without satisfying CR 610.3 or triggering Super Shredder, leaving Grizzly Bears and Storm Crow permanently exiled."
+        }
+      ]
+    },
+    {
+      "id": "piles-700-3-celestial-toymaker-fact-or-fiction-vs-otherworldly-journey-406-5",
+      "name": "CR 700.3 piles: Fact or Fiction increments The Celestial Toymaker, whereas Otherworldly Journey (CR 406.5 physical exile tracking) does not",
+      "summary": "Player A controls The Celestial Toymaker and Grizzly Bears, and casts both Otherworldly Journey (targeting Grizzly Bears) and Fact or Fiction during the same turn. Fact or Fiction explicitly instructs an opponent to separate revealed cards into two piles under CR 700.3 (and CR 700.3c's official example), counting as 1 pile-grouping spell for The Celestial Toymaker. Otherworldly Journey exiles Grizzly Bears and returns it at end step without instructing any player to group cards into piles; CR 406.5's physical bookkeeping note that returning exiled cards should be kept in separate piles (re-numbered to 406.5 in CR 2026-09-25, whereas 406.6 governs linked exile abilities) is not a CR 700.3 pile-grouping effect. At the end step, Player B loses exactly 2 life (from Fact or Fiction alone), not 4.",
+      "rules": [
+        "406.5",
+        "603.3b",
+        "603.7",
+        "700.3",
+        "700.3a",
+        "700.3c",
+        "700.3d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_toymaker",
+            "card": "celestial_toymaker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_journey",
+            "card": "otherworldly_journey",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_fof",
+            "card": "fact_or_fiction",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_journey",
+            "target": "a_bears",
+            "description": "Player A casts Otherworldly Journey targeting a_bears; its Oracle text exiles a_bears with a delayed end-step return trigger (CR 603.7) without instructing any player to group cards into piles (CR 406.5 physical tracking does not count as CR 700.3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Otherworldly Journey, exiling a_bears and setting up its delayed return trigger."
+          },
+          "checkpoint": {
+            "id": "after-otherworldly-journey-no-pile-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_journey",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_fof",
+            "description": "Player A casts Fact or Fiction, which explicitly instructs opponent Player B to separate the revealed top five cards into two piles (CR 700.3, 700.3a, 700.3c, 700.3d)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve Fact or Fiction: Player B separates a_lib_1..a_lib_5 into pile 1 (a_lib_1, a_lib_2) and pile 2 (a_lib_3, a_lib_4, a_lib_5); Player A puts pile 1 into hand and pile 2 into graveyard."
+          },
+          "checkpoint": {
+            "id": "after-fact-or-fiction-one-pile-spell-counted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_5",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_fof",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step; both The Celestial Toymaker's end-step trigger and Otherworldly Journey's delayed return trigger go on the stack under Player A's control (CR 603.3b)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Resolve both end-step triggers: a_bears returns with a +1/+1 counter, and The Celestial Toymaker causes Player B to lose 2 life for the 1 pile-grouping spell (Fact or Fiction) rather than 4."
+          },
+          "checkpoint": {
+            "id": "end-step-toymaker-counts-only-fact-or-fiction",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_bears",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "a_bears",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fact-or-fiction-counts-as-cr-700-3-pile-grouping",
+          "rules": [
+            "700.3",
+            "700.3a",
+            "700.3c",
+            "700.3d"
+          ],
+          "description": "Fact or Fiction explicitly instructs a player to separate objects into piles under CR 700.3, satisfying The Celestial Toymaker's end-step trigger for 2 life loss."
+        },
+        {
+          "id": "otherworldly-journey-cr-406-5-tracking-is-not-a-pile-effect",
+          "rules": [
+            "406.5",
+            "700.3"
+          ],
+          "description": "CR 406.5's physical table-management guidance to keep returning exiled cards in separate piles does not make Otherworldly Journey a spell that instructs players to group cards into piles under CR 700.3."
+        }
+      ]
+    },
+    {
+      "id": "bare-subtype-109-2-ashlings-command-battlefield-permanent-only-vs-kindred-stack",
+      "name": "CR 109.2 bare subtype: Ashling's Command cannot target a Kindred Elemental spell on the stack, only an Elemental permanent on the battlefield",
+      "summary": "Player A casts a first Ashling's Command (Kindred Instant - Elemental, CR 308.2) choosing modes 2 (draw two cards) and 4 (two Treasure tokens), holding priority with that Elemental spell on the stack (CR 117.3c). Attempting to cast a second Ashling's Command choosing mode 1 ('Create a token that's a copy of target Elemental you control') targeting the first Ashling's Command on the stack is rejected under CR 109.2, 115.1a, and 601.2c, because a bare subtype without 'spell' or 'card' (CR 109.2a, 109.2b) refers exclusively to a permanent on the battlefield. Re-casting the second Ashling's Command targeting Nevermaker (an Elemental permanent on the battlefield) succeeds and creates a 2/3 Elemental token copy of Nevermaker plus two Treasure tokens.",
+      "rules": [
+        "109.2",
+        "109.2a",
+        "109.2b",
+        "111.1",
+        "115.1a",
+        "117.3c",
+        "308.2",
+        "601.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_cmd_1",
+            "card": "ashlings_command",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_cmd_2",
+            "card": "ashlings_command",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_nevermaker",
+            "card": "nevermaker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_cmd_1",
+            "targets": [
+              "A",
+              "A"
+            ],
+            "ability": "modes-draw-and-treasure",
+            "description": "Player A casts a_cmd_1 choosing modes 2 (target player draws two cards, targeting A) and 4 (target player creates two Treasure tokens, targeting A) and retains priority (CR 117.3c)."
+          },
+          "checkpoint": {
+            "id": "first-ashlings-command-kindred-elemental-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_cmd_1",
+                "zone": "STACK"
+              },
+              {
+                "kind": "object-controller",
+                "object": "a_cmd_1",
+                "controller": "A"
+              },
+              {
+                "kind": "object-types",
+                "object": "a_cmd_1",
+                "types": [
+                  "Kindred",
+                  "Instant"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "a_cmd_1",
+                "subtypes": [
+                  "Elemental"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "a_cmd_2",
+            "targets": [
+              "a_cmd_1",
+              "A"
+            ],
+            "ability": "modes-copy-elemental-and-treasure",
+            "description": "With a_cmd_1 (Kindred Instant - Elemental) on the stack, Player A attempts to cast a_cmd_2 choosing mode 1 ('Create a token that's a copy of target Elemental you control') targeting a_cmd_1 on the stack. Rejected under CR 109.2, 115.1a, and 601.2c."
+          },
+          "checkpoint": {
+            "id": "targeting-kindred-elemental-on-stack-rejected-109-2",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "bare-subtype-requires-battlefield-permanent-109-2"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_cmd_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "U": 1,
+                  "R": 1,
+                  "C": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_cmd_2",
+            "targets": [
+              "a_nevermaker",
+              "A"
+            ],
+            "ability": "modes-copy-elemental-and-treasure",
+            "description": "Player A legally casts a_cmd_2 choosing mode 1 targeting a_nevermaker (an Elemental permanent on the battlefield under A's control per CR 109.2) and mode 4 targeting A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve a_cmd_2, creating a 2/3 Elemental token copy of Nevermaker and two Treasure tokens on the battlefield (CR 111.1)."
+          },
+          "checkpoint": {
+            "id": "targeting-elemental-permanent-on-battlefield-succeeds",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_cmd_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Nevermaker",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Nevermaker",
+                "power": 2,
+                "toughness": 3
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 2
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "a_cmd_1"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Resolve a_cmd_1, causing Player A to draw two cards and create two more Treasure tokens."
+          },
+          "checkpoint": {
+            "id": "both-ashlings-commands-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_cmd_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 4
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bare-subtype-excludes-stack-kindred-spells-109-2",
+          "rules": [
+            "109.2",
+            "109.2b",
+            "115.1a",
+            "308.2",
+            "601.2c"
+          ],
+          "description": "Because Ashling's Command's first mode says 'target Elemental you control' without 'spell' or 'card', CR 109.2 restricts it to permanents on the battlefield and rejects targeting a Kindred Instant - Elemental spell on the stack."
+        },
+        {
+          "id": "battlefield-elemental-permanent-is-legal-target-109-2",
+          "rules": [
+            "109.2",
+            "111.1",
+            "601.2c"
+          ],
+          "description": "Targeting Nevermaker (an Elemental permanent on the battlefield) is legal under CR 109.2 and creates a 2/3 Elemental token copy on the battlefield."
+        }
+      ]
+    }
+  ]
+}

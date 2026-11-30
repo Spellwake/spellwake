@@ -33,8 +33,17 @@ pub(super) fn fall_from_favor(card: &InventoryCard, profile: Profile) -> Option<
         body: ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::TapEnchantedCreature,
-                Instruction::BecomeMonarch(None),
+                crate::keyword_creatures::toolbox_emit::mutate_all(
+                    spellwake_engine::toolbox::ObjectQuery::AttachedHost,
+                    spellwake_engine::toolbox::ObjectMutation::TapState(
+                        spellwake_engine::toolbox::TapStateOp::Set(true),
+                    ),
+                ),
+                crate::keyword_creatures::toolbox_emit::become_monarch(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                ),
             ],
         ),
     });
@@ -74,7 +83,14 @@ pub(super) fn entourage(
             spellwake_engine::program::ObjectFilter::self_object(),
         ),
         grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::BecomeMonarch(None)]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![crate::keyword_creatures::toolbox_emit::become_monarch(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+            )],
+        ),
     });
     Some(program)
 }
@@ -111,7 +127,14 @@ pub(super) fn behemoth(
             spellwake_engine::program::ObjectFilter::self_object(),
         ),
         grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::BecomeMonarch(None)]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![crate::keyword_creatures::toolbox_emit::become_monarch(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+            )],
+        ),
     });
     Some(program)
 }
@@ -135,51 +158,22 @@ pub(super) fn feast(card: &InventoryCard, profile: Profile) -> Option<Program> {
         "All creatures get -4/-4 until end of turn.",
         &card.name,
     )?;
-    body.instructions.push(Instruction::BecomeMonarch(None));
+    body.instructions
+        .push(crate::keyword_creatures::toolbox_emit::become_monarch(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+        ));
     Some(Program::sorcery(fixed_cost("{4}{B}{B}")?, body))
 }
 
-/// The two distinct Palace Jailer entry abilities retain their separate ordering.
+/// Retired bespoke Palace Jailer override; falls through to v2_lowering.
 pub(super) fn jailer(
-    card: &InventoryCard,
-    vocabulary: &CreatureTypeVocabulary,
-    profile: Profile,
+    _card: &InventoryCard,
+    _vocabulary: &CreatureTypeVocabulary,
+    _profile: Profile,
 ) -> Option<Program> {
-    let [face] = card.faces.as_slice() else {
-        return None;
-    };
-    if profile != Profile::Current
-        || card.layout != "normal"
-        || face.name != card.name
-        || face.oracle_text.as_deref()
-            != Some(
-                "When this creature enters, you become the monarch.\nWhen this creature enters, exile target creature an opponent controls until an opponent becomes the monarch.",
-            )
-    {
-        return None;
-    }
-    let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-    let condition = spellwake_engine::program::TriggerSpec::enters(
-        spellwake_engine::program::ObjectFilter::self_object(),
-    );
-    program.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(0),
-        condition: condition.clone(),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::BecomeMonarch(None)]),
-    });
-    program.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(1),
-        condition,
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::FilteredPermanent(
-                spellwake_engine::program::ObjectFilter::creature().opposing(),
-            ),
-            vec![Instruction::ExileTargetUntilOpponentMonarch],
-        ),
-    });
-    Some(program)
+    None
 }
 
 /// Monarch-conditioned upkeep token triggers with an intervening-if recheck.
@@ -240,7 +234,14 @@ pub(super) fn upkeep(
             spellwake_engine::program::ObjectFilter::self_object(),
         ),
         grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::BecomeMonarch(None)]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![crate::keyword_creatures::toolbox_emit::become_monarch(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+            )],
+        ),
     });
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(1),
@@ -248,14 +249,16 @@ pub(super) fn upkeep(
             spellwake_engine::turn::Step::Upkeep,
             spellwake_engine::program::PlayerRelation::Controller,
         )
-        .only_if(spellwake_engine::program::TriggerCondition::Monarch { opponent }),
+        .only_if(spellwake_engine::toolbox::ConditionExpr::monarch(opponent)),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
             vec![
-                Instruction::RequireCondition(
-                    spellwake_engine::program::InterveningCondition::Monarch { opponent },
-                ),
+                Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::require_condition(
+                        spellwake_engine::program::InterveningCondition::Monarch { opponent },
+                    ),
+                )),
                 Instruction::CreateTokens {
                     creations: vec![TokenCreation::one(definition)],
                 },
@@ -272,8 +275,8 @@ pub(super) fn regal_sliver(
     profile: Profile,
 ) -> Option<Program> {
     use spellwake_engine::characteristics::{
-        ControllerSelector, PermanentSelector, PowerToughness, StaticAbilityId,
-        StaticContinuousAbility, StaticPart, StaticParts,
+        ControllerSelector, PermanentSelector, StaticAbilityId, StaticContinuousAbility,
+        StaticPart, StaticParts,
     };
     use spellwake_engine::program::{Comparison, EffectSubject, ObjectFilter, ResolutionCondition};
     let [face] = card.faces.as_slice() else {
@@ -294,28 +297,31 @@ pub(super) fn regal_sliver(
     let body = ExecutableBody::new(
         BodyTarget::None,
         vec![
-            Instruction::BranchIfFalse {
-                condition: ResolutionCondition {
-                    left: spellwake_engine::program::ValueExpr::PlayerStat(
-                        spellwake_engine::program::PlayerStatExpr::ControllerIsMonarch,
-                    ),
-                    comparison: Comparison::Equal,
-                    right: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                },
+            Instruction::BranchCondition {
+                condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                    Box::new(ResolutionCondition {
+                        left: spellwake_engine::program::ValueExpr::PlayerStat(
+                            spellwake_engine::program::PlayerStatExpr::ControllerIsMonarch,
+                        ),
+                        comparison: Comparison::Equal,
+                        right: spellwake_engine::program::ValueExpr::Literal(1.into()),
+                    }),
+                )),
                 destination: 3,
             },
-            Instruction::ModifyGroupUntilEndOfTurn {
-                group: Box::new(EffectSubject::Matching(
-                    ObjectFilter::any().controlled().with_subtype(subtype),
-                )),
-                power_toughness: Some(PowerToughness {
-                    power: 1.into(),
-                    toughness: 1.into(),
-                }),
-                keywords: BTreeSet::new(),
-            },
+            crate::keyword_creatures::toolbox_emit::modify_group_eot(
+                EffectSubject::Matching(ObjectFilter::any().controlled().with_subtype(subtype)),
+                spellwake_engine::program::ValueExpr::literal(1),
+                spellwake_engine::program::ValueExpr::literal(1),
+                BTreeSet::new(),
+                BTreeSet::new(),
+            ),
             Instruction::Jump { destination: 4 },
-            Instruction::BecomeMonarch(None),
+            crate::keyword_creatures::toolbox_emit::become_monarch(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+            ),
         ],
     );
     program.continuous = Some(StaticContinuousAbility::Battlefield {
@@ -364,7 +370,14 @@ pub(super) fn compile(
             spellwake_engine::program::ObjectFilter::self_object(),
         ),
         grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(BodyTarget::None, vec![Instruction::BecomeMonarch(None)]),
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![crate::keyword_creatures::toolbox_emit::become_monarch(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
+            )],
+        ),
     });
     Some(program)
 }

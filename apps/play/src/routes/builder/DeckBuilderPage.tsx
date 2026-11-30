@@ -30,6 +30,11 @@ import { useShellLayout } from "../../lib/display-scale";
 import { AppearanceDialog } from "../cosmetics/DefaultSettingsDialog";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
 import { manaSymbolUrl, type BuilderCard } from "../../data/builder-catalogue";
+import {
+  evaluateCanlanderDeck,
+  isCanadianHighlanderFormat,
+} from "../../data/canlander-points";
+import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
 import { faceCardOf } from "../../data/deck-face";
 import {
   succeeded,
@@ -82,6 +87,8 @@ const TYPES = [
   "Instant",
   "Sorcery",
   "Planeswalker",
+  "Battle",
+  "Kindred",
   "Land",
 ];
 
@@ -216,6 +223,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "Unknown format" };
+  const canlanderManifest = useSyncedCanlanderManifest();
+  const canlander = useMemo(
+    () =>
+      isCanadianHighlanderFormat(format)
+        ? evaluateCanlanderDeck(draft.lines, canlanderManifest ?? undefined)
+        : null,
+    [format, draft.lines, canlanderManifest],
+  );
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       isDirty &&
@@ -454,6 +469,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             </Tooltip>
           )}
         </span>
+        {canlander && (
+          <Tooltip
+            text={[
+              canlander.pointedCards.length > 0
+                ? `Pointed: ${canlander.pointedCards
+                    .map((item) => `${item.name} (${item.points})`)
+                    .join(", ")}.`
+                : "No pointed cards in this deck.",
+              ...canlander.warnings,
+            ].join(" ")}
+            placement="bottom"
+            aria-label={`Canadian Highlander points: ${canlander.totalPoints} of ${canlander.maxPoints}${
+              canlander.totalPoints > canlander.maxPoints ? ", over budget" : ""
+            }`}
+            className={s.pointsPill}
+            data-over={
+              canlander.totalPoints > canlander.maxPoints ||
+              canlander.hasDisallowedSections
+                ? "true"
+                : "false"
+            }
+          >
+            {canlander.totalPoints} / {canlander.maxPoints} pts
+          </Tooltip>
+        )}
         <ActionButton
           treatment="compact-form"
           emphasis="primary"

@@ -66,7 +66,12 @@ function Tile({
   return (
     <li className={s.tile} data-kind="product">
       <span className={s.art} aria-hidden="true">
-        <PackWrapper setName={tile.setName} product={tile.fullName} />
+        <PackWrapper
+          setName={tile.setName}
+          product={tile.fullName}
+          setCode={tile.setCode}
+          keyArtUrl={tile.keyArtUrl ?? null}
+        />
       </span>
       <div className={s.copy}>
         <h3 className={s.name}>

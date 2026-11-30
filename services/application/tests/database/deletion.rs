@@ -223,10 +223,11 @@ async fn deletion_request_cancels_only_uncommitted_work_and_retains_filled_backi
 -> TestResult {
     let client = connection().await?;
     let (_, actor, inventory) = packs::purchased(&client, 2).await?;
-    let (bob, _) = buyer(&client).await?;
+    super::mature_account(&client, actor).await?;
+    let (bob, _) = super::pricing::mature_buyer(&client).await?;
     friend(&client, actor, bob).await?;
-    let outgoing = resource(&trades::offer(&client, actor, bob, 100, 100, Uuid::new_v4()).await?);
-    let incoming = resource(&trades::offer(&client, bob, actor, 100, 100, Uuid::new_v4()).await?);
+    let outgoing = resource(&trades::offer(&client, actor, bob, 100, 0, Uuid::new_v4()).await?);
+    let incoming = resource(&trades::offer(&client, bob, actor, 100, 0, Uuid::new_v4()).await?);
     let pack_asset: Uuid = client
         .query_one(
             "SELECT asset_definition_id FROM app.inventory_asset WHERE id=$1",
@@ -489,7 +490,8 @@ async fn deletion_request_cancels_only_uncommitted_work_and_retains_filled_backi
 async fn deletion_marker_serializes_with_waiting_market_purchase_before_cleanup() -> TestResult {
     let mut client = connection().await?;
     let (_, actor, inventory) = packs::purchased(&client, 1).await?;
-    let (bob, _) = buyer(&client).await?;
+    super::mature_account(&client, actor).await?;
+    let (bob, _) = super::pricing::mature_buyer(&client).await?;
     let asset: Uuid = client
         .query_one(
             "SELECT asset_definition_id FROM app.inventory_asset WHERE id=$1",

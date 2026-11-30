@@ -24,12 +24,7 @@ impl EffectWindow {
                 && (c.required_types.is_empty()
                     || c.required_types == crate::program::CardTypeMask::LAND)
         };
-        match filter {
-            crate::program::ObjectFilter::Clause(c) => clause_allows_land(c),
-            crate::program::ObjectFilter::Either(a, b) => {
-                clause_allows_land(a) || clause_allows_land(b)
-            }
-        }
+        filter.any_clause(|&c| clause_allows_land(c))
     }
 
     fn matches_zone_play_filter(
@@ -80,7 +75,8 @@ impl EffectWindow {
     }
 
     pub(super) fn is_linked_exile_of(&self, source: ObjectId, card: ObjectId) -> bool {
-        self.linked_exiles
+        self.characteristics
+            .linked_exiles
             .get(&source)
             .is_some_and(|list| list.contains(&card))
             || self

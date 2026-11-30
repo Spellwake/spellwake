@@ -205,16 +205,13 @@ pub enum RuleFrame {
     ManaColor(ManaColorChoice),
     ResolutionManaColor(crate::effects::ResolutionManaColorChoice),
     OptionIndex(crate::effects::OptionIndexFrame),
+    PromptChoice(crate::toolbox::PromptChoiceFrame),
     RevealedPiles(crate::effects::PileChoiceFrame),
-    PlaneswalkerType(crate::effects::PlaneswalkerTypeFrame),
-    AttackDirection(crate::effects::AttackDirectionFrame),
     DrawReplacement(crate::effects::DrawReplacementFrame),
     OpponentChoice(crate::effects::OpponentChoiceFrame),
-    DamageRecipientChoice(crate::effects::DamageRecipientChoiceFrame),
-    LoyaltyRemoval(crate::effects::LoyaltyRemovalChoice),
+    DamageSourceChoice(crate::effects::DamageSourceChoiceFrame),
     Combat(CombatDecision),
     Proliferate(crate::effects::ProliferateChoice),
-    CounterRemoval(crate::effects::CounterRemovalChoice),
     CreatureType(crate::effects::CreatureTypeChoice),
 }
 impl RuleFrame {
@@ -249,17 +246,14 @@ impl RuleFrame {
             Self::ManaColor(f) => f.chooser(),
             Self::ResolutionManaColor(f) => f.chooser(),
             Self::OptionIndex(f) => f.chooser(),
+            Self::PromptChoice(f) => f.chooser(),
             Self::Mutation(f) => f.chooser(),
             Self::RevealedPiles(f) => f.chooser(),
-            Self::PlaneswalkerType(f) => f.chooser(),
-            Self::AttackDirection(f) => f.chooser(),
             Self::DrawReplacement(f) => f.chooser,
             Self::OpponentChoice(f) => f.chooser(),
-            Self::DamageRecipientChoice(f) => f.chooser(),
-            Self::LoyaltyRemoval(f) => f.chooser(),
+            Self::DamageSourceChoice(f) => f.chooser(),
             Self::Combat(f) => f.chooser(),
             Self::Proliferate(f) => f.chooser(),
-            Self::CounterRemoval(f) => f.chooser(),
             Self::CreatureType(f) => f.chooser(),
         }
     }
@@ -293,20 +287,15 @@ impl RuleFrame {
             Self::Damage(f) => Some(EffectDecision::Damage(f.clone())),
             Self::Combat(f) => Some(EffectDecision::Combat(f.clone())),
             Self::Proliferate(f) => Some(EffectDecision::Proliferate(f.clone())),
-            Self::CounterRemoval(f) => Some(EffectDecision::CounterRemoval(f.clone())),
             Self::CreatureType(f) => Some(EffectDecision::CreatureType(f.clone())),
             Self::ResolutionManaColor(f) => Some(EffectDecision::ResolutionManaColor(f.clone())),
             Self::OptionIndex(f) => Some(EffectDecision::OptionIndex(f.clone())),
+            Self::PromptChoice(f) => Some(EffectDecision::PromptChoice(f.clone())),
             Self::Mutation(f) => Some(EffectDecision::Mutation(f.clone())),
             Self::RevealedPiles(f) => Some(EffectDecision::RevealedPiles(f.clone())),
-            Self::PlaneswalkerType(f) => Some(EffectDecision::PlaneswalkerType(f.clone())),
-            Self::AttackDirection(f) => Some(EffectDecision::AttackDirection(f.clone())),
             Self::DrawReplacement(f) => Some(EffectDecision::DrawReplacement(f.clone())),
             Self::OpponentChoice(f) => Some(EffectDecision::OpponentChoice(f.clone())),
-            Self::DamageRecipientChoice(f) => {
-                Some(EffectDecision::DamageRecipientChoice(f.clone()))
-            }
-            Self::LoyaltyRemoval(f) => Some(EffectDecision::LoyaltyRemoval(f.clone())),
+            Self::DamageSourceChoice(f) => Some(EffectDecision::DamageSourceChoice(f.clone())),
             Self::TransformOrder(f) => Some(EffectDecision::TransformOrder(f.clone())),
             Self::UntapKeepTapped(f) => Some(EffectDecision::UntapKeepTapped(f.clone())),
             Self::Opening(_) | Self::ManaColor(_) | Self::CounterReplacement(_) => None,
@@ -319,14 +308,12 @@ impl From<EffectDecision> for RuleFrame {
             EffectDecision::ManaColor(f) => Self::ManaColor(f),
             EffectDecision::ResolutionManaColor(f) => Self::ResolutionManaColor(f),
             EffectDecision::OptionIndex(f) => Self::OptionIndex(f),
+            EffectDecision::PromptChoice(f) => Self::PromptChoice(f),
             EffectDecision::Mutation(f) => Self::Mutation(f),
             EffectDecision::RevealedPiles(f) => Self::RevealedPiles(f),
-            EffectDecision::PlaneswalkerType(f) => Self::PlaneswalkerType(f),
-            EffectDecision::AttackDirection(f) => Self::AttackDirection(f),
             EffectDecision::DrawReplacement(f) => Self::DrawReplacement(f),
             EffectDecision::OpponentChoice(f) => Self::OpponentChoice(f),
-            EffectDecision::DamageRecipientChoice(f) => Self::DamageRecipientChoice(f),
-            EffectDecision::LoyaltyRemoval(f) => Self::LoyaltyRemoval(f),
+            EffectDecision::DamageSourceChoice(f) => Self::DamageSourceChoice(f),
             EffectDecision::CastRecovery(f) => Self::CastRecovery(f),
             EffectDecision::LinkedAuraChoice(f) => Self::LinkedAuraChoice(f),
             EffectDecision::LinkedReturnOrder(f) => Self::LinkedReturnOrder(f),
@@ -353,7 +340,6 @@ impl From<EffectDecision> for RuleFrame {
             EffectDecision::Damage(f) => Self::Damage(f),
             EffectDecision::Combat(f) => Self::Combat(f),
             EffectDecision::Proliferate(f) => Self::Proliferate(f),
-            EffectDecision::CounterRemoval(f) => Self::CounterRemoval(f),
             EffectDecision::CreatureType(f) => Self::CreatureType(f),
         }
     }
@@ -683,8 +669,8 @@ pub struct GameState {
     basis: GameBasis,
     execution: Box<EffectWindow>,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
-    pending: Option<DecisionState>,
-    counter_replacement: Option<counter_replacement::SuspendedCounterPlacement>,
+    pending: Option<Box<DecisionState>>,
+    counter_replacement: Option<Box<counter_replacement::SuspendedCounterPlacement>>,
     next_decision: u64,
     turn: Option<TurnScheduler>,
     opening: Option<OpeningState>,
@@ -1158,12 +1144,12 @@ impl GameState {
         if self.conclusion.is_some() {
             None
         } else {
-            self.pending.as_ref()
+            self.pending.as_deref()
         }
     }
     /// Original inactive decision retained after game end; never rebound as a capability.
     pub fn retained_terminal_decision(&self) -> Option<&DecisionState> {
-        self.conclusion.as_ref().and(self.pending.as_ref())
+        self.conclusion.as_ref().and(self.pending.as_deref())
     }
     /// Exact root-owned result/cause, available only after actual game conclusion.
     pub fn conclusion(&self) -> Option<&GameConclusion> {
@@ -1310,22 +1296,6 @@ impl GameState {
                     next.reply_opening(frame, choice)?;
                     next.pending = None;
                     None
-                } else if let RuleFrame::LibraryTop(frame) = &pending.frame
-                    && frame.chooses_land_kind()
-                {
-                    let DecisionReply::ChooseLandKind(land) = choice else {
-                        return Err(EffectError::WrongDecisionKind.into());
-                    };
-                    let empty = EntropyTape::new(vec![]);
-                    let (progress, entropy) = self.execution.resume_reveal_land_kind(
-                        self.execution.revision(),
-                        frame,
-                        input.actor,
-                        land,
-                        self.random.as_ref().unwrap_or(&empty),
-                    )?;
-                    next.random = Some(entropy);
-                    Some(progress)
                 } else if let RuleFrame::LibraryTop(frame) = &pending.frame
                     && frame.is_look_top()
                 {
@@ -2724,12 +2694,12 @@ impl GameState {
             .next_decision
             .checked_add(1)
             .ok_or(GameError::DecisionIdentityExhausted)?;
-        self.pending = Some(DecisionState {
+        self.pending = Some(Box::new(DecisionState {
             id,
             basis: self.basis.clone(),
             chooser: frame.chooser(),
             frame,
-        });
+        }));
         Ok(())
     }
     fn accept_mana_progress(
@@ -2839,10 +2809,19 @@ impl GameState {
                     let skip_draw = turn.position().step == Step::Upkeep
                         && self.execution.should_skip_step(active_player, Step::Draw)?;
                     let mut skip_err: Option<crate::effects::EffectError> = None;
+                    let mut consumed_skips: Vec<Step> = Vec::new();
+                    if skip_draw {
+                        consumed_skips.push(Step::Draw);
+                    }
                     let mut next =
                         turn.complete_priority_with_step_skip(completed, skip_draw, |candidate| {
                             match self.execution.should_skip_step(active_player, candidate) {
-                                Ok(skip) => skip,
+                                Ok(skip) => {
+                                    if skip {
+                                        consumed_skips.push(candidate);
+                                    }
+                                    skip
+                                }
                                 Err(err) => {
                                     if skip_err.is_none() {
                                         skip_err = Some(err);
@@ -2854,8 +2833,12 @@ impl GameState {
                     if let Some(err) = skip_err {
                         return Err(err.into());
                     }
+                    for skipped in consumed_skips {
+                        self.execution
+                            .consume_skipped_step(active_player, skipped)?;
+                    }
                     if matches!(turn.position().step, Step::EndCombat | Step::PostcombatMain)
-                        && self.execution.take_additional_combat()
+                        && self.execution.take_additional_combat(turn.position().step)
                     {
                         next = next.begin_additional_combat();
                     }
@@ -3322,8 +3305,17 @@ mod tests {
                                 mana_cost: crate::mana::ManaCost::one(ManaType::Red),
                                 source_cost,
                                 body: ExecutableBody::new(
-                                    BodyTarget::SingleCreature,
-                                    vec![Instruction::Damage { amount: 1.into() }],
+                                    BodyTarget::SINGLE_CREATURE,
+                                    vec![Instruction::DealDamage(Box::new(
+                                        crate::toolbox::DealDamageSpec {
+                                            source: crate::toolbox::DamageSourceQuery::EntrySource,
+                                            recipients: crate::toolbox::DamageTargetQuery::Targets,
+                                            amount: crate::program::DamageAmountSpec::Expr(
+                                                crate::program::ValueExpr::Literal(1.into()),
+                                            ),
+                                            exile_if_dies: false,
+                                        },
+                                    ))],
                                 ),
                             }],
                         ),
@@ -3844,8 +3836,17 @@ mod tests {
                         program: Program::instant(
                             ManaCost::one(ManaType::Red),
                             ExecutableBody::new(
-                                BodyTarget::SingleCreature,
-                                vec![Instruction::Damage { amount: 1.into() }],
+                                BodyTarget::SINGLE_CREATURE,
+                                vec![Instruction::DealDamage(Box::new(
+                                    crate::toolbox::DealDamageSpec {
+                                        source: crate::toolbox::DamageSourceQuery::EntrySource,
+                                        recipients: crate::toolbox::DamageTargetQuery::Targets,
+                                        amount: crate::program::DamageAmountSpec::Expr(
+                                            crate::program::ValueExpr::Literal(1.into()),
+                                        ),
+                                        exile_if_dies: false,
+                                    },
+                                ))],
                             ),
                         ),
                     },
@@ -3946,12 +3947,46 @@ mod tests {
                         program: Program::instant(
                             ManaCost::one(ManaType::Red),
                             ExecutableBody::new(
-                                BodyTarget::SingleCreature,
+                                BodyTarget::SINGLE_CREATURE,
                                 vec![
-                                    Instruction::Damage { amount: 2.into() },
-                                    Instruction::CreatePreventionShield { amount: 3.into() },
-                                    Instruction::CreatePreventionShield { amount: 4.into() },
-                                    Instruction::Damage { amount: 5.into() },
+                                    Instruction::DealDamage(Box::new(
+                                        crate::toolbox::DealDamageSpec {
+                                            source: crate::toolbox::DamageSourceQuery::EntrySource,
+                                            recipients: crate::toolbox::DamageTargetQuery::Targets,
+                                            amount: crate::program::DamageAmountSpec::Expr(
+                                                crate::program::ValueExpr::Literal(2.into()),
+                                            ),
+                                            exile_if_dies: false,
+                                        },
+                                    )),
+                                    Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
+    selector: None,
+    payload: crate::toolbox::ContinuousPayload::TargetPreventionShield { amount: 3.into() },
+    duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+    condition: None,
+    one_shot: true,
+    as_emblem: None,
+    emblem_label: None,
+})),
+                                    Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
+    selector: None,
+    payload: crate::toolbox::ContinuousPayload::TargetPreventionShield { amount: 4.into() },
+    duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+    condition: None,
+    one_shot: true,
+    as_emblem: None,
+    emblem_label: None,
+})),
+                                    Instruction::DealDamage(Box::new(
+                                        crate::toolbox::DealDamageSpec {
+                                            source: crate::toolbox::DamageSourceQuery::EntrySource,
+                                            recipients: crate::toolbox::DamageTargetQuery::Targets,
+                                            amount: crate::program::DamageAmountSpec::Expr(
+                                                crate::program::ValueExpr::Literal(5.into()),
+                                            ),
+                                            exile_if_dies: false,
+                                        },
+                                    )),
                                 ],
                             ),
                         ),
@@ -4037,10 +4072,31 @@ mod tests {
         let a = SeatId(0);
         let b = SeatId(1);
         let instructions = [
-            Instruction::CreatePreventionShield { amount: 1.into() },
-            Instruction::CreateDamageMultiplier { factor: 2.into() },
-            Instruction::CreateDamageMultiplier { factor: 3.into() },
-            Instruction::Damage { amount: 5.into() },
+            Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
+                selector: None,
+                payload: crate::toolbox::ContinuousPayload::TargetPreventionShield {
+                    amount: 1.into(),
+                },
+                duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                condition: None,
+                one_shot: true,
+                as_emblem: None,
+                emblem_label: None,
+            })),
+            Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
+            )),
+            Instruction::ApplyContinuous(Box::new(
+                crate::toolbox::ApplyContinuousSpec::damage_multiplier(3.into()),
+            )),
+            Instruction::DealDamage(Box::new(crate::toolbox::DealDamageSpec {
+                source: crate::toolbox::DamageSourceQuery::EntrySource,
+                recipients: crate::toolbox::DamageTargetQuery::Targets,
+                amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
+                    5.into(),
+                )),
+                exile_if_dies: false,
+            })),
         ];
         let mut cards: Vec<_> = instructions
             .into_iter()
@@ -4051,7 +4107,7 @@ mod tests {
                 destination: ObjectDestination::Hand,
                 program: Program::instant(
                     ManaCost::one(ManaType::Red),
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![instruction]),
                 ),
             })
             .collect();
@@ -4282,15 +4338,31 @@ mod tests {
                         1,
                         a,
                         ManaType::Red,
-                        vec![Instruction::Damage { amount: 3.into() }],
-                        BodyTarget::SingleCreature,
+                        vec![Instruction::DealDamage(Box::new(
+                            crate::toolbox::DealDamageSpec {
+                                source: crate::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: crate::toolbox::DamageTargetQuery::Targets,
+                                amount: crate::program::DamageAmountSpec::Expr(
+                                    crate::program::ValueExpr::Literal(3.into()),
+                                ),
+                                exile_if_dies: false,
+                            },
+                        ))],
+                        BodyTarget::SINGLE_CREATURE,
                     ),
                     instant(
                         2,
                         b,
                         ManaType::Blue,
-                        vec![Instruction::CopySpell, Instruction::CopySpell],
-                        BodyTarget::SingleSpell(SpellFilter::copyable_instruction()),
+                        vec![
+                            Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::copy_targeted_spell(),
+                            )),
+                            Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::copy_targeted_spell(),
+                            )),
+                        ],
+                        BodyTarget::single_spell(SpellFilter::copyable_instruction()),
                     ),
                     SeedCard {
                         card: CardId(3),
@@ -4459,8 +4531,17 @@ mod combat_tests {
             program: Program::instant(
                 ManaCost::free(),
                 ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::Damage { amount: 1.into() }],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::DealDamage(Box::new(
+                        crate::toolbox::DealDamageSpec {
+                            source: crate::toolbox::DamageSourceQuery::EntrySource,
+                            recipients: crate::toolbox::DamageTargetQuery::Targets,
+                            amount: crate::program::DamageAmountSpec::Expr(
+                                crate::program::ValueExpr::Literal(1.into()),
+                            ),
+                            exile_if_dies: false,
+                        },
+                    ))],
                 ),
             ),
         });

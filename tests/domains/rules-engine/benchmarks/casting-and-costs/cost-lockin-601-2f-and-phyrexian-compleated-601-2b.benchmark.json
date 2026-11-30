@@ -1,0 +1,597 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/cost-lockin-601-2f-and-phyrexian-compleated-601-2b",
+  "title": "CR 601.2f Affinity cost lock-in across 601.2g KCI sacrifices and CR 601.2b Phyrexian life announcement with Compleated and Trinisphere",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.4f",
+        "summary": "Phyrexian and hybrid Phyrexian mana symbols may be paid with colored mana or by paying 2 life."
+      },
+      {
+        "rule": "118.13",
+        "summary": "Some costs contain hybrid or Phyrexian mana symbols that can be paid in multiple ways."
+      },
+      {
+        "rule": "118.13a",
+        "summary": "When casting a spell with hybrid or Phyrexian mana symbols, the choice of how to pay each symbol is made as the spell is proposed in step 601.2b."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic replacement ability that it enters with loyalty counters equal to its printed loyalty number (Tamiyo, Compleated Sage has printed starting loyalty 5)."
+      },
+      {
+        "rule": "601.2a",
+        "summary": "To propose casting a spell, the player moves the card onto the stack as its controller before determining and locking in costs."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "While proposing a spell, the player announces choices for alternative/additional costs, variable costs, and whether each Phyrexian mana symbol will be paid with mana or 2 life."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "The total cost is calculated (base/alt + increases - reductions, then direct total-cost setters like Trinisphere) and becomes locked in; later board changes have no effect on it."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "If the locked-in total cost includes a mana payment, the player then has a window to activate mana abilities before paying costs."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the locked-in total cost after mana abilities are activated."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability that does not require a target, could add mana when it resolves, is not a loyalty ability, and does not move cards to or from a library (such as Krark-Clan Ironworks) is a mana ability."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "Activated mana abilities may be activated during spell casting when a mana payment is required."
+      },
+      {
+        "rule": "702.41a",
+        "summary": "Affinity for artifacts reduces a spell's cost by {1} for each artifact its controller controls when total cost is determined in 601.2f."
+      },
+      {
+        "rule": "702.150a",
+        "summary": "Compleated causes a planeswalker to enter with two fewer loyalty counters for each Phyrexian mana symbol for which its caster chose to pay life."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 107.4f, 118.13a, 306.5b, 601.2a-b, 601.2f-h, 605.1a, 605.3a, 702.41a, and 702.150a covering Affinity cost lock-in with Krark-Clan Ironworks sacrifices during 601.2g, Tamiyo Compleated life-payment announcement, and Dismember Phyrexian life announcement under Trinisphere.",
+    "scope_notes": "Preemptive declarative benchmark verifying strict separation of CR 601.2b payment-mode announcement, CR 601.2f total-cost lock-in (including Trinisphere evaluating only the post-601.2b mana component), and CR 601.2g mana-ability sacrifices not retroactively changing Affinity costs. Note: schema.json v1 cards.* omits a loyalty field, so Tamiyo, Compleated Sage's printed starting loyalty of 5 is anchored via its Scryfall oracle_id and CR 306.5b."
+  },
+  "required_capabilities": [
+    "casting.affinity-cost-lockin-601-2f",
+    "casting.compleated-loyalty-reduction-702-150a",
+    "casting.mana-abilities-during-cast-601-2g",
+    "casting.phyrexian-choice-before-trinisphere-601-2b-f"
+  ],
+  "cards": {
+    "kci": {
+      "name": "Krark-Clan Ironworks",
+      "oracle_id": "68e1f7e0-a9b3-437f-8086-0c0cb85f2880",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice an artifact: Add {C}{C}."
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "citadel": {
+      "name": "Darksteel Citadel",
+      "oracle_id": "8dc067bf-f78f-4ac4-b6e7-b305c42cf0bc",
+      "mana_cost": "",
+      "type_line": "Artifact Land",
+      "oracle_text": "Indestructible\n{T}: Add {C}."
+    },
+    "myr_enforcer": {
+      "name": "Myr Enforcer",
+      "oracle_id": "2d8e1054-654f-42e8-8c29-12c3cf13a3eb",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "tamiyo": {
+      "name": "Tamiyo, Compleated Sage",
+      "oracle_id": "021b4745-4a15-462c-a6b0-2dee1dc9d196",
+      "mana_cost": "{2}{G}{G/U/P}{U}",
+      "type_line": "Legendary Planeswalker — Tamiyo",
+      "oracle_text": "Compleated ({G/U/P} can be paid with {G}, {U}, or 2 life. If life was paid, this planeswalker enters with two fewer loyalty counters.)\n+1: Tap up to one target artifact or creature. It doesn't untap during its controller's next untap step.\n−X: Exile target nonland permanent card with mana value X from your graveyard. Create a token that's a copy of that card.\n−7: Create Tamiyo's Notebook, a legendary colorless Book artifact token with \"Spells you cast cost {2} less to cast\" and \"{T}: Draw a card.\""
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "dismember": {
+      "name": "Dismember",
+      "oracle_id": "fd74f8eb-0253-42dd-8277-186d4934da38",
+      "mana_cost": "{1}{B/P}{B/P}",
+      "type_line": "Instant",
+      "oracle_text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn."
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "cost-lockin-601-2f-affinity-krark-clan-ironworks",
+      "name": "Myr Enforcer locks in at {3} under CR 601.2f before sacrificing two artifacts to Krark-Clan Ironworks during CR 601.2g",
+      "summary": "Player A controls four artifacts (Krark-Clan Ironworks, Ornithopter, Memnite, Darksteel Citadel) and casts Myr Enforcer ({7}, Affinity for artifacts). Total cost locks in at {3} in step 601.2f. Sacrificing Ornithopter and Memnite to Krark-Clan Ironworks in step 601.2g generates {C}{C}{C}{C} without raising the locked-in {3} cost, leaving {C} floating after step 601.2h.",
+      "rules": [
+        "601.2a",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "605.1a",
+        "605.3a",
+        "702.41a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kci",
+            "card": "kci",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ornithopter",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "memnite",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "citadel",
+            "card": "citadel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "myr_enforcer",
+            "card": "myr_enforcer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "myr_enforcer",
+            "ability": "propose-and-lock-cost-601-2a-f",
+            "description": "Player A proposes Myr Enforcer onto the stack (CR 601.2a) while all four artifacts (kci, ornithopter, memnite, citadel) are on the battlefield; Affinity for artifacts locks in the total cost at {3} in step 601.2f and opens the step 601.2g mana-ability window."
+          },
+          "checkpoint": {
+            "id": "myr-enforcer-cost-locked-at-3-before-sacrifices",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "myr_enforcer"
+              },
+              {
+                "kind": "spell-total-cost",
+                "source": "myr_enforcer",
+                "mana_cost": "{3}"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ornithopter",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "memnite",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "kci",
+            "sacrifice": "ornithopter",
+            "during_cast": "myr_enforcer",
+            "description": "During step 601.2g of casting Myr Enforcer, Player A activates Krark-Clan Ironworks (a mana ability under CR 605.1a and 605.3a), sacrificing Ornithopter for {C}{C}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "kci",
+            "sacrifice": "memnite",
+            "during_cast": "myr_enforcer",
+            "description": "Still in step 601.2g, Player A sacrifices Memnite to Krark-Clan Ironworks for {C}{C} (total {C}{C}{C}{C} in pool; only 2 artifacts remain on the battlefield, but the locked-in {3} cost does not recalculate)."
+          },
+          "checkpoint": {
+            "id": "kci-sacrifices-leave-locked-cost-at-3",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "myr_enforcer",
+                "mana_cost": "{3}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "C": 4
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "ornithopter",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "memnite",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "source": "myr_enforcer",
+            "ability": "pay-locked-cost-601-2h-and-pass",
+            "description": "Player A finishes casting Myr Enforcer by paying the locked-in {3} in step 601.2h (leaving {C} in the mana pool) and passes priority with Myr Enforcer on the stack."
+          },
+          "checkpoint": {
+            "id": "myr-enforcer-cast-at-locked-in-3-with-1-floating",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "myr_enforcer",
+                "mana_cost": "{3}"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "myr_enforcer"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myr Enforcer resolves onto the battlefield as a 4/4 Artifact Creature."
+          },
+          "checkpoint": {
+            "id": "myr-enforcer-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr_enforcer",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "myr_enforcer",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "locked-in-601-2f-cost-immune-to-601-2g-sacrifices",
+          "rules": [
+            "601.2a",
+            "601.2f",
+            "601.2g",
+            "605.1a",
+            "702.41a"
+          ],
+          "description": "Once Affinity total cost is locked in during CR 601.2f after spell proposal (CR 601.2a), sacrificing artifacts to CR 605.1a mana abilities in CR 601.2g must never increase the locked-in cost."
+        }
+      ]
+    },
+    {
+      "id": "phyrexian-announcement-601-2b-compleated-702-150a-and-trinisphere",
+      "name": "Phyrexian life choice in 601.2b reduces Tamiyo's Compleated loyalty to 3 and causes Trinisphere to tax life-paid Dismember to {3} plus 4 life",
+      "summary": "With untapped Trinisphere on the battlefield, Player A casts Tamiyo, Compleated Sage (printed starting loyalty 5 under CR 306.5b) choosing 2 life for {G/U/P} during step 601.2b (paying {2}{G}{U} plus 2 life, entering with 3 loyalty under CR 306.5b and 702.150a). Player A then casts Dismember choosing 4 life for {B/P}{B/P} during step 601.2b; because only {1} remains in the mana component at step 601.2f, Trinisphere raises the mana component to {3} for a total payment of {3} plus 4 life.",
+      "rules": [
+        "107.4f",
+        "118.13",
+        "118.13a",
+        "306.5b",
+        "601.2b",
+        "601.2f",
+        "601.2h",
+        "702.150a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "trinisphere",
+            "card": "trinisphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "hill_giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tamiyo",
+            "card": "tamiyo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dismember",
+            "card": "dismember",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tamiyo",
+            "ability": "pay-2-life-for-phyrexian-hybrid",
+            "description": "Player A casts Tamiyo, Compleated Sage announcing 2 life for {G/U/P} in step 601.2b (total cost {2}{G}{U} plus 2 life; 4 mana satisfies Trinisphere)."
+          },
+          "checkpoint": {
+            "id": "tamiyo-cast-with-phyrexian-life",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "tamiyo",
+                "mana_cost": "{2}{G}{U}",
+                "life_cost": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "C": 3,
+                  "G": 0,
+                  "U": 0
+                }
+              },
+              {
+                "kind": "stack-contains",
+                "source": "tamiyo"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tamiyo, Compleated Sage resolves and enters with 3 loyalty counters (printed starting loyalty 5 under CR 306.5b, minus 2 via Compleated under CR 702.150a)."
+          },
+          "checkpoint": {
+            "id": "tamiyo-enters-with-3-loyalty",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tamiyo",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "tamiyo",
+                "counters": {
+                  "loyalty": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dismember",
+            "target": "hill_giant",
+            "ability": "pay-4-life-for-both-phyrexian",
+            "description": "Still in the same precombat main phase, Player A casts Dismember targeting Hill Giant and announces 4 life for {B/P}{B/P} in step 601.2b; at step 601.2f Trinisphere sees only {1} mana and increases the mana cost to {3} (total paid: {3} plus 4 life)."
+          },
+          "checkpoint": {
+            "id": "dismember-taxed-to-3-plus-4-life-by-trinisphere",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "dismember",
+                "mana_cost": "{3}",
+                "life_cost": 4
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 14
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "C": 0,
+                  "G": 0,
+                  "U": 0
+                }
+              },
+              {
+                "kind": "stack-contains",
+                "source": "dismember"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dismember resolves giving Hill Giant -5/-5, and SBA 704.5f puts Hill Giant into Player B's graveyard."
+          },
+          "checkpoint": {
+            "id": "dismember-kills-hill-giant",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hill_giant",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dismember",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phyrexian-choice-precedes-trinisphere-and-drives-compleated",
+          "rules": [
+            "118.13a",
+            "306.5b",
+            "601.2b",
+            "601.2f",
+            "702.150a"
+          ],
+          "description": "Choosing life for Phyrexian mana occurs in CR 601.2b before CR 601.2f cost calculation, reducing Compleated starting loyalty (CR 306.5b printed loyalty 5) by 2 per life-paid symbol and removing those symbols from the mana component checked by Trinisphere."
+        }
+      ]
+    }
+  ]
+}
