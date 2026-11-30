@@ -1,0 +1,342 @@
+#!/usr/bin/env bun
+/**
+ * Daily WotC Schema Drift Detector (CI-only guardrail; never touches production DB).
+ *
+ * Compares live Scryfall `/catalog/*` + `/symbology` and MTGJSON v5 `EnumValues.json`
+ * against Spellwake's checked-in repo vocabularies:
+ * - Trivial additions (new creature subtypes or mana symbols): reported for auto-PR refresh.
+ * - Engineering-required drift (new keyword abilities, unseen foil promoTypes,
+ *   or unseen card layouts): opens a deduplicated `wotc-drift` GitHub Issue AND sends
+ *   a single Resend email via `scripts/automation-alerts.ts`.
+ */
+
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { dispatchDeduplicatedAlert, type OperatorAlertPayload } from "./automation-alerts.ts";
+
+export interface RepoVocabularySnapshot {
+  readonly creatureTypes: ReadonlySet<string>;
+  readonly keywords: ReadonlySet<string>;
+  readonly manaSymbols: ReadonlySet<string>;
+  readonly knownFoilPromoTypes: ReadonlySet<string>;
+  readonly knownLayouts: ReadonlySet<string>;
+}
+
+export interface UpstreamWotcSnapshot {
+  readonly creatureTypes: readonly string[];
+  readonly keywordAbilities: readonly string[];
+  readonly keywordActions: readonly string[];
+  readonly manaSymbols: readonly string[];
+  readonly foilPromoTypes: readonly string[];
+  readonly layouts: readonly string[];
+}
+
+export interface WotcDriftReport {
+  readonly newCreatureTypes: readonly string[];
+  readonly newManaSymbols: readonly string[];
+  readonly newKeywords: readonly string[];
+  readonly newFoilPromoTypes: readonly string[];
+  readonly newLayouts: readonly string[];
+  readonly requiresEngineeringAction: boolean;
+  readonly requiresTrivialPr: boolean;
+}
+
+export const KNOWN_CARD_LAYOUTS = new Set([
+  "normal",
+  "split",
+  "aftermath",
+  "flip",
+  "transform",
+  "modal_dfc",
+  "meld",
+  "leveler",
+  "class",
+  "case",
+  "saga",
+  "adventure",
+  "mutate",
+  "prototype",
+  "battle",
+  "planar",
+  "scheme",
+  "vanguard",
+  "token",
+  "double_faced_token",
+  "emblem",
+  "augment",
+  "host",
+  "art_series",
+  "reversible_card",
+  "front_card",
+  "prepare",
+]);
+
+/** Exact allowlist of MTGJSON v5.3.0 specialty foil promoTypes supported by our 11 shaders. */
+export const KNOWN_FOIL_PROMO_TYPES = new Set([
+  "boosterfun",
+  "chocobotrackfoil",
+  "confettifoil",
+  "cosmicfoil",
+  "dazzlefoil",
+  "doublerainbow",
+  "dragonscalefoil",
+  "etched",
+  "facetfoil",
+  "firstplacefoil",
+  "fracturefoil",
+  "galaxyfoil",
+  "gilded",
+  "gleaminggoldfoil",
+  "glossy",
+  "halofoil",
+  "headliner",
+  "invisibleink",
+  "manafoil",
+  "neonink",
+  "neoninkblue",
+  "neoninkgreen",
+  "neoninkmulticolor",
+  "neoninkpink",
+  "neoninkpurple",
+  "neoninkrainbow",
+  "neoninkred",
+  "neoninkthreecolor",
+  "neoninkyellow",
+  "oilslick",
+  "rainbowfoil",
+  "raisedfoil",
+  "ripplefoil",
+  "serialized",
+  "silverfoil",
+  "silverscrollfoil",
+  "singularityfoil",
+  "stepandcompleat",
+  "surgefoil",
+  "textured",
+  "vaultfoil",
+]);
+
+const FOIL_PROMO_CANDIDATE_RE =
+  /(foil|ink|etched|holo|prismatic|shimmer|sparkle|chrome|gilded|neon|rainbow|oilslick|compleat|serialized|textured|glossy)/i;
+
+function fingerprintHash(prefix: string, items: readonly string[]): string {
+  const canonical = [...items].map((s) => s.toLowerCase()).sort().join(",");
+  const hex = createHash("sha256").update(canonical, "utf8").digest("hex").slice(0, 24);
+  return `${prefix}:${hex}`;
+}
+
+export function diffWotcSnapshots(
+  repo: RepoVocabularySnapshot,
+  upstream: UpstreamWotcSnapshot,
+): WotcDriftReport {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const repoCreatures = new Set(Array.from(repo.creatureTypes, norm));
+  const repoKeywords = new Set(Array.from(repo.keywords, norm));
+  const repoSymbols = new Set(Array.from(repo.manaSymbols, (s) => s.trim().toUpperCase()));
+  const repoFoils = new Set(Array.from(repo.knownFoilPromoTypes, norm));
+  const repoLayouts = new Set(Array.from(repo.knownLayouts, norm));
+
+  const newCreatureTypes = Array.from(
+    new Set(upstream.creatureTypes.filter((c) => c.trim() && !repoCreatures.has(norm(c)))),
+  ).sort();
+
+  const newManaSymbols = Array.from(
+    new Set(
+      upstream.manaSymbols.filter((s) => s.trim() && !repoSymbols.has(s.trim().toUpperCase())),
+    ),
+  ).sort();
+
+  // Compare keyword abilities (keyword actions live across effect lowering and are audited separately).
+  const newKeywords = Array.from(
+    new Set(
+      upstream.keywordAbilities.filter((k) => k.trim() && !repoKeywords.has(norm(k))),
+    ),
+  ).sort();
+
+  const newFoilPromoTypes = Array.from(
+    new Set(
+      upstream.foilPromoTypes.filter(
+        (p) => p.trim() && !repoFoils.has(norm(p)) && FOIL_PROMO_CANDIDATE_RE.test(p),
+      ),
+    ),
+  ).sort();
+
+  const newLayouts = Array.from(
+    new Set(upstream.layouts.filter((l) => l.trim() && !repoLayouts.has(norm(l)))),
+  ).sort();
+
+  return {
+    newCreatureTypes,
+    newManaSymbols,
+    newKeywords,
+    newFoilPromoTypes,
+    newLayouts,
+    requiresEngineeringAction:
+      newKeywords.length > 0 || newFoilPromoTypes.length > 0 || newLayouts.length > 0,
+    requiresTrivialPr: newCreatureTypes.length > 0 || newManaSymbols.length > 0,
+  };
+}
+
+export function buildWotcDriftAlerts(report: WotcDriftReport): OperatorAlertPayload[] {
+  const alerts: OperatorAlertPayload[] = [];
+
+  if (report.newKeywords.length > 0) {
+    alerts.push({
+      fingerprint: fingerprintHash("wotc-drift:keywords", report.newKeywords),
+      kind: "wotc_drift",
+      severity: "warning",
+      title: `[WotC Drift] ${report.newKeywords.length} new keyword mechanic(s) spoiled: ${report.newKeywords.slice(0, 4).join(", ")}`,
+      summary: `Scryfall / MTGJSON reported ${report.newKeywords.length} keyword(s) not yet in Spellwake's Rust oracle compiler.`,
+      bodyMarkdown: [
+        "## New MTG Keywords Detected",
+        "",
+        "These keywords were spotted in live Scryfall/MTGJSON vocabularies ahead of set release:",
+        ...report.newKeywords.map((k) => `- \`${k}\``),
+        "",
+        "### Action Needed",
+        "1. Add parser/keyword coverage in `crates/oracle_compiler/src/v2/keywords.rs` and `crates/card_programs/`.",
+        "2. Existing cards continue compiling normally; cards using the new mechanic remain safely gated until supported.",
+      ].join("\n"),
+    });
+  }
+
+  if (report.newFoilPromoTypes.length > 0) {
+    alerts.push({
+      fingerprint: fingerprintHash("wotc-drift:foils", report.newFoilPromoTypes),
+      kind: "wotc_drift",
+      severity: "info",
+      title: `[WotC Drift] New specialty foil promoType(s): ${report.newFoilPromoTypes.slice(0, 4).join(", ")}`,
+      summary: `MTGJSON EnumValues reported ${report.newFoilPromoTypes.length} unseen foil promo tag(s). Safe fallback to traditional foil is active.`,
+      bodyMarkdown: [
+        "## Unseen Foil Promo Treatments Detected",
+        "",
+        ...report.newFoilPromoTypes.map((p) => `- \`${p}\``),
+        "",
+        "### Action Needed",
+        "Map each tag to an existing shader (or add a bespoke GLSL shader) in `packages/sealed-products/src/mtgjson-compiler.ts`.",
+      ].join("\n"),
+    });
+  }
+
+  if (report.newLayouts.length > 0) {
+    alerts.push({
+      fingerprint: fingerprintHash("wotc-drift:layouts", report.newLayouts),
+      kind: "wotc_drift",
+      severity: "warning",
+      title: `[WotC Drift] New card layout(s) detected: ${report.newLayouts.join(", ")}`,
+      summary: `MTGJSON EnumValues reported ${report.newLayouts.length} unseen card layout(s).`,
+      bodyMarkdown: [
+        "## Unseen Card Layouts Detected",
+        "",
+        ...report.newLayouts.map((l) => `- \`${l}\``),
+        "",
+        "### Action Needed",
+        "Verify orientation/flipping in `apps/play/src/cosmetics/card-foils.ts` and `crates/content/src/lib.rs`.",
+      ].join("\n"),
+    });
+  }
+
+  return alerts;
+}
+
+/** Extract single-word, `!`-suffixed, and tokenized multi-word keywords (`&["cumulative", "upkeep"]`) from Rust source. */
+export function extractRustKeywords(sourceText: string): Set<string> {
+  const keywords = new Set<string>();
+  // Tokenized multi-word arrays like `&["cumulative", "upkeep"]`
+  for (const arrayMatch of sourceText.matchAll(/&\[((?:\s*"[^"]+"\s*,?)+)\]/g)) {
+    const parts = Array.from(arrayMatch[1]!.matchAll(/"([^"]+)"/g), (m) => m[1]!.toLowerCase());
+    if (parts.length >= 2) {
+      keywords.add(parts.join(" "));
+    }
+  }
+  // Single or quoted string literals (including `!`-suffixed keywords like `"for mirrodin!"`)
+  for (const match of sourceText.matchAll(/"([a-z][a-z0-9 '!_-]{1,48})"/gi)) {
+    keywords.add(match[1]!.toLowerCase());
+  }
+  return keywords;
+}
+
+async function loadRepoSnapshot(repoRoot: string): Promise<RepoVocabularySnapshot> {
+  const creatureRaw = JSON.parse(
+    await readFile(
+      resolve(repoRoot, "crates/content/tests/fixtures/creature-vocabulary.input.json"),
+      "utf8",
+    ),
+  ) as { entries?: Array<{ canonical_label: string }> };
+  const creatureTypes = new Set((creatureRaw.entries ?? []).map((e) => e.canonical_label));
+
+  const keywordsRs = await readFile(
+    resolve(repoRoot, "crates/oracle_compiler/src/v2/keywords.rs"),
+    "utf8",
+  );
+  const vocabRs = await readFile(
+    resolve(repoRoot, "crates/oracle_compiler/src/vocab.rs"),
+    "utf8",
+  );
+  const keywords = new Set<string>([
+    ...extractRustKeywords(keywordsRs),
+    ...extractRustKeywords(vocabRs),
+  ]);
+
+  const manaTs = await readFile(resolve(repoRoot, "packages/ui/src/cards/mana-symbols.ts"), "utf8");
+  const manaSymbols = new Set<string>();
+  for (const match of manaTs.matchAll(/\{[^}\s]{1,12}\}/g)) {
+    manaSymbols.add(match[0]!.toUpperCase());
+  }
+
+  return {
+    creatureTypes,
+    keywords,
+    manaSymbols,
+    knownFoilPromoTypes: KNOWN_FOIL_PROMO_TYPES,
+    knownLayouts: KNOWN_CARD_LAYOUTS,
+  };
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const resp = await fetch(url, {
+    headers: {
+      "User-Agent": "SpellwakeDriftDetector/1.0 (+https://spellwake.com)",
+      Accept: "application/json",
+    },
+  });
+  if (!resp.ok) throw new Error(`GET ${url} failed with HTTP ${resp.status}`);
+  return (await resp.json()) as T;
+}
+
+if (import.meta.main) {
+  const dispatchAlerts = process.argv.includes("--dispatch-alerts");
+  const repoRoot = resolve(import.meta.dir, "..");
+  const [repo, creatureCat, kwAbilities, kwActions, symbology, enums] = await Promise.all([
+    loadRepoSnapshot(repoRoot),
+    fetchJson<{ data: string[] }>("https://api.scryfall.com/catalog/creature-types"),
+    fetchJson<{ data: string[] }>("https://api.scryfall.com/catalog/keyword-abilities"),
+    fetchJson<{ data: string[] }>("https://api.scryfall.com/catalog/keyword-actions"),
+    fetchJson<{ data: Array<{ symbol: string }> }>("https://api.scryfall.com/symbology"),
+    fetchJson<{ data: { card?: { promoTypes?: string[]; layout?: string[] } } }>(
+      "https://mtgjson.com/api/v5/EnumValues.json",
+    ),
+  ]);
+
+  const report = diffWotcSnapshots(repo, {
+    creatureTypes: creatureCat.data,
+    keywordAbilities: kwAbilities.data,
+    keywordActions: kwActions.data,
+    manaSymbols: symbology.data.map((s) => s.symbol),
+    foilPromoTypes: enums.data.card?.promoTypes ?? [],
+    layouts: enums.data.card?.layout ?? [],
+  });
+
+  console.log(JSON.stringify(report, null, 2));
+
+  if (dispatchAlerts && report.requiresEngineeringAction) {
+    const alerts = buildWotcDriftAlerts(report);
+    for (const alert of alerts) {
+      const result = await dispatchDeduplicatedAlert(alert);
+      console.log(
+        `Dispatched ${alert.fingerprint}: issue=#${result.githubIssueNumber ?? "none"} created=${result.githubIssueCreated} email=${result.resendEmailId ?? "skipped"}`,
+      );
+    }
+  }
+}

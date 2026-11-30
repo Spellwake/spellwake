@@ -13,6 +13,8 @@ export type OwnedPack = {
   product: string;
   /** Searched with the names. */
   setCode: string | null;
+  /** Optional server-synced Scryfall key art crop URL for the pack wrapper. */
+  keyArtUrl?: string | null;
   owned: number;
   /** Reserved in a trade: still owned, not available to open. */
   held: number;

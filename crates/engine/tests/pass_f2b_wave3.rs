@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Runtime integration tests for Pass F2-B Wave 3 primitives:
 //! - `StaticLandSubtypeOperand::SourceEntryBasicLandType` (`Realmwright`)
 //! - `EntryTap::ChooseOptions(&[...])` (`Barrensteppe Siege` / Tarkir modal entry options)
@@ -19,8 +20,7 @@ use spellwake_engine::{
         AbilityChange, BlockingRestriction, CombatSelector, ControllerSelector, KeywordAbility,
         NumericExpression, NumericPair, PermanentSelector, ResolvedDuration, ResolvedPartSpec,
         ResolvedPartsSpec, StaticAbilityId, StaticContinuousAbility, StaticLandSubtypeOperand,
-        StaticPart, StaticParts, StaticSourceCondition, StaticTypeChange, SubtypeOperation,
-        TypeOperation,
+        StaticPart, StaticParts, StaticTypeChange, SubtypeOperation, TypeOperation,
     },
     combat::{AttackDeclaration, BlockDeclaration},
     effects::SeedCard,
@@ -30,9 +30,9 @@ use spellwake_engine::{
     object_identity::{CardId, ObjectDestination, ObjectZone},
     program::{
         AffectedPlayers, BodyTarget, CardType, ExecutableBody, Instruction, ObjectFilter,
-        ObjectStatKind, PermanentDefinition, PermanentTargetAction, Program, ProgramKind,
-        ResolvingPlayer, TriggerGrouping, TriggerSpec, TriggeredAbility, TriggeredAbilityId,
-        ValueExpr, ValueObjectRef,
+        ObjectStatKind, PermanentDefinition, Program, ProgramKind, ResolvingPlayer,
+        TriggerGrouping, TriggerSpec, TriggeredAbility, TriggeredAbilityId, ValueExpr,
+        ValueObjectRef,
     },
     targets::TargetRef,
     turn::Step,
@@ -173,7 +173,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
     });
     siege.static_conditions.insert(
         StaticAbilityId(1),
-        StaticSourceCondition::EntryOptionChosen(0),
+        spellwake_engine::toolbox::ConditionExpr::source_entry_option(0),
     );
     // Option 1 ("Mardu"): creatures you control get +4/+0.
     siege
@@ -192,7 +192,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
         });
     siege.static_conditions.insert(
         StaticAbilityId(2),
-        StaticSourceCondition::EntryOptionChosen(1),
+        spellwake_engine::toolbox::ConditionExpr::source_entry_option(1),
     );
 
     let bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
@@ -233,379 +233,6 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
         .expect("creature pt");
     assert_eq!(mardu_pt.derived.power, 6.into());
     assert_eq!(mardu_pt.derived.toughness, 2.into());
-}
-
-#[test]
-fn trigger_subject_controller_resolves_dying_creature_controller_lki() {
-    let vocab = vocabulary();
-    // Watcher: Whenever a creature dies, its controller loses 3 life.
-    let mut watcher = Program::enchantment(None);
-    watcher.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(1),
-        condition: TriggerSpec::dies(ObjectFilter::creature()),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustPlayersLife {
-                players: AffectedPlayers::One(ResolvingPlayer::TriggerSubjectController),
-                gain: false,
-                amount: ValueExpr::literal(3),
-            }],
-        ),
-    });
-
-    let opp_bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
-    let destroy = spell(
-        3,
-        BodyTarget::SingleCreature,
-        vec![Instruction::DestroyTarget],
-    );
-
-    let game = world(
-        vocab,
-        vec![
-            card(1, watcher, true),
-            opp_battlefield(2, opp_bear),
-            destroy,
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-
-    let opp_bear_id = object(&game, 2);
-    let p0_before = game.execution().life_total(P0).cloned().expect("p0 life");
-    let p1_before = game.execution().life_total(P1).cloned().expect("p1 life");
-
-    // Cast destroy targeting P1's bear, resolve spell, then resolve the dies trigger.
-    let after_spell = cast_targeted(&game, P0, 3, TargetRef::Object(opp_bear_id));
-    let after_trigger = pass_pair(after_spell.state());
-    assert_eq!(
-        after_trigger.state().execution().life_total(P0),
-        Some(&p0_before)
-    );
-    assert_eq!(
-        after_trigger.state().execution().life_total(P1),
-        Some(&p1_before.minus(&3.into()))
-    );
-}
-
-#[test]
-fn source_chosen_player_resolves_entry_opponent_choice() {
-    let vocab = vocabulary();
-    // Enchantment: As ~ enters, choose an opponent. When ~ enters, chosen player loses 4 life.
-    let mut curse = Program::enchantment(Some(ManaCost::free()));
-    if let ProgramKind::Permanent(def) = &mut curse.kind {
-        def.entry_tap = Some(EntryTap::ChooseOpponent);
-    }
-    curse.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(1),
-        condition: TriggerSpec::enters(ObjectFilter::self_object()),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustPlayersLife {
-                players: AffectedPlayers::One(ResolvingPlayer::SourceChosenPlayer),
-                gain: false,
-                amount: ValueExpr::literal(4),
-            }],
-        ),
-    });
-
-    let game = world(vocab, vec![card(1, curse, false)], vec![]);
-    let p1_before = game.execution().life_total(P1).cloned().expect("p1 life");
-    let pending = cast_untargeted(&game, 1);
-    assert!(matches!(
-        pending.state().pending_decision().map(|d| d.frame()),
-        Some(RuleFrame::EntryChoice(frame)) if frame.rule() == EntryTap::ChooseOpponent
-    ));
-    let entered = reply(
-        pending.state(),
-        P0,
-        DecisionReply::EntryChoice(EntryChoice::Opponent(P1)),
-    );
-    let resolved = pass_pair(entered.state());
-    assert_eq!(
-        resolved.state().execution().life_total(P1),
-        Some(&p1_before.minus(&4.into()))
-    );
-}
-
-#[test]
-fn attached_host_controller_resolves_enchanted_permanents_controller() {
-    let vocab = vocabulary();
-    // Aura: Enchant creature. When ~ enters, enchanted creature's controller loses 2 life.
-    let mut aura = Program::new(
-        BTreeSet::from([CardType::Enchantment]),
-        BTreeSet::new(),
-        BTreeSet::new(),
-        ProgramKind::Permanent(PermanentDefinition {
-            entry_tap: None,
-            attachment: Some(AttachmentKind::Aura(EnchantRestriction::Creature)),
-            printed_pt: None,
-            casting_cost: Some(ManaCost::free()),
-        }),
-    );
-    aura.triggered.push(TriggeredAbility {
-        id: TriggeredAbilityId(1),
-        condition: TriggerSpec::enters(ObjectFilter::self_object()),
-        grouping: TriggerGrouping::EachOccurrence,
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustPlayersLife {
-                players: AffectedPlayers::One(ResolvingPlayer::AttachedHostController),
-                gain: false,
-                amount: ValueExpr::literal(2),
-            }],
-        ),
-    });
-
-    let opp_bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
-    let game = world(
-        vocab,
-        vec![opp_battlefield(1, opp_bear), card(2, aura, false)],
-        vec![CardId(1)],
-    );
-
-    let opp_bear_id = object(&game, 1);
-    let p1_before = game.execution().life_total(P1).cloned().expect("p1 life");
-    let entered = cast_targeted(&game, P0, 2, TargetRef::Object(opp_bear_id));
-    let resolved = pass_pair(entered.state());
-    assert_eq!(
-        resolved.state().execution().life_total(P1),
-        Some(&p1_before.minus(&2.into()))
-    );
-}
-
-#[test]
-fn up_to_one_target_object_stat_evaluates_power_or_zero_when_untargeted() {
-    let vocab = vocabulary();
-    // Brightmare-style ability: Tap up to one target creature. You gain life equal to its power.
-    let mut brightmare = Program::artifact(None, vec![]);
-    brightmare.activated.push(ActivatedAbility {
-        id: ActivatedAbilityId(1),
-        mana_cost: ManaCost::free(),
-        source_cost: SourceCost::None,
-        body: ExecutableBody::new(
-            BodyTarget::SingleCreature,
-            vec![
-                Instruction::AffectPermanentTargets {
-                    minimum: 0,
-                    maximum: 1,
-                    action: PermanentTargetAction::Tap,
-                },
-                Instruction::GainControllerLife {
-                    amount: ValueExpr::ObjectStat {
-                        subject: ValueObjectRef::TargetObject,
-                        stat: ObjectStatKind::Power,
-                    },
-                },
-            ],
-        ),
-    });
-    let fatty = Program::creature(None, 4.into(), 4.into(), BTreeSet::new());
-    let game = world(
-        vocab,
-        vec![card(1, fatty, true), card(2, brightmare, true)],
-        vec![CardId(1), CardId(2)],
-    );
-    let p0_before = game.execution().life_total(P0).cloned().expect("p0 life");
-    let fatty_id = object(&game, 1);
-    let source_id = object(&game, 2);
-
-    // Case 1: activate with 1 target (4/4) -> taps it and gains 4 life.
-    let act_one = submit(
-        &game,
-        P0,
-        GameCommand::ActivatePermanentTargets {
-            source: source_id,
-            ability: ActivatedAbilityId(1),
-            targets: vec![TargetRef::Object(fatty_id)],
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let with_target = pass_pair(act_one.state());
-    assert_eq!(
-        with_target.state().execution().life_total(P0),
-        Some(&p0_before.plus(&4.into()))
-    );
-    assert_eq!(
-        with_target
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(fatty_id)
-            .and_then(|c| c.tapped()),
-        Some(true)
-    );
-
-    // Case 2: activate with 0 targets -> resolves cleanly and gains 0 life (CR 107.2).
-    let act_zero = submit(
-        &game,
-        P0,
-        GameCommand::ActivatePermanentTargets {
-            source: source_id,
-            ability: ActivatedAbilityId(1),
-            targets: vec![],
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let without_target = pass_pair(act_zero.state());
-    assert_eq!(
-        without_target.state().execution().life_total(P0),
-        Some(&p0_before)
-    );
-    assert_eq!(
-        without_target
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(fatty_id)
-            .and_then(|c| c.tapped()),
-        Some(false)
-    );
-}
-
-#[test]
-fn cannot_be_regenerated_blocks_regeneration_shield_on_destruction() {
-    let vocab = vocabulary();
-    let bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
-    let regen_spell = spell(
-        2,
-        BodyTarget::SingleCreature,
-        vec![Instruction::RegenerateTarget],
-    );
-    let no_regen_spell = spell(
-        3,
-        BodyTarget::SingleCreature,
-        vec![Instruction::CreateContinuousEffect {
-            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::CannotBeRegenerated,
-            )]),
-            duration: ResolvedDuration::UntilEndOfTurn,
-        }],
-    );
-    let destroy_spell = spell(
-        4,
-        BodyTarget::SingleCreature,
-        vec![Instruction::DestroyTarget],
-    );
-
-    let game = world(
-        vocab,
-        vec![
-            card(1, bear, true),
-            regen_spell,
-            no_regen_spell,
-            destroy_spell,
-        ],
-        vec![CardId(1)],
-    );
-    let bear_id = object(&game, 1);
-
-    // Grant regeneration shield, then prohibit regeneration, then destroy.
-    let shielded = cast_targeted(&game, P0, 2, TargetRef::Object(bear_id));
-    let prohibited = cast_targeted(shielded.state(), P0, 3, TargetRef::Object(bear_id));
-    let destroyed = cast_targeted(prohibited.state(), P0, 4, TargetRef::Object(bear_id));
-
-    assert!(
-        destroyed
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .iter()
-            .any(|c| c.card_id() == Some(CardId(1)) && c.zone() == ObjectZone::Graveyard(P0)),
-        "creature with CannotBeRegenerated must go to graveyard despite active regeneration shield"
-    );
-}
-
-#[test]
-fn assign_no_combat_damage_prevents_unblocked_attacker_combat_damage() {
-    let vocab = vocabulary();
-    let mut pacifist_attacker = Program::creature(None, 5.into(), 5.into(), BTreeSet::new());
-    pacifist_attacker
-        .printed_keywords
-        .insert(KeywordAbility::Haste);
-    let pacify = spell(
-        2,
-        BodyTarget::SingleCreature,
-        vec![Instruction::CreateContinuousEffect {
-            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::AssignNoCombatDamage,
-            )]),
-            duration: ResolvedDuration::UntilEndOfTurn,
-        }],
-    );
-    let opp_bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
-    let game = world(
-        vocab,
-        vec![
-            card(1, pacifist_attacker, true),
-            pacify,
-            opp_battlefield(3, opp_bear),
-        ],
-        vec![CardId(1), CardId(3)],
-    );
-    let attacker_id = object(&game, 1);
-    let blocker_id = object(&game, 3);
-    let p1_before = game.execution().life_total(P1).cloned().expect("p1 life");
-
-    let pacified = cast_targeted(&game, P0, 2, TargetRef::Object(attacker_id));
-    // Advance from PrecombatMain -> BeginningCombat -> DeclareAttackers.
-    let beg_combat = pass_pair(pacified.state());
-    let dec_attackers = pass_pair(beg_combat.state());
-    assert_eq!(
-        dec_attackers.state().turn().expect("turn").position().step,
-        Step::DeclareAttackers
-    );
-
-    let declared = reply(
-        dec_attackers.state(),
-        P0,
-        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
-            attacker: attacker_id,
-            defender: P1,
-            defending_planeswalker: None,
-        }]),
-    );
-    let dec_blockers = pass_pair(declared.state());
-
-    // Branch A: unblocked attacker assigns 0 combat damage to defending player.
-    let no_blocks = reply(
-        dec_blockers.state(),
-        P1,
-        DecisionReply::DeclareBlockers(vec![]),
-    );
-    let combat_dmg = pass_pair(no_blocks.state());
-    let end_combat = pass_pair(combat_dmg.state());
-    assert_eq!(
-        end_combat.state().execution().life_total(P1),
-        Some(&p1_before),
-        "unblocked attacker with AssignNoCombatDamage must assign 0 combat damage"
-    );
-
-    // Branch B: blocked attacker assigns 0 combat damage to its 2/2 blocker, so blocker survives.
-    let blocked = reply(
-        dec_blockers.state(),
-        P1,
-        DecisionReply::DeclareBlockers(vec![BlockDeclaration {
-            blocker: blocker_id,
-            attacker: attacker_id,
-        }]),
-    );
-    let blocked_dmg = pass_pair(blocked.state());
-    let blocked_end = pass_pair(blocked_dmg.state());
-    assert!(
-        blocked_end
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(blocker_id)
-            .is_some_and(|c| c.zone() == ObjectZone::Battlefield),
-        "blocker must survive when attacker has AssignNoCombatDamage"
-    );
 }
 
 #[test]

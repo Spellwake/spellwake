@@ -28,59 +28,53 @@ impl EffectWindow {
         })
     }
 
-    pub(super) fn available_transform_source(
-        &self,
-        entry: &crate::stack_window::StackEntry,
-    ) -> Result<Option<ObjectId>, EffectError> {
-        let source = match entry.kind() {
-            StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
-                source
-            }
-            _ => return Err(EffectError::InconsistentProgram),
-        };
-        let id = source.id();
-        let Some(current) = self.window.cards().get(id) else {
-            return Ok(None);
-        };
-        let Some(front) = current.card_id().and_then(|card| self.programs.get(&card)) else {
-            return Ok(None);
-        };
-        let can_flip = front.flip_back.is_some() && !current.transformed();
-        if current.zone() != ObjectZone::Battlefield
-            || current.face_down().is_some()
-            || current.last_transformed_at() != source.last_transformed_at()
-            || (front.reverse_face().is_none() && front.disturb.is_none() && !can_flip)
-        {
-            return Ok(None);
-        }
-        let evaluated = self.evaluated_characteristics()?;
-        let Some(view) = evaluated.get(id) else {
-            return Ok(None);
-        };
-        if !can_flip
-            && (view.has_keyword(KeywordAbility::Daybound)
-                || view.has_keyword(KeywordAbility::Nightbound)
-                || Self::transform_prohibited(&evaluated, view))
-        {
-            return Ok(None);
-        }
-        Ok(Some(id))
-    }
-
-    /// Transform an existing incarnation (CR 701.28). The captured source
-    /// version prevents a second self-transform from the same announcement.
-    pub(super) fn transform_ability_source(
+    /// Transform every qualifying double-faced or flip permanent in `ids` (CR 701.28).
+    pub(super) fn transform_objects(
         &mut self,
         entry: &crate::stack_window::StackEntry,
         instruction: usize,
+        ids: Vec<ObjectId>,
         append: &mut crate::occurrence::RulesJournal,
     ) -> Result<(), EffectError> {
-        let Some(id) = self.available_transform_source(entry)? else {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut transformable = Vec::new();
+        for id in ids {
+            let Some(current) = self.window.cards().get(id) else {
+                continue;
+            };
+            let Some(front) = current.card_id().and_then(|card| self.programs.get(&card)) else {
+                continue;
+            };
+            let can_flip = front.flip_back.is_some() && !current.transformed();
+            if current.zone() != ObjectZone::Battlefield
+                || current.face_down().is_some()
+                || (front.reverse_face().is_none() && front.disturb.is_none() && !can_flip)
+            {
+                continue;
+            }
+            let Some(view) = evaluated.get(id) else {
+                continue;
+            };
+            if !can_flip
+                && (view.has_keyword(KeywordAbility::Daybound)
+                    || view.has_keyword(KeywordAbility::Nightbound)
+                    || Self::transform_prohibited(&evaluated, view))
+            {
+                continue;
+            }
+            if !transformable.contains(&id) {
+                transformable.push(id);
+            }
+        }
+        if transformable.is_empty() {
             return Ok(());
-        };
+        }
         let before = self.rules_snapshot(None)?;
-        self.characteristics.restamp_transformations(&[id])?;
-        self.window.transform(id)?;
+        self.characteristics
+            .restamp_transformations(&transformable)?;
+        for &id in &transformable {
+            self.window.transform(id)?;
+        }
         let clock = self.day_night();
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
@@ -90,7 +84,7 @@ impl EffectWindow {
             &before,
             None,
             append,
-            |old, new, _| Self::day_change_occurrences(clock, clock, &[id], old, new),
+            |old, new, _| Self::day_change_occurrences(clock, clock, &transformable, old, new),
         )?;
         Ok(())
     }
@@ -149,10 +143,25 @@ impl EffectWindow {
         frame: &crate::day_night::TransformOrder,
         objects: Vec<ObjectId>,
     ) -> Result<(), EffectError> {
-        let Instruction::TransformSubtype(kind) = self.current_instruction()? else {
+        let Instruction::MutateObject(spec) = self.current_instruction()? else {
             return Err(EffectError::WrongResolutionFrame);
         };
-        if self.resolution_transform_order(*kind)?.as_ref() != Some(frame)
+        if !matches!(
+            spec.op,
+            crate::toolbox::ObjectMutation::Orientation(crate::toolbox::OrientationOp::Transform)
+        ) {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        let crate::toolbox::ObjectQuery::ZoneScan { filter, .. } = &spec.source else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        let crate::program::ObjectFilter::Clause(clause) = filter.as_ref() else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        let crate::program::SubtypeFilter::Has(kind) = clause.subtypes else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        if self.resolution_transform_order(kind)?.as_ref() != Some(frame)
             || objects.len() != frame.objects.len()
             || objects.iter().collect::<BTreeSet<_>>() != frame.objects.iter().collect()
         {
@@ -160,51 +169,6 @@ impl EffectWindow {
         }
         self.transform_orders.insert(frame.controller, objects);
         Ok(())
-    }
-
-    pub(super) fn transform_subtype(
-        &mut self,
-        entry: &crate::stack_window::StackEntry,
-        instruction: usize,
-        kind: spellwake_contracts::creature_types::CreatureTypeId,
-        append: &mut crate::occurrence::RulesJournal,
-    ) -> Result<(), EffectError> {
-        let mut groups = self.subtype_transform_groups(kind)?;
-        let mut orders = std::mem::take(&mut self.transform_orders);
-        let mut subjects = Vec::new();
-        for player in self.window.apnap_players()? {
-            let Some(group) = groups.remove(&player) else {
-                continue;
-            };
-            if group.len() > 1 {
-                subjects.extend(
-                    orders
-                        .remove(&player)
-                        .ok_or(EffectError::TransformTimestampOrderRequired)?,
-                );
-            } else {
-                subjects.extend(group);
-            }
-        }
-        if subjects.is_empty() {
-            return Ok(());
-        }
-        let before = self.rules_snapshot(None)?;
-        self.characteristics.restamp_transformations(&subjects)?;
-        for object in subjects.iter().copied() {
-            self.window.transform(object)?;
-        }
-        let clock = self.day_night();
-        self.emit_from(
-            crate::occurrence::EventCause::Instruction {
-                entry: entry.id(),
-                instruction,
-            },
-            &before,
-            None,
-            append,
-            |old, new, _| Self::day_change_occurrences(clock, clock, &subjects, old, new),
-        )
     }
 
     pub fn day_night(&self) -> DayNight {

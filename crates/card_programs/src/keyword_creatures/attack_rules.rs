@@ -126,8 +126,8 @@ pub(super) fn compile(
         if base.continuous.is_some() || !base.triggered.is_empty() {return None;}
         base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { subtype: vocabulary.resolve_label(subtype)?, amount: std::num::NonZeroU8::new(amount.parse().ok()?)? } });
         base.triggered.push(TriggeredAbility {id:TriggeredAbilityId(0),condition:spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::GroupSubtype(vocabulary.resolve_label(attacker_type)?)),grouping:TriggerGrouping::EachOccurrence,
-            body:ExecutableBody::new(BodyTarget::None,vec![Instruction::DrawController {amount:spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredSubtypeAttackers)},
-                Instruction::PutHandPermanentsOntoBattlefield {player:ResolvingPlayer::Controller,types:[CardType::Land,CardType::Artifact,CardType::Creature,CardType::Enchantment,CardType::Planeswalker].into(), maximum:1,tapped:false}])});
+            body:ExecutableBody::new(BodyTarget::None,vec![crate::keyword_creatures::toolbox_emit::draw_controller(spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredSubtypeAttackers)),
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(ResolvingPlayer::Controller, [CardType::Land,CardType::Artifact,CardType::Creature,CardType::Enchantment,CardType::Planeswalker].into(), 1, false)))])});
         return Some(base);
     }
     if let Some((minimum, keyword_list)) = text
@@ -213,8 +213,12 @@ pub(super) fn compile(
             source_cost: spellwake_engine::activated::SourceCost::None,
             mana_cost: super::fixed_cost(price)?,
             body: spellwake_engine::program::ExecutableBody::new(
-                spellwake_engine::program::BodyTarget::SingleCreature,
-                vec![spellwake_engine::program::Instruction::Attach(ability)],
+                spellwake_engine::program::BodyTarget::SINGLE_CREATURE,
+                vec![spellwake_engine::program::Instruction::MutateObject(
+                    Box::new(spellwake_engine::toolbox::MutateObjectSpec::attach_ability(
+                        ability,
+                    )),
+                )],
             ),
         };
         use spellwake_engine::characteristics::{
@@ -439,8 +443,9 @@ pub(super) fn compile(
         {
             body.instructions.insert(
                 0,
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: spellwake_engine::program::ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
             );
             if entry_search.replace(body).is_some() {
@@ -466,18 +471,19 @@ pub(super) fn compile(
                 ),
                 ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdditionalCombat {
-                        untap:
+                    vec![Instruction::MutatePlayer(Box::new(
+                        spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(
                             spellwake_engine::program::CombatUntapGroup::SourceAndControlledSubtype(
                                 vocabulary.resolve_label(subtype)?,
                             ),
-                    }],
+                        ),
+                    ))],
                 ),
             ))
         } else if line
             == "Whenever this creature attacks for the first time each turn, if it's attacking the player with the most life or tied for most life, untap all attacking creatures. After this phase, there is an additional combat phase."
         {
-            Some((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::FirstThisTurn { highest_life: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::AdditionalCombat {untap:spellwake_engine::program::CombatUntapGroup::AttackersIfSourceAttacksHighestLife}])))
+            Some((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::self_object(), spellwake_engine::program::AttackTriggerMode::FirstThisTurn { highest_life: true }),ExecutableBody::new(BodyTarget::None,vec![Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::additional_combat(spellwake_engine::program::CombatUntapGroup::AttackersIfSourceAttacksHighestLife)))])))
         } else if line
             == format!(
                 "Whenever {short} attacks, each opponent can't block with more than one creature this combat."
@@ -487,9 +493,11 @@ pub(super) fn compile(
                 spellwake_engine::program::TriggerSpec::self_attacks(),
                 ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::SetBlockDeclarations(
-                        BlockDeclarationRule::EachOpponentOneBlocker,
-                    )],
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::block_declarations(
+                            BlockDeclarationRule::EachOpponentOneBlocker,
+                        ),
+                    ))],
                 ),
             ))
         } else if line
@@ -504,9 +512,11 @@ pub(super) fn compile(
                 ),
                 ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::SetBlockDeclarations(
-                        BlockDeclarationRule::ControllerChooses,
-                    )],
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::block_declarations(
+                            BlockDeclarationRule::ControllerChooses,
+                        ),
+                    ))],
                 ),
             ))
         } else if line
@@ -514,13 +524,15 @@ pub(super) fn compile(
         {
             Some((
                 spellwake_engine::program::TriggerSpec::self_enters().only_if(
-                    spellwake_engine::program::TriggerCondition::DuringStep(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(
                         spellwake_engine::turn::Step::DeclareAttackers,
                     ),
                 ),
                 ExecutableBody::new(
-                    BodyTarget::FilteredPermanent(ObjectFilter::creature().attacking()),
-                    vec![Instruction::ReselectAttackDefender],
+                    BodyTarget::filtered_permanent(ObjectFilter::creature().attacking()),
+                    vec![Instruction::MutateObject(Box::new(
+                        spellwake_engine::toolbox::MutateObjectSpec::reselect_attack_defender(),
+                    ))],
                 ),
             ))
         } else {

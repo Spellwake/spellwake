@@ -333,8 +333,12 @@ fn lab_rats_uses_printed_buyback_and_only_successful_resolution_creates_a_rat() 
                     B,
                     ObjectDestination::Hand,
                     free_instant(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        Instruction::CounterSpell,
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        )),
                     ),
                 ),
             ],
@@ -558,16 +562,16 @@ fn merciless_executioner_collects_apnap_choices_before_one_sacrifice_batch() {
 }
 
 fn sacrifice_each() -> Instruction {
-    Instruction::Sacrifice {
-        players: AffectedPlayers::EachPlayer,
-        amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-        filter: PermanentTypeFilter {
+    Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::sacrifice(
+        AffectedPlayers::EachPlayer,
+        spellwake_engine::program::ValueExpr::Literal(1.into()),
+        PermanentTypeFilter {
             any_types: Default::default(),
             required_types: [CardType::Creature].into(),
             forbidden_types: BTreeSet::new(),
             object_filter: None,
         },
-    }
+    )))
 }
 
 #[test]
@@ -576,9 +580,9 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
     let larva = source(LARVA, A, ObjectDestination::Hand);
     let mut escape = free_instant(
         BodyTarget::None,
-        Instruction::DrawController {
-            amount: spellwake_engine::program::ValueExpr::Literal(0.into()),
-        },
+        crate::keyword_creatures::toolbox_emit::draw_controller(
+            spellwake_engine::program::ValueExpr::Literal(0.into()),
+        ),
     );
     escape.conditional_cost = Some(ConditionalCastCost::Escape {
         mana: ManaCost::free(),
@@ -587,13 +591,14 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
     });
     for exile in [false, true] {
         let seize = free_instant(
-            BodyTarget::SinglePermanent,
-            Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+            BodyTarget::SINGLE_PERMANENT,
+            crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
                     ControlRecipient::ResolvingController,
                 )]),
-                duration: ResolvedDuration::NoStatedDuration,
-            },
+                ResolvedDuration::NoStatedDuration,
+            ),
         );
         let mut cards = vec![
             larva.clone(),
@@ -763,8 +768,22 @@ fn wurmcoil_larva_applies_deathtouch_and_lifelink_to_the_same_damage() {
         ];
         if prevented {
             let shield = free_instant(
-                BodyTarget::SingleCreature,
-                Instruction::CreatePreventionShield { amount: 3.into() },
+                BodyTarget::SINGLE_CREATURE,
+                Instruction::ApplyContinuous(Box::new(
+                    spellwake_engine::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload:
+                            spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+                                amount: 3.into(),
+                            },
+                        duration:
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                )),
             );
             cards.push(seed(3, A, ObjectDestination::Hand, shield));
         }
@@ -904,7 +923,19 @@ fn cmm_sliver_stat_lords_apply_to_correct_controllers_and_end_on_departure() {
             .unwrap();
         let peer = || Program::creature(None, 4.into(), 4.into(), [sliver].into());
         let other = Program::creature(None, 4.into(), 4.into(), BTreeSet::new());
-        let removal = free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget);
+        let removal = free_instant(
+            BodyTarget::SINGLE_CREATURE,
+            crate::keyword_creatures::toolbox_emit::zone_op(
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                        semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                            allow_regenerate: true,
+                        },
+                    },
+                ),
+            ),
+        );
         let initial = game(
             vec![A, B],
             vec![

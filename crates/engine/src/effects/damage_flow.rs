@@ -618,141 +618,6 @@ impl EffectWindow {
             power,
         )))
     }
-    pub(super) fn cohort_power_damage(
-        &mut self,
-        entry: &crate::stack_window::StackEntry,
-        returning: bool,
-    ) -> Result<Vec<DamageInput>, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
-        if returning {
-            let (target, sources) = self
-                .resolution_cursor_mut()
-                .ok_or(EffectError::WrongResolutionFrame)?
-                .results
-                .power_damage_cohort
-                .take()
-                .ok_or(EffectError::InconsistentProgram)?;
-            let Some(view) = evaluated
-                .get(target)
-                .filter(|view| view.zone == ObjectZone::Battlefield)
-            else {
-                return Ok(Vec::new());
-            };
-            let recipient = if view.is_creature() {
-                DamageRecipient::Creature(target)
-            } else if view.has_type(CardType::Planeswalker) {
-                DamageRecipient::Planeswalker(target)
-            } else if view.has_type(CardType::Battle) {
-                DamageRecipient::Battle(target)
-            } else {
-                return Ok(Vec::new());
-            };
-            let mut inputs = Vec::new();
-            for id in sources {
-                if let Some((source, amount)) = self.damage_source_power(id)? {
-                    inputs.push(DamageInput {
-                        source,
-                        target: recipient,
-                        amount,
-                    });
-                }
-            }
-            return Ok(inputs);
-        }
-
-        let TargetRef::Object(target) = self.instruction_target(entry)?.choice().target else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let controller = evaluated
-            .get(target)
-            .and_then(|card| card.controller)
-            .ok_or(EffectError::InconsistentProgram)?;
-        let others = evaluated
-            .objects
-            .values()
-            .filter(|card| {
-                card.object != target
-                    && card.zone == ObjectZone::Battlefield
-                    && card.is_creature()
-                    && card.controller == Some(controller)
-            })
-            .map(|card| card.object)
-            .collect::<Vec<_>>();
-        let damage = self.damage_source_power(target)?;
-        let inputs = damage.map_or_else(Vec::new, |(source, amount)| {
-            others
-                .iter()
-                .copied()
-                .map(|object| DamageInput {
-                    source: source.clone(),
-                    target: DamageRecipient::Creature(object),
-                    amount: amount.clone(),
-                })
-                .collect()
-        });
-        self.resolution_cursor_mut()
-            .ok_or(EffectError::WrongResolutionFrame)?
-            .results
-            .power_damage_cohort = Some((target, others));
-        Ok(inputs)
-    }
-
-    pub(super) fn reflected_attached_damage(
-        &self,
-        entry: StackEntryId,
-    ) -> Result<Option<DamageInput>, EffectError> {
-        use crate::occurrence::TriggerRelated;
-        let binding = self
-            .execution_bindings(entry)
-            .and_then(|bindings| bindings.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let causes = binding.causes.members();
-        let Some(TriggerRelated::AttachedCreatureDamaged { creature, .. }) =
-            causes.first().map(|member| &member.related)
-        else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let amount =
-            causes
-                .iter()
-                .try_fold(RulesInteger::from(0), |total, member| {
-                    match &member.related {
-                        TriggerRelated::AttachedCreatureDamaged {
-                            creature: same,
-                            amount,
-                            ..
-                        } if same == creature => Ok(total.plus(amount)),
-                        _ => Err(EffectError::InconsistentProgram),
-                    }
-                })?;
-        let current = self
-            .window
-            .cards()
-            .get(*creature)
-            .filter(|card| card.zone() == ObjectZone::Battlefield);
-        let Some(object) = current.or_else(|| {
-            self.departed_damage_sources
-                .get(creature)
-                .map(|source| &source.object)
-        }) else {
-            return Ok(None);
-        };
-        let Some(controller) = object
-            .controller()
-            .filter(|player| self.window.participants().contains(player))
-        else {
-            return Ok(None);
-        };
-        Ok(Some(DamageInput {
-            source: DamageSource::Object {
-                object: object.clone(),
-                controller,
-            },
-            target: DamageRecipient::Player(controller),
-            amount,
-        }))
-    }
-
     pub(super) fn resolution_damage_source(
         &self,
         entry: &crate::stack_window::StackEntry,
@@ -900,38 +765,7 @@ impl EffectWindow {
                             .get(&entry)
                             .and_then(StackPayload::instructions)
                             .and_then(|p| p.get(instruction)),
-                        Some(
-                            Instruction::Fight { .. }
-                                | Instruction::FightSourceWithTarget
-                                | Instruction::FightFixedTargets
-                                | Instruction::FightPairedCreatures(_)
-                                | Instruction::ImpulseCastOrDamage(_)
-                                | Instruction::ExileNonlandsToHandAndDamage { .. }
-                                | Instruction::ControlledSubtypeDamagesAttacker(_)
-                                | Instruction::DamageCapturedBlocker(_)
-                                | Instruction::DamageDamagedPlayersCreatures
-                                | Instruction::DamageOpponentsAmount(_)
-                                | Instruction::DamageRelatedPlayerAmount(_)
-                                | Instruction::DamageGroupAmount { .. }
-                                | Instruction::DealDamageFrom { .. }
-                                | Instruction::DivideDamageAmongTargets { .. }
-                                | Instruction::DivideThreeDamageAmongTargets
-                                | Instruction::DamageOrderedTargets { .. }
-                                | Instruction::DamageFromPower(_)
-                                | Instruction::CreatureDealsPowerDamageToOther { .. }
-                                | Instruction::DamageAmount(_)
-                                | Instruction::DamageAmountThenExileIfDies(_)
-                                | Instruction::DamageCreatureAtSpellMastery { .. }
-                                | Instruction::Damage { .. }
-                                | Instruction::DamagePlayersHalfLife
-                                | Instruction::TargetDamagesItsControllersOtherCreatures
-                                | Instruction::OtherCreaturesReturnPowerDamage
-                                | Instruction::ReflectAttachedCreatureDamage
-                                | Instruction::AddCounterAndDischargeOnResolution(_)
-                                | Instruction::DamageGroup { .. }
-                                | Instruction::DamageTargetControllersCreatures { .. }
-                                | Instruction::DrawAndDamageOpponents { .. }
-                        )
+                        Some(Instruction::DealDamage(_))
                     )
                 {
                     return Err(EffectError::WrongDamageFrame);
@@ -1686,7 +1520,7 @@ impl EffectWindow {
         let after = contributions
             .iter()
             .fold(before.clone(), |total, c| total.plus(&c.amount));
-        self.poison.insert(player, after.clone());
+        self.set_poison_counters(player, after.clone());
         RulesOccurrence::PlayerPoisoned {
             player,
             before,
@@ -1707,26 +1541,38 @@ impl EffectWindow {
         self.validate_damage_origin_context(origin)?;
         let (applied, completions) = self.damage_state.finish_batch(batch)?;
         let exile_if_dies = match origin {
-            DamageOrigin::Resolution { entry, instruction } => matches!(
-                self.payloads
+            DamageOrigin::Resolution { entry, instruction } => {
+                match self
+                    .payloads
                     .get(&entry)
                     .and_then(StackPayload::instructions)
-                    .and_then(|body| body.get(instruction)),
-                Some(Instruction::DamageAmountThenExileIfDies(_))
-            ),
+                    .and_then(|body| body.get(instruction))
+                {
+                    Some(Instruction::DealDamage(spec)) => spec.exile_if_dies,
+                    _ => false,
+                }
+            }
             _ => false,
         };
         let attacks_if_damaged = match origin {
-            DamageOrigin::Resolution { entry, instruction } => matches!(
-                self.payloads
+            DamageOrigin::Resolution { entry, instruction } => {
+                let op = self
+                    .payloads
                     .get(&entry)
                     .and_then(StackPayload::instructions)
-                    .and_then(|body| body.get(instruction)),
-                Some(Instruction::DamageTargetControllersCreatures {
-                    require_damaged_creatures_to_attack: true,
-                    ..
-                })
-            ),
+                    .and_then(|p| p.get(instruction));
+                matches!(
+                    op,
+                    Some(Instruction::DealDamage(spec))
+                        if matches!(
+                            spec.recipients,
+                            crate::toolbox::DamageTargetQuery::TargetControllersCreatures {
+                                require_damaged_creatures_to_attack: true,
+                                ..
+                            }
+                        )
+                )
+            }
             _ => false,
         };
         let before = self.rules_snapshot(None)?;
@@ -2242,7 +2088,13 @@ impl EffectWindow {
                 },
             )?;
         }
-        let any_dealt = applied.iter().any(|fact| fact.amount.is_positive());
+        let mut total_dealt = RulesInteger::from(0);
+        for fact in &applied {
+            if fact.amount.is_positive() {
+                total_dealt = total_dealt.plus(&fact.amount);
+            }
+        }
+        let any_dealt = total_dealt.is_positive();
         journal.applied.extend(applied);
         journal.completions.extend(completions);
         let Some(PendingWork::Damage(work)) = &mut self.pending_work else {
@@ -2250,6 +2102,10 @@ impl EffectWindow {
         };
         if any_dealt && let DamageParent::Resolution(cursor) = &mut work.parent {
             cursor.results.dealt_damage_this_resolution = true;
+            cursor.results.damage_dealt_this_resolution = cursor
+                .results
+                .damage_dealt_this_resolution
+                .plus(&total_dealt);
         }
         work.results_committed = true;
         self.progress_damage_followups(journal, append)
@@ -2448,7 +2304,7 @@ impl EffectWindow {
                                     let after = prev.plus(&count);
                                     match kind {
                                         CounterKind::Poison => {
-                                            self.poison.insert(player, after.clone());
+                                            self.set_poison_counters(player, after.clone());
                                         }
                                         CounterKind::Experience => {
                                             self.characteristics

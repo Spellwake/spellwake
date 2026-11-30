@@ -252,10 +252,12 @@ fn optional_singleton_discard_apply_and_decline_remain_discard_actions() {
             body: ExecutableBody::new(BodyTarget::None, vec![gain(1)]),
         });
         let mut t = start(
-            vec![Instruction::Discard {
-                players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            }],
+            vec![Instruction::ZoneOp(Box::new(
+                crate::toolbox::ZoneOpSpec::discard(
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    crate::program::ValueExpr::Literal(1.into()),
+                ),
+            ))],
             vec![
                 bf(50, B, p),
                 seed(10, A, ObjectDestination::Hand, creature()),
@@ -451,19 +453,31 @@ fn copied_sources_keep_recipient_instance_identity_after_donor_departure() {
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::None,
             body: ExecutableBody::new(
-                BodyTarget::SinglePermanent,
-                vec![Instruction::CopyTargetToSource {
-                    duration: ResolvedDuration::NoStatedDuration,
-                    power_toughness: None,
-                }],
+                BodyTarget::SINGLE_PERMANENT,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec::become_copy(
+                        crate::toolbox::ObjectQuery::Source,
+                        crate::toolbox::ObjectQuery::Targets,
+                        ResolvedDuration::NoStatedDuration,
+                        crate::program::CopyExceptions {
+                            override_pt: None,
+                            ..Default::default()
+                        },
+                    ),
+                ))],
             ),
         }],
     );
     let bounce = Program::instant(
         ManaCost::free(),
         ExecutableBody::new(
-            BodyTarget::SinglePermanent,
-            vec![Instruction::ReturnToOwnersHand],
+            BodyTarget::SINGLE_PERMANENT,
+            vec![crate::program::Instruction::ZoneOp(Box::new(
+                crate::toolbox::ZoneOpSpec::move_all(
+                    crate::toolbox::ObjectQuery::Targets,
+                    crate::toolbox::ZoneDest::Hand,
+                ),
+            ))],
         ),
     );
     let mut t = Trace::new(fixture(
@@ -517,16 +531,35 @@ fn removed_replacement_abilities_do_not_execute_retained_printed_text() {
             false,
         )]);
         let body = vec![
-            Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
-                    removal,
-                ))]),
-                duration: ResolvedDuration::UntilEndOfTurn,
+            {
+                struct _Tmp {
+                    parts: crate::characteristics::ResolvedPartsSpec,
+                    duration: crate::characteristics::ResolvedDuration,
+                }
+                let _t = _Tmp {
+                    parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
+                        AbilityChange::remove(removal),
+                    )]),
+                    duration: ResolvedDuration::UntilEndOfTurn,
+                };
+                crate::program::Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: Some(crate::toolbox::ObjectQuery::Targets),
+                        payload: crate::toolbox::ContinuousPayload::ResolvedParts(Box::new(
+                            _t.parts,
+                        )),
+                        duration: _t.duration,
+                        condition: None,
+                        one_shot: false,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))
             },
             sacrifice(AffectedPlayers::One(ResolvingPlayer::Controller), 1.into()),
         ];
         let mut t = Trace::new(fixture(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             body,
             vec![A, B],
             A,
@@ -571,8 +604,9 @@ fn token_owned_source_and_token_filter_use_the_same_program_path() {
         ),
     );
     let mut body = sacrifice_body(2);
-    body.push(Instruction::OptionalEffect {
+    body.push(Instruction::OptionalSequence {
         chooser: ResolvingPlayer::Controller,
+        instructions: 1,
     });
     body.push(gain(1));
     let mut t = Trace::new(fixture(
@@ -1020,13 +1054,34 @@ fn captured_activated_body_replaces_sacrifice_after_its_real_source_cost() {
             mana_cost: ManaCost::free(),
             source_cost: SourceCost::Sacrifice,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
                 vec![
-                    Instruction::PutPowerToughnessCounters {
-                        counters: crate::characteristics::PowerToughnessCounters {
-                            plus_one: 1.into(),
-                            minus_one: 0.into(),
-                        },
+                    {
+                        struct _Tmp {
+                            counters: crate::characteristics::PowerToughnessCounters,
+                        }
+                        let _t = _Tmp {
+                            counters: crate::characteristics::PowerToughnessCounters {
+                                plus_one: 1.into(),
+                                minus_one: 0.into(),
+                            },
+                        };
+                        let (_k, _a) = if _t.counters.minus_one.is_positive() {
+                            (crate::effects::CounterKind::MinusOne, _t.counters.minus_one)
+                        } else {
+                            (crate::effects::CounterKind::PlusOne, _t.counters.plus_one)
+                        };
+                        crate::program::Instruction::MutateObject(Box::new(
+                            crate::toolbox::MutateObjectSpec::all(
+                                crate::toolbox::ObjectQuery::Targets,
+                                crate::toolbox::ObjectMutation::Counters(
+                                    crate::toolbox::CounterOp::Add {
+                                        kind: _k,
+                                        amount: crate::program::ValueExpr::Literal(_a),
+                                    },
+                                ),
+                            ),
+                        ))
                     },
                     sacrifice(AffectedPlayers::One(ResolvingPlayer::Controller), 1.into()),
                     gain(4),

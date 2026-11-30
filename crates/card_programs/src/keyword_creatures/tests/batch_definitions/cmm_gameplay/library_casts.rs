@@ -18,7 +18,19 @@ fn cmm_zones_melek_copies_a_library_spell_and_changes_the_copy_target() {
                 2,
                 A,
                 ObjectDestination::LibraryBottom,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
             creature(3, B, 1, 1, &[]),
             creature(4, B, 2, 2, &[]),
@@ -26,7 +38,19 @@ fn cmm_zones_melek_copies_a_library_spell_and_changes_the_copy_target() {
                 5,
                 A,
                 ObjectDestination::Hand,
-                free_instant(BodyTarget::SingleCreature, Instruction::DestroyTarget),
+                free_instant(
+                    BodyTarget::SINGLE_CREATURE,
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
+                ),
             ),
         ],
         &price,
@@ -127,9 +151,12 @@ fn cmm_zones_kaho_searches_for_instants_and_casts_only_its_linked_card_at_x() {
             ManaCost::generic(value.into()),
             ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::GainControllerLife {
-                    amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                )],
             ),
         )
     };
@@ -288,8 +315,13 @@ fn cmm_zones_cunning_rhetoric_lets_the_defender_play_an_exiled_land_or_spend_any
 #[ignore = "requires dated Oracle source and creature vocabulary"]
 fn cmm_zones_torrential_gearhulk_flashes_in_casts_a_graveyard_instant_and_exiles_it() {
     let price = [(ManaType::Colourless, 4), (ManaType::Blue, 2)];
-    let gain = |n: i64| Instruction::GainControllerLife {
-        amount: spellwake_engine::program::ValueExpr::Literal(n.into()),
+    let gain = |n: i64| {
+        crate::keyword_creatures::toolbox_emit::gain_life(
+            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+            ),
+            spellwake_engine::program::ValueExpr::Literal(n.into()),
+        )
     };
     let initial = game(
         vec![A, B],

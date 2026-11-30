@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-// The reviewed 111-table schema plus the 5 custom-card tables.
-const APPLICATION_TABLE_COUNT: i64 = 116;
+// The current application schema table count (verified alongside whole_access.rs).
+const APPLICATION_TABLE_COUNT: i64 = 145;
 
 #[path = "database/game_scope.rs"]
 mod game_scope;
@@ -193,6 +193,9 @@ mod economy_commands;
 #[path = "database/exchange_reads.rs"]
 mod exchange_reads;
 
+#[path = "database/zero_upkeep_automation.rs"]
+mod zero_upkeep_automation;
+
 async fn connection() -> Result<Client, Box<dyn Error + Send + Sync>> {
     let address = std::env::var("SPELLWAKE_TEST_DATABASE_URL")?;
     // This harness intentionally refuses remote or credential-bearing connections.
@@ -283,6 +286,352 @@ async fn seed_auth_authority(
     Ok(session)
 }
 
+async fn in_open_transaction(client: &Client) -> Result<bool, tokio_postgres::Error> {
+    if client
+        .batch_execute("SAVEPOINT fixture_tx_probe")
+        .await
+        .is_ok()
+    {
+        client
+            .batch_execute("RELEASE SAVEPOINT fixture_tx_probe")
+            .await?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Seed 7+ days account age and 25 real matchmade Collection Play games against 10 distinct
+/// human opponents (each with a committed `match_result` so no open obligations linger) so
+/// `app.account_trade_restricted(actor)` evaluates to `false`.
+async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
+    let in_tx = in_open_transaction(client).await?;
+    let was_blocked_before: bool = client
+        .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
+        .await?
+        .get(0);
+    let needs_age: bool = client
+        .query_one(
+            "SELECT created_at > clock_timestamp() - interval '7 days 1 hour' FROM app.account WHERE id = $1",
+            &[&actor],
+        )
+        .await?
+        .get(0);
+    if needs_age {
+        if in_tx {
+            let prev_role: String = client
+                .query_one("SHOW session_replication_role", &[])
+                .await?
+                .get(0);
+            client
+                .batch_execute("SET LOCAL session_replication_role = 'replica'")
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
+                    &[&actor],
+                )
+                .await?;
+            client
+                .batch_execute(&format!(
+                    "SET LOCAL session_replication_role = '{prev_role}'"
+                ))
+                .await?;
+        } else {
+            client
+                .batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
+                    &[&actor],
+                )
+                .await?;
+            client.batch_execute("COMMIT").await?;
+        }
+    }
+    let format: Uuid = client
+        .query_one(
+            "INSERT INTO app.format(key, name) VALUES($1, 'Maturity Fixture Format') RETURNING id",
+            &[&Uuid::new_v4().to_string()],
+        )
+        .await?
+        .get(0);
+    let legality: Uuid = client
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref, effective_at, imported_at) VALUES('fixture:mature-legality', clock_timestamp(), clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let mut cosmetics = Vec::with_capacity(3);
+    for kind in ["back", "sleeve", "dice"] {
+        let id: Uuid = client
+            .query_one(
+                "INSERT INTO app.cosmetic(kind, asset_ref, state, is_free) VALUES($1, 'fixture:mature', 'active', true) RETURNING id",
+                &[&kind],
+            )
+            .await?
+            .get(0);
+        client
+            .execute(
+                "INSERT INTO app.cosmetic_grant(account_id, cosmetic_id, source_kind, state) VALUES($1, $2, 'free', 'active')",
+                &[&actor, &id],
+            )
+            .await?;
+        cosmetics.push(id);
+    }
+    let release_id: Uuid = client
+        .query_one(
+            "INSERT INTO app.qualified_release(release_ref, kernel_ref, rules_ref, program_manifest_ref, evidence_ref) VALUES($1, 'fixture', 'fixture', 'fixture', 'fixture') RETURNING id",
+            &[&Uuid::new_v4().to_string()],
+        )
+        .await?
+        .get(0);
+    let config = serde_json::json!({
+        "version": "matchmaking-profile-v1",
+        "influence": "none",
+        "planechase": false,
+        "qualificationRef": format!("sha256:{}", "2".repeat(64)),
+        "configurations": [
+            {
+                "key": "duel",
+                "formatId": format,
+                "seatCount": "2",
+                "structure": "bo3",
+                "teams": [null, null]
+            }
+        ]
+    });
+    let profile: Uuid = client
+        .query_one(
+            "INSERT INTO app.table_profile_revision(key, revision_ref, rules_ref, minimum_seats, seat_capacity, admission_qualification_ref, matchmaking_config) VALUES($1, 'fixture', 'fixture', 2, 2, 'fixture', $2) RETURNING id",
+            &[&Uuid::new_v4().to_string(), &config],
+        )
+        .await?
+        .get(0);
+    let actor_deck: Uuid = client
+        .query_one(
+            "INSERT INTO app.deck(source_kind, account_id, mode, format_id, name, back_id, sleeve_id, dice_id) VALUES('account', $1, 'collection', $2, 'Maturity Deck', $3, $4, $5) RETURNING id",
+            &[&actor, &format, &cosmetics[0], &cosmetics[1], &cosmetics[2]],
+        )
+        .await?
+        .get(0);
+    let actor_rev: Uuid = client
+        .query_one(
+            "INSERT INTO app.deck_revision(deck_id, revision_number, created_at, sealed_at) VALUES($1, 1, clock_timestamp(), clock_timestamp()) RETURNING id",
+            &[&actor_deck],
+        )
+        .await?
+        .get(0);
+    for idx in 0..10_i32 {
+        let (opp, _) = account(client).await?;
+        let opp_deck: Uuid = client
+            .query_one(
+                "INSERT INTO app.deck(source_kind, account_id, mode, format_id, name, back_id, sleeve_id, dice_id) VALUES('account', $1, 'collection', $2, 'Opp Deck', $3, $4, $5) RETURNING id",
+                &[&opp, &format, &cosmetics[0], &cosmetics[1], &cosmetics[2]],
+            )
+            .await?
+            .get(0);
+        let opp_rev: Uuid = client
+            .query_one(
+                "INSERT INTO app.deck_revision(deck_id, revision_number, created_at, sealed_at) VALUES($1, 1, clock_timestamp(), clock_timestamp()) RETURNING id",
+                &[&opp_deck],
+            )
+            .await?
+            .get(0);
+        let a_alt = queue_intent_integrity::alternatives(profile, actor_rev, "duel", "0");
+        let b_alt = queue_intent_integrity::alternatives(profile, opp_rev, "duel", "0");
+        let a_entry: Uuid = queue_intent_integrity::enqueue(client, actor, &a_alt, Uuid::new_v4())
+            .await?["data"]["resourceId"]
+            .as_str()
+            .unwrap()
+            .parse()?;
+        let b_entry: Uuid = queue_intent_integrity::enqueue(client, opp, &b_alt, Uuid::new_v4())
+            .await?["data"]["resourceId"]
+            .as_str()
+            .unwrap()
+            .parse()?;
+        let selection = serde_json::json!({
+            "profileId": profile,
+            "configurationKey": "duel",
+            "hostEntryId": a_entry,
+            "humanSeats": [
+                {"queueEntryId": a_entry, "seatIndex": "0"},
+                {"queueEntryId": b_entry, "seatIndex": "1"}
+            ],
+            "aiSeats": []
+        });
+        let claimed: serde_json::Value = client
+            .query_one(
+                "SELECT app.claim_matchmaking($1, $2)",
+                &[&selection, &Uuid::new_v4()],
+            )
+            .await?
+            .get(0);
+        assert_eq!(
+            claimed["status"], "success",
+            "mature_account claim failed: {claimed}"
+        );
+        let room_id: Uuid = claimed["data"]["resourceId"].as_str().unwrap().parse()?;
+        let match_id = Uuid::new_v4();
+        let games = if idx < 5 { 3_i64 } else { 2_i64 };
+        if !in_tx {
+            client.batch_execute("BEGIN").await?;
+        }
+        client
+            .execute(
+                "INSERT INTO app.command_receipt(principal_key, request_ref, scope, target_ref, payload_hash, state, result_ref, response_payload) VALUES('room-start:' || $1::uuid::text, $2::uuid::text, 'room_start_v1', $1::uuid::text, app.auth_json_hash('{}'::jsonb), 'accepted', $2::uuid::text, jsonb_build_object('status', 'success', 'data', jsonb_build_object('resourceId', $2::uuid::text)))",
+                &[&room_id, &match_id],
+            )
+            .await?;
+        client
+            .execute(
+                "INSERT INTO app.command_receipt(principal_key, request_ref, scope, target_ref, payload_hash, state, result_ref, response_payload) VALUES('admission:' || $1::uuid::text, $1::uuid::text, 'match_decks_v1', $1::uuid::text, app.auth_json_hash('{}'::jsonb), 'accepted', $1::uuid::text, jsonb_build_object('status', 'success', 'data', jsonb_build_object('releaseId', $2::uuid::text, 'qualificationRef', 'fixture:mature')))",
+                &[&match_id, &release_id],
+            )
+            .await?;
+        client
+            .execute(
+                "INSERT INTO app.match(id, room_id, format_id, profile_id, legality_revision_id, accepted_release_id, admission_qualification_ref, mode, competitive, structure, state, revision) VALUES($1, $2, $3, $4, $5, $6, 'fixture:mature', 'collection', false, 'bo3', 'completed', 1)",
+                &[&match_id, &room_id, &format, &profile, &legality, &release_id],
+            )
+            .await?;
+        client
+            .execute(
+                "UPDATE app.room SET state = 'started' WHERE id = $1",
+                &[&room_id],
+            )
+            .await?;
+        client
+            .execute(
+                "UPDATE app.queue_entry SET state = 'reserved', reserved_match_id = $1 WHERE claimed_room_id = $2",
+                &[&match_id, &room_id],
+            )
+            .await?;
+        let seat_a: Uuid = client
+            .query_one(
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind) VALUES($1, $2, 0, 'human') RETURNING id",
+                &[&match_id, &actor],
+            )
+            .await?
+            .get(0);
+        let seat_b: Uuid = client
+            .query_one(
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind) VALUES($1, $2, 1, 'human') RETURNING id",
+                &[&match_id, &opp],
+            )
+            .await?
+            .get(0);
+        client
+            .execute(
+                "UPDATE app.match_seat SET source_revision_id = $2, deck_snapshot_ref = 'fixture:mature-snapshot', deck_accepted_at = clock_timestamp() WHERE id = $1",
+                &[&seat_a, &actor_rev],
+            )
+            .await?;
+        client
+            .execute(
+                "UPDATE app.match_seat SET source_revision_id = $2, deck_snapshot_ref = 'fixture:mature-snapshot', deck_accepted_at = clock_timestamp() WHERE id = $1",
+                &[&seat_b, &opp_rev],
+            )
+            .await?;
+        let mut last_game_result = Uuid::nil();
+        let mut game_ids = Vec::with_capacity(games as usize);
+        let mut game_results = Vec::with_capacity(games as usize);
+        for g_idx in 0..games {
+            let game_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game(match_id, game_index, state, accepted_revision) VALUES($1, $2::bigint, 'completed', 1) RETURNING id",
+                    &[&match_id, &g_idx],
+                )
+                .await?
+                .get(0);
+            let ctx_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game_context(game_id, release_id, profile_id, snapshot_ref, context_revision) VALUES($1, $2, $3, 'fixture:mature', 'fixture:mature') RETURNING id",
+                    &[&game_id, &release_id, &profile],
+                )
+                .await?
+                .get(0);
+            let ev_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game_event(game_id, context_id, sequence, accepted_revision, private_payload_ref) VALUES($1, $2, 0, 1, 'fixture:mature') RETURNING id",
+                    &[&game_id, &ctx_id],
+                )
+                .await?
+                .get(0);
+            client
+                .execute(
+                    "INSERT INTO app.activity_consumer_cursor(game_id, consumer_key, initialized, last_sequence, revision) VALUES($1, 'quests-v1', false, 0, 0)",
+                    &[&game_id],
+                )
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.activity_consumer_cursor SET initialized = true, last_sequence = 0, revision = 1 WHERE game_id = $1 AND consumer_key = 'quests-v1'",
+                    &[&game_id],
+                )
+                .await?;
+            client
+                .execute(
+                    "INSERT INTO app.game_participation(game_id, match_seat_id, account_id, own_turns, real_game, reason, completed_at, accepted_revision) VALUES($1, $2, $3, 3, true, 'fixture:mature', clock_timestamp() - interval '2 days', 1), ($1, $4, $5, 3, true, 'fixture:mature', clock_timestamp() - interval '2 days', 1)",
+                    &[&game_id, &seat_a, &actor, &seat_b, &opp],
+                )
+                .await?;
+            let gr_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game_result(game_id, source_event_id, outcome, winners_ref, end_reason, winner_seat_ids) VALUES($1, $2, 'draw', 'fixture:mature', 'fixture:mature', '{}'::uuid[]) RETURNING id",
+                    &[&game_id, &ev_id],
+                )
+                .await?
+                .get(0);
+            last_game_result = gr_id;
+            game_ids.push(game_id);
+            game_results.push(gr_id);
+        }
+        let match_result_id: Uuid = client
+            .query_one(
+                "INSERT INTO app.match_result(match_id, source_ref, outcome, winners_ref, committed_at, winner_seat_ids, final_game_ids, source_game_result_id) VALUES($1, $1::uuid::text, 'draw', 'fixture:mature', clock_timestamp(), '{}'::uuid[], $2, $3) RETURNING id",
+                &[&match_id, &game_ids, &last_game_result],
+            )
+            .await?
+            .get(0);
+        for gr_id in game_results {
+            let resp = if gr_id == last_game_result {
+                serde_json::json!({"status": "success", "data": {"terminalResultId": match_result_id}})
+            } else {
+                serde_json::json!({"status": "success", "data": {}})
+            };
+            client
+                .execute(
+                    "INSERT INTO app.command_receipt(principal_key, request_ref, scope, target_ref, payload_hash, state, result_ref, normalized_source, response_payload) VALUES('match-lifecycle:' || $1::uuid::text, $2::uuid::text, 'game_outcome_v1', $2::uuid::text, app.auth_json_hash('{}'::jsonb), 'accepted', $2::uuid::text, jsonb_build_object('matchId', $1::uuid::text), $3)",
+                    &[&match_id, &gr_id, &resp],
+                )
+                .await?;
+        }
+        if !in_tx {
+            client.batch_execute("COMMIT").await?;
+        }
+    }
+    assert!(
+        !client
+            .query_one("SELECT app.account_trade_restricted($1)", &[&actor])
+            .await?
+            .get::<_, bool>(0),
+        "mature_account must satisfy Tier 2 maturity"
+    );
+    if !was_blocked_before {
+        assert!(
+            !client
+                .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
+                .await?
+                .get::<_, bool>(0),
+            "mature_account must leave zero retirement obligations"
+        );
+    }
+    Ok(())
+}
+
 /// Temporarily use the original owner for fixture lookup, then restore the read role.
 async fn set_auth_claims(client: &Client, subject: Uuid) -> TestResult {
     client.batch_execute("RESET ROLE").await?;
@@ -343,7 +692,7 @@ async fn schema_permissions_and_exact_owned_quantities() -> TestResult {
     let client = connection().await?;
     let counts = client.query_one("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='app')::bigint,(SELECT count(*) FROM pg_views WHERE schemaname='app')::bigint", &[]).await?;
     assert_eq!(counts.get::<_, i64>(0), APPLICATION_TABLE_COUNT);
-    assert_eq!(counts.get::<_, i64>(1), 10);
+    assert_eq!(counts.get::<_, i64>(1), 12);
     let (owner, subject, asset) = fixture(&client).await?;
     let (_, other_subject) = account(&client).await?;
     client.batch_execute("SET ROLE authenticated").await?;
@@ -739,14 +1088,27 @@ async fn sql_maturity_uses_elapsed_time_across_dst_and_both_conditions() -> Test
     client
         .batch_execute("SET TIME ZONE 'America/New_York'")
         .await?;
-    let row=client.query_one("SELECT app.trade_restricted('2026-10-16 12:00-04','2026-11-15 11:00-05',20),app.trade_restricted('2026-10-16 12:00-04','2026-11-15 10:59:59-05',20),app.trade_restricted('2026-10-16 12:00-04','2026-11-15 11:00-05',19)",&[]).await?;
+    // Tier 2 maturity: 7 elapsed days (604800s across US DST fall-back on 2026-11-01), 25 games, 10 distinct opponents.
+    let row = client
+        .query_one(
+            "SELECT app.trade_restricted('2026-10-26 12:00-04','2026-11-02 11:00-05',25),app.trade_restricted('2026-10-26 12:00-04','2026-11-02 10:59:59-05',25),app.trade_restricted('2026-10-26 12:00-04','2026-11-02 11:00-05',24),app.trade_restricted_v2('2026-10-26 12:00-04','2026-11-02 11:00-05',25,10),app.trade_restricted_v2('2026-10-26 12:00-04','2026-11-02 11:00-05',25,9)",
+            &[],
+        )
+        .await?;
     assert!(!row.get::<_, bool>(0));
     assert!(row.get::<_, bool>(1));
     assert!(row.get::<_, bool>(2));
-    let dependency=client.query_one("SELECT EXISTS(SELECT 1 FROM pg_rewrite r JOIN pg_depend d ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid WHERE r.ev_class='app.account_qualifying_count'::regclass AND d.refobjid='app.trade_restricted(timestamptz,timestamptz,numeric)'::regprocedure::oid)",&[]).await?;
+    assert!(!row.get::<_, bool>(3));
+    assert!(row.get::<_, bool>(4));
+    let dependency = client
+        .query_one(
+            "SELECT EXISTS(SELECT 1 FROM pg_rewrite r JOIN pg_depend d ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid WHERE r.ev_class='app.account_qualifying_count'::regclass AND d.refobjid='app.trade_restricted_v2(timestamptz,timestamptz,numeric,numeric)'::regprocedure::oid)",
+            &[],
+        )
+        .await?;
     assert!(
         dependency.get::<_, bool>(0),
-        "view must use the tested elapsed-time policy"
+        "view must use the tested elapsed-time v2 maturity policy"
     );
     Ok(())
 }
@@ -857,6 +1219,9 @@ mod room_configuration;
 
 #[path = "database/room_invitations.rs"]
 mod room_invitations;
+
+#[path = "database/named_room_invitations.rs"]
+mod named_room_invitations;
 
 #[path = "database/auth_after_wait.rs"]
 mod auth_after_wait;

@@ -24,6 +24,7 @@ pub enum EconomyCommand {
     ListingBuy(BuyListing),
     PackBuy(BuyPacks),
     PackOpen(OpenPack),
+    ContainerUnpack(OpenPack),
 }
 impl<'de> Deserialize<'de> for EconomyCommand {
     fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
@@ -36,6 +37,7 @@ impl<'de> Deserialize<'de> for EconomyCommand {
             "listing_buy" => wire.payload().map(Self::ListingBuy),
             "pack_buy" => wire.payload().map(Self::PackBuy),
             "pack_open" => wire.payload().map(Self::PackOpen),
+            "container_unpack" => wire.payload().map(Self::ContainerUnpack),
             _ => Err(serde::de::Error::custom("invalid command kind")),
         }
     }
@@ -91,7 +93,7 @@ impl EconomyCommand {
                     command.expected_policy_id,
                 ]
             }
-            Self::PackOpen(command) => {
+            Self::PackOpen(command) | Self::ContainerUnpack(command) => {
                 command.validate()?;
                 [
                     command.request_id,
@@ -177,7 +179,7 @@ impl EconomyCommand {
                     | ("quote", "stock or price changed; request a new quote")
                     | ("coins", "not enough available coins")
             ),
-            Self::PackOpen(_) => matches!(
+            Self::PackOpen(_) | Self::ContainerUnpack(_) => matches!(
                 (field, reason),
                 (
                     "pack",

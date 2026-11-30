@@ -50,27 +50,14 @@ fn static_subtype(change: CreatureTypeTextChange, value: &mut StaticSubtypeOpera
 }
 pub(crate) fn static_source_condition(
     change: CreatureTypeTextChange,
-    cond: &mut StaticSourceCondition,
+    cond: &mut crate::toolbox::ConditionExpr,
 ) {
-    match cond {
-        StaticSourceCondition::ControllerControlsSubtype(kind)
-        | StaticSourceCondition::OpponentControlsSubtype(kind) => word(change, kind),
-        StaticSourceCondition::ControlsMatching { selector: sel, .. }
-        | StaticSourceCondition::OpponentControlsMatching { selector: sel, .. }
-        | StaticSourceCondition::AttachedHostMatches(sel)
-        | StaticSourceCondition::ControlsExactCount { selector: sel, .. } => {
-            selector(change, sel);
-        }
-        StaticSourceCondition::Eval(rc) => rc.rewrite_creature_type(change.from, change.to),
-        StaticSourceCondition::Not(inner) => static_source_condition(change, inner),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            static_source_condition(change, a);
-            static_source_condition(change, b);
-        }
-        _ => {}
-    }
+    cond.rewrite_creature_type(change.from, change.to);
 }
-fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
+pub(crate) fn rewrite_selector_creature_type(
+    change: CreatureTypeTextChange,
+    value: &mut PermanentSelector,
+) {
     if let Some(kind) = &mut value.controlled_creatures_and_typed_tokens {
         word(change, kind);
     }
@@ -84,8 +71,20 @@ fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
         word(change, subtype);
     }
     words(change, &mut value.any_creature_subtypes);
+    for set in [
+        &mut value.required_subtypes,
+        &mut value.any_subtypes,
+        &mut value.forbidden_subtypes,
+    ] {
+        if set.remove(&SelectorSubtype::Creature(change.from)) {
+            set.insert(SelectorSubtype::Creature(change.to));
+        }
+    }
     if let Some(cond) = &mut value.source_condition {
         static_source_condition(change, cond);
+    }
+    for branch in &mut value.any_of {
+        rewrite_selector_creature_type(change, branch);
     }
 }
 fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
@@ -99,8 +98,15 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         | NumericExpression::ConditionalBonus { .. } => {}
         NumericExpression::Count {
             selector: value, ..
-        } => selector(change, value),
+        } => rewrite_selector_creature_type(change, value),
         NumericExpression::Eval(expr) => expr.rewrite_creature_type(change.from, change.to),
+        NumericExpression::Add(lhs, rhs) => {
+            numeric(change, lhs);
+            numeric(change, rhs);
+        }
+        NumericExpression::Scale { expr, .. } | NumericExpression::Cap { expr, .. } => {
+            numeric(change, expr);
+        }
     }
 }
 fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticRestriction) {
@@ -120,12 +126,13 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
         | StaticRestriction::CannotBeSacrificed(sel)
         | StaticRestriction::CannotBeUntapped(sel)
         | StaticRestriction::CantBeTargetedBy { selector: sel, .. }
+        | StaticRestriction::CantBeTargetedByExtended { selector: sel, .. }
         | StaticRestriction::EnterUntapped(sel)
         | StaticRestriction::ProhibitEntering(sel)
         | StaticRestriction::PreventCounters {
             selector: Some(sel),
             ..
-        } => selector(change, sel),
+        } => rewrite_selector_creature_type(change, sel),
         _ => {}
     }
 }
@@ -142,6 +149,9 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::SetPT(value) | StaticPart::ModifyPT(value) => {
                 numeric(change, &mut value.power);
                 numeric(change, &mut value.toughness);
+            }
+            StaticPart::SetPower(value) | StaticPart::SetToughness(value) => {
+                numeric(change, value);
             }
             StaticPart::BlockingRestriction(
                 BlockingRestriction::OnlyBlockedBySubtype(value)
@@ -160,10 +170,12 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::GrantRestriction(restriction) => {
                 rewrite_static_restriction(change, restriction);
             }
-            StaticPart::GrantActivated(ability)
-            | StaticPart::GrantActivatedRestricted { ability, .. } => {
-                body(change, &mut ability.body)
+            StaticPart::GrantStatic(ability) => {
+                rewrite_static_ability(change, ability);
             }
+            StaticPart::GrantActivated(ability)
+            | StaticPart::GrantActivatedRestricted { ability, .. }
+            | StaticPart::GrantLoyalty { ability, .. } => body(change, &mut ability.body),
             StaticPart::GrantSubtypeProtection { types, .. } => static_subtype(change, types),
             StaticPart::GrantTrigger(ability) => trigger(change, ability),
             StaticPart::Abilities(ability_change) => {
@@ -175,12 +187,15 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             | StaticPart::ControlSourceController
             | StaticPart::Color(_)
             | StaticPart::InheritCounteredCreatureAbilities
+            | StaticPart::InheritZoneAbilities { .. }
             | StaticPart::InheritExiledCreatureAbilities
             | StaticPart::GrantFixedColorMana(_)
             | StaticPart::GrantAnyColorMana
             | StaticPart::GrantMana(_)
             | StaticPart::GrantProtectionChosenColor
             | StaticPart::GrantProtectionChosenPlayer
+            | StaticPart::RetainSourceAttachmentOnProtection
+            | StaticPart::GrantProtectionControlledColors
             | StaticPart::SetPTToOwnManaValue
             | StaticPart::ModifyPTPerOwnColor { .. }
             | StaticPart::SwitchPT => {}
@@ -195,7 +210,7 @@ fn rewrite_static_ability(change: CreatureTypeTextChange, ability: &mut StaticCo
         ..
     } = ability
     {
-        selector(change, target);
+        rewrite_selector_creature_type(change, target);
         rewrite_battlefield_static_parts(change, parts);
     }
 }
@@ -217,7 +232,8 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             }
             ResolvedPartSpec::GrantTrigger(ability) => trigger(change, ability),
             ResolvedPartSpec::GrantActivated(ability)
-            | ResolvedPartSpec::GrantActivatedRestricted { ability, .. } => {
+            | ResolvedPartSpec::GrantActivatedRestricted { ability, .. }
+            | ResolvedPartSpec::GrantLoyalty { ability, .. } => {
                 body(change, &mut ability.body);
             }
             ResolvedPartSpec::GrantAnyColorMana
@@ -242,6 +258,9 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 power.rewrite_creature_type(change.from, change.to);
                 toughness.rewrite_creature_type(change.from, change.to);
             }
+            ResolvedPartSpec::SetPower(value) | ResolvedPartSpec::SetToughness(value) => {
+                value.rewrite_creature_type(change.from, change.to);
+            }
             ResolvedPartSpec::Names(_)
             | ResolvedPartSpec::Control(_)
             | ResolvedPartSpec::Color(_)
@@ -261,484 +280,460 @@ pub(super) fn rewrite_executable_body(value: &mut ExecutableBody, change: Creatu
     body(change, value);
 }
 
+fn rewrite_object_query(change: CreatureTypeTextChange, query: &mut crate::toolbox::ObjectQuery) {
+    match query {
+        crate::toolbox::ObjectQuery::ZoneScan { filter, slice, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+            match slice {
+                crate::toolbox::QuerySlice::Top(expr)
+                | crate::toolbox::QuerySlice::Bottom(expr) => {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+                crate::toolbox::QuerySlice::UntilMatch { filter, count, .. } => {
+                    filter.rewrite_creature_type(change.from, change.to);
+                    count.rewrite_creature_type(change.from, change.to);
+                }
+                crate::toolbox::QuerySlice::All => {}
+            }
+        }
+        crate::toolbox::ObjectQuery::BoundFiltered { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ObjectQuery::Filtered { source, filter } => {
+            rewrite_object_query(change, source);
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ObjectQuery::Take { source, count } => {
+            rewrite_object_query(change, source);
+            count.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ObjectQuery::EffectSubject(subject) => {
+            subject.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ObjectQuery::Tagged {
+            filter: Some(filter),
+            ..
+        } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ObjectQuery::Union(parts) => {
+            for part in parts {
+                rewrite_object_query(change, part);
+            }
+        }
+        crate::toolbox::ObjectQuery::Difference(left, right)
+        | crate::toolbox::ObjectQuery::Intersect(left, right) => {
+            rewrite_object_query(change, left);
+            rewrite_object_query(change, right);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_condition_expr(
+    change: CreatureTypeTextChange,
+    cond: &mut crate::toolbox::ConditionExpr,
+) {
+    match cond {
+        crate::toolbox::ConditionExpr::Always(_)
+        | crate::toolbox::ConditionExpr::BoundBool(_)
+        | crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
+        | crate::toolbox::ConditionExpr::ClassLevel { .. }
+        | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
+        | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
+        | crate::toolbox::ConditionExpr::ControlsMeldPair
+        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {}
+        crate::toolbox::ConditionExpr::SelectorCount { selector, .. }
+        | crate::toolbox::ConditionExpr::AttachedHostMatches(selector) => {
+            rewrite_selector_creature_type(change, selector);
+        }
+        crate::toolbox::ConditionExpr::ControlsSameNameCount { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
+            left.rewrite_creature_type(change.from, change.to);
+            right.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ConditionExpr::Resolution(rc) => {
+            rc.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ConditionExpr::NonEmpty(q)
+        | crate::toolbox::ConditionExpr::HasTag { query: q, .. } => {
+            rewrite_object_query(change, q);
+        }
+        crate::toolbox::ConditionExpr::AllMatch { query, filter, .. }
+        | crate::toolbox::ConditionExpr::AnyMatch { query, filter } => {
+            rewrite_object_query(change, query);
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::toolbox::ConditionExpr::And(cs) | crate::toolbox::ConditionExpr::Or(cs) => {
+            for c in cs {
+                rewrite_condition_expr(change, c);
+            }
+        }
+        crate::toolbox::ConditionExpr::Not(c) => rewrite_condition_expr(change, c),
+    }
+}
+
 fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
     if let Some(modes) = &mut value.triggered_modes {
         for option in &mut modes.options {
             body(change, option);
         }
     }
-    if let crate::program::BodyTarget::FilteredPermanent(filter)
-    | crate::program::BodyTarget::FilteredOwnGraveyardCard(filter)
-    | crate::program::BodyTarget::FilteredAnyGraveyardCard { filter, .. } = &mut value.target
-    {
-        filter.rewrite_creature_type(change.from, change.to);
-    } else if let crate::program::BodyTarget::SingleSpell(filter)
-    | crate::program::BodyTarget::SingleStackObject(filter) = &mut value.target
-    {
-        filter.rewrite_creature_type(change.from, change.to);
+    match &mut value.target {
+        crate::program::BodyTarget::Object { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::program::BodyTarget::Spell { filter, .. } => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::program::BodyTarget::SpellOrPermanent { spell, permanent } => {
+            spell.rewrite_creature_type(change.from, change.to);
+            permanent.rewrite_creature_type(change.from, change.to);
+        }
+        _ => {}
     }
     for instruction in &mut value.instructions {
         let rewrite_amount = |amount: &mut crate::program::ValueExpr| {
             amount.rewrite_creature_type(change.from, change.to);
         };
         match instruction {
-            Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { subtype, .. }
-            | Instruction::ReturnGraveyardCreatureWithSubtypeCounters { subtype, .. } => {
-                word(change, subtype)
-            }
-            Instruction::ReturnGraveyardCohort(returning) => {
-                if let crate::program::GraveyardReturnFilter::CreatureSubtype(kind) =
-                    &mut returning.filter
-                {
-                    word(change, kind);
-                }
-                if let Some(kind) = &mut returning.additions.creature_subtype {
-                    word(change, kind);
-                }
-            }
-            Instruction::AddMana(yield_kind) | Instruction::AddManaForPlayer { yield_kind, .. } => {
-                let inner = match yield_kind {
-                    crate::program::EffectManaYield::RetainedUntilCleanup(inner) => inner.as_mut(),
-                    other => other,
-                };
-                if let crate::program::EffectManaYield::Counted { amount, .. }
-                | crate::program::EffectManaYield::RestrictedCounted { amount, .. }
-                | crate::program::EffectManaYield::RestrictedChoice { amount, .. }
-                | crate::program::EffectManaYield::RetainedUntilEndOfCombat {
-                    amount, ..
-                }
-                | crate::program::EffectManaYield::Split { amount, .. }
-                | crate::program::EffectManaYield::Choice { amount, .. }
-                | crate::program::EffectManaYield::LandProducible { amount, .. }
-                | crate::program::EffectManaYield::CommanderIdentity { amount }
-                | crate::program::EffectManaYield::SourceChosenColor { amount }
-                | crate::program::EffectManaYield::DistinctColors { amount } = inner
-                {
-                    rewrite_amount(amount);
-                }
-            }
-            Instruction::DamageTargetControllersCreatures { amount, .. }
-            | Instruction::Scry { amount, .. }
-            | Instruction::Surveil { amount, .. }
-            | Instruction::Mill { amount, .. }
-            | Instruction::DrawTargetPlayer { amount }
-            | Instruction::DrawController { amount }
-            | Instruction::DrawAndDamageOpponents { amount }
-            | Instruction::DrawControllerAndTarget { amount }
-            | Instruction::DrawEachPlayer { amount }
-            | Instruction::OfferDynamicManaPayment {
-                extra_generic: amount,
-                ..
-            }
-            | Instruction::PayLife { amount, .. }
-            | Instruction::PayEnergy { amount, .. }
-            | Instruction::ExileFromZone { amount, .. }
-            | Instruction::TapOrUntapControlled { amount, .. }
-            | Instruction::CollectEvidence {
-                minimum: amount, ..
-            }
-            | Instruction::Blight { amount, .. }
-            | Instruction::RemoveCountersFromPermanent { amount, .. }
-            | Instruction::DamageOpponentsAmount(amount)
-            | Instruction::DamageRelatedPlayerAmount(amount)
-            | Instruction::DamageGroupAmount { amount, .. }
-            | Instruction::OpponentsLoseAndControllerGains(amount)
-            | Instruction::ExileFromHandOrBattlefield(amount)
-            | Instruction::ReturnControlledPermanents { amount, .. }
-            | Instruction::ExileChosenPermanents { amount, .. }
-            | Instruction::Discard { amount, .. }
-            | Instruction::DiscardFiltered { amount, .. }
-            | Instruction::AddPlayerCounter { amount, .. }
-            | Instruction::PutNamedCounterOnTarget { amount, .. }
-            | Instruction::PutCountersOnSubject { amount, .. }
-            | Instruction::AdjustPlayersLife { amount, .. }
-            | Instruction::ExileTopPlay { count: amount, .. }
-            | Instruction::LookTopChoose { count: amount, .. }
-            | Instruction::RepeatLoop { count: amount, .. } => rewrite_amount(amount),
-            Instruction::SelectZoneCardsToZone { min, max, .. } => {
-                rewrite_amount(min);
-                rewrite_amount(max);
-            }
-            Instruction::ChooseObjects {
-                min,
-                max,
-                max_total_power,
-                ..
-            } => {
-                rewrite_amount(min);
-                rewrite_amount(max);
-                if let Some(limit) = max_total_power {
-                    rewrite_amount(limit);
-                }
-            }
-            Instruction::Sacrifice { amount, .. }
-            | Instruction::ModifyGroupByAmount { amount, .. }
-            | Instruction::AnimateTargetAsCountedCreature { amount, .. }
-            | Instruction::DrainOpponents(amount)
-            | Instruction::DamageAmount(amount)
-            | Instruction::DamageAmountThenExileIfDies(amount)
-            | Instruction::DamageCreatureAtSpellMastery { amount, .. } => rewrite_amount(amount),
-            Instruction::CreateTokens { creations }
-            | Instruction::CreateAttackingTokens { creations, .. } => {
+            Instruction::RepeatLoop { count: amount, .. } => rewrite_amount(amount),
+            Instruction::CreateTokens { creations } => {
                 for spec in creations {
                     rewrite_amount(&mut spec.amount);
                 }
             }
-            Instruction::TemptWithTokens { creation, .. } => rewrite_amount(&mut creation.amount),
             _ => {}
         }
         match instruction {
-            Instruction::DiscardFiltered { filter, .. }
-            | Instruction::ExileFromZone { filter, .. }
-            | Instruction::TapOrUntapControlled { filter, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::Sacrifice { filter, .. }
-            | Instruction::ReturnControlledPermanents { filter, .. }
-            | Instruction::ExileChosenPermanents { filter, .. }
-            | Instruction::SacrificeToContinue { filter } => {
-                if let Some(obj) = &mut filter.object_filter {
-                    obj.rewrite_creature_type(change.from, change.to);
-                }
-            }
-            Instruction::LookTopChoose {
-                filter, secondary, ..
-            } => {
-                if let Some(filter) = filter {
-                    filter.rewrite_creature_type(change.from, change.to);
-                }
-                if let Some(sec) = secondary {
-                    sec.filter.rewrite_creature_type(change.from, change.to);
-                }
-            }
-            Instruction::SelectZoneCardsToZone { filter, .. }
-            | Instruction::ChooseObjects { filter, .. }
-            | Instruction::RevealUntilMatch { filter, .. }
-            | Instruction::MoveGraveyardGroup { filter, .. }
-            | Instruction::PutHandPermanentFiltered { filter, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
             Instruction::RepeatLoop { body: inner, .. } => {
                 body(change, inner);
             }
-            Instruction::ChooseOption { options, .. } => {
-                for branch in options {
-                    body(change, &mut branch.body);
+            Instruction::DrawCards(spec) => {
+                rewrite_amount(&mut spec.amount);
+            }
+            Instruction::AdjustLife(spec) => match &mut spec.op {
+                crate::toolbox::LifeOp::Gain(v)
+                | crate::toolbox::LifeOp::Lose(v)
+                | crate::toolbox::LifeOp::Set(v)
+                | crate::toolbox::LifeOp::Pay(v)
+                | crate::toolbox::LifeOp::Drain { amount: v, .. } => rewrite_amount(v),
+                crate::toolbox::LifeOp::ExchangeWithStat { object, .. } => {
+                    rewrite_object_query(change, object);
+                }
+                crate::toolbox::LifeOp::LoseHalf { .. }
+                | crate::toolbox::LifeOp::ExchangeTotals { .. } => {}
+            },
+            Instruction::DealDamage(spec) => {
+                if let crate::toolbox::DamageSourceQuery::Objects(q) = &mut spec.source {
+                    rewrite_object_query(change, q);
+                }
+                match &mut spec.recipients {
+                    crate::toolbox::DamageTargetQuery::Objects(q)
+                    | crate::toolbox::DamageTargetQuery::Both { objects: q, .. } => {
+                        rewrite_object_query(change, q);
+                    }
+                    crate::toolbox::DamageTargetQuery::Fight { first, second } => {
+                        rewrite_object_query(change, first);
+                        rewrite_object_query(change, second);
+                    }
+                    crate::toolbox::DamageTargetQuery::Relative(rel) => {
+                        if let crate::program::DamageRecipientsRef::Group(group) = rel.as_mut() {
+                            match group {
+                                crate::program::DamageGroup::Filtered(f)
+                                | crate::program::DamageGroup::FilteredAndPlayers {
+                                    filter: f,
+                                    ..
+                                } => f.rewrite_creature_type(change.from, change.to),
+                                crate::program::DamageGroup::CreaturesExcept(kind)
+                                | crate::program::DamageGroup::CreaturesOfSubtype(kind) => {
+                                    word(change, kind);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
+                        rewrite_amount(total);
+                    }
+                    crate::toolbox::DamageTargetQuery::Targets
+                    | crate::toolbox::DamageTargetQuery::Players(_)
+                    | crate::toolbox::DamageTargetQuery::AnnouncedTargets { .. }
+                    | crate::toolbox::DamageTargetQuery::FromPower(_)
+                    | crate::toolbox::DamageTargetQuery::CreaturePowerToOther { .. }
+                    | crate::toolbox::DamageTargetQuery::TargetControllersCreatures { .. }
+                    | crate::toolbox::DamageTargetQuery::OrderedTargets { .. }
+                    | crate::toolbox::DamageTargetQuery::DivideThree
+                    | crate::toolbox::DamageTargetQuery::FromGrantingPermanent => {}
+                }
+                if let crate::program::DamageAmountSpec::Expr(e) = &mut spec.amount {
+                    rewrite_amount(e);
                 }
             }
-            Instruction::DealDamageFrom {
-                source,
-                recipients,
-                amount,
-            } => {
-                if let crate::program::DamageSourceRef::Matching(f) = source.as_mut() {
-                    f.rewrite_creature_type(change.from, change.to);
+            Instruction::MutatePlayer(spec) => match &mut spec.op {
+                crate::toolbox::PlayerMutation::Counter { amount, .. }
+                | crate::toolbox::PlayerMutation::LibraryTop(
+                    crate::toolbox::LibraryTopAction::Scry(amount)
+                    | crate::toolbox::LibraryTopAction::Surveil(amount)
+                    | crate::toolbox::LibraryTopAction::Mill(amount)
+                    | crate::toolbox::LibraryTopAction::ManifestTop(amount),
+                )
+                | crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::CollectEvidence { minimum: amount }
+                    | crate::toolbox::PlayerKeywordAction::Blight { amount }
+                    | crate::toolbox::PlayerKeywordAction::Incubate { count: amount },
+                ) => {
+                    rewrite_amount(amount);
                 }
-                if let crate::program::DamageRecipientsRef::Group(
-                    crate::program::DamageGroup::Filtered(f)
-                    | crate::program::DamageGroup::FilteredAndPlayers { filter: f, .. },
-                ) = recipients.as_mut()
-                {
-                    f.rewrite_creature_type(change.from, change.to);
+                crate::toolbox::PlayerMutation::Behold { filter, .. } => {
+                    filter.rewrite_creature_type(change.from, change.to);
                 }
-                if let crate::program::DamageAmountSpec::Expr(expr) = amount.as_mut() {
+                crate::toolbox::PlayerMutation::KeywordAction(
+                    crate::toolbox::PlayerKeywordAction::Amass { subtype: kind, .. },
+                ) => {
+                    word(change, kind);
+                }
+                crate::toolbox::PlayerMutation::AddMana(yield_kind) => {
+                    let inner = match yield_kind {
+                        crate::program::EffectManaYield::RetainedUntilCleanup(inner) => {
+                            inner.as_mut()
+                        }
+                        other => other,
+                    };
+                    if let crate::program::EffectManaYield::Counted { amount, .. }
+                    | crate::program::EffectManaYield::RestrictedCounted { amount, .. }
+                    | crate::program::EffectManaYield::RestrictedChoice { amount, .. }
+                    | crate::program::EffectManaYield::RetainedUntilEndOfCombat {
+                        amount,
+                        ..
+                    }
+                    | crate::program::EffectManaYield::Split { amount, .. }
+                    | crate::program::EffectManaYield::Choice { amount, .. }
+                    | crate::program::EffectManaYield::LandProducible { amount, .. }
+                    | crate::program::EffectManaYield::CommanderIdentity { amount }
+                    | crate::program::EffectManaYield::SourceChosenColor { amount }
+                    | crate::program::EffectManaYield::DistinctColors { amount } = inner
+                    {
+                        rewrite_amount(amount);
+                    }
+                }
+                crate::toolbox::PlayerMutation::BindResolutionX(expr) => {
                     expr.rewrite_creature_type(change.from, change.to);
                 }
-            }
-            Instruction::SkipNextUntap { subject }
-            | Instruction::RequireCombatAction { subject, .. }
-            | Instruction::DestroySubject { subject, .. }
-            | Instruction::ExileSubjectUntilSourceLeaves { subject }
-            | Instruction::TurnFaceUpSubject { subject }
-            | Instruction::RegenerateSubject { subject } => {
-                subject.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::CreateTemporaryRule { rule, .. } => match rule.as_mut() {
-                crate::program::TemporaryRuleKind::CantBeCountered {
-                    filter: Some(f), ..
+                crate::toolbox::PlayerMutation::RevealTopTwoPiles { count, .. } => {
+                    rewrite_amount(count);
                 }
-                | crate::program::TemporaryRuleKind::CantBeCounteredByColors {
-                    filter: Some(f),
-                    ..
-                }
-                | crate::program::TemporaryRuleKind::CantCastSpells {
-                    filter: Some(f), ..
-                }
-                | crate::program::TemporaryRuleKind::ExileSpellOnResolve {
-                    filter: Some(f), ..
-                }
-                | crate::program::TemporaryRuleKind::NextSpellFree { filter: Some(f) }
-                | crate::program::TemporaryRuleKind::SpellCostReduction { filter: f, .. }
-                | crate::program::TemporaryRuleKind::SpellCostIncrease { filter: f, .. }
-                | crate::program::TemporaryRuleKind::FilteredFlash { filter: f, .. }
-                | crate::program::TemporaryRuleKind::NextSpellKeyword { filter: f, .. }
-                | crate::program::TemporaryRuleKind::ZoneCastPermission {
-                    filter: Some(f), ..
-                } => {
-                    f.rewrite_creature_type(change.from, change.to);
-                }
-                crate::program::TemporaryRuleKind::SpellCostReductionExpr {
-                    filter,
-                    amount,
-                    ..
-                } => {
-                    filter.rewrite_creature_type(change.from, change.to);
-                    amount.rewrite_creature_type(change.from, change.to);
-                }
-                crate::program::TemporaryRuleKind::ExileIfDies { subject }
-                | crate::program::TemporaryRuleKind::ExileIfLeavesBattlefield { subject } => {
-                    subject.rewrite_creature_type(change.from, change.to);
-                }
-                crate::program::TemporaryRuleKind::TemporaryStatic(ability) => {
-                    rewrite_static_ability(change, ability);
-                }
-                crate::program::TemporaryRuleKind::ConditionalTemporaryStatic {
-                    condition,
-                    ability,
-                } => {
-                    static_source_condition(change, condition);
-                    rewrite_static_ability(change, ability);
-                }
-                crate::program::TemporaryRuleKind::PreventNextTimeDamage {
-                    source,
-                    recipient,
-                    ..
-                }
-                | crate::program::TemporaryRuleKind::PreventNextDamage {
-                    source, recipient, ..
-                }
-                | crate::program::TemporaryRuleKind::RedirectNextDamage {
-                    source,
-                    from: recipient,
-                    ..
-                } => {
-                    if let Some(f) = source {
-                        f.rewrite_creature_type(change.from, change.to);
-                    }
-                    if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) =
-                        recipient
-                    {
-                        f.rewrite_creature_type(change.from, change.to);
+                crate::toolbox::PlayerMutation::RandomEvent(
+                    crate::toolbox::RandomEventOp::RollDie { bands, .. },
+                ) => {
+                    for band in bands {
+                        body(change, &mut band.body);
                     }
                 }
-                crate::program::TemporaryRuleKind::PreventNextDamageExpr {
-                    amount,
-                    source,
-                    recipient,
-                    ..
-                }
-                | crate::program::TemporaryRuleKind::RedirectNextDamageExpr {
-                    amount,
-                    source,
-                    from: recipient,
-                    ..
-                } => {
-                    amount.rewrite_creature_type(change.from, change.to);
-                    if let Some(f) = source {
-                        f.rewrite_creature_type(change.from, change.to);
+                crate::toolbox::PlayerMutation::RandomEvent(
+                    crate::toolbox::RandomEventOp::FlipCoins {
+                        win_body,
+                        lose_body,
+                        ..
+                    },
+                ) => {
+                    if let Some(inner) = win_body {
+                        body(change, inner);
                     }
-                    if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) =
-                        recipient
-                    {
-                        f.rewrite_creature_type(change.from, change.to);
+                    if let Some(inner) = lose_body {
+                        body(change, inner);
+                    }
+                }
+                crate::toolbox::PlayerMutation::OfferAnyPlayer {
+                    cost_body,
+                    paid_body,
+                    declined_body,
+                } => {
+                    body(change, cost_body);
+                    body(change, paid_body);
+                    if let Some(declined) = declined_body {
+                        body(change, declined);
                     }
                 }
                 _ => {}
             },
-            Instruction::GrantCardPlayPermission { .. } => {}
-            Instruction::CreateTokenCopy {
-                count,
-                add_subtypes,
-                ..
-            } => {
-                count.rewrite_creature_type(change.from, change.to);
-                if add_subtypes.remove(&change.from) {
-                    add_subtypes.insert(change.to);
+            Instruction::MutateObject(spec) => {
+                rewrite_object_query(change, &mut spec.source);
+                match &mut spec.op {
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Add { amount, .. }
+                        | crate::toolbox::CounterOp::Remove { amount, .. }
+                        | crate::toolbox::CounterOp::Move {
+                            amount: Some(amount),
+                            ..
+                        },
+                    )
+                    | crate::toolbox::ObjectMutation::StateMarker(
+                        crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { amount },
+                    )
+                    | crate::toolbox::ObjectMutation::Earthbend { amount } => {
+                        rewrite_amount(amount)
+                    }
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateAuraAttached { definition, .. }
+                        | crate::toolbox::TokenAttachOp::CreateAndAttach { definition },
+                    ) => {
+                        definition.rewrite_creature_types(change);
+                    }
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateCopy(copy),
+                    ) => {
+                        rewrite_amount(&mut copy.count);
+                        words(change, &mut copy.extra_subtypes);
+                        for ability in &mut copy.extra_activated {
+                            body(change, &mut ability.body);
+                        }
+                        for ability in &mut copy.extra_triggered {
+                            trigger(change, ability);
+                        }
+                        for ability in &mut copy.extra_static {
+                            rewrite_static_ability(change, ability);
+                        }
+                        for mana in &mut copy.extra_mana {
+                            rewrite_mana_output(change, &mut mana.output);
+                        }
+                    }
+                    crate::toolbox::ObjectMutation::Attach(
+                        crate::toolbox::AttachOp::ToObject { host, .. },
+                    ) => {
+                        rewrite_object_query(change, host);
+                    }
+                    crate::toolbox::ObjectMutation::Control(
+                        crate::toolbox::ControlOp::Exchange { other },
+                    ) => {
+                        rewrite_object_query(change, other);
+                    }
+                    _ => {}
                 }
             }
-            Instruction::BindResolutionX(expr) => {
-                expr.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::PutSubjectIntoLibraryFromTop { offset, .. } => {
-                offset.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::PutResolvingSpellInLibrary(_) | Instruction::SetDayNight(_) => {}
-            Instruction::CreateAuraTokenAttached { definition, .. } => {
-                definition.rewrite_creature_types(change);
+            Instruction::ApplyContinuous(spec) => {
+                if let Some(query) = &mut spec.selector {
+                    rewrite_object_query(change, query);
+                }
+                if let Some(cond) = &mut spec.condition {
+                    rewrite_condition_expr(change, cond);
+                }
+                match &mut spec.payload {
+                    crate::toolbox::ContinuousPayload::ResolvedParts(value)
+                    | crate::toolbox::ContinuousPayload::ModifyAnyNumber { parts: value } => {
+                        parts(change, value)
+                    }
+                    crate::toolbox::ContinuousPayload::ChosenColorProtection {
+                        recipients: crate::program::ProtectionRecipients::Matching(filter),
+                    } => {
+                        filter.rewrite_creature_type(change.from, change.to);
+                    }
+                    crate::toolbox::ContinuousPayload::DynamicBoost {
+                        power, toughness, ..
+                    } => {
+                        rewrite_amount(power);
+                        rewrite_amount(toughness);
+                    }
+                    crate::toolbox::ContinuousPayload::PreventDamage(prev) => {
+                        if let crate::damage::PreventionSourceSpec::Filter(filter) =
+                            &mut prev.source
+                        {
+                            for subtype in filter.forbidden_subtypes.iter_mut().flatten() {
+                                word(change, subtype);
+                            }
+                        }
+                    }
+                    crate::toolbox::ContinuousPayload::BecomeCopy { donor, exceptions } => {
+                        rewrite_object_query(change, donor);
+                        if exceptions.extra_creature_subtypes.remove(&change.from) {
+                            exceptions.extra_creature_subtypes.insert(change.to);
+                        }
+                        for tr in &mut exceptions.extra_triggered {
+                            trigger(change, tr);
+                        }
+                        for act in &mut exceptions.extra_activated {
+                            body(change, &mut act.body);
+                        }
+                    }
+                    _ => {}
+                }
             }
             Instruction::ScheduleDelayedEventTrigger { body: inner, .. } => {
                 body(change, inner);
             }
-            Instruction::DivideDamageAmongTargets { .. }
-            | Instruction::DistributeCountersAmongTargets { .. }
-            | Instruction::GiveFixedTargetControl { .. }
-            | Instruction::WinGame(_)
-            | Instruction::LoseGame(_)
-            | Instruction::DrawGame
-            | Instruction::AttachPermanent { .. }
-            | Instruction::ExploreSubject(_)
-            | Instruction::MoveSubject { .. }
-            | Instruction::ExileTopPlay { .. }
-            | Instruction::ChooseValue { .. }
-            | Instruction::Vote { .. }
-            | Instruction::Incubate { .. }
-            | Instruction::Connive { .. }
-            | Instruction::ConniveFinalize { .. }
-            | Instruction::Discover { .. }
-            | Instruction::Clash { .. }
-            | Instruction::RingTemptsYou
-            | Instruction::VentureIntoDungeon { .. }
-            | Instruction::TakeInitiative { .. }
-            | Instruction::UnlockDoor { .. }
-            | Instruction::ManifestDread
-            | Instruction::Fight { .. }
-            | Instruction::Exchange(_)
-            | Instruction::CastLinkedFaceDownFree
-            | Instruction::Ripple(_)
-            | Instruction::Demonstrate
-            | Instruction::Enlist => {}
-            Instruction::Monstrosity { amount }
-            | Instruction::CopyStackObject { count: amount, .. }
-            | Instruction::Earthbend { amount } => {
-                amount.rewrite_creature_type(change.from, change.to);
+            Instruction::BranchCondition { condition, .. } => {
+                rewrite_condition_expr(change, condition);
             }
-            Instruction::DiscardUpToExt {
-                max_count, filter, ..
-            } => {
-                rewrite_amount(max_count);
-                if let Some(filter) = filter {
-                    filter.rewrite_creature_type(change.from, change.to);
-                }
-            }
-            Instruction::AttachChoosingPermanent {
-                attachment, host, ..
-            } => {
-                for slot in [attachment, host] {
-                    if let crate::program::AttachSlot::ChooseMatching { filter, .. } = slot {
-                        filter.rewrite_creature_type(change.from, change.to);
+            Instruction::ZoneOp(spec) => {
+                rewrite_object_query(change, &mut spec.source);
+                match &mut spec.selection {
+                    crate::toolbox::ZoneSelection::All => {}
+                    crate::toolbox::ZoneSelection::Random { count, .. } => {
+                        rewrite_amount(count);
+                    }
+                    crate::toolbox::ZoneSelection::Prompt { min, max, .. } => {
+                        rewrite_amount(min);
+                        rewrite_amount(max);
                     }
                 }
             }
-            Instruction::ExileGroupFromZone { filter, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::DestroyChosen { filter, count, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-                count.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::SacrificeSubject { subject } => {
-                subject.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::RollDie { bands, .. } => {
-                for band in bands {
-                    body(change, &mut band.body);
+            Instruction::PromptChoice(spec) => {
+                match &mut spec.domain {
+                    crate::toolbox::PromptDomain::Subtype { excluding, .. } => {
+                        words(change, excluding);
+                    }
+                    crate::toolbox::PromptDomain::Objects {
+                        query,
+                        min,
+                        max,
+                        max_total_power,
+                        ..
+                    } => {
+                        rewrite_object_query(change, query);
+                        rewrite_amount(min);
+                        rewrite_amount(max);
+                        if let Some(limit) = max_total_power {
+                            rewrite_amount(limit);
+                        }
+                    }
+                    crate::toolbox::PromptDomain::Number { min, max } => {
+                        rewrite_amount(min);
+                        rewrite_amount(max);
+                    }
+                    crate::toolbox::PromptDomain::Partition { query, .. } => {
+                        rewrite_object_query(change, query);
+                    }
+                    crate::toolbox::PromptDomain::ManaPayment { extra_generic, .. } => {
+                        rewrite_amount(extra_generic);
+                    }
+                    crate::toolbox::PromptDomain::Players { .. }
+                    | crate::toolbox::PromptDomain::Options { .. }
+                    | crate::toolbox::PromptDomain::Color { .. }
+                    | crate::toolbox::PromptDomain::CardType { .. }
+                    | crate::toolbox::PromptDomain::CardName { .. } => {}
+                }
+                for branch in &mut spec.option_branches {
+                    body(change, branch);
                 }
             }
-            Instruction::FlipCoins {
-                win_body,
-                lose_body,
-                ..
+            Instruction::ForEach {
+                query, body: inner, ..
             } => {
-                if let Some(inner) = win_body {
-                    body(change, inner);
-                }
-                if let Some(inner) = lose_body {
-                    body(change, inner);
-                }
+                rewrite_object_query(change, query);
+                body(change, inner);
             }
-            Instruction::ChooseOptionForPlayers { options, .. } => {
-                for branch in options {
-                    body(change, &mut branch.body);
-                }
+            Instruction::ForEachPlayerQuery { body: inner, .. } => {
+                body(change, inner);
             }
-            Instruction::Behold { filter, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::GainControlOfPermanent { subject, .. }
-            | Instruction::DoublePowerToughnessSubject { subject, .. }
-            | Instruction::DoubleCountersOnSubject { subject, .. }
-            | Instruction::ShuffleSubjectIntoLibrary { subject, .. } => {
-                subject.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::BecomeCopy {
-                receiver,
-                exceptions,
-                ..
-            } => {
-                receiver.rewrite_creature_type(change.from, change.to);
-                if exceptions.extra_creature_subtypes.remove(&change.from) {
-                    exceptions.extra_creature_subtypes.insert(change.to);
-                }
-                for tr in &mut exceptions.extra_triggered {
-                    trigger(change, tr);
-                }
-                for act in &mut exceptions.extra_activated {
-                    body(change, &mut act.body);
-                }
-            }
-            Instruction::BecomeCopyFixedTargets { exceptions, .. } => {
-                if exceptions.extra_creature_subtypes.remove(&change.from) {
-                    exceptions.extra_creature_subtypes.insert(change.to);
-                }
-                for tr in &mut exceptions.extra_triggered {
-                    trigger(change, tr);
-                }
-                for act in &mut exceptions.extra_activated {
-                    body(change, &mut act.body);
-                }
-            }
-            Instruction::MoveGroup { group, .. }
-            | Instruction::DestroyGroup(group)
-            | Instruction::DestroyGroupWithoutRegeneration(group)
-            | Instruction::PutGroupOnLibraryBottom(group)
-            | Instruction::SetGroupTapped { filter: group, .. } => {
-                group.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::SetSubjectTapped { subject, .. } => {
-                subject.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::PutCountersOnSubject { subject, .. } => {
-                subject.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::BranchIfFalse { condition, .. } => {
-                condition.left.rewrite_creature_type(change.from, change.to);
-                condition
-                    .right
-                    .rewrite_creature_type(change.from, change.to);
-            }
+            Instruction::BindEnv { .. }
+            | Instruction::SetObjectTag { .. }
+            | Instruction::UpdateStateTrack { .. }
+            | Instruction::SideDeckOp(_)
+            | Instruction::StackOp(_) => {}
             Instruction::FixedTargetClause(clause) => body(change, clause),
-            Instruction::ReturnGraveyardCohort(_)
-            | Instruction::ReturnGraveyardCreatureWithSubtypeCounters { .. }
-            | Instruction::DamageTargetControllersCreatures { .. }
-            | Instruction::DamageCapturedBlocker(_)
-            | Instruction::GiveControlOfAbilitySource
-            | Instruction::OfferOpponentsDamage
-            | Instruction::WeakenTargetByChosenX => {}
-            Instruction::BoostTargetPower { amount, .. } => rewrite_amount(amount),
-            Instruction::AnimateTargetAsCountedCreature { subtype, .. }
-            | Instruction::LoseLifeAndScryForSubtype(subtype)
-            | Instruction::ExileForBlackToken { subtype, .. }
-            | Instruction::ExileForSubtypeToken(subtype)
-            | Instruction::ReturnAnyGraveyardCreatureBlackSubtype(subtype) => word(change, subtype),
-            Instruction::CreateTokenAndAttach { definition } => {
-                definition.rewrite_creature_types(change)
-            }
-            Instruction::CreateTokensToFight(definition) => {
-                definition.rewrite_creature_types(change)
-            }
-            Instruction::TemptWithTokens { creation, .. } => {
-                match &mut creation.base_size {
-                    Some(crate::token::TokenSize::AtCreation(size)) => rewrite_amount(size),
-                    Some(crate::token::TokenSize::AtCreationPair { power, toughness }) => {
-                        rewrite_amount(power);
-                        rewrite_amount(toughness);
-                    }
-                    Some(crate::token::TokenSize::AbilitySourceCounters(_)) | None => {}
-                }
-                creation.definition.rewrite_creature_types(change);
-            }
-            Instruction::CreateTokens { creations }
-            | Instruction::CreateAttackingTokens { creations, .. } => {
+            Instruction::CreateTokens { creations } => {
                 for creation in creations {
                     match &mut creation.base_size {
                         Some(crate::token::TokenSize::AtCreation(size)) => {
@@ -753,580 +748,37 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     creation.definition.rewrite_creature_types(change);
                 }
             }
-            Instruction::ChooseCreatureType { excluding, .. } => words(change, excluding),
-            Instruction::OrderArtifactCreatureLandSacrifices
-            | Instruction::ChooseTypeThenDestroyUnchosen
-            | Instruction::ChooseCreatureTypeForPlayer { .. } => {}
             Instruction::SearchLibrary { filter } => {
                 if let crate::program::SearchCount::UpToExpr(expr) = &mut filter.count {
                     rewrite_amount(expr);
                 }
-                match &mut filter.matcher {
-                    crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
-                        word(change, kind);
-                    }
-                    crate::program::SearchCardMatcher::Filtered(obj_filter) => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    crate::program::SearchCardMatcher::SameNameAs {
-                        extra: Some(obj_filter),
-                        ..
-                    } => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    _ => {}
+                let rewrite_matcher =
+                    |matcher: &mut crate::program::SearchCardMatcher| match matcher {
+                        crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
+                            word(change, kind);
+                        }
+                        crate::program::SearchCardMatcher::Filtered(obj_filter) => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        crate::program::SearchCardMatcher::SameNameAs {
+                            extra: Some(obj_filter),
+                            ..
+                        } => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        _ => {}
+                    };
+                rewrite_matcher(&mut filter.matcher);
+                for slot in &mut filter.conjunctive_slots {
+                    rewrite_matcher(slot);
                 }
-            }
-            Instruction::DamageGroup {
-                group:
-                    crate::program::DamageGroup::Filtered(filter)
-                    | crate::program::DamageGroup::FilteredAndPlayers { filter, .. },
-                ..
-            }
-            | Instruction::DamageGroupAmount {
-                group:
-                    crate::program::DamageGroup::Filtered(filter)
-                    | crate::program::DamageGroup::FilteredAndPlayers { filter, .. },
-                ..
-            } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::ModifyGroupByAmount { group, .. }
-            | Instruction::ModifyGroupUntilEndOfTurn { group, .. }
-            | Instruction::SuppressGroupKeywords { group, .. } => {
-                group.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::PreventDamageThisTurn(
-                crate::damage::TurnPreventionFilter::CombatFromCreaturesWithoutEitherSubtype(
-                    first,
-                    second,
-                ),
-            ) => {
-                word(change, first);
-                word(change, second);
-            }
-            Instruction::TransformSubtype(kind)
-            | Instruction::RegenerateControlledSubtype(kind)
-            | Instruction::PreventDamageThisTurn(
-                crate::damage::TurnPreventionFilter::CombatFromCreaturesWithoutSubtype(kind),
-            )
-            | Instruction::ControlledSubtypeDamagesAttacker(kind)
-            | Instruction::CreateArmyIfAbsent { subtype: kind, .. }
-            | Instruction::Amass { subtype: kind, .. } => word(change, kind),
-            Instruction::ChangeGroup {
-                group,
-                parts: value,
-                ..
-            } => {
-                group.rewrite_creature_type(change.from, change.to);
-                parts(change, value);
-            }
-            Instruction::ChangeControlledPlaneswalkers { parts: value, .. }
-            | Instruction::CreateContinuousEffect { parts: value, .. }
-            | Instruction::ChangeAbilitySource { parts: value, .. } => parts(change, value),
-            Instruction::AffectPermanentTargets { action, .. } => match action {
-                crate::program::PermanentTargetAction::PutCounters { amount, .. }
-                | crate::program::PermanentTargetAction::Damage(amount) => {
-                    rewrite_amount(amount);
-                }
-                crate::program::PermanentTargetAction::RemoveCounters {
-                    amount: Some(amount),
-                    ..
-                } => {
-                    rewrite_amount(amount);
-                }
-                crate::program::PermanentTargetAction::Modify { parts: value, .. }
-                | crate::program::PermanentTargetAction::ModifyWithPartner {
-                    parts: value, ..
-                } => {
-                    parts(change, value);
-                }
-                _ => {}
-            },
-            Instruction::ForEachPlayer { body: inner, .. } => body(change, inner),
-            Instruction::OfferAnyPlayer {
-                cost_body,
-                paid_body,
-                declined_body,
-                ..
-            } => {
-                body(change, cost_body);
-                body(change, paid_body);
-                if let Some(declined) = declined_body {
-                    body(change, declined);
-                }
-            }
-            Instruction::DealDamageToAnnouncedTargets { amount, .. }
-            | Instruction::ExileLibraryTopLinked { amount, .. } => rewrite_amount(amount),
-            Instruction::GrantChosenProtection { recipients, .. } => {
-                if let crate::program::ProtectionRecipients::Matching(filter) = recipients {
-                    filter.rewrite_creature_type(change.from, change.to);
-                }
-            }
-            Instruction::RemoveCountersFromSubject {
-                subject, amount, ..
-            } => {
-                subject.rewrite_creature_type(change.from, change.to);
-                if let Some(expr) = amount {
-                    rewrite_amount(expr);
-                }
-            }
-            Instruction::MoveCounters { amount, .. } => {
-                if let Some(expr) = amount {
-                    rewrite_amount(expr);
-                }
-            }
-            Instruction::MoveGroupToLibrary { group, .. } => {
-                group.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::UntapOrTapSelect { filter, count, .. }
-            | Instruction::RevealUntilMatchExt { filter, count, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-                rewrite_amount(count);
-            }
-            Instruction::MoveGraveyardGroupOwned { filter, .. } => {
-                filter.rewrite_creature_type(change.from, change.to);
-            }
-            Instruction::LookTopChooseExt { count, filter, .. } => {
-                rewrite_amount(count);
-                if let Some(filter) = filter {
-                    filter.rewrite_creature_type(change.from, change.to);
-                }
-            }
-            Instruction::RevealTopTwoPiles { count, .. } => {
-                rewrite_amount(count);
-            }
-            Instruction::CreateTokenCopyExt {
-                count,
-                extra_subtypes,
-                ..
-            } => {
-                rewrite_amount(count);
-                words(change, extra_subtypes);
             }
             // These admitted instructions contain no literal creature-type words.
             // Draw's chosen-type reference remains a runtime local value.
-            Instruction::AttachOnEntry { .. }
-            | Instruction::OptionalSequence { .. }
-            | Instruction::OptionalEffect { .. }
-            | Instruction::SetControlledCreatureSizeToHand
-            | Instruction::FightPairedCreatures(_)
-            | Instruction::OfferManaPayment { .. }
-            | Instruction::ModifyAnyNumberOfPermanents { .. }
-            | Instruction::MillEachPlayer(_)
-            | Instruction::PutLibraryCohortIntoGraveyard(_)
-            | Instruction::ExileOnePerPlayerUntilSourceLeaves
-            | Instruction::AttachControlledToSource { .. }
-            | Instruction::AttachBattlefieldAurasToSource
-            | Instruction::EnterHandOrGraveyardAurasAttachedToSource
-            | Instruction::ReturnDelayedGraveyardToHand(_)
-            | Instruction::GiveEquippedCreatureToUpkeepPlayer
-            | Instruction::CopyCreatureExiledForAbility
-            | Instruction::DamageFromGrantingPermanent { .. }
-            | Instruction::CopyEntrantAsArtifact
-            | Instruction::ReplaceSourceCreatedTokens
-            | Instruction::CopyEntrantOnceEachTurn
-            | Instruction::CopyCreatureAsToken
-            | Instruction::CopyDifferentlyNamedTokens
-            | Instruction::Populate
-            | Instruction::CopyOtherControlledNontokensAsEntryHost
-            | Instruction::Bolster(_)
-            | Instruction::UntapUpTo { .. }
-            | Instruction::ChooseVowedCreatures
-            | Instruction::ChooseCreaturesToKeep
-            | Instruction::DestroyOtherCreatures
-            | Instruction::SacrificeOtherCreatures
-            | Instruction::SacrificeColoredPermanents
-            | Instruction::ExileFromHandOrBattlefield(_)
-            | Instruction::ExileRelatedHandCardForPlay
-            | Instruction::PayLifeOrSacrificeCreatures
-            | Instruction::ChooseOtherControlledCreature { .. }
-            | Instruction::DiscardOneAtRandom(_)
-            | Instruction::SacrificeRandomUntilLand
-            | Instruction::DiscardUpTo { .. }
-            | Instruction::SacrificeMatching(_)
-            | Instruction::Discard { .. }
+            Instruction::OptionalSequence { .. }
             | Instruction::Jump { .. }
-            | Instruction::GainControllerLife { .. }
-            | Instruction::DrainTargetAndGain(_)
-            | Instruction::AdjustControllerLife { .. }
-            | Instruction::ExchangeLifeWithSourceToughness
-            | Instruction::AdjustTargetLife { .. }
-            | Instruction::DamageFromPower(_)
-            | Instruction::CreatureDealsPowerDamageToOther { .. }
-            | Instruction::DamageAmount(_)
-            | Instruction::DamageAmountThenExileIfDies(_)
-            | Instruction::DamageCreatureAtSpellMastery { .. }
-            | Instruction::Damage { .. }
-            | Instruction::RememberPermanentTarget
-            | Instruction::ControllerLosesRememberedManaValue
-            | Instruction::ExiledTargetControllerGainsPower
-            | Instruction::GoadOtherPlayersCreatures
-            | Instruction::AdditionalCombat { .. }
-            | Instruction::AdditionalCombatAfterUntappingAttackers
-            | Instruction::TakeExtraTurn
-            | Instruction::DisallowDamagePreventionThisTurn
-            | Instruction::GrantNoMaxHandSizeRestOfGame
-            | Instruction::PreventDamageThisTurn(
-                crate::damage::TurnPreventionFilter::ToAbilitySource
-                | crate::damage::TurnPreventionFilter::FromAbilitySource
-                | crate::damage::TurnPreventionFilter::CombatFromAbilitySource
-                | crate::damage::TurnPreventionFilter::FromTarget
-                | crate::damage::TurnPreventionFilter::CombatFromTarget
-                | crate::damage::TurnPreventionFilter::CombatToOrFromTarget
-                | crate::damage::TurnPreventionFilter::Creatures
-                | crate::damage::TurnPreventionFilter::CombatFromCreatures
-                | crate::damage::TurnPreventionFilter::ToTarget
-                | crate::damage::TurnPreventionFilter::CombatToOrFromAbilitySource
-                | crate::damage::TurnPreventionFilter::CombatFromCreaturesOtherThanTarget
-                | crate::damage::TurnPreventionFilter::CombatToControlledCreatures
-                | crate::damage::TurnPreventionFilter::Combat
-                | crate::damage::TurnPreventionFilter::All
-                | crate::damage::TurnPreventionFilter::CreaturesControlledByOpponents,
-            )
-            | Instruction::ExileDefeatedSiege
-            | Instruction::ExileSourceAndGainLife(_)
-            | Instruction::ExileAbilitySource
-            | Instruction::ReturnSourceToHand
-            | Instruction::PutCounterOnRelatedPermanent
-            | Instruction::PutCountersOnControlledCreatures
-            | Instruction::PutCountersOnControlledSubtype(_)
-            | Instruction::PutCountersOnControlledCreaturesAndGrant(_)
-            | Instruction::PutCountersOnOtherCreatures
-            | Instruction::PutCreatureAndOtherPlaneswalkerCounters
-            | Instruction::PutChargeCounterOnSource
-            | Instruction::PutBlessingCounterOnSource
-            | Instruction::PutNamedCounterOnSource { .. }
-            | Instruction::PutQuestCounterOnSource
-            | Instruction::PutStorageCounterOnSource
-            | Instruction::AbilitySourceControllerLosesLife(_)
-            | Instruction::RelatedPlayerLosesLife(_)
-            | Instruction::LinkedPlayerLosesDamageAmount
-            | Instruction::RelatedPlayerLosesHalfLife
-            | Instruction::FightSourceWithTarget
-            | Instruction::ClearSourceCounters(_)
-            | Instruction::TransformSource
-            | Instruction::TransformSourceAndAttachToTarget
-            | Instruction::AdvanceClassLevel(_)
-            | Instruction::SolveSourceCase
-            | Instruction::BecomePreparedSource
-            | Instruction::UntapAbilitySource
-            | Instruction::TapAbilitySource
-            | Instruction::RegenerateSource
-            | Instruction::RegenerateTarget
-            | Instruction::DoubleCountersOnTargets
-            | Instruction::ExileCombatDamagedCreature
-            | Instruction::DestroyCapturedDamageSource
-            | Instruction::RemoveCreatureCounters { .. }
-            | Instruction::UntapControlledLands
-            | Instruction::UntapControlledCreatures
-            | Instruction::TapAttackersAndSkipNextUntap
-            | Instruction::UntapAndControlCreatures
-            | Instruction::Proliferate
-            | Instruction::DamagePlayersHalfLife
-            | Instruction::DamageGroup { .. }
-            | Instruction::DrawAndDamageOpponents { .. }
-            | Instruction::RepeatOpponentLifeLoss
-            | Instruction::OpponentsLoseAndControllerGains(_)
-            | Instruction::AdjustEachOpponentLife { .. }
-            | Instruction::AdjustPlayersLife { .. }
-            | Instruction::CreatePreventionShield { .. }
-            | Instruction::CreateReflectingShield
-            | Instruction::CreateDamageMultiplier { .. }
-            | Instruction::OfferSourceCounters { .. }
-            | Instruction::ResolveKeywordTrigger(_)
-            | Instruction::ReturnChosenXGraveyardCreatures
-            | Instruction::ReturnGraveyardTargetsTapped(_)
-            | Instruction::ReturnCapturedDyingCreature
-            | Instruction::ReturnCapturedDyingCreatureWithTypeAndColor { .. }
-            | Instruction::DivideThreeDamageAmongTargets
-            | Instruction::DistributePlusOneCounters { .. }
-            | Instruction::DamageOrderedTargets { .. }
-            | Instruction::ExileUntilOtherTargetLeaves
-            | Instruction::CopyOtherTargetAsArtifact
-            | Instruction::ExileResolvingSpell
-            | Instruction::ReturnResolvingSpellToHand
-            | Instruction::Ascend
-            | Instruction::DestroyFixedTargets
-            | Instruction::DestroyTargetAndAttachedEquipment
-            | Instruction::ReturnFixedTargets
-            | Instruction::FightFixedTargets
-            | Instruction::BindOrderedPermanents { .. }
-            | Instruction::ExileOrderedPermanent(_)
-            | Instruction::ExileLibraryTop { .. }
-            | Instruction::PutTargetOwnedExiledLandsOntoBattlefield
-            | Instruction::LookOpponentExileForCast { .. }
-            | Instruction::ExileFromTargetLibrary
-            | Instruction::OfferVariablePayment { .. }
-            | Instruction::OfferDynamicManaPayment { .. }
-            | Instruction::PayLife { .. }
-            | Instruction::PayEnergy { .. }
-            | Instruction::ExertAbilitySource
-            | Instruction::CollectEvidence { .. }
-            | Instruction::Blight { .. }
-            | Instruction::DrawEachPlayerForPayments
-            | Instruction::CreateReflexiveGraveyardReturn
-            | Instruction::ReturnGraveyardCreatureWithCorpse(_)
-            | Instruction::ReturnRandomLinkedExile
-            | Instruction::ReturnLinkedSearchCards
-            | Instruction::PutHandPermanentsOntoBattlefield { .. }
-            | Instruction::RevealSharedTypeCreatureCastOrBottom
-            | Instruction::RevealOddCastOrDraw
-            | Instruction::MayTurnControlledCreatureFaceUp
-            | Instruction::ExploreSource
-            | Instruction::MayRevealLibraryTop
-            | Instruction::ManifestTop { .. }
-            | Instruction::ExileNonlandsToHandAndDamage { .. }
-            | Instruction::RevealTopHandLoseManaValue { .. }
-            | Instruction::RevealUntilLandKind
-            | Instruction::RevealOpponentChoosesCreature
-            | Instruction::ShuffleAbilitySourceIntoLibrary
-            | Instruction::RevealToNameAfterSourceShuffle(_)
-            | Instruction::WatchSmallCreatureCombatDraw(_)
-            | Instruction::WatchTargetCombatDamageDraw
-            | Instruction::ChooseOwnCommanderToCast
-            | Instruction::ChooseMatchingHandSpellToCast
-            | Instruction::SearchEachLibraryForFreeCast
-            | Instruction::ChooseFoundSpell
-            | Instruction::CastFoundSpell(_)
-            | Instruction::LookTopOneRestGraveyard { .. }
-            | Instruction::RevealTopHandRestGraveyard { .. }
-            | Instruction::LookTopOneRestBottom { .. }
-            | Instruction::LookTopCreatureSharingAttachedSubtype { .. }
-            | Instruction::RevealTopCreaturesAndLandsRestBottom { .. }
-            | Instruction::RevealHandAndBottomPiles
-            | Instruction::RevealDividePiles
-            | Instruction::DivideTargetPermanentsAndSacrificePile
-            | Instruction::DrawToChosenOpponentHandSize
-            | Instruction::LookTopPlaneswalkers
-            | Instruction::RevealTopPermanentOrHand
-            | Instruction::LookTopLandBattlefieldTapped
-            | Instruction::LookTopReveal { .. }
-            | Instruction::LookTopTakeOne { .. }
-            | Instruction::IncreaseSpeed
-            | Instruction::BecomeMonarch(_)
-            | Instruction::TapEnchantedCreature
-            | Instruction::RequireCondition(_)
-            | Instruction::PayControllerLife(_)
-            | Instruction::PutEquipmentFromHandOrGraveyard
-            | Instruction::EquipNewToken
-            | Instruction::Encore
-            | Instruction::GrantNewTokensHaste
-            | Instruction::RequireAttackSourceNextTurn
-            | Instruction::ChooseAttackDirection
-            | Instruction::ReselectAttackDefender
-            | Instruction::SetBlockDeclarations(_)
-            | Instruction::AdditionalLoyaltyActivation
-            | Instruction::MoveLoyaltyCounterToEnteringPermanent
-            | Instruction::CreateEmblem(_)
-            | Instruction::CreateOpponentEmblems(_)
-            | Instruction::ImpulseCastOrDamage(_)
-            | Instruction::RevealCreatureOfSacrificedType
-            | Instruction::SacrificeCombatContributor
-            | Instruction::ExileNonlandForFormerControllers
-            | Instruction::ExileMilledCreatures { .. }
-            | Instruction::VoteForGraveyardCards { .. }
-            | Instruction::ShuffleOnePermanentPerPlayer
-            | Instruction::ReturnExiledTargetCohort { .. }
-            | Instruction::ReturnCardsDestroyedThisWay
-            | Instruction::RevealCreatureForEachTargetController
-            | Instruction::ReturnOddGraveyardPermanentIfPaid { .. }
-            | Instruction::PutGraveyardCreatureAtMostX
-            | Instruction::PutLandFromExiledCohort
-            | Instruction::ExileTopForEachSpellType(_)
-            | Instruction::ExileTopFreeNoncreatureSpells(_)
-            | Instruction::ExileRelatedTopForCastThisTurn
-            | Instruction::ExileRelatedTopForPlay
-            | Instruction::ExileTopForPlay { .. }
-            | Instruction::ExileTopFaceDown
-            | Instruction::ScheduleCreatedTokenExile(_)
-            | Instruction::ScheduleCreatedTokenSacrifice
-            | Instruction::ExileDelayedObjects(_)
-            | Instruction::ExileRelatedPermanents(_)
-            | Instruction::ExileTargetWithLink(_)
-            | Instruction::ReturnCardsExiledWithLink(_)
-            | Instruction::ReturnCardsExiledWithLinkExt { .. }
-            | Instruction::ChooseAndReturnOwnGraveyardCardsByType
-            | Instruction::ReturnOwnGraveyardCardsOfTypeToHand(_)
-            | Instruction::TargetDamagesItsControllersOtherCreatures
-            | Instruction::OtherCreaturesReturnPowerDamage
-            | Instruction::DestroyCapturedCombatCreature { .. }
-            | Instruction::ReflectAttachedCreatureDamage
-            | Instruction::DestroyAttachedEnchantmentSubtype(_)
-            | Instruction::GrantFlashback(_)
-            | Instruction::TapTargetWhileControllingSource
-            | Instruction::RegisterTokenLinkedExile
-            | Instruction::ReturnTokenLinkedExile
-            | Instruction::AddMana(_)
-            | Instruction::AddManaForPlayer { .. }
-            | Instruction::ReturnEarthbentCard
-            | Instruction::SkipNextTurns { .. }
-            | Instruction::SelectExtremeLifePlayer { .. }
-            | Instruction::AttachFixedTargets
-            | Instruction::AttachPermanentToPlayer { .. }
-            | Instruction::AbandonSourceScheme
-            | Instruction::TabletopHonorAction { .. }
-            | Instruction::CreateNonlegendaryLoyaltyCopy
-            | Instruction::WeakenOpposingAttackersUntilNextTurn
-            | Instruction::PhaseOtherPlaneswalkersNextEndStep
-            | Instruction::ChooseMeldPartner(_)
-            | Instruction::ExileMeldPair
-            | Instruction::MeldExiledPair(_)
-            | Instruction::PairWithCreature { .. }
-            | Instruction::PhaseOut(_)
-            | Instruction::PhaseOutObjects(_)
-            | Instruction::ReturnOneNonlandPerOpponent
-            | Instruction::WeakenDelayedAttacker(_)
-            | Instruction::DrawRevealRemoveLoyalty
-            | Instruction::CreateReflexiveDiscardDamage
             | Instruction::ScheduleDelayedStepTrigger { .. }
-            | Instruction::EmitReflexiveTrigger { .. }
-            | Instruction::RemoveLoyaltyExileTopForPlay
-            | Instruction::DamageDamagedPlayersCreatures
-            | Instruction::DamageOpponentsAmount(_)
-            | Instruction::DamageRelatedPlayerAmount(_)
-            | Instruction::DamageGroupAmount { .. }
-            | Instruction::DoublePowerToughness { .. }
-            | Instruction::Ninjutsu
-            | Instruction::Unearth
-            | Instruction::FlipCoin { .. }
-            | Instruction::Cascade
-            | Instruction::CascadeBottom
-            | Instruction::Myriad
-            | Instruction::CopyForOtherCreatures
-            | Instruction::CopyResolvingSpell
-            | Instruction::WatchNextSpellOrLoyaltyTwice
-            | Instruction::WatchNextLoyaltyCopy
-            | Instruction::ChoosePlaneswalkerTypeForCopies
-            | Instruction::CopyCapturedAbility
-            | Instruction::CopyOnCast(_)
-            | Instruction::MadnessCast
-            | Instruction::MiracleCast(_)
-            | Instruction::CastDefeatedSiege
-            | Instruction::CastTargetGraveyardInstant
-            | Instruction::ReboundCast(_)
-            | Instruction::EndStepCast { .. }
-            | Instruction::SacrificeDelayedObjects(_)
-            | Instruction::ScheduleArtifactReturn(_)
-            | Instruction::ScheduleGraveyardReturnAtEndStep(_)
-            | Instruction::ReturnSacrificedCardToBattlefield
-            | Instruction::ReturnDyingCreatureAsForest
-            | Instruction::ReturnDyingSourceTapped
-            | Instruction::ReturnDelayedGraveyardCard(_)
-            | Instruction::ReturnDelayedGraveyardCardTransformed(_)
-            | Instruction::ReturnDelayedPermanentToHand(_)
-            | Instruction::ReturnDelayedExileWithCounters(_)
-            | Instruction::ReturnDelayedExile(_)
-            | Instruction::ExileUnearthed(_)
-            | Instruction::ResolveTransfer(_)
-            | Instruction::DrainOpponents(_)
-            | Instruction::ExtortDrain
-            | Instruction::ResolveGrowth(_)
-            | Instruction::ResolveCounterKeyword(_)
-            | Instruction::SacrificeEvoked
-            | Instruction::SacrificeStateTriggerSource
-            | Instruction::SacrificeUpkeepSource(_)
-            | Instruction::CounterWardSource
-            | Instruction::CounterTriggeringStackObject
-            | Instruction::BoostSourceByCastManaValue
-            | Instruction::BoostLoneAttacker
-            | Instruction::BoostSaddledAttacker { .. }
-            | Instruction::PutTargetInLibrary(_)
-            | Instruction::PutOwnHandCardOnLibraryBottom
-            | Instruction::ExileGraveyardTarget
-            | Instruction::ExileCapturedGraveyardCard
-            | Instruction::GrantGraveyardCastAndWatchAbilities
-            | Instruction::GainCastCardAbilities { .. }
-            | Instruction::ExileCardsFromGraveyard { .. }
-            | Instruction::ReturnUpToOneRecentGraveyardCard
-            | Instruction::ExileUpToTwoGraveyardTargetsGainLife
-            | Instruction::ReturnTargetGraveyardCreatureToHand
-            | Instruction::ReturnRandomGraveyardCards { .. }
-            | Instruction::ChooseRevealedHandCard { .. }
-            | Instruction::ReturnUpToOneOwnGraveyardCreatureToHand
-            | Instruction::ReturnSourceGraveyardToBattlefield { .. }
-            | Instruction::ReturnSourceGraveyardToHand
-            | Instruction::ReturnOwnedCommandersToHand
-            | Instruction::ExileTopForFreePlay
-            | Instruction::ExileTargetUntilNonlandForFreeCast
-            | Instruction::ExileTopRepeatOnPermanentEntry
-            | Instruction::ShuffleEachHandAndGraveyard
-            | Instruction::EndControllerTurn
-            | Instruction::ShuffleOwnLibrary
-            | Instruction::ShufflePlayerLibrary(_)
-            | Instruction::ShuffleTargetIntoLibrary
-            | Instruction::RevealPlayerHand(_)
-            | Instruction::ShuffleOwnGraveyardIntoLibrary
-            | Instruction::ShuffleTargetGraveyardCards { .. }
-            | Instruction::ExileCreaturesAndPlaneswalkersBelowRevealedManaValue
-            | Instruction::CastLinkedSpellMatchingX
-            | Instruction::DestroyDamagedPlayersNonlandsAtX
-            | Instruction::PutChosenXChargeCounters
-            | Instruction::DestroyNonlandsAtSourceChargeCount
-            | Instruction::AddCounterAndDischargeOnResolution(_)
-            | Instruction::ExileAllGraveyards
-            | Instruction::ExilePlayerGraveyards(_)
-            | Instruction::PayControllerEnergy(_)
-            | Instruction::RemoveCountersFromPermanent { .. }
-            | Instruction::ExileCreatureAtMostRevealedPower
-            | Instruction::ExileTarget
-            | Instruction::ImprintTargetLand
-            | Instruction::ImprintTargetCreature
-            | Instruction::ExileTargetAsAbilityDonor
-            | Instruction::ExileTargetUntilSourceLeaves
-            | Instruction::ExileUntilNextEndStep
-            | Instruction::ExileTargetUntilOpponentMonarch
-            | Instruction::BoostSource { .. }
-            | Instruction::ResolvePowerAbility(_)
-            | Instruction::Adapt(_)
-            | Instruction::PutCountersOnSource { .. }
-            | Instruction::UnattachEquipmentAndProtectHost
-            | Instruction::Unattach
-            | Instruction::Attach(_)
-            | Instruction::GoadTarget
-            | Instruction::RequireTargetAttack
-            | Instruction::RemoveTargetFromCombat
-            | Instruction::DestroyTarget
-            | Instruction::DestroyTargetWithoutRegeneration
-            | Instruction::ReturnToOwnersHand
-            | Instruction::ReturnOwnGraveyardCreatureToBattlefield
-            | Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker
-            | Instruction::ReturnOwnGraveyardPermanentToBattlefield { .. }
-            | Instruction::CounterSpellToExile
-            | Instruction::CounterSpellToLibrary { .. }
-            | Instruction::CounterSpell
-            | Instruction::GainControlOfSpell
-            | Instruction::ChangeOnlyTarget
-            | Instruction::LoseLifeEqualToTargetSpellManaValue
-            | Instruction::ChooseNewTargets
-            | Instruction::CopyAbility
-            | Instruction::CopySpell
-            | Instruction::CopyTargetToSource { .. }
-            | Instruction::GrantProtectionChosenColor(_)
-            | Instruction::PutIndestructibleCounter
-            | Instruction::PutLoyaltyCounter
-            | Instruction::PutNamedCounterOnTarget { .. }
-            | Instruction::PutPowerToughnessCounters { .. }
-            | Instruction::Scry { .. }
-            | Instruction::Surveil { .. }
-            | Instruction::Mill { .. }
-            | Instruction::DrawTargetPlayer { .. }
-            | Instruction::DrawHighestEntrantController
-            | Instruction::DrawRelatedPlayer
-            | Instruction::DrawCombatDamageSourceController
-            | Instruction::DrawAndLoseLifeForTargetGraveyardCreatures
-            | Instruction::DrawControllerAndTarget { .. }
-            | Instruction::DrawEachPlayer { .. }
-            | Instruction::DrawPlayersControllingName(_)
-            | Instruction::DrawPlayer { .. }
-            | Instruction::AddExperienceCounter
-            | Instruction::AddPlayerCounter { .. }
-            | Instruction::ControlManaSourceThroughNextTurn
-            | Instruction::GrantControllerFlashUntilCleanup
-            | Instruction::RequireOpponentsCreaturesBlockThisTurn
-            | Instruction::RequireBlocksAgainstTargetThisTurn
-            | Instruction::RevealTopAndRemoveAttackerIfForest
-            | Instruction::DrawController { .. } => {}
+            | Instruction::EmitReflexiveTrigger { .. } => {}
         }
     }
 }
@@ -1390,7 +842,9 @@ fn trigger(change: CreatureTypeTextChange, ability: &mut crate::program::Trigger
 }
 fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) {
     match output {
-        ManaOutput::Counted { permanents, .. } => selector(change, permanents),
+        ManaOutput::Counted { permanents, .. } => {
+            rewrite_selector_creature_type(change, permanents)
+        }
         ManaOutput::Modified { modifier, output } => {
             match modifier {
                 crate::mana::ManaOutputModifier::Sacrifice(
@@ -1399,11 +853,14 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
                 crate::mana::ManaOutputModifier::RequirePermanents {
                     selector: quality, ..
                 } => {
-                    selector(change, quality);
+                    rewrite_selector_creature_type(change, quality);
                 }
                 _ => {}
             }
             rewrite_mana_output(change, output);
+        }
+        ManaOutput::SpecialColor(crate::mana::SpecialColorYield::ColorsAmong(quality)) => {
+            rewrite_selector_creature_type(change, quality);
         }
         ManaOutput::Fixed(_)
         | ManaOutput::ChooseColor { .. }
@@ -1443,6 +900,20 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
             cost.rewrite_creature_type(change.from, change.to);
         }
     }
+    if let Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) =
+        &mut text.conditional_cost
+    {
+        for cost in extra_costs {
+            cost.rewrite_creature_type(change.from, change.to);
+        }
+    }
+    for ability in &mut text.face_up_abilities {
+        if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
+            for cost in extra_costs {
+                cost.rewrite_creature_type(change.from, change.to);
+            }
+        }
+    }
     for cost in &mut text.additional_cast_costs {
         if let crate::program::AdditionalCastCost::KickerExtra { extra, .. } = cost {
             for item in extra {
@@ -1467,7 +938,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
     for reduction in &mut text.cast_reductions {
         match reduction {
             crate::program::CastReduction::Affinity(quality) => {
-                selector(change, quality);
+                rewrite_selector_creature_type(change, quality);
             }
             crate::program::CastReduction::CountZone { filter, .. }
             | crate::program::CastReduction::IfTargets { filter, .. } => {
@@ -1586,7 +1057,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         else {
             continue;
         };
-        selector(change, target);
+        rewrite_selector_creature_type(change, target);
         rewrite_battlefield_static_parts(change, parts);
     }
     for cond in text.static_conditions.values_mut() {

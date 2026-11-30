@@ -2,7 +2,6 @@
 use crate::{
     activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
     characteristics::{Color, DungeonId, KeywordAbility},
-    life::LifeAdjustment,
     mana::{ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaSacrificeCost},
     program::{
         AffectedPlayers, ArtifactSubtype, BodyTarget, CardType, EntryCounterAbility,
@@ -78,6 +77,7 @@ fn creature_token_creation(
         amount: ValueExpr::literal(amount),
         base_size: None,
         recipients: TokenRecipients::Controller,
+        attacking_defender: None,
     })
 }
 
@@ -110,10 +110,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[1, 2],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -137,14 +139,26 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
             DungeonRoom {
                 name: "Storeroom",
                 exits: &[6],
-                body: ExecutableBody::new(BodyTarget::None, vec![Instruction::Bolster(1)]),
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::bolster(1),
+                    ))],
+                ),
             },
             DungeonRoom {
                 name: "Dark Pool",
                 exits: &[6],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DrainOpponents(ValueExpr::literal(1))],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::drain(
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                            ValueExpr::literal(1),
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            false,
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -152,10 +166,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[6],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -163,9 +179,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DrawController {
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
         ],
@@ -175,9 +194,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[1],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::GainControllerLife {
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::gain(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -185,10 +207,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[2, 3],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -201,10 +225,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[4],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -212,10 +238,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[5, 6],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(2),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(2),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -223,16 +251,31 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[7],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::ExileTopPlay {
-                        count: ValueExpr::literal(2),
-                        library_owner: AffectedPlayers::One(ResolvingPlayer::Controller),
-                        duration: crate::program::ImpulsePlayDuration::ThisTurn,
-                        cast_only: false,
-                        free: false,
-                        any_color: false,
-                        face_down: false,
-                        grant_play: true,
-                    }],
+                    vec![
+                        Instruction::ZoneOp(Box::new(
+                            crate::toolbox::ZoneOpSpec::exile_top_library(
+                                crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(
+                                    ResolvingPlayer::Controller,
+                                )),
+                                ValueExpr::literal(2),
+                                false,
+                            ),
+                        )),
+                        Instruction::ApplyContinuous(Box::new(
+                            crate::toolbox::ApplyContinuousSpec::impulse_play_permission(
+                                crate::toolbox::ObjectQuery::from_move_subject(
+                                    crate::program::MoveSubjectRef::LastMoved,
+                                ),
+                                crate::toolbox::PlayerSelector::Resolving(
+                                    ResolvingPlayer::Controller,
+                                ),
+                                crate::program::ImpulsePlayDuration::ThisTurn,
+                                false,
+                                false,
+                                false,
+                            ),
+                        )),
+                    ],
                 ),
             },
             DungeonRoom {
@@ -253,10 +296,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[8],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(3),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(3),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -264,9 +309,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DrawController {
-                        amount: ValueExpr::literal(3),
-                    }],
+                    vec![Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(3),
+                        ),
+                    ))],
                 ),
             },
         ],
@@ -276,11 +324,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[1, 2],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustPlayersLife {
-                        players: AffectedPlayers::EachPlayer,
-                        gain: false,
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::lose(
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -288,11 +337,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[3],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustPlayersLife {
-                        players: AffectedPlayers::EachPlayer,
-                        gain: false,
-                        amount: ValueExpr::literal(2),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::lose(
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                            ValueExpr::literal(2),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -301,25 +351,25 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 body: ExecutableBody::new(
                     BodyTarget::None,
                     vec![
-                        Instruction::Discard {
-                            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                            amount: ValueExpr::literal(1),
-                        },
-                        Instruction::Sacrifice {
-                            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                            amount: ValueExpr::literal(1),
-                            filter: single_type_filter(CardType::Creature),
-                        },
-                        Instruction::Sacrifice {
-                            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                            amount: ValueExpr::literal(1),
-                            filter: single_type_filter(CardType::Artifact),
-                        },
-                        Instruction::Sacrifice {
-                            players: AffectedPlayers::One(ResolvingPlayer::Controller),
-                            amount: ValueExpr::literal(1),
-                            filter: single_type_filter(CardType::Land),
-                        },
+                        Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::discard(
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ))),
+                        Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::sacrifice(
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                            single_type_filter(CardType::Creature),
+                        ))),
+                        Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::sacrifice(
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                            single_type_filter(CardType::Artifact),
+                        ))),
+                        Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::sacrifice(
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                            single_type_filter(CardType::Land),
+                        ))),
                     ],
                 ),
             },
@@ -328,11 +378,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[4],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustPlayersLife {
-                        players: AffectedPlayers::EachPlayer,
-                        gain: false,
-                        amount: ValueExpr::literal(2),
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::lose(
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                            ValueExpr::literal(2),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -363,17 +414,24 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
             DungeonRoom {
                 name: "Forge",
                 exits: &[3, 4],
-                body: ExecutableBody::new(BodyTarget::None, vec![Instruction::Bolster(2)]),
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::bolster(2),
+                    ))],
+                ),
             },
             DungeonRoom {
                 name: "Lost Well",
                 exits: &[4, 5],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::Scry {
-                        player: ResolvingPlayer::Controller,
-                        amount: ValueExpr::literal(2),
-                    }],
+                    vec![Instruction::MutatePlayer(Box::new(
+                        crate::toolbox::MutatePlayerSpec::scry(
+                            ResolvingPlayer::Controller,
+                            ValueExpr::literal(2),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -381,10 +439,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[6],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::AdjustEachOpponentLife {
-                        adjustment: LifeAdjustment::Lose(5.into()),
-                        controller_adjustment: None,
-                    }],
+                    vec![Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::lose(
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                            ValueExpr::literal(5),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -392,7 +452,20 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[6, 7],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::GoadOtherPlayersCreatures],
+                    vec![Instruction::MutateObject(Box::new(
+                        crate::toolbox::MutateObjectSpec::all(
+                            crate::toolbox::ObjectQuery::zone(
+                                crate::toolbox::QueryZone::Battlefield,
+                                crate::program::ObjectFilter::creature().not_controlled(),
+                            ),
+                            crate::toolbox::ObjectMutation::Goad {
+                                by: crate::toolbox::PlayerSelector::Resolving(
+                                    crate::program::ResolvingPlayer::Controller,
+                                ),
+                                permanent: false,
+                            },
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -405,9 +478,12 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[8],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::DrawController {
-                        amount: ValueExpr::literal(1),
-                    }],
+                    vec![Instruction::DrawCards(Box::new(
+                        crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                            ValueExpr::literal(1),
+                        ),
+                    ))],
                 ),
             },
             DungeonRoom {
@@ -428,22 +504,23 @@ pub fn dungeon_rooms(dungeon: DungeonId, vocabulary: &CreatureTypeVocabulary) ->
                 exits: &[],
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![Instruction::LookTopChoose {
-                        count: ValueExpr::literal(10),
-                        library_owner: ResolvingPlayer::Controller,
-                        filter: Some(Box::new(ObjectFilter::creature())),
-                        reveal: true,
-                        reveal_only: false,
-                        to_battlefield: true,
-                        enters_tapped: false,
-                        take_all_matching: false,
-                        max_picks: 1,
-                        rest_to_graveyard: false,
-                        rest_to_exile: false,
-                        rest_to_top: false,
-                        random_rest_order: true,
-                        secondary: None,
-                    }],
+                    crate::toolbox::zone_op::look_top_choose_instructions(
+                        ResolvingPlayer::Controller,
+                        ResolvingPlayer::Controller,
+                        ValueExpr::literal(10),
+                        Some(ObjectFilter::creature()),
+                        1,
+                        false,
+                        crate::program::LookTopKeepDest::Battlefield {
+                            tapped: false,
+                            attacking: false,
+                        },
+                        crate::program::LookTopRestDest::BottomRandom,
+                        false,
+                        true,
+                        false,
+                        None,
+                    ),
                 ),
             },
         ],
@@ -470,7 +547,17 @@ pub fn incubator_token_creation(
             id: ActivatedAbilityId(1),
             mana_cost: ManaCost::generic(2.into()),
             source_cost: SourceCost::None,
-            body: ExecutableBody::new(BodyTarget::None, vec![Instruction::TransformSource]),
+            body: ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutateObject(Box::new(
+                    crate::toolbox::MutateObjectSpec::all(
+                        crate::toolbox::ObjectQuery::Source,
+                        crate::toolbox::ObjectMutation::Orientation(
+                            crate::toolbox::OrientationOp::Transform,
+                        ),
+                    ),
+                ))],
+            ),
         }],
     );
     front.artifact_subtypes.insert(ArtifactSubtype::Incubator);
@@ -495,5 +582,6 @@ pub fn incubator_token_creation(
         amount: ValueExpr::literal(1),
         base_size: None,
         recipients: TokenRecipients::Controller,
+        attacking_defender: None,
     })
 }

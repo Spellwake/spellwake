@@ -9,7 +9,6 @@ use spellwake_engine::{
     effects::Program,
     game::{GameCommand, GameContext, GameId},
     land::{BasicLandType, LandType},
-    life::LifeAdjustment,
     mana::{ManaAbility, ManaAbilityId, ManaAbilityRef, ManaCost, ManaOutput, ManaType},
     object_identity::ObjectDestination,
     program::{BodyTarget, ExecutableBody, Instruction},
@@ -102,9 +101,14 @@ fn action_state() -> GameState {
             ObjectDestination::Hand,
             instant(
                 BodyTarget::None,
-                vec![Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                }],
+                vec![Instruction::AdjustLife(Box::new(
+                    spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::literal(1),
+                    ),
+                ))],
             ),
         ),
         card(
@@ -112,8 +116,17 @@ fn action_state() -> GameState {
             A,
             ObjectDestination::Hand,
             instant(
-                BodyTarget::SingleCreatureOrPlayer,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
         card(
@@ -139,8 +152,17 @@ fn action_state() -> GameState {
                     mana_cost: ManaCost::free(),
                     source_cost: SourceCost::None,
                     body: ExecutableBody::new(
-                        BodyTarget::SingleCreatureOrPlayer,
-                        vec![Instruction::Damage { amount: 1.into() }],
+                        BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                        vec![Instruction::DealDamage(Box::new(
+                            spellwake_engine::toolbox::DealDamageSpec {
+                                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                    spellwake_engine::program::ValueExpr::literal(1),
+                                ),
+                                exile_if_dies: false,
+                            },
+                        ))],
                     ),
                 }],
             ),
@@ -405,15 +427,23 @@ fn native_payment_time_mana_color_restores_parent_and_rejects_old_handles() {
             instant(
                 BodyTarget::None,
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::Controller,
-                        cost: ManaCost::one(ManaType::Blue),
-                        paid_destination: 1,
-                        declined_destination: 2,
-                    },
-                    Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Gain(3.into()),
-                    },
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::Controller,
+                            ManaCost::one(ManaType::Blue),
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            1,
+                            2,
+                        ),
+                    )),
+                    Instruction::AdjustLife(Box::new(
+                        spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                spellwake_engine::program::ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(3),
+                        ),
+                    )),
                 ],
             ),
         ),

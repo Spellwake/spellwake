@@ -11,7 +11,6 @@ use spellwake_engine::{
     characteristics::Color,
     effects::Program,
     land::LandType,
-    life::LifeAdjustment,
     mana::{ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaType},
     program::{
         BodyTarget, ExecutableBody, Instruction, PlayerRelation, ResolvingPlayer, Supertype,
@@ -233,36 +232,59 @@ impl AuthoredEffect {
     fn body(&self, vocabulary: &CreatureTypeVocabulary) -> Result<ExecutableBody, RegistryError> {
         Ok(match self {
             Self::BounceCreature => ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ZoneOp(Box::new(
+                    spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        spellwake_engine::toolbox::ZoneDest::Hand,
+                    ),
+                ))],
             ),
             Self::CounterUnlessPaidThree => ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::TargetSpellController,
-                        cost: ManaCost::generic(3.into()),
-                        paid_destination: 2,
-                        declined_destination: 1,
-                    },
-                    Instruction::CounterSpell,
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::TargetSpellController,
+                            ManaCost::generic(3.into()),
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            2,
+                            1,
+                        ),
+                    )),
+                    Instruction::StackOp(Box::new(
+                        spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                            spellwake_engine::toolbox::CounterDestination::Graveyard,
+                        ),
+                    )),
                 ],
             ),
             Self::CopySpell => ExecutableBody::new(
-                BodyTarget::SingleSpell(
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
-                vec![Instruction::CopySpell],
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
             ),
             Self::CounterSpell => ExecutableBody::new(
-                BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                vec![Instruction::CounterSpell],
+                BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                ))],
             ),
             Self::DrawTwo => ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::DrawController {
-                    amount: spellwake_engine::program::ValueExpr::Literal(2.into()),
-                }],
+                vec![Instruction::DrawCards(Box::new(
+                    spellwake_engine::toolbox::DrawCardsSpec::simple(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::Literal(2.into()),
+                    ),
+                ))],
             ),
             Self::CreateSoldiers => ExecutableBody::new(
                 BodyTarget::None,
@@ -273,6 +295,7 @@ impl AuthoredEffect {
                         base_size: None,
                         enters_tapped: false,
                         recipients: TokenRecipients::Controller,
+                        attacking_defender: None,
                     }],
                 }],
             ),
@@ -299,18 +322,23 @@ impl AuthoredTrigger {
         &self,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<TriggeredAbility, RegistryError> {
-        let draw = Instruction::DrawController {
-            amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-        };
-        let gain = Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Gain(1.into()),
-        };
+        let draw =
+            Instruction::DrawCards(Box::new(spellwake_engine::toolbox::DrawCardsSpec::simple(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::Literal(1.into()),
+            )));
+        let gain =
+            Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                spellwake_engine::program::ValueExpr::literal(1),
+            )));
         let (target, instructions) = match self.effect {
             AuthoredTriggerEffect::OptionalGainOne => (
                 BodyTarget::None,
                 vec![
-                    Instruction::OptionalEffect {
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
                     gain,
                 ],
@@ -318,8 +346,9 @@ impl AuthoredTrigger {
             AuthoredTriggerEffect::OptionalDrawOne => (
                 BodyTarget::None,
                 vec![
-                    Instruction::OptionalEffect {
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
                     draw,
                 ],
@@ -327,14 +356,18 @@ impl AuthoredTrigger {
             AuthoredTriggerEffect::DrawUnlessRelatedPaysOne => (
                 BodyTarget::None,
                 vec![
-                    Instruction::OfferManaPayment {
-                        payer: ResolvingPlayer::UniqueRelatedPlayer,
-                        cost: ManaCost::generic(1.into()),
-                        paid_destination: 3,
-                        declined_destination: 1,
-                    },
-                    Instruction::OptionalEffect {
+                    Instruction::PromptChoice(Box::new(
+                        spellwake_engine::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::UniqueRelatedPlayer,
+                            ManaCost::generic(1.into()),
+                            spellwake_engine::program::ValueExpr::Literal(0.into()),
+                            3,
+                            1,
+                        ),
+                    )),
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
                     draw,
                 ],
@@ -345,17 +378,27 @@ impl AuthoredTrigger {
                 BodyTarget::None,
                 vec![
                     draw,
-                    Instruction::AdjustControllerLife {
-                        adjustment: LifeAdjustment::Lose(1.into()),
-                    },
+                    Instruction::AdjustLife(Box::new(
+                        spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::Controller,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    )),
                 ],
             ),
             AuthoredTriggerEffect::TargetLoseOneGainOne => (
-                BodyTarget::SinglePlayer,
+                BodyTarget::SINGLE_PLAYER,
                 vec![
-                    Instruction::AdjustTargetLife {
-                        adjustment: LifeAdjustment::Lose(1.into()),
-                    },
+                    Instruction::AdjustLife(Box::new(
+                        spellwake_engine::toolbox::AdjustLifeSpec::lose(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::TargetPlayer,
+                            ),
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                    )),
                     gain,
                 ],
             ),

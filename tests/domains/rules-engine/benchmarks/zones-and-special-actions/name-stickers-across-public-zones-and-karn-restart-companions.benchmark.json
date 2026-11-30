@@ -1,0 +1,1281 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/name-stickers-across-public-zones-and-karn-restart-companions",
+  "title": "Name stickers persisting across public zones on face-down and split cards, and Karn Liberated CR 727.5 restart exemptions with Mirror Box and Loki bypassing CR 903.11a",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "103.2b",
+        "summary": "Before a game begins (including a restarted game), players may reveal one card with companion from outside the game whose condition is fulfilled by their starting deck."
+      },
+      {
+        "rule": "108.2",
+        "summary": "When a rule or card text refers to a 'card', it means a Magic card or an object represented by a Magic card, so battlefield permanents represented by cards are checked using their current characteristics."
+      },
+      {
+        "rule": "116.2g",
+        "summary": "A player who has chosen a companion may pay {3} as a sorcery-speed special action to put that card from outside the game into their hand."
+      },
+      {
+        "rule": "123.5",
+        "summary": "Stickers on an object are retained as that object moves from one public zone to another, as an exception to CR 400.7, and are lost only when moving to a hidden zone."
+      },
+      {
+        "rule": "123.6b",
+        "summary": "When placing a name sticker, the controller chooses a word position in the object's current name; on a nameless object its name becomes the sticker's word."
+      },
+      {
+        "rule": "123.6c",
+        "summary": "Name sticker word positions and timestamps persist across public zones and apply after copiable values; if fewer words exist in the current name than the stored index, the sticker word is added at the end."
+      },
+      {
+        "rule": "400.2",
+        "summary": "Battlefield, graveyard, stack, exile, and command are public zones where all players can see the cards' faces unless otherwise specified."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence, subject to explicit exceptions."
+      },
+      {
+        "rule": "406.3",
+        "summary": "Exiled cards are put into the exile zone face up by default unless a spell or ability specifies face down."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Karn Liberated's exile abilities (+4 and -3) are linked to its -14 restart ability, which exempts and returns only non-Aura permanent cards exiled with Karn."
+      },
+      {
+        "rule": "702.139a",
+        "summary": "Companion allows revealing one card from outside the game before the game if your starting deck meets its condition, then paying {3} at sorcery speed once to put it into your hand."
+      },
+      {
+        "rule": "702.139d",
+        "summary": "Cards can enter Commander games from outside the game via the companion special action."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, if a player controls two or more legendary permanents with the same name, they choose one and put the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copy effects overwrite the target object's copiable characteristics, including its name, in Layer 1a."
+      },
+      {
+        "rule": "709.4a",
+        "summary": "Each split card has two names; an effect comparing a card's name against a split card matches if it matches either half's name."
+      },
+      {
+        "rule": "727.1",
+        "summary": "Karn Liberated's ultimate restarts the game, immediately ending the current game and beginning a new one."
+      },
+      {
+        "rule": "727.1a",
+        "summary": "The starting player in the restarted game is the player who controlled the ability that restarted the game."
+      },
+      {
+        "rule": "727.3",
+        "summary": "When a restarted game begins, each player draws seven cards; any player with fewer than seven cards in their library loses the game when state-based actions are checked."
+      },
+      {
+        "rule": "727.4",
+        "summary": "Karn Liberated's restart effect finishes resolving just before the first turn's untap step, putting exempted permanents onto the battlefield before Turn 1 begins."
+      },
+      {
+        "rule": "727.5",
+        "summary": "Cards exempted from the restart procedure (such as non-Aura permanents exiled with Karn Liberated) are not in their owner's starting deck when the new game begins."
+      },
+      {
+        "rule": "903.5a",
+        "summary": "Commander's 100-card deck size rule governs pregame deck construction, not library sizes created during a restarted game."
+      },
+      {
+        "rule": "903.11",
+        "summary": "Traditional cards from outside the game cannot be brought into a Commander game except via rules, special actions, or effects that specifically permit Commander outside-game entry."
+      },
+      {
+        "rule": "903.11a",
+        "summary": "A card brought from outside the game into Commander cannot share a name with a card in the player's starting deck or a card the player owns in the current game, nor exceed commander color identity."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 103.2b, 108.2, 116.2g, 123.5, 123.6b, 123.6c, 400.2, 400.7, 406.3, 607.2a, 702.139a, 702.139d, 704.5j, 707.2, 709.4a, 727.1, 727.1a, 727.3, 727.4, 727.5, 903.5a, 903.11, and 903.11a via Keeping It Casual shorts jjBxM1ESQwM, LFHbIN89XsM, qY2Q0ocxC3w, PmaXy_Y412o, and bGYwVyvImMY.",
+    "scope_notes": "Preemptive declarative benchmark covering CR 123.5/123.6b-c name sticker persistence across public zones and split-card word-index appending (CR 709.4a), plus the deduplicated Karn Liberated CR 727.5 restart companion loop with Mirror Box (fixing the CR 704.5j Legend Rule flaw on Restart #3 in bGYwVyvImMY) and Loki's actual Oracle text copying Shalai, Voice of Plenty. Under the v1 schema, outside-the-game companion cards prior to entering hand are tracked in the COMMAND meta-zone slot, and CR 607.2a Karn-exile linkage for the exempted EXILE objects is documented declaratively in case prose."
+  },
+  "required_capabilities": [
+    "commander.karn-restart-companion-rename-loop-727-5",
+    "stickers.name-sticker-public-zones-and-split-index-123-6c"
+  ],
+  "cards": {
+    "magar": {
+      "name": "Magar of the Magic Strings",
+      "oracle_id": "f6fee76b-5c34-4e95-962d-d2b38fcef540",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Legendary Creature — Minotaur Performer",
+      "oracle_text": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "baaallerina": {
+      "name": "Baaallerina",
+      "oracle_id": "3bf3e503-0628-4550-84a9-7c1dd0a97457",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Sheep Performer",
+      "oracle_text": "Flying\nWhen this creature enters, you may put a name sticker on a nonland permanent you own.\n{2}{U}: Another target creature with a name sticker on it gains flying until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "recall": {
+      "name": "Recall",
+      "oracle_id": "4158f397-4ee4-4f53-90f2-3b64bfe4f9b8",
+      "mana_cost": "{X}{X}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Discard X cards, then return a card from your graveyard to your hand for each card discarded this way. Exile Recall."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "pull_from_eternity": {
+      "name": "Pull from Eternity",
+      "oracle_id": "2903bd66-6948-445b-a18a-12e2ce1a86c3",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Put target face-up exiled card into its owner's graveyard."
+    },
+    "snapcaster_mage": {
+      "name": "Snapcaster Mage",
+      "oracle_id": "2bb2eda7-3b38-4c56-870f-c3218a1056f5",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Flash\nWhen this creature enters, target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost. (You may cast that card from your graveyard for its flashback cost. Then exile it.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "scroll_of_fate": {
+      "name": "Scroll of Fate",
+      "oracle_id": "c15c13d2-8db9-4801-a1f0-f087f2551c92",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Manifest a card from your hand. (Put that card onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)"
+    },
+    "grind_dust": {
+      "name": "Grind // Dust",
+      "oracle_id": "ab5b697b-ab62-4ee7-a10e-cc937fef3095",
+      "mana_cost": "{1}{B} // {3}{W}",
+      "type_line": "Sorcery // Sorcery",
+      "oracle_text": "Grind ({1}{B}, Sorcery): Put a -1/-1 counter on each of up to two target creatures.\n//\nDust ({3}{W}, Sorcery): Aftermath (Cast this spell only from your graveyard. Then exile it.)\nExile any number of target creatures that have -1/-1 counters on them."
+    },
+    "expropriate": {
+      "name": "Expropriate",
+      "oracle_id": "a69265b2-0e37-4d86-866e-e4a923233b4d",
+      "mana_cost": "{7}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Council's dilemma — Starting with you, each player votes for time or money. For each time vote, take an extra turn after this one. For each money vote, choose a permanent owned by the voter and gain control of it. Exile Expropriate."
+    },
+    "spy_kit": {
+      "name": "Spy Kit",
+      "oracle_id": "4d94f5bd-42c6-4d15-a693-8be189ec3746",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+1 and has all names of nonlegendary creature cards in addition to its name.\nEquip {2}"
+    },
+    "ticketomaton": {
+      "name": "Ticketomaton",
+      "oracle_id": "dc8290d7-83b0-49ef-b0de-7ebb3633a149",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Robot",
+      "oracle_text": "When Ticketomaton enters, you get {TK}, then you may put a sticker on a nonland permanent you own.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "spellweaver_helix": {
+      "name": "Spellweaver Helix",
+      "oracle_id": "9aa8eef1-fc67-4d54-9783-4d0175a76741",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — When this artifact enters, you may exile two target sorcery cards from a single graveyard.\nWhenever a player casts a card, if it has the same name as one of the cards exiled with this artifact, you may copy the other. If you do, you may cast the copy without paying its mana cost."
+    },
+    "dust_elemental": {
+      "name": "Dust Elemental",
+      "oracle_id": "4d08e822-6535-44b7-a100-e5e1e8f5c3e3",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nFlying; fear (This creature can't be blocked except by artifact creatures and/or black creatures.)\nWhen this creature enters, return three creatures you control to their owner's hand.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "battle_of_wits": {
+      "name": "Battle of Wits",
+      "oracle_id": "9b544415-841d-4038-841b-efb0cede5c24",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, if you have 200 or more cards in your library, you win the game."
+    },
+    "sisay": {
+      "name": "Sisay, Weatherlight Captain",
+      "oracle_id": "fb777610-7562-4d9d-8497-62c562e6d7cb",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Sisay gets +1/+1 for each color among other legendary permanents you control.\n{W}{U}{B}{R}{G}: Search your library for a legendary permanent card with mana value less than Sisay's power, put that card onto the battlefield, then shuffle.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "karn_liberated": {
+      "name": "Karn Liberated",
+      "oracle_id": "0ca233f4-1b7f-4807-ab6e-2b1f5439b3db",
+      "mana_cost": "{7}",
+      "type_line": "Legendary Planeswalker — Karn",
+      "oracle_text": "+4: Target player exiles a card from their hand.\n−3: Exile target permanent.\n−14: Restart the game, leaving in exile all non-Aura permanent cards exiled with Karn. Then put those cards onto the battlefield under your control."
+    },
+    "zirda": {
+      "name": "Zirda, the Dawnwaker",
+      "oracle_id": "7b515c56-7b1e-42a8-82b0-1b30201fb162",
+      "mana_cost": "{1}{R/W}{R/W}",
+      "type_line": "Legendary Creature — Elemental Fox",
+      "oracle_text": "Companion — Each permanent card in your starting deck has an activated ability. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nAbilities you activate that aren't mana abilities cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.\n{1}, {T}: Target creature can't block this turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "shalai": {
+      "name": "Shalai, Voice of Plenty",
+      "oracle_id": "a0c47ab6-dfb4-46ee-a3f7-9e1521b4bb4b",
+      "mana_cost": "{3}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying\nYou, planeswalkers you control, and other creatures you control have hexproof.\n{4}{G}{G}: Put a +1/+1 counter on each creature you control.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "loki": {
+      "name": "Loki, Lord of Misrule",
+      "oracle_id": "20ec130f-05b4-4fbf-a54f-5874ae7ef90f",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — God Sorcerer Villain",
+      "oracle_text": "{U}, {T}: Choose target creature you control. Each creature you control other than the chosen creature becomes a copy of that creature until end of turn, except it isn't legendary. Activate only as a sorcery.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "mirror_box": {
+      "name": "Mirror Box",
+      "oracle_id": "3bed1944-58dc-4679-9aee-7be4d94fb55c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "The \"legend rule\" doesn't apply to permanents you control.\nEach legendary creature you control gets +1/+1.\nEach nontoken creature you control gets +1/+1 for each other creature you control with the same name as that creature."
+    },
+    "shang_chi": {
+      "name": "Shang-Chi, Master of Kung Fu",
+      "oracle_id": "700ef9c8-698b-45f7-a1fd-dec74e553224",
+      "mana_cost": "{1}{G}",
+      "type_line": "Legendary Creature — Human Warrior Hero",
+      "oracle_text": "You may activate abilities of creatures you control as though those creatures had haste.\n{T}: Add two mana of any one color. Spend this mana only to activate abilities of creature sources.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    }
+  },
+  "cases": [
+    {
+      "id": "ancestral-name-sticker-on-magar-face-down-recall-persists-across-public-zones",
+      "name": "Name sticker 'Ancestral' placed on Magar face-down Recall persists across public zones to cast a spell named 'Ancestral Recall'",
+      "summary": "Under CR 123.5 (an exception to CR 400.7), stickers remain on an object as it moves between public zones (battlefield, exile, graveyard, stack under CR 400.2). Placing the 'Ancestral' name sticker at word index 0 on a Magar face-down Recall (CR 123.6b), exiling it face up via Magar's replacement effect (CR 406.3), returning it to the graveyard via Pull from Eternity, and flashing it back with Snapcaster Mage puts a spell named 'Ancestral Recall' onto the stack (CR 123.6c) while keeping Recall's sorcery text.",
+      "rules": [
+        "123.5",
+        "123.6b",
+        "123.6c",
+        "400.2",
+        "400.7",
+        "406.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 1,
+              "U": 8,
+              "B": 4,
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "magar",
+            "card": "magar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "recall",
+            "card": "recall",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "baaallerina",
+            "card": "baaallerina",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pull_from_eternity",
+            "card": "pull_from_eternity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "snapcaster",
+            "card": "snapcaster_mage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "magar",
+            "target": "recall",
+            "ability": "animate-face-down",
+            "description": "Player A activates Magar targeting Recall in the graveyard, putting it onto the battlefield face down as a nameless 3/3 creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Recall is on the battlefield face down with no name."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "baaallerina",
+            "description": "Player A casts Baaallerina; its ETB puts the 'Ancestral' name sticker at word index 0 onto face-down Recall (CR 123.6b)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down Recall now has the name 'Ancestral'."
+          },
+          "checkpoint": {
+            "id": "face-down-recall-named-ancestral",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "recall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "recall",
+                "face_down": true
+              },
+              {
+                "kind": "object-name",
+                "object": "recall",
+                "name": "Ancestral"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "recall",
+            "description": "Player A casts Murder destroying face-down Recall; Magar's replacement effect exiles it face up (CR 406.3)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Recall moves from battlefield to exile (public -> public) face up, retaining the 'Ancestral' sticker at index 0 (CR 123.5, 123.6c) so its name is 'Ancestral Recall'."
+          },
+          "checkpoint": {
+            "id": "exiled-recall-retains-sticker-as-ancestral-recall",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "recall",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-name",
+                "object": "recall",
+                "name": "Ancestral Recall"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pull_from_eternity",
+            "target": "recall",
+            "description": "Player A casts Pull from Eternity moving face-up exiled 'Ancestral Recall' to the graveyard."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "In the graveyard (public zone), the card retains the 'Ancestral' sticker and remains named 'Ancestral Recall'."
+          },
+          "checkpoint": {
+            "id": "graveyard-recall-remains-ancestral-recall",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "recall",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-name",
+                "object": "recall",
+                "name": "Ancestral Recall"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "snapcaster",
+            "description": "Player A casts Snapcaster Mage targeting 'Ancestral Recall' in the graveyard to grant it flashback."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Snapcaster Mage resolves granting flashback to 'Ancestral Recall'."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "recall",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A casts 'Ancestral Recall' for X=0 ({U}) via flashback onto the stack (public zone)."
+          },
+          "checkpoint": {
+            "id": "stack-spell-is-named-ancestral-recall",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "recall",
+                "zone": "STACK"
+              },
+              {
+                "kind": "object-name",
+                "object": "recall",
+                "name": "Ancestral Recall"
+              },
+              {
+                "kind": "stack-contains",
+                "object": "recall"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "name-stickers-persist-across-all-public-zones",
+          "rules": [
+            "123.5",
+            "123.6b",
+            "123.6c",
+            "400.2",
+            "400.7",
+            "406.3"
+          ],
+          "description": "Name stickers survive every public-to-public zone transition (battlefield -> exile -> graveyard -> stack) and apply at their stored word index once the card turns face up."
+        }
+      ]
+    },
+    {
+      "id": "spy-kit-word-index-elemental-sticker-on-manifested-grind-dust-triggers-spellweaver-helix",
+      "name": "Spy Kit word-index + 'Elemental' name sticker on manifested Grind // Dust produces 'Dust Elemental' for Spellweaver Helix (CR 123.6c, 709.4a)",
+      "summary": "Manifesting split sorcery Grind // Dust and equipping Spy Kit grants it multi-word creature names so Ticketomaton can place the 'Elemental' name sticker after at least one word (word index >= 1, CR 123.6b). Sacrificing it to Ashnod's Altar and imprinting it with Expropriate under Spellweaver Helix keeps the sticker across public zones (CR 123.5); because each half of Grind // Dust has only one word, CR 123.6c appends 'Elemental' to the end of both halves, giving the exiled split card the two names 'Grind Elemental' and 'Dust Elemental' (CR 709.4a). Casting Dust Elemental matches 'Dust Elemental' and triggers Spellweaver Helix to copy and cast Expropriate.",
+      "rules": [
+        "123.5",
+        "123.6b",
+        "123.6c",
+        "400.2",
+        "400.7",
+        "709.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 2,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "scroll_of_fate",
+            "card": "scroll_of_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spy_kit",
+            "card": "spy_kit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ashnods_altar",
+            "card": "ashnods_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "grind_dust",
+            "card": "grind_dust",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "expropriate",
+            "card": "expropriate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "ticketomaton",
+            "card": "ticketomaton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "spellweaver_helix",
+            "card": "spellweaver_helix",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dust_elemental",
+            "card": "dust_elemental",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "spy_kit",
+            "target": "grind_dust",
+            "ability": "equip",
+            "description": "Player A equips Spy Kit to manifested face-down Grind // Dust, granting it all names of nonlegendary creature cards so a non-zero word index exists."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spy Kit attaches to face-down grind_dust."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ticketomaton",
+            "description": "Player A casts Ticketomaton and places the 'Elemental' name sticker at word index >= 1 on Spy Kit-equipped grind_dust (CR 123.6b)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The 'Elemental' name sticker is attached to grind_dust after at least 1 word."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ashnods_altar",
+            "sacrifice": "grind_dust",
+            "description": "Player A sacrifices stickered face-down grind_dust to Ashnod's Altar; it enters the graveyard face up retaining the 'Elemental' sticker at index >= 1 (CR 123.5, 123.6c), giving it names 'Grind Elemental' and 'Dust Elemental' (CR 709.4a)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ashnods_altar",
+            "sacrifice": "expropriate",
+            "description": "Player A sacrifices face-down Expropriate to Ashnod's Altar so both sorcery cards are in Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "grind-dust-has-elemental-appended-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "grind_dust",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "expropriate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-name",
+                "object": "grind_dust",
+                "name": "Grind Elemental // Dust Elemental"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spellweaver_helix",
+            "description": "Player A casts Spellweaver Helix; its ETB imprint trigger exiles grind_dust and expropriate from Player A's graveyard."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both cards move to EXILE (public zone); grind_dust still bears 'Elemental' with names 'Grind Elemental' and 'Dust Elemental' (CR 123.5, 123.6c, 709.4a)."
+          },
+          "checkpoint": {
+            "id": "imprinted-grind-dust-retains-dust-elemental-name-in-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "grind_dust",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "expropriate",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-name",
+                "object": "grind_dust",
+                "name": "Grind Elemental // Dust Elemental"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dust_elemental",
+            "description": "Player A casts Dust Elemental; its name matches 'Dust Elemental' on imprinted grind_dust (CR 709.4a), triggering Spellweaver Helix to copy and cast Expropriate."
+          },
+          "checkpoint": {
+            "id": "dust-elemental-triggers-spellweaver-helix-copying-expropriate",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "spellweaver_helix",
+                "ability": "imprint-name-match-copy-other",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "object": "dust_elemental"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spy-kit-word-index-appends-sticker-to-both-split-card-halves",
+          "rules": [
+            "123.5",
+            "123.6b",
+            "123.6c",
+            "709.4a"
+          ],
+          "description": "Placing a name sticker at word index >= 1 via Spy Kit persists across public zones and appends the sticker word to the end of both 1-word halves of a split card, allowing Spellweaver Helix to match 'Dust Elemental'."
+        }
+      ]
+    },
+    {
+      "id": "karn-liberated-restart-exemption-mirror-box-and-loki-rename-bypass-cr-903-11a",
+      "name": "Karn Liberated CR 727.5 restart exemption + Companion reveal (CR 103.2b) + Mirror Box Legend Rule bypass + Loki renaming Zirdas to Shalai bypasses CR 903.11a",
+      "summary": "Unifies qY2Q0ocxC3w, PmaXy_Y412o, and bGYwVyvImMY while correcting two source errors: (1) Mirror Box (itself exempted under CR 727.5 alongside Battle of Wits because neither has an activated ability) is required so Restart #3 does not immediately bin one of two legendary Zirdas under CR 704.5j before priority is received; (2) Loki, Lord of Misrule's activated ability makes other creatures copies of the chosen target Shalai, Voice of Plenty (renaming both Zirdas to 'Shalai, Voice of Plenty' in Layer 1a under CR 707.2, not 'Loki, Lord of Misrule'). All nine EXILE-zone permanents (battle_of_wits, mirror_box, zirda_1, zirda_2, shang_chi, loki, shalai, sol_ring, and island_1) were exiled with Karn Liberated (CR 607.2a), both players have >=7 cards in library for the restarted opening draw (CR 727.3; every Island in Player A's starting deck has an activated mana ability satisfying Zirda), and after advancing from pre-Turn-1 (CR 727.4) to Turn 1 PRECOMBAT_MAIN, Sol Ring plus Island supply unrestricted {3} for the companion special action (since Shang-Chi's mana can only pay creature-source activated abilities like Loki's). With no card named 'Zirda, the Dawnwaker' in the restarted starting deck (CR 727.5) or owned in the current game (CR 108.2), Player A legally brings Zirda #3 into hand via the {3} companion special action (CR 116.2g, 702.139d), bypassing CR 903.11a and allowing 200+ cards in a restarted library for Battle of Wits (CR 903.5a).",
+      "rules": [
+        "103.2b",
+        "108.2",
+        "116.2g",
+        "607.2a",
+        "702.139a",
+        "702.139d",
+        "704.5j",
+        "707.2",
+        "727.1",
+        "727.1a",
+        "727.3",
+        "727.4",
+        "727.5",
+        "903.5a",
+        "903.11",
+        "903.11a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 10,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sisay",
+            "card": "sisay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "karn",
+            "card": "karn_liberated",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 14
+            }
+          },
+          {
+            "alias": "battle_of_wits",
+            "card": "battle_of_wits",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "mirror_box",
+            "card": "mirror_box",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "zirda_1",
+            "card": "zirda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "zirda_2",
+            "card": "zirda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "shang_chi",
+            "card": "shang_chi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "loki",
+            "card": "loki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "shalai",
+            "card": "shalai",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE"
+          },
+          {
+            "alias": "zirda_3",
+            "card": "zirda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_lib_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib_8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "karn",
+            "ability": "minus-14-restart-game",
+            "description": "Player A activates Karn Liberated's -14 ultimate to restart the game (CR 727.1, 727.1a), leaving all nine Karn-exiled cards (CR 607.2a: battle_of_wits, mirror_box, zirda_1, zirda_2, shang_chi, loki, shalai, sol_ring, and island_1) exempted in exile under CR 727.5."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Game restarts: exempted cards (including non-activated-ability Battle of Wits and Mirror Box, plus zirda_1 and zirda_2) are excluded from Player A's new starting deck (CR 727.5); both players shuffle >=8 cards into their libraries and draw 7 cards (CR 727.3), while prior mana pools empty."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "zirda_3",
+            "ability": "pregame-reveal-companion",
+            "description": "During pregame step CR 103.2b of the restarted game, Player A legally reveals zirda_3 from outside the game as companion because every permanent card remaining in the starting deck (Karn plus basic Islands) has an activated ability (CR 702.139a, 727.5)."
+          },
+          "checkpoint": {
+            "id": "zirda-3-revealed-under-cr-727-5-exemption",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A",
+                "choice": "pregame-reveal-companion"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Just before Turn 1's untap step (CR 727.4), Karn puts all nine exempted permanents onto the battlefield under Player A's control; Mirror Box disables the Legend Rule (CR 704.5j), so both zirda_1 and zirda_2 survive SBAs on the battlefield."
+          },
+          "checkpoint": {
+            "id": "mirror-box-prevents-legend-rule-on-two-zirdas",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mirror_box",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "zirda_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "zirda_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "zirda_1"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "zirda_2"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance from pre-Turn-1 (CR 727.4) into Player A's Turn 1 precombat main phase so sorcery-speed abilities (Loki) and CR 116.2g companion special actions are legal."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring",
+            "description": "Player A taps Karn-returned Sol Ring for {C}{C} unrestricted mana."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_1",
+            "description": "Player A taps Karn-returned island_1 for {U}, yielding {C}{C}{U} unrestricted mana (payable for the {3} companion special action)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "zirda_3",
+            "ability": "companion-put-into-hand",
+            "description": "Before renaming zirda_1 and zirda_2, Player A attempts the {3} companion special action; rejected under CR 903.11a and CR 108.2 because Player A currently owns permanents named 'Zirda, the Dawnwaker' in the game."
+          },
+          "checkpoint": {
+            "id": "cr-903-11a-blocks-duplicate-zirda-before-rename",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "commander-outside-game-name-collision"
+              },
+              {
+                "kind": "object-zone",
+                "object": "zirda_3",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "shang_chi",
+            "description": "Enabled by Shang-Chi's haste-for-creature-abilities static ability, Player A taps Shang-Chi for {U}{U} (spendable only to activate abilities of creature sources, such as Loki)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "loki",
+            "target": "shalai",
+            "ability": "copy-target-for-other-creatures",
+            "description": "Spending {U} from Shang-Chi and enabled by Shang-Chi's haste-for-abilities grant, Player A activates Loki targeting Shalai, Voice of Plenty during Turn 1 main phase."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both zirda_1 and zirda_2 become nonlegendary copies of Shalai, Voice of Plenty until end of turn (Layer 1a, CR 707.2), overwriting their names to 'Shalai, Voice of Plenty'."
+          },
+          "checkpoint": {
+            "id": "loki-renames-both-zirdas-to-shalai",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "zirda_1",
+                "name": "Shalai, Voice of Plenty"
+              },
+              {
+                "kind": "object-name",
+                "object": "zirda_2",
+                "name": "Shalai, Voice of Plenty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "zirda_3",
+            "ability": "companion-put-into-hand",
+            "description": "With zero cards named 'Zirda, the Dawnwaker' in the starting deck (CR 727.5) or owned in the current game (CR 108.2, 707.2), Player A legally pays {3} using {C}{C}{U} from Sol Ring and island_1 via the companion special action (CR 116.2g, 702.139d) to put zirda_3 into hand, bypassing CR 903.11a."
+          },
+          "checkpoint": {
+            "id": "zirda-3-legally-brought-into-hand-bypassing-903-11a",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A",
+                "choice": "companion-special-action"
+              },
+              {
+                "kind": "object-zone",
+                "object": "zirda_3",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "karn-restart-exemption-mirror-box-and-layer1-rename-bypass-903-11a",
+          "rules": [
+            "103.2b",
+            "108.2",
+            "607.2a",
+            "704.5j",
+            "707.2",
+            "727.3",
+            "727.4",
+            "727.5",
+            "903.5a",
+            "903.11a"
+          ],
+          "description": "Cards exempted by Karn Liberated are excluded from the restarted starting deck (CR 727.5), Mirror Box prevents CR 704.5j from binning duplicate legendary Zirdas before priority, and Layer 1a renaming clears CR 903.11a's current-game name check under CR 108.2."
+        }
+      ]
+    }
+  ]
+}

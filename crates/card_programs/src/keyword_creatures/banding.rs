@@ -105,7 +105,11 @@ pub(super) fn compile(
             land.supertypes.insert(Supertype::Legendary);
             land.activation_restrictions.insert(
                 ActivatedAbilityId(0),
-                spellwake_engine::activated::ActivationRestriction::DuringUpkeep,
+                spellwake_engine::activated::ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(
+                        spellwake_engine::turn::Step::Upkeep,
+                    ),
+                ),
             );
             (land, AbilityRemoval::Banding)
         } else {
@@ -122,11 +126,14 @@ pub(super) fn compile(
             mana_cost: spellwake_engine::mana::ManaCost::free(),
             source_cost: SourceCost::Tap,
             body: ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreateContinuousEffect {
-                    parts,
-                    duration: ResolvedDuration::UntilEndOfTurn,
-                }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![
+                    crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        parts,
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                ],
             ),
         });
         return Some(program);

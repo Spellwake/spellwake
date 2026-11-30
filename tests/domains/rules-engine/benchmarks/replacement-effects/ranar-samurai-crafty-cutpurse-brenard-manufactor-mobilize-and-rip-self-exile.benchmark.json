@@ -1,0 +1,1444 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/ranar-samurai-crafty-cutpurse-brenard-manufactor-mobilize-and-rip-self-exile",
+  "title": "Replacement event attribution, token creation ownership and Mobilize Food inheritance, Academy Manufactor vs Brenard, Rest in Peace self-exile, and Tomb of Horrors self-replacement",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states it cannot happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "111.2",
+        "summary": "The player who creates a token is its owner; the token enters the battlefield under that player's control unless modified by a replacement effect."
+      },
+      {
+        "rule": "111.7",
+        "summary": "A token in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "111.10",
+        "summary": "Predefined tokens use CR 111.10 definitions for their base characteristics, which creating effects may modify or add to."
+      },
+      {
+        "rule": "111.10a",
+        "summary": "A Treasure token is a colorless Treasure artifact token with '{T}, Sacrifice this token: Add one mana of any color.'"
+      },
+      {
+        "rule": "111.10b",
+        "summary": "A Food token is a colorless Food artifact token with '{2}, {T}, Sacrifice this token: You gain 3 life.'"
+      },
+      {
+        "rule": "111.10f",
+        "summary": "A Clue token is a colorless Clue artifact token with '{2}, Sacrifice this token: Draw a card.'"
+      },
+      {
+        "rule": "120.3e",
+        "summary": "Damage dealt to a creature by a source with neither wither nor infect causes that much damage to be marked on that creature."
+      },
+      {
+        "rule": "309.4c",
+        "summary": "Each dungeon room has a room triggered ability that triggers when the player moves their venture marker into that room."
+      },
+      {
+        "rule": "309.6",
+        "summary": "When a player's venture marker is on the bottommost room of a dungeon card and no room ability from it is on the stack, its owner removes it from the game as a state-based action."
+      },
+      {
+        "rule": "309.7",
+        "summary": "A player completes a dungeon as that dungeon card is removed from the game."
+      },
+      {
+        "rule": "506.3a",
+        "summary": "If an effect would put a noncreature permanent onto the battlefield attacking or blocking, it enters the battlefield but is never considered an attacking or blocking permanent."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Casting costs, including additional costs such as sacrificing a creature, are paid during the casting process rather than as an effect of the resolving spell."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening-if triggered ability checks its condition both when the trigger event occurs and again on resolution."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "Delayed triggered abilities created during resolution track the objects created or affected by that resolving event."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final part of an instant or sorcery spell's resolution, the spell is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "A copy of a permanent spell becomes a token permanent as it resolves and is not 'created' for rules or effects that refer to creating a token."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.4",
+        "summary": "Replacement effects must exist before the appropriate event occurs; a permanent on the battlefield immediately prior to a simultaneous departure applies to that departure."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens and the modified event occurs instead, keeping event attribution and carrying over additional instructions to the modified event."
+      },
+      {
+        "rule": "614.15",
+        "summary": "Self-replacement effects are part of a resolving spell or ability that replace part or all of its own effect and are evaluated on resolution."
+      },
+      {
+        "rule": "701.7a",
+        "summary": "To create one or more tokens means to put the specified number of tokens onto the battlefield; putting a nontoken card onto the battlefield is not creating a token."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "To destroy a permanent, move it from the battlefield to its owner's graveyard."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "To exile an object, move it to the exile zone from wherever it is."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner's graveyard."
+      },
+      {
+        "rule": "701.49b",
+        "summary": "Venturing into the dungeon while on a non-bottommost room moves the venture marker to an adjacent room along a downward arrow."
+      },
+      {
+        "rule": "702.181a",
+        "summary": "Mobilize N triggers when the creature attacks to create N tapped and attacking 1/1 red Warrior tokens and sets up a delayed trigger to sacrifice them at the beginning of the next end step."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority and are performed simultaneously as a single event."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and marked damage greater than or equal to its toughness is destroyed as a state-based action."
+      },
+      {
+        "rule": "704.5t",
+        "summary": "A dungeon card with its venture marker on the bottommost room and no waiting room ability on the stack is removed from the game as a state-based action."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "A copy of a permanent spell ceases being a spell copy and becomes a token permanent as it resolves."
+      },
+      {
+        "rule": "726.2",
+        "summary": "Having the initiative grants inherent triggered abilities, including venturing into Undercity whenever you take the initiative."
+      },
+      {
+        "rule": "726.5",
+        "summary": "If the player who currently has the initiative is instructed to take the initiative again, they trigger the venture-into-Undercity ability."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 111.2, 111.10a, 111.10b, 111.10f, 309.7, 506.3a, 601.2h, 603.4, 608.2n, 614.4, 614.6, 614.15, 701.7a, 702.181a, and 704.5g via Keeping It Casual (@keepingitcasualmtg) shorts qEWuohAVr3Y, RnJ5Ky_0yIk, LEwmPb3GRdw, mTzB7iif2yY, keNnpRIcuy4, and bwdgJg62uuw.",
+    "scope_notes": "Preemptive declarative benchmark verifying Ranar the Ever-Watchful + Samurai of the Pale Curtain event attribution across spell effect vs casting cost vs SBA destruction, Crafty Cutpurse token creation ownership (CR 111.2) with Akim and Homeward Path, Peregrin Took + Zurgo Mobilize tapped/non-attacking/end-step-sacrificed Food token inheritance (CR 614.6, 506.3a, 101.2), Academy Manufactor ignoring nontoken Gingerbrute (CR 701.7a) while replacing Brenard's Food Golem token copy with plain Clue/Food/Treasure tokens, Rest in Peace self-exile on simultaneous destruction via Hour of Revelation (CR 614.4, 614.6, 608.2n), and Tomb of Horrors Adventurer CR 614.15 self-replacement checked on resolution rather than CR 603.4 intervening-if (with Player A starting with the initiative on the penultimate room Archives of The Undercity at 0 completed dungeons, then taking deterministic permanent-neutral choices Secret Entrance fail-to-find -> Lost Well -> Arena on the 3 subsequent ventures)."
+  },
+  "required_capabilities": [
+    "replacement.event-attribution-effect-vs-cost-vs-sba-614-6",
+    "replacement.manufactor-nontoken-vs-food-copy-701-7a",
+    "replacement.self-exile-simultaneous-departure-614-4",
+    "replacement.self-replacement-resolution-check-614-15",
+    "replacement.token-ownership-and-mobilize-inheritance-614-6"
+  ],
+  "cards": {
+    "ranar": {
+      "name": "Ranar the Ever-Watchful",
+      "oracle_id": "c73a9939-0742-4919-94d6-c3b537697f17",
+      "mana_cost": "{2}{W}{U}",
+      "type_line": "Legendary Creature — Spirit Warrior",
+      "oracle_text": "Flying, vigilance\nThe first card you foretell each turn costs {0} to foretell.\nWhenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, create a 1/1 white Spirit creature token with flying.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "samurai": {
+      "name": "Samurai of the Pale Curtain",
+      "oracle_id": "6df6e834-1917-4bf4-b0b7-09834bf90fb2",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Fox Samurai",
+      "oracle_text": "Bushido 1 (Whenever this creature blocks or becomes blocked, it gets +1/+1 until end of turn.)\nIf a permanent would be put into a graveyard, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bone_splinters": {
+      "name": "Bone Splinters",
+      "oracle_id": "0c936582-d4c0-4da8-bc7e-49da5a433939",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDestroy target creature."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "raise_the_alarm": {
+      "name": "Raise the Alarm",
+      "oracle_id": "5b2364d7-a811-4595-a1b4-224c70555ffa",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Create two 1/1 white Soldier creature tokens."
+    },
+    "akim": {
+      "name": "Akim, the Soaring Wind",
+      "oracle_id": "2a20530b-d1d6-4dac-8d08-f583bea55e6e",
+      "mana_cost": "{2}{U}{R}{W}",
+      "type_line": "Legendary Creature — Bird Dinosaur",
+      "oracle_text": "Flying\nWhenever you create one or more tokens for the first time each turn, create a 1/1 white Bird creature token with flying.\n{3}{U}{R}{W}: Creature tokens you control gain double strike until end of turn.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "crafty_cutpurse": {
+      "name": "Crafty Cutpurse",
+      "oracle_id": "2ef53e18-0baf-4eee-b671-4c19b464cbfb",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "Flash\nWhen this creature enters, each token that would be created under an opponent's control this turn is created under your control instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "homeward_path": {
+      "name": "Homeward Path",
+      "oracle_id": "cb8ec2e4-8223-4172-8f2c-37c918a573fa",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}: Each player gains control of all creatures they own."
+    },
+    "peregrin_took": {
+      "name": "Peregrin Took",
+      "oracle_id": "188da0ad-8524-4fb2-915e-1876dc9df89f",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Halfling Citizen",
+      "oracle_text": "If one or more tokens would be created under your control, those tokens plus an additional Food token are created instead. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nSacrifice three Foods: Draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "zurgo": {
+      "name": "Zurgo, Thunder's Decree",
+      "oracle_id": "393d0bf8-5f2e-4eaa-91a1-9132429a7371",
+      "mana_cost": "{R}{W}{B}",
+      "type_line": "Legendary Creature — Orc Warrior",
+      "oracle_text": "Mobilize 2 (Whenever this creature attacks, create two tapped and attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next end step.)\nDuring your end step, Warrior tokens you control have \"This token can't be sacrificed.\"",
+      "power": "2",
+      "toughness": "4"
+    },
+    "academy_manufactor": {
+      "name": "Academy Manufactor",
+      "oracle_id": "f36d1d8b-8303-44a9-ab56-531931641ea2",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Assembly-Worker",
+      "oracle_text": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "gingerbrute": {
+      "name": "Gingerbrute",
+      "oracle_id": "10b8d4c7-7553-4d76-b643-d98b80701e13",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Food Golem",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\n{1}: This creature can't be blocked this turn except by creatures with haste.\n{2}, {T}, Sacrifice this creature: You gain 3 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "brenard": {
+      "name": "Brenard, Ginger Sculptor",
+      "oracle_id": "1a2ab12a-5778-40df-a2ec-2733a7121cb4",
+      "mana_cost": "{1}{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Artificer",
+      "oracle_text": "Each creature you control that's a Food or a Golem gets +2/+2 and has trample.\nWhenever another nontoken creature you control dies, you may exile it. If you do, create a token that's a copy of that creature, except it's a 1/1 Food Golem artifact creature in addition to its other types and it has \"{2}, {T}, Sacrifice this token: You gain 3 life.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "hour_of_revelation": {
+      "name": "Hour of Revelation",
+      "oracle_id": "920c1dd4-c3f6-4020-a6f0-2e8acad2c212",
+      "mana_cost": "{3}{W}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell costs {3} less to cast if there are ten or more nonland permanents on the battlefield.\nDestroy all nonland permanents."
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "tomb_of_horrors_adventurer": {
+      "name": "Tomb of Horrors Adventurer",
+      "oracle_id": "4f429b99-6aca-409f-9d2e-5743d81f1f22",
+      "mana_cost": "{5}{U}",
+      "type_line": "Creature — Elf Monk",
+      "oracle_text": "When this creature enters, you take the initiative.\nWhenever you cast your second spell each turn, copy it. If you've completed a dungeon, copy that spell twice instead. You may choose new targets for the copies. (A copy of a permanent spell becomes a token.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "ranar-samurai-pale-curtain-event-attribution-effect-vs-cost-vs-sba",
+      "name": "Ranar the Ever-Watchful + Samurai of the Pale Curtain triggers on spell-effect destruction replaced with exile, not on casting-cost sacrifice or CR 704.5g lethal-damage SBA",
+      "summary": "Player A controls Ranar the Ever-Watchful (current errata: 'a spell or ability you control exiles one or more permanents from the battlefield') and Samurai of the Pale Curtain. Under CR 614.6, Samurai modifies the existing graveyard-bound event without becoming the exiling source. Sacrificing Grizzly Bears as Bone Splinters's additional casting cost (CR 601.2h, 701.21a) exiles it via Samurai but is a cost payment, not a spell/ability effect, so Ranar does NOT trigger. Resolving Bone Splinters's 'Destroy target creature' effect (CR 701.8a) exiles Player B's creature via Samurai, so a spell Player A controls exiled a permanent and Ranar DOES trigger (1 Spirit token). Finally, Lightning Bolt marking 3 lethal damage on Player B's second creature causes destruction via CR 704.5g state-based action (replaced with exile by Samurai), which is a game rule rather than a spell/ability effect, so Ranar does NOT trigger.",
+      "rules": [
+        "120.3e",
+        "601.2h",
+        "614.1a",
+        "614.6",
+        "701.8a",
+        "701.13a",
+        "701.21a",
+        "704.3",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ranar",
+            "card": "ranar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "samurai",
+            "card": "samurai",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "splinters",
+            "card": "bone_splinters",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "splinters",
+            "target": "bears_b1",
+            "sacrifice": "bears_a",
+            "description": "Player A casts Bone Splinters targeting bears_b1, paying {B} and sacrificing bears_a as an additional casting cost (CR 601.2h, 701.21a). Samurai of the Pale Curtain replaces bears_a going to the graveyard with exile (CR 614.6), but paying a cost is not a spell or ability exiling a permanent, so Ranar does not trigger."
+          },
+          "checkpoint": {
+            "id": "cost-sacrifice-exiled-does-not-trigger-ranar",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ranar",
+                "event": "bone-splinters-cost-sacrifice"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Bone Splinters resolves and its effect destroys bears_b1 (CR 701.8a); Samurai replaces putting bears_b1 into the graveyard with exile (CR 614.6). Because a spell Player A controls exiled bears_b1 from the battlefield, Ranar triggers."
+          },
+          "checkpoint": {
+            "id": "spell-effect-destroy-exiled-triggers-ranar",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ranar",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "ranar"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Ranar's trigger resolves, creating one 1/1 white Spirit creature token with flying under Player A's control."
+          },
+          "checkpoint": {
+            "id": "one-spirit-token-created-from-spell-effect",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "bears_b2",
+            "description": "Player A casts Lightning Bolt targeting bears_b2 for 3 damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt resolves, marking 3 damage on bears_b2 (CR 120.3e). Next, CR 704.3 and 704.5g state-based actions destroy bears_b2, and Samurai replaces that move with exile (CR 614.6). Because a state-based action rather than a spell or ability caused the exile, Ranar does not trigger."
+          },
+          "checkpoint": {
+            "id": "sba-lethal-damage-exiled-does-not-trigger-ranar",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_b2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ranar",
+                "event": "sba-704-5g-lethal-damage-exile"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ranar-checks-underlying-event-cause-under-614-6",
+          "rules": [
+            "601.2h",
+            "614.6",
+            "701.8a",
+            "701.21a",
+            "704.5g"
+          ],
+          "description": "Under CR 614.6, Samurai of the Pale Curtain preserves the original event's cause: Ranar triggers when a controlled spell's resolving destroy effect is replaced with exile, but not when a casting cost sacrifice or a CR 704.5g state-based action is replaced with exile."
+        }
+      ]
+    },
+    {
+      "id": "crafty-cutpurse-token-ownership-111-2-and-peregrin-took-mobilize-614-6",
+      "name": "Crafty Cutpurse leaves token creation and CR 111.2 ownership with Player A (triggering Akim and returning to Player A via Homeward Path), while Peregrin Took's Mobilize Food enters tapped, non-attacking, and is sacrificed at end step",
+      "summary": "Part A (Turn 5): After Player B resolves Crafty Cutpurse, Player A resolves Raise the Alarm while controlling Akim, the Soaring Wind. Under CR 614.6 and 111.2, the two Soldier tokens enter under Player B's control, yet Player A still created them (triggering Akim, whose 1/1 Bird token also enters under Player B's control this turn) and owns all three tokens, so activating Homeward Path gives Player A control of all three creature tokens. Part B (Turn 6): Player B attacks with Zurgo, Thunder's Decree (Mobilize 2) while controlling Peregrin Took. Under CR 614.6, 506.3a, and 702.181a, the additional Food token enters tapped, is not attacking (noncreature), and is tracked by Mobilize's delayed sacrifice trigger; at Turn 6 end step, Zurgo's 'can't be sacrificed' protects the two Warrior tokens (CR 101.2) while the non-Warrior Food token is sacrificed.",
+      "rules": [
+        "101.2",
+        "111.2",
+        "111.7",
+        "111.10b",
+        "506.3a",
+        "603.7a",
+        "614.1a",
+        "614.6",
+        "701.21a",
+        "702.181a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "akim",
+            "card": "akim",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "homeward",
+            "card": "homeward_path",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "raise_alarm",
+            "card": "raise_the_alarm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cutpurse",
+            "card": "crafty_cutpurse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "zurgo",
+            "card": "zurgo",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "peregrin",
+            "card": "peregrin_took",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority at the start of Turn 5 precombat main phase (CR 117.3a, 117.3d), giving Player B priority to flash in Crafty Cutpurse."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cutpurse",
+            "description": "Player B casts Crafty Cutpurse with flash paying {3}{U}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Crafty Cutpurse and its ETB trigger resolve, creating the replacement effect for the rest of Turn 5 that redirects tokens created under an opponent's control to Player B's control."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "raise_alarm",
+            "description": "Player A casts Raise the Alarm paying {1}{W}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Raise the Alarm resolves: Crafty Cutpurse puts the two 1/1 Soldier tokens onto the battlefield under Player B's control, yet Player A still created them (CR 614.6) and owns them (CR 111.2), so Akim, the Soaring Wind triggers."
+          },
+          "checkpoint": {
+            "id": "cutpurse-steals-control-but-akim-triggers-for-player-a",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Soldier",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Soldier",
+                "count": 0
+              },
+              {
+                "kind": "trigger-count",
+                "source": "akim",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "akim"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Akim's trigger resolves: Player A creates a 1/1 white Bird token with flying, which Crafty Cutpurse's turn-long replacement also places under Player B's control while Player A remains its owner (CR 111.2)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "homeward",
+            "ability": "each-player-gains-control-of-owned-creatures",
+            "description": "Player A activates Homeward Path's second ability."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Homeward Path resolves: because Player A created and therefore owns the two Soldier tokens and one Bird token under CR 111.2, Player A gains control of all three creature tokens while Player B keeps Crafty Cutpurse."
+          },
+          "checkpoint": {
+            "id": "homeward-path-returns-player-a-owned-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Soldier",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Bird",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Soldier",
+                "count": 0
+              },
+              {
+                "kind": "object-controller",
+                "object": "cutpurse",
+                "controller": "B"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player B's turn; Crafty Cutpurse's turn-long effect has ended and Player B draws b_lib_1)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Turn 6 Declare Attackers step."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "zurgo",
+            "description": "Player B declares Zurgo, Thunder's Decree as an attacker, triggering Mobilize 2 (CR 702.181a)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mobilize 2 resolves with Peregrin Took replacing the token creation (CR 614.6): Player B creates two tapped and attacking 1/1 red Warrior tokens plus one Food artifact token that enters tapped, is NOT attacking (CR 506.3a, noncreature), and is tracked by Mobilize's delayed end-step sacrifice trigger (CR 603.7a)."
+          },
+          "checkpoint": {
+            "id": "peregrin-took-mobilize-food-enters-tapped-and-not-attacking",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Warrior",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "B",
+                "name": "Warrior",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "B",
+                "name": "Food",
+                "types": [
+                  "Artifact"
+                ],
+                "subtypes": [
+                  "Food"
+                ],
+                "tapped": true,
+                "attacking": false
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END",
+            "description": "Advance to Turn 6 End Step. Zurgo grants 'This token can't be sacrificed' to Warrior tokens Player B controls, and Mobilize's delayed sacrifice trigger goes on the stack."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mobilize's delayed trigger resolves: under CR 101.2, the two Warrior tokens cannot be sacrificed and remain on the battlefield, whereas the non-Warrior Food token IS sacrificed (CR 701.21a, 614.6) and ceases to exist (CR 111.7)."
+          },
+          "checkpoint": {
+            "id": "end-step-sacrifices-mobilize-food-while-zurgo-saves-warriors",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Warrior",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Food",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "crafty-cutpurse-preserves-creator-ownership-111-2",
+          "rules": [
+            "111.2",
+            "614.6"
+          ],
+          "description": "Crafty Cutpurse changes only under whose control tokens enter; the instructed opponent still creates and owns those tokens under CR 111.2, triggering creation abilities and allowing Homeward Path to return control to the creator."
+        },
+        {
+          "id": "peregrin-took-mobilize-food-inherits-tapped-and-sacrifice-not-attacking",
+          "rules": [
+            "101.2",
+            "506.3a",
+            "603.7a",
+            "614.6",
+            "702.181a"
+          ],
+          "description": "An additional Food token added by Peregrin Took to Mobilize enters tapped and is sacrificed by Mobilize's delayed end-step trigger (unaffected by Zurgo's Warrior-only protection), while CR 506.3a keeps the noncreature Food from ever being an attacking permanent."
+        }
+      ]
+    },
+    {
+      "id": "academy-manufactor-non-token-gingerbrute-701-7a-vs-brenard-food-golem-111-10a",
+      "name": "Academy Manufactor ignores nontoken Gingerbrute (CR 701.7a) but replaces Brenard's Food Golem token copy entirely with plain Clue, Food, and Treasure tokens",
+      "summary": "Player A controls Academy Manufactor and Brenard, Ginger Sculptor, then casts Gingerbrute (a nontoken Artifact Creature - Food Golem). Under CR 701.7a, resolving a nontoken creature spell onto the battlefield is not 'creating a token', so Academy Manufactor does not apply and Gingerbrute enters as a 3/3 (1/1 plus Brenard's +2/+2 anthem). When Lightning Bolt deals 3 lethal damage to Gingerbrute (CR 704.5g), Brenard triggers and exiles Gingerbrute from the graveyard to create a 1/1 Food Golem artifact creature token copy. Because Brenard instructs Player A to create a Food token, Academy Manufactor applies (CR 614.1a, 614.6) and replaces the entire token-copy creation with 1 plain Clue token (CR 111.10f), 1 plain Food token (CR 111.10b), and 1 plain Treasure token (CR 111.10a), creating 0 Gingerbrute or Golem creature tokens.",
+      "rules": [
+        "111.10",
+        "111.10a",
+        "111.10b",
+        "111.10f",
+        "120.3e",
+        "614.1a",
+        "614.6",
+        "701.7a",
+        "704.3",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "manufactor",
+            "card": "academy_manufactor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "brenard",
+            "card": "brenard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gingerbrute",
+            "card": "gingerbrute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gingerbrute",
+            "description": "Player A casts Gingerbrute paying {1}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Gingerbrute resolves as a nontoken Food Golem artifact creature (3/3 with Brenard's +2/+2 anthem). Under CR 701.7a, entering from a spell is not 'creating a token', so Academy Manufactor does not apply."
+          },
+          "checkpoint": {
+            "id": "nontoken-gingerbrute-does-not-trigger-manufactor",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gingerbrute",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "gingerbrute",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Gingerbrute resolves (CR 117.3b, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "gingerbrute",
+            "description": "Player B casts Lightning Bolt targeting the 3/3 Gingerbrute."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt deals 3 damage to Gingerbrute (CR 120.3e); CR 704.5g destroys Gingerbrute, triggering Brenard, Ginger Sculptor."
+          },
+          "checkpoint": {
+            "id": "gingerbrute-dies-and-brenard-triggers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gingerbrute",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "brenard",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "brenard"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Brenard's trigger resolves: Player A exiles Gingerbrute from the graveyard and would create a 1/1 Food Golem token copy. Academy Manufactor applies (CR 614.6, 111.10) and replaces the entire Food-token creation with 1 plain Clue token (CR 111.10f), 1 plain Food token (CR 111.10b), and 1 plain Treasure token (CR 111.10a), producing 0 Gingerbrute/Golem creature tokens."
+          },
+          "checkpoint": {
+            "id": "manufactor-replaces-brenard-food-golem-with-plain-trinket-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gingerbrute",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Gingerbrute",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "manufactor-ignores-nontoken-food-and-replaces-brenard-token-copy",
+          "rules": [
+            "111.10a",
+            "111.10b",
+            "111.10f",
+            "614.6",
+            "701.7a"
+          ],
+          "description": "Academy Manufactor never applies to nontoken permanents entering from cards (CR 701.7a), but replaces Brenard's Food Golem token copy in full with one plain Clue, one plain Food, and one plain Treasure artifact token (CR 614.6, 111.10)."
+        }
+      ]
+    },
+    {
+      "id": "rest-in-peace-self-exile-614-4-and-tomb-of-horrors-self-replacement-614-15",
+      "name": "Tomb of Horrors Adventurer evaluates its CR 614.15 self-replacement on resolution after a dungeon completes mid-stack, and Hour of Revelation causes Rest in Peace to exile itself under CR 614.4",
+      "summary": "In Turn 6 Precombat Main, Player A controls two Tomb of Horrors Adventurers and Grizzly Bears, starts holding the initiative with their venture marker on the penultimate room (Archives) of The Undercity at 0 completed dungeons, and casts Rest in Peace as Spell 1. Casting a third Tomb of Horrors Adventurer as Spell 2 stacks both second-spell triggers while no dungeon is completed. Resolving tomb_2's trigger creates 1 spell copy (copy_1), which resolves sequentially through four stack objects: copy_1 becomes a token permanent (CR 707.10f, 608.3f), its ETB takes the initiative (CR 726.5), the CR 726.2 venture trigger enters the bottommost room Throne of the Dead Three (CR 701.49b), and Throne of the Dead Three's CR 309.4c room trigger resolves (revealing only Forests) before SBA CR 704.5t/309.6 removes The Undercity and completes the dungeon (CR 309.7). When tomb_1's already-stacked trigger then resolves, 'If you've completed a dungeon, copy that spell twice instead' is a CR 614.15 self-replacement checked on resolution (NOT a CR 603.4 intervening-if), creating 2 spell copies (3 Adventurer token copies total); the 3 subsequent ventures into a fresh Undercity take deterministic permanent-neutral room choices (Secret Entrance fail-to-find -> Lost Well -> Arena goading bears_a), keeping exactly 8 nonland permanents. Finally, casting Hour of Revelation destroys all nonland permanents simultaneously: under CR 614.4 and 614.6, Rest in Peace exists immediately before the event and exiles all destroyed permanents including Rest in Peace itself, while Hour of Revelation enters the graveyard afterward (CR 608.2n).",
+      "rules": [
+        "309.4c",
+        "309.6",
+        "309.7",
+        "603.4",
+        "608.2n",
+        "608.3f",
+        "614.1a",
+        "614.4",
+        "614.6",
+        "614.15",
+        "701.8a",
+        "701.13a",
+        "701.49b",
+        "704.3",
+        "704.5t",
+        "707.10f",
+        "726.2",
+        "726.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "U": 1,
+              "C": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tomb_1",
+            "card": "tomb_of_horrors_adventurer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tomb_2",
+            "card": "tomb_of_horrors_adventurer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tomb_3",
+            "card": "tomb_of_horrors_adventurer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hour",
+            "card": "hour_of_revelation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rip",
+            "description": "Player A casts Rest in Peace paying {1}{W} as their first spell of Turn 6 (while holding the initiative on the penultimate room of The Undercity with 0 dungeons completed)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rest in Peace and its ETB trigger resolve; Rest in Peace is now on the battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tomb_3",
+            "description": "Player A casts tomb_3 (Tomb of Horrors Adventurer) paying {5}{U} as their second spell of Turn 6. Both tomb_1 and tomb_2 trigger and are stacked above tomb_3 while Player A has still completed 0 dungeons."
+          },
+          "checkpoint": {
+            "id": "two-tomb-triggers-stacked-before-dungeon-completion",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "tomb_1",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "tomb_2",
+                "count": 1
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "tomb_2",
+                  "tomb_1",
+                  "tomb_3"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "tomb_2's trigger resolves: Player A has not yet completed a dungeon, so its CR 614.15 self-replacement does not apply and it creates 1 spell copy (copy_1) of Tomb of Horrors Adventurer on top of the stack above tomb_1 and tomb_3."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "copy_1 spell resolves and becomes a Tomb of Horrors Adventurer token permanent (CR 707.10f, 608.3f); its ETB trigger ('When this creature enters, you take the initiative') goes on top of the stack above tomb_1 and tomb_3."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "copy_1's ETB trigger resolves: Player A takes the initiative again (CR 726.5), putting the inherent CR 726.2 venture-into-Undercity trigger on top of the stack above tomb_1 and tomb_3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The CR 726.2 venture-into-Undercity trigger resolves: Player A moves their venture marker from the penultimate room (Archives) into the bottommost room, Throne of the Dead Three (CR 701.49b), putting its CR 309.4c room trigger on top of the stack above tomb_1 and tomb_3."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Throne of the Dead Three's CR 309.4c room trigger resolves (revealing a_lib_1 and a_lib_2, both Forests, putting 0 creature cards onto the battlefield and shuffling). With the venture marker on the bottommost room and no room ability from The Undercity left on the stack, SBA CR 704.5t (CR 309.6) immediately removes The Undercity from the game, so Player A completes a dungeon (CR 309.7) while tomb_1's trigger is still on the stack."
+          },
+          "checkpoint": {
+            "id": "first-copy-completes-dungeon-before-second-trigger-resolves",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 1
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "tomb_1",
+                  "tomb_3"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "tomb_1's already-stacked trigger resolves: because 'If you've completed a dungeon, copy that spell twice instead' is a CR 614.15 self-replacement effect checked on resolution (not a CR 603.4 intervening-if), it now sees a completed dungeon and puts 2 spell copies (copy_2 and copy_3) of Tomb of Horrors Adventurer onto the stack above tomb_3."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "copy_2 and copy_3 resolve into token permanents (bringing token copies to 3 total) and original tomb_3 resolves onto the battlefield along with all three ETB take-the-initiative, CR 726.2 venture, and Undercity room triggers using deterministic permanent-neutral room choices in the fresh Undercity: Venture 1 enters Secret Entrance (fail to find a basic land, shuffle), Venture 2 enters Lost Well (scry 2, keeping both Forests on top), and Venture 3 enters Arena (goading bears_a), leaving exactly 8 nonland permanents (tomb_1, tomb_2, tomb_3, 3 Adventurer token copies, bears_a, and rip)."
+          },
+          "checkpoint": {
+            "id": "second-trigger-produced-two-copies-for-three-total-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "tomb_3",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hour",
+            "description": "Player A casts Hour of Revelation paying {3}{W}{W}{W} (8 nonland permanents on battlefield, fewer than 10)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Hour of Revelation destroys all nonland permanents simultaneously (CR 701.8a). Under CR 614.4 and 614.6, Rest in Peace exists immediately prior to the destruction and replaces the graveyard move for all departing permanents including Rest in Peace itself, exiling rip, bears_a, tomb_1, tomb_2, tomb_3, and the 3 token copies; afterward, Hour of Revelation finishes resolving and goes to Player A's graveyard (CR 608.2n)."
+          },
+          "checkpoint": {
+            "id": "rest-in-peace-exiles-itself-while-hour-hits-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rip",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "tomb_1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "tomb_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "tomb_3",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "hour",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tomb-of-horrors-self-replacement-checked-on-resolution-614-15",
+          "rules": [
+            "309.7",
+            "603.4",
+            "614.15"
+          ],
+          "description": "Tomb of Horrors Adventurer's 'copy that spell twice instead' clause is a CR 614.15 self-replacement checked on resolution rather than a CR 603.4 intervening-if, so an already-stacked trigger doubles its copies once a dungeon is completed mid-stack."
+        },
+        {
+          "id": "rest-in-peace-exiles-itself-on-simultaneous-destruction-614-4",
+          "rules": [
+            "608.2n",
+            "614.4",
+            "614.6",
+            "701.8a",
+            "701.13a"
+          ],
+          "description": "Under CR 614.4 and 614.6, Rest in Peace applies to its own simultaneous destruction by Hour of Revelation and exiles itself, after which Hour of Revelation enters its owner's graveyard normally under CR 608.2n."
+        }
+      ]
+    }
+  ]
+}

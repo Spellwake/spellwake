@@ -74,6 +74,8 @@ pub struct TokenCreation {
     /// A size expression that overrides the template's base power and toughness.
     pub base_size: Option<TokenSize>,
     pub recipients: TokenRecipients,
+    /// When `Some`, tokens in this group enter tapped and attacking according to the scope.
+    pub attacking_defender: Option<AttackingDefenderScope>,
 }
 impl TokenCreation {
     /// Create one token for the resolving controller through the batch mechanism.
@@ -84,6 +86,7 @@ impl TokenCreation {
             base_size: None,
             enters_tapped: false,
             recipients: TokenRecipients::Controller,
+            attacking_defender: None,
         }
     }
 }
@@ -116,7 +119,7 @@ pub struct TokenEntryChoiceFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: crate::priority::SeatId,
     pub(crate) member: TokenBatchMember,
-    pub(crate) preview: TokenEntryPreview,
+    pub(crate) preview: Box<TokenEntryPreview>,
     pub(crate) rule: crate::land::EntryTap,
     pub(crate) eligible_reveals: Vec<crate::object_identity::ObjectId>,
 }
@@ -159,7 +162,7 @@ impl TokenEntryChoiceFrame {
 pub struct TokenAuraChoiceFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: crate::priority::SeatId,
-    pub(crate) preview: TokenEntryPreview,
+    pub(crate) preview: Box<TokenEntryPreview>,
     pub(crate) domain: Vec<crate::targets::TargetRef>,
 }
 

@@ -7,7 +7,6 @@
 mod colors;
 mod evaluation;
 mod inheritance;
-pub(crate) use inheritance::inherit_activated_abilities;
 pub use inheritance::{ActivationOriginPath, ActivationTerms, InheritedAbilities};
 #[cfg(test)]
 #[path = "characteristics/tests.rs"]
@@ -18,16 +17,20 @@ pub(crate) mod private_qualification;
 mod static_rules;
 mod text;
 pub(crate) use text::rewrite_program as rewrite_program_creature_types;
+pub(crate) use text::rewrite_selector_creature_type;
 mod types;
 mod world;
-mod world_eval;
+pub(crate) mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
-pub(crate) use evaluation::{count_permanents, evaluate, selector_matches_permanent};
+pub(crate) use evaluation::{
+    colors_among_permanents, count_permanents, evaluate, selector_matches_permanent,
+};
 pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
-    WorldEvalCtx, compute_party_size, eval_world_condition, eval_world_value_expr,
+    TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
+    eval_world_condition_expr_with_overlay, eval_world_value_expr, matches_world_object_filter,
 };
 
 use crate::priority::SeatId;
@@ -126,6 +129,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) suspend_haste:
         BTreeMap<ObjectId, (crate::priority::SeatId, Option<ContinuousEffectId>)>,
     pub(crate) foretold: BTreeMap<ObjectId, u64>,
+    /// Generic mana discount locked when a card was foretold via a granted foretell ability
+    /// (CR 702.143a, e.g. Dream Devourer).
+    pub(crate) foretold_granted_discount: BTreeMap<ObjectId, u8>,
     pub(crate) saddled: BTreeSet<ObjectId>,
     pub(crate) upkeep_cuts:
         Option<BTreeMap<crate::priority::SeatId, crate::object_identity::ControlEpoch>>,
@@ -158,6 +164,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) lands_played_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_left_graveyard_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) nonland_permanents_left_battlefield_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) any_spell_warped_this_turn: bool,
     pub(crate) creatures_died_this_turn_count: u16,
     pub(crate) controlled_creatures_died_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) tokens_created_this_turn: BTreeMap<SeatId, u16>,
@@ -188,11 +195,14 @@ pub(crate) struct CharacteristicState {
     pub(crate) put_into_gy_this_turn: BTreeSet<ObjectId>,
     /// Graveyard object incarnations put into a graveyard from a library this turn.
     pub(crate) put_into_gy_from_library_this_turn: BTreeSet<ObjectId>,
-    /// Card names chosen via `ResolutionChoiceDomain::CardName` linked to a source permanent.
+    /// Card names chosen via `PromptDomain::CardName` linked to a source permanent.
     pub(crate) named_cards: BTreeMap<ObjectId, String>,
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
+    pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
+    /// Total number of times each player has cast a commander from the command zone this game.
+    pub(crate) commander_casts_by_seat: BTreeMap<SeatId, RulesInteger>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) object_damage_taken_this_turn: BTreeMap<ObjectId, RulesInteger>,
     /// Filtered spell-cast history per seat this turn (cleared at turn start).
@@ -201,6 +211,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) activated_graveyard_ability_this_turn: BTreeSet<SeatId>,
     /// Life lost by each seat during the previous turn (rotated on turn start).
     pub(crate) life_lost_last_turn: BTreeMap<SeatId, RulesInteger>,
+    /// Number of spells cast by each seat during the previous turn (rotated on turn start).
+    pub(crate) spells_cast_last_turn: BTreeMap<SeatId, RulesInteger>,
     /// Total cards put into exile this turn.
     pub(crate) cards_exiled_this_turn: u32,
     /// Filtered graveyard-arrival records this turn.
@@ -213,6 +225,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) damage_dealt_this_turn_by: BTreeMap<ObjectId, RulesInteger>,
     /// Opponents dealt damage by each source object this turn.
     pub(crate) damage_dealt_to_opponents_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    /// Source objects that dealt any positive damage this turn.
+    pub(crate) objects_that_dealt_damage_this_turn: BTreeSet<ObjectId>,
+    /// Players dealt any positive damage by each source object this turn.
+    pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
     /// Permanent objects that received excess damage this turn.
@@ -235,6 +251,8 @@ pub(crate) struct CharacteristicState {
         BTreeMap<crate::effects::CounterKind, BTreeMap<ObjectId, RulesInteger>>,
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
+    pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
@@ -317,6 +335,7 @@ impl Default for CharacteristicState {
             paired_creatures: BTreeMap::new(),
             saddled: BTreeSet::new(),
             foretold: BTreeMap::new(),
+            foretold_granted_discount: BTreeMap::new(),
             suspend_haste: BTreeMap::new(),
             upkeep_cuts: None,
             speed: BTreeMap::new(),
@@ -346,6 +365,7 @@ impl Default for CharacteristicState {
             lands_played_this_turn: BTreeMap::new(),
             cards_left_graveyard_this_turn: BTreeMap::new(),
             nonland_permanents_left_battlefield_this_turn: BTreeMap::new(),
+            any_spell_warped_this_turn: false,
             creatures_died_this_turn_count: 0,
             controlled_creatures_died_this_turn: BTreeMap::new(),
             tokens_created_this_turn: BTreeMap::new(),
@@ -369,15 +389,20 @@ impl Default for CharacteristicState {
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
+            players_dealt_combat_damage_this_turn: BTreeSet::new(),
+            commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
             life_lost_last_turn: BTreeMap::new(),
+            spells_cast_last_turn: BTreeMap::new(),
             cards_exiled_this_turn: 0,
             cards_put_into_graveyard_this_turn: Vec::new(),
             sacrificed_this_turn: BTreeMap::new(),
             track_damage_dealt_by: false,
             damage_dealt_this_turn_by: BTreeMap::new(),
             damage_dealt_to_opponents_this_turn: BTreeMap::new(),
+            objects_that_dealt_damage_this_turn: BTreeSet::new(),
+            damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),
             entered_from_zone: BTreeMap::new(),
@@ -395,6 +420,8 @@ impl Default for CharacteristicState {
             named_counters: BTreeMap::new(),
             imprinted_cards: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
+            linked_exiles: BTreeMap::new(),
+            granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
@@ -503,6 +530,146 @@ impl CharacteristicState {
         }
         Some((original, None))
     }
+    /// World-aware copiable definition check that also enforces live `ResolvedDuration`
+    /// predicates (such as `WhileTargetTapped` on Zygon Infiltrator) on Layer 1 copy effects.
+    pub(crate) fn copiable_definition_in_world<'a>(
+        &'a self,
+        physical: &'a crate::object_identity::GameObject,
+        cards: &GameObjects,
+        programs: &'a BTreeMap<CardId, crate::program::Program>,
+    ) -> Option<(&'a crate::program::Program, Option<CharacteristicTimestamp>)> {
+        let original = physical.base_program(programs)?;
+        if physical.zone() == ObjectZone::Exile && self.foretold.contains_key(&physical.id()) {
+            return self.copiable_definition(physical, programs);
+        }
+
+        if let Some(kind) = physical.face_down() {
+            return Some((kind.definition(), None));
+        }
+
+        if physical.zone() == ObjectZone::Battlefield
+            && let Some((program, timestamp)) =
+                self.copied_definition_in_world(physical.id(), cards, programs)
+        {
+            return Some((program, Some(timestamp)));
+        }
+        if physical.zone() == ObjectZone::Battlefield
+            && let Some(program) = self.entry_copies.get(&physical.id())
+        {
+            return Some((
+                program.as_ref(),
+                self.object_timestamps.get(&physical.id()).copied(),
+            ));
+        }
+        Some((original, None))
+    }
+
+    pub(crate) fn is_copy_effect_live_in_world(
+        &self,
+        effect: &ResolvedContinuousEffect,
+        object: ObjectId,
+        cards: &GameObjects,
+        programs: &BTreeMap<CardId, crate::program::Program>,
+    ) -> bool {
+        let watch = effect.condition_object.unwrap_or(object);
+        match effect.duration {
+            ResolvedDuration::WhileSourceOnBattlefield { source } => {
+                cards.get(source).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(source).is_none()
+                })
+            }
+            ResolvedDuration::WhileSourceTapped { source } => {
+                cards.get(source).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(source).is_none()
+                        && card.tapped() == Some(true)
+                })
+            }
+            ResolvedDuration::WhileSourceControlled {
+                source,
+                controller,
+                epoch,
+            } => cards.get(source).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(source).is_none()
+                    && card.control_epoch() == Some(epoch)
+                    && card.controller() == Some(controller)
+            }),
+            ResolvedDuration::WhileSourceControlledAndTapped {
+                source,
+                controller,
+                epoch,
+            } => cards.get(source).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(source).is_none()
+                    && card.control_epoch() == Some(epoch)
+                    && card.controller() == Some(controller)
+                    && card.tapped() == Some(true)
+            }),
+            ResolvedDuration::WhileTargetHasCounter(kind) => {
+                cards.get(watch).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(watch).is_none()
+                }) && self.permanent_counter_count(watch, kind).is_positive()
+            }
+            ResolvedDuration::WhileTargetTapped => cards.get(watch).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(watch).is_none()
+                    && card.tapped() == Some(true)
+            }),
+            ResolvedDuration::WhileTargetEnchanted => {
+                cards.get(watch).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(watch).is_none()
+                }) && self.attachments.iter().any(|(&att, host)| {
+                    *host == crate::targets::TargetRef::Object(watch)
+                        && cards.get(att).is_some_and(|card| {
+                            card.zone() == ObjectZone::Battlefield
+                                && cards.phased_out_under(att).is_none()
+                                && (self.bestowed_auras.contains_key(&att)
+                                    || card
+                                        .base_program(programs)
+                                        .and_then(crate::program::Program::permanent)
+                                        .and_then(|perm| perm.attachment)
+                                        .is_some_and(|kind| {
+                                            matches!(
+                                                kind,
+                                                crate::attachment::AttachmentKind::Aura(_)
+                                            )
+                                        }))
+                        })
+                })
+            }
+            _ => true,
+        }
+    }
+
+    /// World-aware last active Layer 1 copy snapshot and its creating timestamp.
+    pub(crate) fn copied_definition_in_world(
+        &self,
+        object: ObjectId,
+        cards: &GameObjects,
+        programs: &BTreeMap<CardId, crate::program::Program>,
+    ) -> Option<(&crate::program::Program, CharacteristicTimestamp)> {
+        self.resolved
+            .values()
+            .filter(|effect| {
+                effect.affected.contains(&object)
+                    && self.is_copy_effect_live_in_world(effect, object, cards, programs)
+            })
+            .filter_map(|effect| match effect.parts.0.as_slice() {
+                [ResolvedPart::Copy(program)] => Some((
+                    self.mutated_copies
+                        .get(&(object, effect.id))
+                        .map_or(program.as_ref(), |(merged, _)| merged),
+                    effect.timestamp,
+                )),
+                _ => None,
+            })
+            .max_by_key(|(_, timestamp)| *timestamp)
+    }
+
     /// Last independent layer-1 snapshot and its creating timestamp. The caller
     /// supplies a live battlefield incarnation; no donor reference is retained.
     pub(crate) fn copied_definition(
@@ -817,10 +984,40 @@ impl CharacteristicState {
         self.add_effect_for_objects(creator, BTreeSet::from([target]), parts, duration)
     }
 
+    // Wired by toolbox_exec.rs BecomeCopy during integration.
+    #[allow(dead_code)]
+    pub(crate) fn add_effect_with_condition(
+        &mut self,
+        creator: StackEntryId,
+        target: ObjectId,
+        condition_object: Option<ObjectId>,
+        parts: ResolvedParts,
+        duration: ResolvedDuration,
+    ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
+        self.add_effect_for_objects_with_condition(
+            creator,
+            BTreeSet::from([target]),
+            condition_object,
+            parts,
+            duration,
+        )
+    }
+
     pub(crate) fn add_effect_for_objects(
         &mut self,
         creator: StackEntryId,
         affected: BTreeSet<ObjectId>,
+        parts: ResolvedParts,
+        duration: ResolvedDuration,
+    ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
+        self.add_effect_for_objects_with_condition(creator, affected, None, parts, duration)
+    }
+
+    pub(crate) fn add_effect_for_objects_with_condition(
+        &mut self,
+        creator: StackEntryId,
+        affected: BTreeSet<ObjectId>,
+        condition_object: Option<ObjectId>,
         mut parts: ResolvedParts,
         duration: ResolvedDuration,
     ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
@@ -844,20 +1041,12 @@ impl CharacteristicState {
             affected,
             parts,
             duration,
+            condition_object,
         };
         self.resolved.insert(id, effect.clone());
         self.next_effect = next_effect;
         self.next_timestamp = next_timestamp;
         Ok(effect)
-    }
-    pub(crate) fn take_all_plus_one_counters(
-        &mut self,
-        target: ObjectId,
-    ) -> spellwake_contracts::RulesInteger {
-        self.counters.get_mut(&target).map_or_else(
-            || 0.into(),
-            |c| std::mem::replace(&mut c.plus_one, 0.into()),
-        )
     }
     pub(crate) fn take_plus_one_counter(
         &mut self,
@@ -975,6 +1164,24 @@ impl CharacteristicState {
         self.expire_effects_matching(|duration| duration.expires_at_turn_start(active, turn))
     }
 
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expire_at_end_step_start(
+        &mut self,
+        active: crate::priority::SeatId,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| duration.expires_at_end_step_start(active))
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expire_at_upkeep_start(
+        &mut self,
+        active: crate::priority::SeatId,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| duration.expires_at_upkeep_start(active))
+    }
+
     pub(crate) fn expire_at_skipped_turns(
         &mut self,
         skipped: &BTreeSet<SeatId>,
@@ -997,6 +1204,17 @@ impl CharacteristicState {
         duration: ResolvedDuration,
         ability: StaticContinuousAbility,
     ) -> Result<u64, CharacteristicsError> {
+        self.add_temporary_static_locked(controller, source_object, duration, ability, None)
+    }
+
+    pub(crate) fn add_temporary_static_locked(
+        &mut self,
+        controller: SeatId,
+        source_object: Option<ObjectId>,
+        duration: ResolvedDuration,
+        ability: StaticContinuousAbility,
+        locked_objects: Option<BTreeSet<ObjectId>>,
+    ) -> Result<u64, CharacteristicsError> {
         let id = self.next_temp_static;
         let next_id = id
             .checked_add(1)
@@ -1017,6 +1235,7 @@ impl CharacteristicState {
                 timestamp,
                 duration,
                 ability,
+                locked_objects,
             },
         );
         Ok(id)
@@ -1093,15 +1312,65 @@ impl CharacteristicState {
                 _ => true,
             }
         };
+        let target_still_ok = |duration: ResolvedDuration, watch: ObjectId| -> bool {
+            let on_bf = cards.get(watch).is_some_and(|card| {
+                card.zone() == crate::object_identity::ObjectZone::Battlefield
+                    && cards.phased_out_under(watch).is_none()
+            });
+            match duration {
+                ResolvedDuration::WhileTargetHasCounter(kind) => {
+                    on_bf
+                        && evaluated
+                            .get(watch)
+                            .is_some_and(|obj| obj.present_counter_kinds.contains(&kind))
+                }
+                ResolvedDuration::WhileTargetEnchanted => {
+                    on_bf
+                        && evaluated.objects.values().any(|att| {
+                            att.zone == crate::object_identity::ObjectZone::Battlefield
+                                && att.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                                && att.has_type(CardType::Enchantment)
+                                && matches!(
+                                    att.attachment_kind,
+                                    Some(crate::attachment::AttachmentKind::Aura(_))
+                                )
+                        })
+                }
+                ResolvedDuration::WhileTargetTapped => {
+                    on_bf
+                        && cards
+                            .get(watch)
+                            .is_some_and(|card| card.tapped() == Some(true))
+                }
+                _ => true,
+            }
+        };
         self.resolved.retain(|id, effect| {
-            let keep = still_ok(effect.duration);
+            let mut keep = still_ok(effect.duration);
+            if keep && effect.duration.is_target_bound() {
+                let cond_obj = effect.condition_object;
+                effect
+                    .affected
+                    .retain(|&obj| target_still_ok(effect.duration, cond_obj.unwrap_or(obj)));
+                keep = !effect.affected.is_empty();
+            }
             if !keep {
                 expired.push(*id);
             }
             keep
         });
-        self.temporary_statics
-            .retain(|_, temp| still_ok(temp.duration));
+        self.temporary_statics.retain(|_, temp| {
+            if !still_ok(temp.duration) {
+                return false;
+            }
+            if temp.duration.is_target_bound()
+                && let Some(locked) = &mut temp.locked_objects
+            {
+                locked.retain(|&obj| target_still_ok(temp.duration, obj));
+                return !locked.is_empty();
+            }
+            true
+        });
         expired
     }
 

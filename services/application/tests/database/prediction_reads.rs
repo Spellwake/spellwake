@@ -1,5 +1,5 @@
 //! Actual caller-owned predictions and anonymous depth; synthetic terms do not qualify a feed.
-use super::{TestResult, connection, pricing::buyer, set_auth_claims};
+use super::{TestResult, connection, pricing::mature_buyer as buyer, set_auth_claims};
 use serde_json::{Value, json};
 use spellwake_application::prediction_reads::{MarketPage, OrderPage, OwnedMarket, PositionPage};
 use tokio_postgres::Client;

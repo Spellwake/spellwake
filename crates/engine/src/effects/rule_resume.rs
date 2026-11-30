@@ -23,16 +23,6 @@ impl EffectWindow {
                 self.resume_pile_entry(expected, frame, actor, reply)
             }
             EffectDecision::ResolutionSelect(frame)
-                if frame.operation() == ResolutionSelectionKind::ExileMilledCreatures =>
-            {
-                self.resume_milled_exile(expected, frame, actor, reply)
-            }
-            EffectDecision::ResolutionSelect(frame)
-                if frame.operation() == ResolutionSelectionKind::VoteForCard =>
-            {
-                self.resume_graveyard_vote(expected, frame, actor, reply)
-            }
-            EffectDecision::ResolutionSelect(frame)
                 if frame.operation() == ResolutionSelectionKind::FoundSpellToCast =>
             {
                 self.resume_found_spell(expected, frame, actor, reply)
@@ -47,31 +37,14 @@ impl EffectWindow {
                 self.resume_token_equipment(expected, frame, actor, reply)
             }
             EffectDecision::ResolutionSelect(frame)
-                if frame.operation() == ResolutionSelectionKind::UnattachControlledEquipment =>
-            {
-                self.resume_equipment_protection(expected, frame, actor, reply)
-            }
-            EffectDecision::ResolutionSelect(frame)
-                if frame.operation() == ResolutionSelectionKind::MeldPartner =>
-            {
-                self.resume_meld(expected, frame, actor, reply)
-            }
-            EffectDecision::ResolutionSelect(frame)
                 if frame.operation() == ResolutionSelectionKind::Soulbond =>
             {
                 self.resume_soulbond(expected, frame, actor, reply)
             }
             EffectDecision::ResolutionSelect(frame)
-                if frame.operation() == ResolutionSelectionKind::TurnCreatureFaceUp =>
-            {
-                self.resume_turn_face_up_effect(expected, frame, actor, reply)
-            }
-            EffectDecision::ResolutionSelect(frame)
                 if matches!(
                     frame.operation(),
-                    ResolutionSelectionKind::GraveyardToBattlefield
-                        | ResolutionSelectionKind::HandToBattlefield
-                        | ResolutionSelectionKind::ExileToBattlefield
+                    ResolutionSelectionKind::HandToBattlefield
                 ) =>
             {
                 self.resume_hand_entry(expected, frame, actor, reply)
@@ -109,74 +82,6 @@ impl EffectWindow {
                 };
                 self.resume_attack_defender(expected, bound, actor, choice)
             }
-            EffectDecision::PlaneswalkerType(bound) => {
-                let revision = self.next_revision(expected)?;
-                let DecisionReply::PlaneswalkerType(kind) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                if actor != bound.chooser || actor != entry.controller() {
-                    return Err(EffectError::WrongChooser);
-                }
-                if bound.revision != self.revision
-                    || bound.entry != entry.id()
-                    || Some(bound.instruction) != self.instruction_index()
-                    || self.current_instruction()? != &Instruction::ChoosePlaneswalkerTypeForCopies
-                {
-                    return Err(EffectError::WrongResolutionFrame);
-                }
-                let mut next = self.clone();
-                next.revision = revision;
-                next.watch_ability_copy(
-                    entry,
-                    crate::occurrence::AbilityCopyWatch::PlaneswalkerType(kind),
-                )?;
-                next.advance_instruction()?;
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )
-            }
-            EffectDecision::AttackDirection(bound) => {
-                let revision = self.next_revision(expected)?;
-                let DecisionReply::AttackDirection(direction) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                if actor != bound.chooser || actor != entry.controller() {
-                    return Err(EffectError::WrongChooser);
-                }
-                if bound.revision != self.revision
-                    || bound.entry != entry.id()
-                    || bound.instruction != cursor.instruction
-                    || self.current_instruction()? != &Instruction::ChooseAttackDirection
-                {
-                    return Err(EffectError::WrongResolutionFrame);
-                }
-                let mut next = self.clone();
-                next.revision = revision;
-                next.attack_directions.push((actor, direction));
-                next.advance_instruction()?;
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )
-            }
             actual @ (EffectDecision::DrawReplacement(_)
             | EffectDecision::ZoneReplacement(_)
             | EffectDecision::OptionalEffect(_))
@@ -208,28 +113,19 @@ impl EffectWindow {
                 if actor != bound.chooser || actor != entry.controller() {
                     return Err(EffectError::WrongChooser);
                 }
+                let current_instruction = self.current_instruction()?;
                 if bound.revision != self.revision
                     || bound.entry != entry.id()
                     || bound.instruction != cursor.instruction
                     || cursor.chosen_opponent.is_some()
-                    || !matches!(
-                        self.current_instruction()?,
-                        Instruction::DrawToChosenOpponentHandSize
-                            | Instruction::LookTopOneRestGraveyard { .. }
-                            | Instruction::RevealTopHandRestGraveyard { .. }
-                            | Instruction::LookTopOneRestBottom { .. }
-                            | Instruction::RevealTopCreaturesAndLandsRestBottom { .. }
-                            | Instruction::RevealHandAndBottomPiles
-                            | Instruction::RevealDividePiles
-                            | Instruction::RevealOpponentChoosesCreature
-                            | Instruction::ChooseValue {
-                                domain: crate::program::ResolutionChoiceDomain::Player {
-                                    opponents_only: true,
-                                },
-                                ..
-                            }
-                            | Instruction::Clash { .. }
-                    )
+                    || !(matches!(
+                        current_instruction,
+                        Instruction::PromptChoice(spec)
+                            if matches!(
+                                spec.domain,
+                                crate::toolbox::PromptDomain::Players { .. }
+                            )
+                    ) || matches!(current_instruction, Instruction::MutatePlayer(_)))
                     || self
                         .combat_rules
                         .opponents(self.window.participants(), actor)?
@@ -251,9 +147,9 @@ impl EffectWindow {
                     RulesJournal::default(),
                 )
             }
-            EffectDecision::DamageRecipientChoice(bound) => {
+            EffectDecision::DamageSourceChoice(bound) => {
                 let revision = self.next_revision(expected)?;
-                let DecisionReply::ChooseDamageRecipient(recipient) = reply else {
+                let DecisionReply::ChooseDamageSource(source) = reply else {
                     return Err(EffectError::WrongDecisionKind);
                 };
                 let cursor = self
@@ -268,8 +164,8 @@ impl EffectWindow {
                     || entry.controller() != actor
                     || bound.entry != cursor.entry
                     || bound.instruction != cursor.instruction
-                    || cursor.chosen_damage_recipient.is_some()
-                    || !bound.recipients.contains(&recipient)
+                    || cursor.chosen_damage_source.is_some()
+                    || !bound.sources.contains(&source)
                 {
                     return Err(EffectError::WrongResolutionFrame);
                 }
@@ -277,42 +173,7 @@ impl EffectWindow {
                 next.revision = revision;
                 next.resolution_cursor_mut()
                     .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_damage_recipient = Some(recipient);
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )
-            }
-            EffectDecision::LoyaltyRemoval(bound) => {
-                let revision = self.next_revision(expected)?;
-                let DecisionReply::SelectResolution(objects) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let cursor = self
-                    .resolution_cursor()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                if bound.revision != self.revision
-                    || bound.entry != cursor.entry
-                    || bound.instruction != cursor.instruction
-                    || bound.chooser != actor
-                    || !matches!(
-                        self.current_instruction()?,
-                        Instruction::RemoveLoyaltyExileTopForPlay
-                    )
-                    || cursor.chosen_loyalty_removals.is_some()
-                    || objects.iter().copied().collect::<BTreeSet<_>>().len() != objects.len()
-                    || objects.iter().any(|id| !bound.objects.contains(id))
-                {
-                    return Err(EffectError::WrongResolutionFrame);
-                }
-                let mut next = self.clone();
-                next.revision = revision;
-                next.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_loyalty_removals = Some(objects);
+                    .chosen_damage_source = Some(source);
                 next.progress_rules(
                     DamageJournal::default(),
                     vec![],
@@ -332,8 +193,14 @@ impl EffectWindow {
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 let current = self.current_instruction()?;
                 let expected_chooser = match current {
-                    Instruction::AddManaForPlayer { player, .. } => {
-                        self.resolving_player_identity_at(*player, Some(cursor))?
+                    Instruction::MutatePlayer(spec)
+                        if matches!(spec.op, crate::toolbox::PlayerMutation::AddMana(_)) =>
+                    {
+                        if let Some(player) = spec.resolving_player() {
+                            self.resolving_player_identity_at(player, Some(cursor))?
+                        } else {
+                            actual.controller()
+                        }
                     }
                     _ => actual.controller(),
                 };
@@ -353,17 +220,15 @@ impl EffectWindow {
                     .resolution_cursor_mut()
                     .ok_or(EffectError::WrongResolutionFrame)?;
                 let effective_mana_yield = match current {
-                    Instruction::AddMana(
-                        crate::program::EffectManaYield::RetainedUntilCleanup(inner),
-                    )
-                    | Instruction::AddManaForPlayer {
-                        yield_kind: crate::program::EffectManaYield::RetainedUntilCleanup(inner),
-                        ..
-                    } => Some(inner.as_ref()),
-                    Instruction::AddMana(inner)
-                    | Instruction::AddManaForPlayer {
-                        yield_kind: inner, ..
-                    } => Some(inner),
+                    Instruction::MutatePlayer(spec) => match &spec.op {
+                        crate::toolbox::PlayerMutation::AddMana(yield_kind) => match yield_kind {
+                            crate::program::EffectManaYield::RetainedUntilCleanup(inner) => {
+                                Some(inner.as_ref())
+                            }
+                            inner => Some(inner),
+                        },
+                        _ => None,
+                    },
                     _ => None,
                 };
                 match (current, effective_mana_yield, reply) {
@@ -410,11 +275,26 @@ impl EffectWindow {
                                         | crate::program::EffectManaYield::DistinctColors { .. },
                                     ),
                                 ) => !bound.colors.is_empty(),
-                                (
-                                    Instruction::GrantProtectionChosenColor(_)
-                                    | Instruction::GrantChosenProtection { .. },
-                                    _,
-                                ) => bound.colors == mana_domains::colored_mana(),
+                                (Instruction::ApplyContinuous(spec), _)
+                                    if matches!(
+                                        &spec.payload,
+                                        crate::toolbox::ContinuousPayload::ChosenColorProtection { .. }
+                                    ) =>
+                                {
+                                    bound.colors == mana_domains::colored_mana()
+                                }
+                                (Instruction::ApplyContinuous(spec), _)
+                                    if matches!(
+                                        &spec.payload,
+                                        crate::toolbox::ContinuousPayload::PreventDamage(prev)
+                                            if matches!(
+                                                prev.source,
+                                                crate::damage::PreventionSourceSpec::ChosenColor
+                                            )
+                                    ) =>
+                                {
+                                    bound.colors == mana_domains::colored_mana()
+                                }
                                 _ => false,
                             }
                         {
@@ -424,6 +304,39 @@ impl EffectWindow {
                     }
                     _ => return Err(EffectError::WrongDecisionKind),
                 }
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
+            EffectDecision::PromptChoice(bound) => {
+                let revision = self.next_revision(expected)?;
+                let DecisionReply::PromptChoice(prompt_reply) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let cursor = self
+                    .resolution_cursor()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                if bound.revision != self.revision
+                    || bound.entry != cursor.entry
+                    || bound.instruction != cursor.instruction
+                    || bound.chooser != actor
+                    || cursor.pending_prompt_frame.as_ref() != Some(bound)
+                    || cursor.pending_prompt_reply.is_some()
+                {
+                    return Err(EffectError::WrongResolutionFrame);
+                }
+                crate::toolbox::validate_prompt_reply(bound, &prompt_reply)?;
+                let mut next = self.clone();
+                next.revision = revision;
+                let next_cursor = next
+                    .resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                next_cursor.pending_prompt_frame = None;
+                next_cursor.pending_prompt_reply = Some(prompt_reply);
                 next.progress_rules(
                     DamageJournal::default(),
                     vec![],
@@ -741,27 +654,6 @@ impl EffectWindow {
                 next.progress_activation_cost(turn)
             }
             EffectDecision::ZoneReplacement(bound)
-                if matches!(self.pending_work, Some(PendingWork::ImpulseReplacement(_))) =>
-            {
-                let revision = self.next_revision(expected)?;
-                let DecisionReply::ZoneReplacement(reply) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let mut next = self.clone();
-                let Some(PendingWork::ImpulseReplacement(work)) = &mut next.pending_work else {
-                    return Err(EffectError::WrongResolutionFrame);
-                };
-                work.batch.accept(self.revision, bound, actor, reply)?;
-                next.revision = revision;
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    RulesJournal::default(),
-                )
-            }
-            EffectDecision::ZoneReplacement(bound)
                 if matches!(self.pending_work, Some(PendingWork::GraveyardShuffle(_))) =>
             {
                 let revision = self.next_revision(expected)?;
@@ -957,35 +849,6 @@ impl EffectWindow {
             }
             EffectDecision::LinkedReturnOrder(bound) => {
                 let revision = self.next_revision(expected)?;
-                if let Some(PendingWork::ImpulseReplacement(work)) = &self.pending_work {
-                    if self.impulse_graveyard_order(work)?.as_ref() != Some(bound)
-                        || actor != bound.chooser
-                    {
-                        return Err(EffectError::WrongResolutionFrame);
-                    }
-                    let DecisionReply::LinkedReturnOrder(order) = reply else {
-                        return Err(EffectError::WrongDecisionKind);
-                    };
-                    if order.len() != bound.objects.len()
-                        || order.iter().copied().collect::<BTreeSet<_>>()
-                            != bound.objects.iter().copied().collect()
-                    {
-                        return Err(EffectError::IllegalTimestampOrder);
-                    }
-                    let mut next = self.clone();
-                    next.revision = revision;
-                    let Some(PendingWork::ImpulseReplacement(work)) = &mut next.pending_work else {
-                        return Err(EffectError::WrongResolutionFrame);
-                    };
-                    work.graveyard_orders.insert(actor, order);
-                    return next.progress_rules(
-                        DamageJournal::default(),
-                        vec![],
-                        vec![],
-                        DrawJournal::default(),
-                        RulesJournal::default(),
-                    );
-                }
                 if let Some(PendingWork::SelectedActivationCost(work)) = &self.pending_work {
                     if self.selected_activation_cost_frame(work)?.as_ref() != Some(frame) {
                         return Err(EffectError::WrongResolutionFrame);
@@ -1355,61 +1218,6 @@ impl EffectWindow {
                     RulesJournal::default(),
                 )
             }
-            EffectDecision::CounterRemoval(bound) => {
-                let DecisionReply::RemoveCounters(selected) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let revision = self.next_revision(expected)?;
-                if self.counter_removal_choice()? != *bound {
-                    return Err(EffectError::WrongResolutionFrame);
-                }
-                if actor != bound.chooser() {
-                    return Err(EffectError::WrongChooser);
-                }
-                let move_to =
-                    if let Ok(Instruction::MoveCounters { to, .. }) = self.current_instruction() {
-                        let entry = self
-                            .window
-                            .resolving()
-                            .ok_or(EffectError::WrongResolutionFrame)?;
-                        self.resolve_pass_c_move_subject(entry, *to)?
-                    } else {
-                        None
-                    };
-                let mut next = self.clone();
-                next.revision = revision;
-                let mut append = RulesJournal::default();
-                next.remove_counters(bound, &selected, &mut append)?;
-                if let Some(dest) = move_to
-                    && dest != bound.object()
-                    && next
-                        .window
-                        .cards()
-                        .get(dest)
-                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                {
-                    let moved: BTreeMap<CounterKind, RulesInteger> = selected
-                        .iter()
-                        .filter(|(_, count)| **count > 0)
-                        .map(|(&kind, &count)| (kind, RulesInteger::from(i64::from(count))))
-                        .collect();
-                    next.place_moved_counters(
-                        bound.entry(),
-                        bound.instruction(),
-                        dest,
-                        &moved,
-                        &mut append,
-                    )?;
-                }
-                next.advance_instruction()?;
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )
-            }
             EffectDecision::Proliferate(bound) => {
                 let DecisionReply::Proliferate(selected) = reply else {
                     return Err(EffectError::WrongDecisionKind);
@@ -1433,21 +1241,7 @@ impl EffectWindow {
                     append,
                 )
             }
-            EffectDecision::CreatureType(bound) => {
-                self.ensure_resolution_or_idle()?;
-                let DecisionReply::CreatureType(selected) = reply else {
-                    return Err(EffectError::WrongDecisionKind);
-                };
-                let accepted = self.accept_creature_type(expected, bound, actor, selected)?;
-                let (next, (), append) = accepted.into_parts();
-                next.progress_rules(
-                    DamageJournal::default(),
-                    vec![],
-                    vec![],
-                    DrawJournal::default(),
-                    append,
-                )
-            }
+            EffectDecision::CreatureType(_) => Err(EffectError::WrongResolutionFrame),
             EffectDecision::Checks(checks) => {
                 self.resume_checks(expected, checks, actor, reply, turn)
             }
@@ -1496,10 +1290,18 @@ impl EffectWindow {
                 let mut append = RulesJournal::default();
                 if matches!(
                     next.current_instruction()?,
-                    Instruction::CopyForOtherCreatures
-                        | Instruction::CopyResolvingSpell
-                        | Instruction::CopyOnCast(_)
-                ) {
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::CopyOnCast(_)
+                                | crate::toolbox::StackOpKind::Copy {
+                                    interactive_retarget: true,
+                                    ability_mode: false,
+                                    ..
+                                }
+                        )
+                ) && next.copying_original(entry.id()).is_some()
+                {
                     next.add_copy_choice(entry.id(), actor, choice)?;
                     return next.progress_rules(
                         journal,
@@ -1510,7 +1312,11 @@ impl EffectWindow {
                     );
                 }
                 let instruction = next.current_instruction()?.clone();
-                if instruction == Instruction::CopyCapturedAbility {
+                if matches!(
+                    &instruction,
+                    Instruction::StackOp(spec)
+                        if matches!(spec.op, crate::toolbox::StackOpKind::CopyCapturedAbility)
+                ) {
                     let source = next.delayed_ability_source(entry.id())?;
                     if let Some(changes) =
                         next.collect_delayed_target(entry.id(), &source, choice)?
@@ -1525,19 +1331,43 @@ impl EffectWindow {
                         append,
                     );
                 }
-                let selected = if instruction == Instruction::CopyAbility {
+                let is_copy_ability = matches!(
+                    &instruction,
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::Copy {
+                                interactive_retarget: true,
+                                ability_mode: true,
+                                ..
+                            }
+                        )
+                );
+                let is_retarget = matches!(
+                    &instruction,
+                    Instruction::StackOp(spec)
+                        if matches!(spec.op, crate::toolbox::StackOpKind::Retarget { .. })
+                );
+                let is_change_only = matches!(
+                    &instruction,
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::Retarget {
+                                single_target_only: true
+                            }
+                        )
+                );
+                let selected = if is_copy_ability {
                     let source =
                         next.capture_ability(bound.original, &next.evaluated_characteristics()?)?;
                     next.collect_delayed_target(entry.id(), &source, choice)?
-                } else if matches!(
-                    instruction,
-                    Instruction::ChooseNewTargets | Instruction::ChangeOnlyTarget
-                ) {
+                } else if is_retarget {
                     next.collect_existing_target(
                         entry.id(),
                         bound.original,
                         choice,
-                        instruction == Instruction::ChangeOnlyTarget,
+                        is_change_only,
                     )?
                 } else {
                     let source = next.capture_copy_source(bound.original, 0.into())?;

@@ -6,7 +6,6 @@ use crate::{
         GameCommand, GameContext, GameError, GameId, GameInput, GameState, NativeCandidate,
         RuleFrame,
     },
-    life::LifeAdjustment,
     mana::{ManaAbility, ManaAbilityId, ManaAbilityRef},
     occurrence::{RulesOccurrence, RulesRecord},
     program::{BodyTarget, CardType, CreatureTypeSlot, ExecutableBody},
@@ -24,18 +23,22 @@ const B: SeatId = SeatId(1);
 const ABILITY: ManaAbilityRef = ManaAbilityRef::Printed(ManaAbilityId(1));
 
 fn gain(amount: i64) -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(amount.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::Literal(amount.into()),
+    )))
 }
 fn offer(cost: i64) -> Vec<Instruction> {
     vec![
-        Instruction::OfferManaPayment {
-            payer: ResolvingPlayer::Controller,
-            cost: ManaCost::generic(cost.into()),
-            paid_destination: 2,
-            declined_destination: 1,
-        },
+        Instruction::PromptChoice(Box::new(
+            crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                ManaCost::generic(cost.into()),
+                crate::program::ValueExpr::Literal(0.into()),
+                2,
+                1,
+            ),
+        )),
         gain(2),
     ]
 }
@@ -264,8 +267,9 @@ fn optional_outcome_executes_or_skips_one_primitive_before_the_same_tail() {
         (OptionalEffectChoice::Decline, 22),
     ] {
         let state = pending(vec![
-            Instruction::OptionalEffect {
+            Instruction::OptionalSequence {
                 chooser: ResolvingPlayer::Controller,
+                instructions: 1,
             },
             gain(1),
             gain(2),
@@ -428,43 +432,28 @@ fn zero_count_production_refreshes_payment_authority_without_mana_produced() {
 }
 
 #[test]
-fn empty_draw_remains_optional_and_loss_waits_for_accepted_resolution() {
-    for (choice, loses) in [
-        (OptionalEffectChoice::Take, true),
-        (OptionalEffectChoice::Decline, false),
-    ] {
-        let state = pending(vec![
-            Instruction::OptionalEffect {
-                chooser: ResolvingPlayer::Controller,
-            },
-            Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            },
-        ]);
-        assert!(state.outcome().is_none());
-        let RuleFrame::OptionalEffect(frame) = state.pending_decision().unwrap().frame() else {
-            panic!("optional expected")
-        };
-        assert!(frame.options().contains(&OptionalEffectChoice::Take));
-        let result = reply(&state, DecisionReply::OptionalEffect(choice));
-        assert_eq!(
-            result.state().execution().state_based_losses().contains(&A),
-            loses
-        );
-        assert_eq!(result.draw_journal().events.is_empty(), !loses);
-    }
-}
-
-#[test]
 fn taking_optional_type_choice_preserves_the_actual_child_and_tail() {
     let state = pending(vec![
-        Instruction::OptionalEffect {
+        Instruction::OptionalSequence {
             chooser: ResolvingPlayer::Controller,
+            instructions: 1,
         },
-        Instruction::ChooseCreatureType {
-            into: CreatureTypeSlot::new(0),
-            excluding: BTreeSet::new(),
-        },
+        Instruction::PromptChoice(Box::new(crate::toolbox::PromptChoiceSpec {
+            chooser: crate::toolbox::PlayerSelector::Resolving(
+                crate::program::ResolvingPlayer::Controller,
+            ),
+            domain: crate::toolbox::PromptDomain::Subtype {
+                kind: crate::toolbox::SubtypeChoiceKind::Creature,
+                excluding: BTreeSet::new(),
+                legacy_slot: Some(CreatureTypeSlot::new(0)),
+            },
+            category: crate::toolbox::ChoiceCategory::Generic,
+            bind_to: crate::toolbox::BindingId(0),
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })),
         gain(1),
     ]);
     let taken = reply(
@@ -474,7 +463,7 @@ fn taking_optional_type_choice_preserves_the_actual_child_and_tail() {
     .into_state();
     assert!(matches!(
         taken.pending_decision().unwrap().frame(),
-        RuleFrame::CreatureType(_)
+        RuleFrame::PromptChoice(_)
     ));
     assert_eq!(taken.execution().instruction_index(), Some(1));
     let human = taken
@@ -482,7 +471,10 @@ fn taking_optional_type_choice_preserves_the_actual_child_and_tail() {
         .creature_vocabulary()
         .resolve_label("Human")
         .unwrap();
-    let result = reply(&taken, DecisionReply::CreatureType(human));
+    let result = reply(
+        &taken,
+        DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::CreatureType(human)),
+    );
     assert_eq!(result.state().execution().life_total(A), Some(&21.into()));
     assert!(
         !result

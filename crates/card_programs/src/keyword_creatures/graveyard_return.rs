@@ -1,8 +1,6 @@
 //! Self-cast triggers that may return a targeted creature from the controller's graveyard.
 use super::*;
-use spellwake_engine::program::{
-    DelayedGraveyardReturn, ObjectFilter, ResolvingPlayer, TriggerGrouping,
-};
+use spellwake_engine::program::{ObjectFilter, ResolvingPlayer, TriggerGrouping};
 
 pub(super) fn compile(
     card: &InventoryCard,
@@ -16,21 +14,6 @@ pub(super) fn compile(
         return None;
     }
     let text = without_reminder(face.oracle_text.as_deref()?)?;
-    let name = face.name.split(',').next()?;
-    if text.trim().strip_prefix("Whenever a creature with power 1 or less is put into your graveyard from the battlefield, you may return that card to the battlefield at the beginning of the next end step if ")
-        .and_then(|rest| rest.strip_suffix(" is still on the battlefield.")) == Some(name)
-    {
-        let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-        program.triggered.push(TriggeredAbility {
-            id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Dies { subject: spellwake_engine::program::ObjectFilter::creature().with_power(spellwake_engine::program::PowerFilter::AtMost(1_u16)), mode: spellwake_engine::program::DiesTriggerMode::ToControllerGraveyard }),
-            grouping: TriggerGrouping::EachOccurrence,
-            body: ExecutableBody::new(BodyTarget::None, vec![Instruction::ScheduleGraveyardReturnAtEndStep(
-                DelayedGraveyardReturn::DyingCreatureWhileSourceRemains,
-            )]),
-        });
-        return Some(program);
-    }
     if text.trim()
         == "When this creature dies, you draw X cards and you lose X life, where X is the number of creature cards in target player's graveyard."
     {
@@ -42,8 +25,40 @@ pub(super) fn compile(
             ),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
-                BodyTarget::SinglePlayer,
-                vec![Instruction::DrawAndLoseLifeForTargetGraveyardCreatures],
+                BodyTarget::SINGLE_PLAYER,
+                vec![
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec {
+                            bind_moved: Some(spellwake_engine::toolbox::BindingId(0)),
+                            ..spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::zone(
+                                    spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+                                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                            spellwake_engine::program::ResolvingPlayer::TargetPlayer,
+                                        ),
+                                    )),
+                                    spellwake_engine::program::ObjectFilter::creature(),
+                                ),
+                                spellwake_engine::toolbox::ZoneDest::None,
+                            )
+                        },
+                    ),
+                    crate::keyword_creatures::toolbox_emit::draw_controller(
+                        spellwake_engine::program::ValueExpr::BoundCount {
+                            binding: spellwake_engine::toolbox::BindingId(0),
+                            filter: None,
+                        },
+                    ),
+                    crate::keyword_creatures::toolbox_emit::lose_life(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            spellwake_engine::program::ResolvingPlayer::Controller,
+                        ),
+                        spellwake_engine::program::ValueExpr::BoundCount {
+                            binding: spellwake_engine::toolbox::BindingId(0),
+                            filter: None,
+                        },
+                    ),
+                ],
             ),
         });
         program.validate(vocabulary).ok()?;
@@ -80,10 +95,59 @@ pub(super) fn compile(
                 sacrifice: None,
             },
             body: ExecutableBody::new(
-                BodyTarget::AnyGraveyardCreature,
-                vec![Instruction::ReturnAnyGraveyardCreatureBlackSubtype(
-                    nightmare,
-                )],
+                BodyTarget::ANY_GRAVEYARD_CREATURE,
+                vec![
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec {
+                            bind_moved: Some(spellwake_engine::toolbox::BindingId(0)),
+                            ..spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                spellwake_engine::toolbox::ZoneDest::Battlefield {
+                                    controller: spellwake_engine::toolbox::ZoneController::Player(
+                                        Box::new(
+                                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                                spellwake_engine::program::ResolvingPlayer::Controller,
+                                            ),
+                                        ),
+                                    ),
+                                    tapped: false,
+                                    attacking: false,
+                                    transformed: false,
+                                    face_down: None,
+                                    entering_counters: Vec::new(),
+                                    attach_to: None,
+                                },
+                            )
+                        },
+                    ),
+                    Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                            spellwake_engine::toolbox::ObjectQuery::Bound(
+                                spellwake_engine::toolbox::BindingId(0),
+                            ),
+                            spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                                spellwake_engine::characteristics::ResolvedPartSpec::Type(
+                                    spellwake_engine::characteristics::TypeChangeSpec {
+                                        types: spellwake_engine::characteristics::TypeOperation::Keep,
+                                        supertypes: spellwake_engine::characteristics::TypeOperation::Keep,
+                                        subtypes: spellwake_engine::characteristics::SubtypeOperation::Add(
+                                            spellwake_engine::characteristics::InstructionSubtypeOperand::Literal(
+                                                [nightmare].into(),
+                                            ),
+                                        ),
+                                        land_subtypes: spellwake_engine::characteristics::SubtypeOperation::Keep,
+                                    },
+                                ),
+                                spellwake_engine::characteristics::ResolvedPartSpec::Color(
+                                    spellwake_engine::characteristics::ColorOperation::Set(
+                                        [spellwake_engine::characteristics::Color::Black].into(),
+                                    ),
+                                ),
+                            ]),
+                            spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
+                        ),
+                    )),
+                ],
             ),
         });
         program.triggered.push(TriggeredAbility {
@@ -94,10 +158,10 @@ pub(super) fn compile(
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::MoveGroup {
-                    group: Box::new(ObjectFilter::any().with_subtype(nightmare)),
-                    destination: PublicZoneDestination::Exile,
-                }],
+                vec![crate::keyword_creatures::toolbox_emit::move_group(
+                    ObjectFilter::any().with_subtype(nightmare),
+                    PublicZoneDestination::Exile,
+                )],
             ),
         });
         program.validate(vocabulary).ok()?;
@@ -119,7 +183,7 @@ pub(super) fn compile(
             },
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::ReturnSourceGraveyardToHand],
+                vec![crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_hand()],
             ),
         });
         program.validate(vocabulary).ok()?;
@@ -133,7 +197,11 @@ pub(super) fn compile(
             source_cost: spellwake_engine::activated::SourceCost::GraveyardSelf { unearth: false },
             body: ExecutableBody::new(
                 BodyTarget::None,
-                vec![Instruction::ReturnSourceGraveyardToBattlefield { tapped: true }],
+                vec![
+                    crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_battlefield(
+                        true,
+                    ),
+                ],
             ),
         });
         program.validate(vocabulary).ok()?;
@@ -154,10 +222,11 @@ pub(super) fn compile(
             body: ExecutableBody::new(
                 BodyTarget::None,
                 vec![
-                    Instruction::OptionalEffect {
+                    Instruction::OptionalSequence {
                         chooser: ResolvingPlayer::Controller,
+                        instructions: 1,
                     },
-                    Instruction::ReturnSourceGraveyardToHand,
+                    crate::keyword_creatures::toolbox_emit::return_source_graveyard_to_hand(),
                 ],
             ),
         });
@@ -194,12 +263,13 @@ pub(super) fn compile(
         condition: spellwake_engine::program::TriggerSpec::self_cast(),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
-            BodyTarget::FilteredOwnGraveyardCard(ObjectFilter::creature()),
+            BodyTarget::filtered_own_graveyard(ObjectFilter::creature()),
             vec![
-                Instruction::OptionalEffect {
+                Instruction::OptionalSequence {
                     chooser: ResolvingPlayer::Controller,
+                    instructions: 1,
                 },
-                Instruction::ReturnOwnGraveyardCreatureToBattlefield,
+                crate::keyword_creatures::toolbox_emit::return_target_to_battlefield(false),
             ],
         ),
     });
@@ -210,7 +280,7 @@ pub(super) fn compile(
 /// Exact target and effect of The Eldest Reborn's third chapter.
 pub(super) fn eldest_reborn_third_chapter() -> ExecutableBody {
     ExecutableBody::new(
-        BodyTarget::AnyGraveyardCreatureOrPlaneswalker,
-        vec![Instruction::ReturnAnyGraveyardCreatureOrPlaneswalker],
+        BodyTarget::ANY_GRAVEYARD_CREATURE_OR_PLANESWALKER,
+        vec![crate::keyword_creatures::toolbox_emit::return_target_to_battlefield(false)],
     )
 }

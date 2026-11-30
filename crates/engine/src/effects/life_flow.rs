@@ -1,48 +1,10 @@
 use super::*;
 use crate::{
-    characteristics::{ResolvedDuration, ResolvedPart, ResolvedParts},
     life::LifeAdjustment,
     occurrence::{EventCause, RulesOccurrence},
-    stack_window::StackEntry,
 };
 
 impl EffectWindow {
-    pub(super) fn lose_life_for_linked_damage(
-        &mut self,
-        entry: StackEntryId,
-        instruction: usize,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let player = self.captured_related_player()?;
-        if !self.window.participants().contains(&player) {
-            return Ok(());
-        }
-        let trigger = self
-            .execution_bindings(entry)
-            .and_then(|bindings| bindings.trigger.as_ref())
-            .ok_or(EffectError::InconsistentProgram)?;
-        let amount =
-            trigger
-                .causes
-                .members()
-                .iter()
-                .try_fold(RulesInteger::from(0), |total, member| {
-                    let crate::occurrence::TriggerRelated::DamageReceived { amount, .. } =
-                        &member.related
-                    else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    Ok(total.plus(amount))
-                })?;
-        self.adjust_life_at_cut(
-            entry,
-            instruction,
-            player,
-            &LifeAdjustment::Lose(amount),
-            append,
-        )
-    }
-
     pub(super) fn life_gain_prohibitions(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
@@ -242,33 +204,13 @@ impl EffectWindow {
                                     | crate::program::AffectedPlayers::One(_) => true,
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
-                                    active.source_object.is_some_and(|src| {
-                                        let ctx = crate::characteristics::WorldEvalCtx {
-                                            active_player: self.window.active_player(),
-                                            step: self.current_step,
-                                            participants: self.window.participants(),
-                                            life: Some(&self.life),
-                                            combat: self.combat.as_ref(),
-                                            cards: self.window.cards(),
-                                            programs: &self.programs,
-                                            state: &self.characteristics,
-                                            objects: &current.objects,
-                                            source: src,
-                                            controller: active.controller,
-                                            name_rules: &self.name_rules,
-                                            trigger_subject: None,
-                                            related_player: Some(player),
-                                            defending_player: None,
-                                        };
-                                        match cond {
-                                            crate::characteristics::StaticSourceCondition::Eval(
-                                                rc,
-                                            ) => crate::characteristics::eval_world_condition(
-                                                &ctx, rc,
-                                            ),
-                                            _ => true,
-                                        }
-                                    })
+                                    self.eval_static_source_condition_at(
+                                        current,
+                                        cond,
+                                        active.source_object,
+                                        active.controller,
+                                        Some(player),
+                                    )
                                 });
                                 if applies && cond_ok {
                                     match action {
@@ -469,11 +411,14 @@ impl EffectWindow {
                                     related_player: Some(player),
                                     defending_player: None,
                                 };
-                                let cond_ok = condition.as_deref().is_none_or(|cond| match cond {
-                                    crate::characteristics::StaticSourceCondition::Eval(rc) => {
-                                        crate::characteristics::eval_world_condition(&ctx, rc)
-                                    }
-                                    _ => true,
+                                let cond_ok = condition.as_deref().is_none_or(|cond| {
+                                    self.eval_static_source_condition_at(
+                                        current,
+                                        cond,
+                                        Some(source.object),
+                                        source_ctrl,
+                                        Some(player),
+                                    )
                                 });
                                 if applies && cond_ok {
                                     match action {
@@ -709,135 +654,6 @@ impl EffectWindow {
             instruction,
             BTreeMap::from([(player, adjustment.clone())]),
             append,
-        )
-    }
-    /// Apply a direct life adjustment as one event across the current opponents.
-    pub(super) fn adjust_each_opponent_life_at_cut(
-        &mut self,
-        entry: StackEntryId,
-        instruction: usize,
-        controller: SeatId,
-        adjustment: &LifeAdjustment,
-        controller_adjustment: Option<&LifeAdjustment>,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let participants = self.window.participants();
-        let opponents = if participants.contains(&controller) {
-            self.combat_rules.opponents(participants, controller)?
-        } else {
-            participants.to_vec()
-        };
-        let mut adjustments: BTreeMap<_, _> = opponents
-            .into_iter()
-            .map(|player| (player, adjustment.clone()))
-            .collect();
-        if let Some(value) = controller_adjustment {
-            adjustments.insert(controller, value.clone());
-        }
-        self.adjust_players_at_cut(entry, instruction, adjustments, append)
-    }
-
-    pub(super) fn drain_target_and_gain(
-        &mut self,
-        entry: &StackEntry,
-        instruction: usize,
-        player: SeatId,
-        amount: RulesInteger,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        use crate::life::LifeChangeKind;
-        let before = self.rules_snapshot(None)?;
-        let controller = entry.controller();
-        let gain = (self.window.participants().contains(&controller)
-            && !self
-                .life_gain_prohibitions(&before.view().evaluated)?
-                .contains(&controller))
-        .then(|| (controller, LifeChangeKind::Gain, None, amount.clone()));
-        let loss = self.window.participants().contains(&player).then_some((
-            player,
-            LifeChangeKind::Loss,
-            None,
-            amount,
-        ));
-        let changes = self
-            .life
-            .apply_life_components(loss.into_iter().chain(gain))
-            .map_err(|_| EffectError::InconsistentProgram)?;
-        self.emit_from(
-            EventCause::Instruction {
-                entry: entry.id(),
-                instruction,
-            },
-            &before,
-            None,
-            append,
-            |_, _, _| {
-                Ok(changes
-                    .into_iter()
-                    .map(RulesOccurrence::LifeChanged)
-                    .collect())
-            },
-        )
-    }
-
-    pub(super) fn exchange_life_with_source_toughness(
-        &mut self,
-        entry: &StackEntry,
-        instruction: usize,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let StackKind::ActivatedAbility { source } = entry.kind() else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let before = self.rules_snapshot(None)?;
-        let current = &before.view().evaluated;
-        let source = source.id();
-        let Some(toughness) = current
-            .get(source)
-            .filter(|object| object.zone == ObjectZone::Battlefield && object.is_creature())
-            .and_then(|object| object.power_toughness.as_ref())
-            .map(|stats| stats.derived.toughness.clone())
-        else {
-            return Ok(());
-        };
-        let controller = entry.controller();
-        let Some(life) = self.life.get(controller).cloned() else {
-            return Ok(());
-        };
-        if toughness > life && self.life_gain_prohibitions(current)?.contains(&controller) {
-            return Ok(());
-        }
-        let effect = self.characteristics.add_effect(
-            entry.id(),
-            source,
-            ResolvedParts(vec![ResolvedPart::SetToughness(life)]),
-            ResolvedDuration::NoStatedDuration,
-        )?;
-        let life_changes = self
-            .life
-            .apply_adjustments(&[(controller, LifeAdjustment::Set(toughness))].into())
-            .map_err(|_| EffectError::InconsistentProgram)?;
-        self.emit_from(
-            EventCause::Instruction {
-                entry: entry.id(),
-                instruction,
-            },
-            &before,
-            None,
-            append,
-            |old, new, _| {
-                let appearances =
-                    characteristic_appearance_changes(old, new, effect.affected.iter().copied())?;
-                let mut occurrences = life_changes
-                    .into_iter()
-                    .map(RulesOccurrence::LifeChanged)
-                    .collect::<Vec<_>>();
-                occurrences.push(RulesOccurrence::ContinuousEffectCreated {
-                    effect,
-                    appearances,
-                });
-                Ok(occurrences)
-            },
         )
     }
 

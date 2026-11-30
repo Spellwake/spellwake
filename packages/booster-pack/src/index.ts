@@ -3,8 +3,21 @@
  * import, so screens that only list packs never load it.
  */
 export type { PackStage, PackStageOptions, Rect } from "./pack-stage";
-export type { PackPalette, PackPrint } from "./pack-print";
+export type { PackPalette, PackPrint, PackTier } from "./pack-print";
+export { inferPackTier } from "./pack-print";
 export type { Curve, MotionBeats, MotionCurves } from "./pack-timeline";
+export type { PackThickness } from "./pack-geometry";
+export type {
+  CardBorderColor,
+  FoilCardHandle,
+  FoilFinishId,
+  NeonInkColor,
+  PatternFoilKind,
+} from "./foil-card-stage";
+
+export function loadFoilCardStage(): Promise<typeof import("./foil-card-stage")> {
+  return import("./foil-card-stage");
+}
 
 export async function mountPackStage(
   ...parameters: Parameters<typeof import("./pack-stage").mountPackStage>

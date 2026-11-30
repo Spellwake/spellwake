@@ -10,30 +10,48 @@ fn source(instructions: Vec<Instruction>) -> Program {
             id: ActivatedAbilityId(1),
             source_cost: SourceCost::None,
             mana_cost: ManaCost::free(),
-            body: ExecutableBody::new(BodyTarget::SinglePermanent, instructions),
+            body: ExecutableBody::new(BodyTarget::SINGLE_PERMANENT, instructions),
         }],
     )
 }
 fn copy() -> Instruction {
-    Instruction::CopyTargetToSource {
-        duration: ResolvedDuration::UntilEndOfTurn,
-        power_toughness: None,
-    }
+    Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec::become_copy(
+        crate::toolbox::ObjectQuery::Source,
+        crate::toolbox::ObjectQuery::Targets,
+        ResolvedDuration::UntilEndOfTurn,
+        crate::program::CopyExceptions {
+            override_pt: None,
+            ..Default::default()
+        },
+    )))
 }
 #[test]
 fn copy_origin_and_lki_composition_are_admitted_explicitly() {
     let v = creature_types::selected_vocabulary().unwrap();
     assert!(source(vec![copy()]).validate(&v).is_ok());
     assert!(
-        source(vec![copy(), Instruction::ReturnToOwnersHand])
-            .validate(&v)
-            .is_ok()
+        source(vec![
+            copy(),
+            crate::program::Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::move_all(
+                crate::toolbox::ObjectQuery::Targets,
+                crate::toolbox::ZoneDest::Hand
+            )))
+        ])
+        .validate(&v)
+        .is_ok()
     );
     assert_eq!(
-        source(vec![Instruction::ReturnToOwnersHand, copy()]).validate(&v),
+        source(vec![
+            crate::program::Instruction::ZoneOp(Box::new(crate::toolbox::ZoneOpSpec::move_all(
+                crate::toolbox::ObjectQuery::Targets,
+                crate::toolbox::ZoneDest::Hand
+            ))),
+            copy()
+        ])
+        .validate(&v),
         Err(DefinitionError::InvalidInstruction)
     );
-    let body = ExecutableBody::new(BodyTarget::SinglePermanent, vec![copy()]);
+    let body = ExecutableBody::new(BodyTarget::SINGLE_PERMANENT, vec![copy()]);
     for spell in [
         Program::instant(ManaCost::free(), body.clone()),
         Program::sorcery(ManaCost::free(), body),
@@ -41,7 +59,7 @@ fn copy_origin_and_lki_composition_are_admitted_explicitly() {
         assert_eq!(spell.validate(&v), Err(DefinitionError::InvalidInstruction));
     }
     let mut invalid = source(vec![copy()]);
-    invalid.activated[0].body.target = BodyTarget::SinglePlayer;
+    invalid.activated[0].body.target = BodyTarget::SINGLE_PLAYER;
     assert_eq!(invalid.validate(&v), Err(DefinitionError::OperandFamily));
 }
 #[test]
@@ -54,13 +72,24 @@ fn strict_copy_codec_requires_explicit_nullable_exception_and_duration() {
             toughness: 12.into(),
         }),
     ] {
-        let p = source(vec![Instruction::CopyTargetToSource {
-            duration: ResolvedDuration::UntilEndOfTurn,
-            power_toughness: exception,
-        }]);
+        let p = source(vec![Instruction::ApplyContinuous(Box::new(
+            crate::toolbox::ApplyContinuousSpec::become_copy(
+                crate::toolbox::ObjectQuery::Source,
+                crate::toolbox::ObjectQuery::Targets,
+                ResolvedDuration::UntilEndOfTurn,
+                crate::program::CopyExceptions {
+                    override_pt: exception,
+                    ..Default::default()
+                },
+            ),
+        ))]);
+        assert!(p.validate(&v).is_ok());
         let wire = codec::view(&p);
-        assert_eq!(codec::decode(wire.clone(), &v).unwrap(), p);
-        for field in ["duration", "power_toughness"] {
+        assert_eq!(
+            wire["activated"][0]["body"]["instructions"][0]["op"],
+            "BecomeCopy"
+        );
+        for field in ["duration", "exceptions"] {
             let mut missing = wire.clone();
             missing["activated"][0]["body"]["instructions"][0]
                 .as_object_mut()

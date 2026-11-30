@@ -1,3 +1,5 @@
+import { matchesScryfallQuery, parseScryfallQuery } from "./scryfall-query";
+
 /**
  * The owned card collection, as the Cards screen reads it from either the
  * account or the local preview. A source says only what it knows: anything it
@@ -13,18 +15,22 @@ export const COLOR_NAMES: Record<CardColor, string> = {
   R: "Red",
   G: "Green",
 };
-export type Rarity = "common" | "uncommon" | "rare" | "mythic";
+export type Rarity = "common" | "uncommon" | "rare" | "mythic" | "special" | "bonus";
 export const RARITIES: readonly Rarity[] = [
   "common",
   "uncommon",
   "rare",
   "mythic",
+  "special",
+  "bonus",
 ];
 export const RARITY_NAMES: Record<Rarity, string> = {
   common: "Common",
   uncommon: "Uncommon",
   rare: "Rare",
   mythic: "Mythic",
+  special: "Special",
+  bonus: "Bonus",
 };
 /** The card types the filter offers, in the approved order. */
 export const CARD_TYPES = [
@@ -36,6 +42,7 @@ export const CARD_TYPES = [
   "Planeswalker",
   "Sorcery",
   "Battle",
+  "Kindred",
 ] as const;
 
 /** One owned printing of a card: where it is from, its finish and how many copies. */
@@ -54,6 +61,8 @@ export type OwnedPrinting = {
   faceUrl: string | null;
   /** The other face of a two-faced printing. */
   backUrl: string | null;
+  /** True when this printing belongs to Universes Beyond. */
+  isUniversesBeyond?: boolean;
 };
 
 /** One card of the collection, with every printing owned of it. */
@@ -74,6 +83,10 @@ export type OwnedCard = {
   identity: readonly CardColor[] | null;
   /** Legality by lower-case format name, or null when unknown. */
   legality: Readonly<Record<string, string>> | null;
+  power?: string | null;
+  toughness?: string | null;
+  isGameChanger?: boolean;
+  isUniversesBeyond?: boolean;
 };
 
 /** Which filters and sorts a source can honour. */
@@ -221,15 +234,8 @@ export function matchCards(
   cards: readonly OwnedCard[],
   query: CardQuery,
 ): CardMatch[] {
-  const needle = query.search.trim().toLowerCase();
+  const scryfallAst = parseScryfallQuery(query.search);
   const matches = cards.flatMap((card): CardMatch[] => {
-    if (
-      needle &&
-      ![card.name, card.type ?? "", card.rules ?? ""].some((text) =>
-        text.toLowerCase().includes(needle),
-      )
-    )
-      return [];
     if (query.format) {
       const record = card.legality?.[query.format.toLowerCase()];
       if (record !== "legal" && record !== "restricted") return [];
@@ -242,6 +248,7 @@ export function matchCards(
       return [];
     const printing = card.printings.find(
       (candidate) =>
+        matchesScryfallQuery(scryfallAst, card, candidate) &&
         (query.sets.length === 0 || query.sets.includes(setKey(candidate))) &&
         (query.rarities.length === 0 ||
           (candidate.rarity !== null &&
@@ -313,4 +320,37 @@ export function orderPrintings(
       printingLabel(a).localeCompare(printingLabel(b)) ||
       a.finish.localeCompare(b.finish),
   );
+}
+
+/**
+ * Count copies of this Oracle card owned across printings other than `currentPrintingId`.
+ * Reflects Spellwake's paper-true legality rule: any owned printing satisfies format legality.
+ */
+export function otherPrintingsOwned(
+  card: OwnedCard,
+  currentPrintingId: string,
+): { copies: number; printingCount: number } {
+  let copies = 0;
+  let printingCount = 0;
+  for (const printing of card.printings) {
+    if (printing.id === currentPrintingId || printing.copies <= 0) continue;
+    copies += printing.copies;
+    printingCount += 1;
+  }
+  return { copies, printingCount };
+}
+
+/** Terse note surfaced when copies of the same card are owned in alternate printings. */
+export function otherPrintingLabel(
+  card: OwnedCard,
+  currentPrintingId: string,
+): string | null {
+  const { copies, printingCount } = otherPrintingsOwned(
+    card,
+    currentPrintingId,
+  );
+  if (copies <= 0 || printingCount <= 0) return null;
+  return printingCount === 1
+    ? `Also own ${copies} in another printing`
+    : `Also own ${copies} in ${printingCount} other printings`;
 }

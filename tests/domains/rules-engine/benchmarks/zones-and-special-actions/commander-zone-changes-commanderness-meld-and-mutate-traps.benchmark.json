@@ -1,0 +1,2557 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/commander-zone-changes-commanderness-meld-and-mutate-traps",
+  "title": "Commander zone-change SBAs vs replacement effects, commanderness persistence, meld and mutate command-zone traps, and Wish companion bans",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.2",
+        "summary": "A spell or ability describing an object by card type or subtype without naming a zone refers only to a permanent on the battlefield."
+      },
+      {
+        "rule": "109.3",
+        "summary": "An object's characteristics are name, mana cost, color, color indicator, card type, subtype, supertype, rules text, abilities, power, toughness, loyalty, defense, hand modifier, and life modifier."
+      },
+      {
+        "rule": "116.2g",
+        "summary": "A player who has chosen a companion may pay {3} as a sorcery-speed special action to put that card from outside the game into their hand."
+      },
+      {
+        "rule": "122.2",
+        "summary": "Counters on an object are not retained when that object moves from one zone to another; they simply cease to exist."
+      },
+      {
+        "rule": "205.4b",
+        "summary": "An object's supertype is independent of its card type and subtype; changing card types or subtypes (such as Turn to Frog) does not remove the Legendary supertype."
+      },
+      {
+        "rule": "500.5",
+        "summary": "As a step or phase ends, unspent mana in each player's mana pool empties, so multi-turn sequences rely on untapped mana sources on subsequent turns."
+      },
+      {
+        "rule": "504.1",
+        "summary": "During each turn's draw step, the active player draws a card as a turn-based action; players need library cards to avoid losing to CR 704.5b."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects, including card types, subtypes, and supertypes."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set a creature's base power and toughness to specific values."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer without dependency, continuous effects are applied in timestamp order so the newest timestamp wins."
+      },
+      {
+        "rule": "701.58b",
+        "summary": "A player with priority may turn a cloaked creature permanent face up as a special action by paying its mana cost."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "A permanent with protection from a quality cannot be enchanted by Auras with that quality; such Auras are put into their owners' graveyards as a state-based action."
+      },
+      {
+        "rule": "702.139a",
+        "summary": "Companion allows revealing one card from outside the game before the game if your starting deck meets its condition, then paying {3} at sorcery speed once to put it into your hand."
+      },
+      {
+        "rule": "702.139d",
+        "summary": "Cards can enter Commander games from outside the game via the companion special action."
+      },
+      {
+        "rule": "702.140e",
+        "summary": "A mutated permanent has all abilities of each card and token that represents it, while its other characteristics are derived from the topmost card or token."
+      },
+      {
+        "rule": "704.4",
+        "summary": "State-based actions are not checked during the resolution of a spell or ability."
+      },
+      {
+        "rule": "704.5b",
+        "summary": "If a player attempted to draw a card from a library with no cards in it since the last time state-based actions were checked, that player loses the game."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, if two or more legendary permanents with the same name are controlled by the same player, that player chooses one and puts the rest into their owners' graveyards."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "If an Aura is attached to an illegal object or player (such as one with protection from the Aura's color), that Aura is put into its owner's graveyard as an SBA."
+      },
+      {
+        "rule": "712.4b",
+        "summary": "The back faces of a meld pair are used only while melded on the battlefield and are ignored in all other zones, including color identity."
+      },
+      {
+        "rule": "712.14",
+        "summary": "A double-faced or meld card put onto the battlefield from a zone other than the stack enters front-face up."
+      },
+      {
+        "rule": "712.21",
+        "summary": "When a melded permanent leaves the battlefield, one permanent leaves and both component cards move to the destination zone."
+      },
+      {
+        "rule": "712.21c",
+        "summary": "If an effect tracks the new object a melded permanent becomes as it leaves the battlefield, it finds and acts on both cards."
+      },
+      {
+        "rule": "730.2a",
+        "summary": "A merged permanent has only the characteristics of its topmost component, unless otherwise specified by the effect that caused them to merge."
+      },
+      {
+        "rule": "730.3",
+        "summary": "When a merged permanent leaves the battlefield, one permanent leaves and each individual component moves to the destination zone."
+      },
+      {
+        "rule": "730.3c",
+        "summary": "If an effect tracks the new object a merged permanent becomes as it leaves the battlefield, it finds and acts on all of its components."
+      },
+      {
+        "rule": "903.3",
+        "summary": "Commander-ness is an attribute of the physical card itself rather than a characteristic; it persists across zone changes, copy effects, ability removal, and face-down status."
+      },
+      {
+        "rule": "903.3b",
+        "summary": "If a player's commander is melded with the other member of its meld pair, the resulting melded permanent is that player's commander."
+      },
+      {
+        "rule": "903.3c",
+        "summary": "If a player's commander is any component of a merged permanent, the resulting merged permanent is that player's commander."
+      },
+      {
+        "rule": "903.3d",
+        "summary": "An effect referring to controlling a commander checks whether you control any permanent on the battlefield that is a commander, regardless of ownership."
+      },
+      {
+        "rule": "903.4d",
+        "summary": "Although CR 903.4d includes the back face of a double-faced card in color identity, CR 712.4b prevents meld back faces from determining characteristics outside a melded battlefield permanent."
+      },
+      {
+        "rule": "903.8",
+        "summary": "Only a player's commander may be cast from the command zone; non-commander cards placed into the command zone cannot be cast from it."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "Moving a commander from a graveyard or exile to the command zone is a state-based action checked only when a player would receive priority."
+      },
+      {
+        "rule": "903.9b",
+        "summary": "Moving a commander to its owner's hand or library is modified by a replacement effect that applies immediately during resolution."
+      },
+      {
+        "rule": "903.9c",
+        "summary": "When CR 903.9b replaces moving a melded or merged commander to hand or library, only the commander component goes to the command zone while non-commander components go to the original destination."
+      },
+      {
+        "rule": "903.10a",
+        "summary": "A player dealt 21 or more combat damage by the same commander card over the course of the game loses as an SBA, regardless of who controlled that commander when it dealt damage."
+      },
+      {
+        "rule": "903.11",
+        "summary": "Traditional cards from outside the game cannot be brought into a Commander game except via rules, special actions, or effects that specifically permit Commander outside-game entry."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.2, 109.3, 116.2g, 122.2, 205.4b, 500.5, 504.1, 613.1d, 613.1f, 613.4b, 613.7, 701.58b, 702.16c, 702.139a, 702.139d, 702.140e, 704.4, 704.5b, 704.5j, 704.5m, 712.4b, 712.14, 712.21, 712.21c, 730.2a, 730.3, 730.3c, 903.3, 903.3b, 903.3c, 903.3d, 903.4d, 903.8, 903.9a, 903.9b, 903.9c, 903.10a, and 903.11 via Keeping It Casual shorts PmpnP-bVPPQ, 0jnuna_hmcM, oyWIxMjSunw, SVBfeFMruUs, FrI45l_gxI4, and dgaP3WumhG8.",
+    "scope_notes": "Preemptive declarative benchmark covering Commander SBA vs replacement zone transitions, CR 903.3 commanderness persistence (correcting Raised by Giants owner-vs-controller math in oyWIxMjSunw and avoiding CR 704.5j Legend Rule collisions via cross-controller ownership), meld/mutate command-zone splitting vs Leadership Vacuum traps (updated to CR 730 and CR 702.140e), and Commander outside-the-game Wish restrictions. Under the v1 schema, commander designations, prior command-zone cast counts, and outside-the-game revealed companions are tracked declaratively in case prose and the COMMAND zone slot."
+  },
+  "required_capabilities": [
+    "commander.command-zone-sba-vs-replacement-903-9",
+    "commander.commanderness-persistence-and-damage-903-3",
+    "commander.meld-and-mutate-command-zone-traps-903-9c",
+    "commander.wish-cannot-fetch-companion-903-11"
+  ],
+  "cards": {
+    "reyhan": {
+      "name": "Reyhan, Last of the Abzan",
+      "oracle_id": "3e7df01c-75af-440d-97fd-1b1b794281b9",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Reyhan enters with three +1/+1 counters on it.\nWhenever a creature you control dies or is put into the command zone, if it had one or more +1/+1 counters on it, you may put that many +1/+1 counters on target creature.\nPartner (You can have two commanders if both have partner.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "necromantic": {
+      "name": "Necromantic Selection",
+      "oracle_id": "b48a149c-aead-43b2-a99e-c964d6d28aa0",
+      "mana_cost": "{4}{B}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures, then return a creature card put into a graveyard this way to the battlefield under your control. It's a black Zombie in addition to its other colors and types. Exile Necromantic Selection."
+    },
+    "chaos_warp": {
+      "name": "Chaos Warp",
+      "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "tayam": {
+      "name": "Tayam, Luminous Enigma",
+      "oracle_id": "84be8354-0bfa-4df1-868a-13197bd49191",
+      "mana_cost": "{1}{W}{B}{G}",
+      "type_line": "Legendary Creature — Nightmare Beast",
+      "oracle_text": "Each other creature you control enters with an additional vigilance counter on it.\n{3}, Remove three counters from among creatures you control: Mill three cards, then return a permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "sisay": {
+      "name": "Sisay, Weatherlight Captain",
+      "oracle_id": "fb777610-7562-4d9d-8497-62c562e6d7cb",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Sisay gets +1/+1 for each color among other legendary permanents you control.\n{W}{U}{B}{R}{G}: Search your library for a legendary permanent card with mana value less than Sisay's power, put that card onto the battlefield, then shuffle.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "kenriths_transformation": {
+      "name": "Kenrith's Transformation",
+      "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
+    },
+    "raised_by_giants": {
+      "name": "Raised by Giants",
+      "oracle_id": "1682cf24-17a3-49ad-8b6f-9b7f13ebf53c",
+      "mana_cost": "{5}{G}",
+      "type_line": "Legendary Enchantment — Background",
+      "oracle_text": "Commander creatures you own have base power and toughness 10/10 and are Giants in addition to their other types."
+    },
+    "turn_to_frog": {
+      "name": "Turn to Frog",
+      "oracle_id": "74c4c1e2-c50d-4c8f-889a-0d5674dc6d67",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1."
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "become_anonymous": {
+      "name": "Become Anonymous",
+      "oracle_id": "bac0fcee-9c1a-46b7-86c8-ffbfcc1e96de",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards. They enter tapped. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)"
+    },
+    "zealous_conscripts": {
+      "name": "Zealous Conscripts",
+      "oracle_id": "1dae6f39-2cbd-485c-b190-017a26401fd4",
+      "mana_cost": "{4}{R}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Haste\nWhen this creature enters, gain control of target permanent until end of turn. Untap that permanent. It gains haste until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "xenagos": {
+      "name": "Xenagos, God of Revels",
+      "oracle_id": "cb15a8dd-57fe-466f-847e-66476b690a1f",
+      "mana_cost": "{3}{R}{G}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to red and green is less than seven, Xenagos isn't a creature.\nAt the beginning of combat on your turn, another target creature you control gains haste and gets +X/+X until end of turn, where X is that creature's power.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "akromas_will": {
+      "name": "Akroma's Will",
+      "oracle_id": "fd949f82-fc10-4e37-8aa9-6c7569fe3c55",
+      "mana_cost": "{3}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Creatures you control gain flying, vigilance, and double strike until end of turn.\n• Creatures you control gain lifelink, indestructible, and protection from each color until end of turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "fang": {
+      "name": "Fang, Fearless l'Cie",
+      "oracle_id": "04ac8b2c-95e9-40e9-8cc0-af9b075a94c0",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Whenever one or more cards leave your graveyard, you draw a card and you lose 1 life. This ability triggers only once each turn.\n(Melds with Vanille, Cheerful l'Cie.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "vanille": {
+      "name": "Vanille, Cheerful l'Cie",
+      "oracle_id": "577725ae-290f-4081-8352-3317521a096f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Legendary Creature — Human Cleric",
+      "oracle_text": "When Vanille enters, mill two cards, then return a permanent card from your graveyard to your hand.\nAt the beginning of your first main phase, if you both own and control Vanille and a creature named Fang, Fearless l'Cie, you may pay {3}{B}{G}. If you do, exile them, then meld them into Ragnarok, Divine Deliverance.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "ragnarok": {
+      "name": "Ragnarok, Divine Deliverance",
+      "oracle_id": "14b839ef-80b1-4e7d-b2fd-38e973899cde",
+      "mana_cost": "",
+      "type_line": "Legendary Creature — Beast Avatar",
+      "oracle_text": "Reach, vigilance, menace, trample, haste\nWhen Ragnarok dies, destroy target permanent and return target nonlegendary permanent card from your graveyard to the battlefield.",
+      "power": "7",
+      "toughness": "6"
+    },
+    "otherworldly_journey": {
+      "name": "Otherworldly Journey",
+      "oracle_id": "4a080242-412d-4968-ad57-2667dab977f5",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Exile target creature. At the beginning of the next end step, return that card to the battlefield under its owner's control with a +1/+1 counter on it."
+    },
+    "leadership_vacuum": {
+      "name": "Leadership Vacuum",
+      "oracle_id": "5f9dd005-1648-451e-b888-69ef81331c95",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target player returns each commander they control from the battlefield to the command zone.\nDraw a card."
+    },
+    "dreamtail_heron": {
+      "name": "Dreamtail Heron",
+      "oracle_id": "1cadb1e1-19b6-4ce5-8eb5-7851cec7dfa3",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Elemental Bird",
+      "oracle_text": "Mutate {3}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlying\nWhenever this creature mutates, draw a card.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "ephemerate": {
+      "name": "Ephemerate",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+    },
+    "totally_lost": {
+      "name": "Totally Lost",
+      "oracle_id": "e0462a2c-fb88-495f-813b-6476ee3e62bb",
+      "mana_cost": "{4}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put target nonland permanent on top of its owner's library."
+    },
+    "brokkos": {
+      "name": "Brokkos, Apex of Forever",
+      "oracle_id": "e9137b54-3464-4f57-95e3-f94bf2ac854e",
+      "mana_cost": "{2}{B}{G}{U}",
+      "type_line": "Legendary Creature — Nightmare Beast Elemental",
+      "oracle_text": "Mutate {2}{U/B}{G}{G} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nTrample\nYou may cast this card from your graveyard using its mutate ability.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "turtles_forever": {
+      "name": "Turtles Forever",
+      "oracle_id": "cff5aca2-72c5-4053-a32c-c0bd3174c52d",
+      "mana_cost": "{3}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Search your library and/or outside the game for exactly four legendary creature cards you own with different names, then reveal those cards. An opponent chooses two of them. Put the chosen cards into your hand and shuffle the rest into your library."
+    },
+    "wish": {
+      "name": "Wish",
+      "oracle_id": "2ccbf0ee-c856-4f67-8579-811fe8571a2e",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "You may play a card you own from outside the game this turn."
+    },
+    "umori": {
+      "name": "Umori, the Collector",
+      "oracle_id": "913383a1-9c0d-40a1-8c5a-b0a8a95c09a6",
+      "mana_cost": "{2}{B/G}{B/G}",
+      "type_line": "Legendary Creature — Ooze",
+      "oracle_text": "Companion — Each nonland card in your starting deck shares a card type. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nAs Umori enters, choose a card type.\nSpells you cast of the chosen type cost {1} less to cast.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "reyhan-sba-exile-necromantic-selection-mid-resolution-and-chaos-warp-replacement",
+      "name": "Reyhan commander zone changes: exile SBA does not trigger, Necromantic Selection denies SBA mid-resolution, Chaos Warp replacement triggers immediately",
+      "summary": "Contrasts CR 903.9a (graveyard/exile commander move as an SBA checked only after resolution, CR 704.4) with CR 903.9b (hand/library move as a replacement effect during resolution). Reyhan, Last of the Abzan is Player B's designated commander with one prior command-zone cast (so recasting from COMMAND costs {3}{B}{G}). Exiling Reyhan with Swords to Plowshares and moving it from exile to the command zone via CR 903.9a fails to trigger Reyhan (counters ceased to exist under CR 122.2 and it left exile, not the battlefield, CR 109.2). Necromantic Selection destroys Reyhan and returns it under Player A's control mid-resolution before SBAs are checked, denying Player B the command-zone option while Reyhan's dies trigger still fires for Player B. Chaos Warp targeting Player A's stolen Reyhan is replaced mid-resolution by CR 903.9b, moving Reyhan directly from the battlefield to the command zone (triggering Reyhan for Player A) while Player B still shuffles and reveals. Untapped lands and library cards cover post-turn mana emptying (CR 500.5) and draw steps (CR 504.1).",
+      "rules": [
+        "109.2",
+        "122.2",
+        "500.5",
+        "504.1",
+        "704.4",
+        "903.8",
+        "903.9a",
+        "903.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "reyhan",
+            "card": "reyhan",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "necromantic",
+            "card": "necromantic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chaos_warp",
+            "card": "chaos_warp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_draw_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_top_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_swamp_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_swamp_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "swords",
+            "target": "reyhan",
+            "description": "Player A casts Swords to Plowshares targeting Player B's designated commander Reyhan (which has three +1/+1 counters and one prior command-zone cast)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Swords to Plowshares exiles Reyhan (clearing its counters under CR 122.2); then as an SBA (CR 903.9a) Player B moves Reyhan from exile to the command zone."
+          },
+          "checkpoint": {
+            "id": "swords-exile-sba-command-zone-no-reyhan-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "reyhan",
+                "ability": "move-counters-on-command-zone"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "+1/+1": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 7 precombat main phase (Turn 6 mana pools empty under CR 500.5; Player B draws b_draw_forest under CR 504.1, leaving b_top_forest as the sole card in Player B's library)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reyhan",
+            "from_zone": "COMMAND",
+            "description": "Player B taps b_swamp_1 and four Forests for {3}{B}{G} ({1}{B}{G} plus {2} commander tax from one prior command-zone cast under CR 903.8) to recast commander Reyhan from the command zone."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reyhan enters the battlefield under Player B's control with three +1/+1 counters."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 8 precombat main phase (Player A draws a_lib_1 under CR 504.1; Turn 7 mana pools empty under CR 500.5)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "necromantic",
+            "description": "Player A taps seven Swamps for {4}{B}{B}{B} and casts Necromantic Selection to destroy all creatures and return Reyhan mid-resolution."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Necromantic Selection destroys Reyhan and immediately returns it to the battlefield under Player A's control (with three +1/+1 counters) before SBAs are checked (CR 704.4); Player B cannot invoke CR 903.9a."
+          },
+          "checkpoint": {
+            "id": "necromantic-selection-steals-reyhan-before-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "reyhan",
+                "controller": "A"
+              },
+              {
+                "kind": "object-counters",
+                "object": "reyhan",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "reyhan",
+                "ability": "dies-move-counters",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "chaos_warp",
+            "target": "reyhan",
+            "description": "Player B taps three remaining untapped Mountains for {2}{R} and casts Chaos Warp targeting Reyhan (controlled by Player A)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "commander-library-to-command-zone"
+            ],
+            "description": "During Chaos Warp resolution, Player B applies CR 903.9b replacement effect to put Reyhan directly into the command zone instead of shuffling it into their library, then shuffles their 1-card library and reveals b_top_forest."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chaos Warp finishes resolving: Reyhan moved directly from the battlefield to the command zone (triggering Reyhan for controller Player A) and Player B puts revealed b_top_forest onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "chaos-warp-replacement-moves-reyhan-and-triggers-for-controller",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reyhan",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_top_forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "reyhan",
+                "ability": "move-counters-on-command-zone",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-sba-vs-replacement-timing-903-9",
+          "rules": [
+            "109.2",
+            "122.2",
+            "704.4",
+            "903.9a",
+            "903.9b"
+          ],
+          "description": "CR 903.9a graveyard/exile moves wait for SBAs after spell resolution, whereas CR 903.9b hand/library moves replace the zone change directly mid-resolution."
+        }
+      ]
+    },
+    {
+      "id": "commanderness-persistence-raised-by-giants-owner-stolen-akromas-will-and-commander-damage",
+      "name": "Commander-ness persists through Turn to Frog, True Polymorph, Become Anonymous, and Kenrith's Transformation; Raised by Giants checks owner and stolen commander deals lethal commander damage",
+      "summary": "Demonstrates CR 903.3 commanderness as an unremovable card attribute across copy effects (True Polymorph), ability-stripping effects (Turn to Frog, Kenrith's Transformation), and face-down cloaking (Become Anonymous). Non-commander b_bears is owned by Player B but controlled by Player A so True Polymorph copying Legendary Tayam, Luminous Enigma onto b_bears does not collide with Player B's commander under CR 704.5j (since Turn to Frog does not strip the Legendary supertype under CR 205.4b). Also corrects a video math error: Raised by Giants applies to 'Commander creatures you own', so when Player C steals Player B's 10/10 Elk Giant commander with Zealous Conscripts while Player B controls Raised by Giants, it stays 10/10 (not 3/3), Xenagos doubles it to 20/20 (not 6/6), Akroma's Will sees a controlled commander (CR 903.3d) granting both modes (and its protection from each color drops green Aura Kenrith's Transformation into Player A's graveyard via CR 702.16c and 704.5m while b_commander remains 20/20 via Raised by Giants plus Xenagos), and combat damage dealt to Player A still tracks controller-independently toward Player A's 21 commander damage loss SBA (CR 903.10a).",
+      "rules": [
+        "109.3",
+        "205.4b",
+        "500.5",
+        "504.1",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.7",
+        "701.58b",
+        "702.16c",
+        "704.5j",
+        "704.5m",
+        "903.3",
+        "903.3d",
+        "903.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "U": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "U": 4,
+              "W": 1,
+              "B": 1,
+              "G": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "b_commander",
+            "card": "tayam",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_commander",
+            "card": "sisay",
+            "owner": "C",
+            "controller": "C",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "c_xenagos",
+            "card": "xenagos",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "true_polymorph",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turn_to_frog",
+            "card": "turn_to_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "kenriths",
+            "card": "kenriths_transformation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "become_anonymous",
+            "card": "become_anonymous",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "raised_by_giants",
+            "card": "raised_by_giants",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "conscripts",
+            "card": "zealous_conscripts",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "akromas_will",
+            "card": "akromas_will",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_2",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_5",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_6",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_mountain_1",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_mountain_2",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_mountain_3",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_mountain_4",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_mountain_5",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_1",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_2",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_3",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_plains_4",
+            "card": "plains",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "true_polymorph",
+            "targets": [
+              "b_bears",
+              "b_commander"
+            ],
+            "description": "Player A casts True Polymorph making non-commander Grizzly Bears (owned by Player B, controlled by Player A) become a copy of Player B's commander Tayam (copying characteristics does not copy commander-ness under CR 903.3/109.3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turn_to_frog",
+            "target": "b_commander",
+            "description": "Player A casts Turn to Frog making b_commander a 1/1 blue Frog with no abilities (while retaining its Legendary supertype under CR 205.4b)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both spells resolve (LIFO): Turn to Frog makes b_commander a 1/1 blue Legendary Frog that remains Player B's commander, then True Polymorph copies Tayam's copiable values onto Player A's b_bears (no CR 704.5j Legend Rule collision because Player A controls b_bears while Player B controls b_commander)."
+          },
+          "checkpoint": {
+            "id": "frog-is-still-commander-and-copy-is-not",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "b_commander",
+                "subtypes": [
+                  "Frog"
+                ]
+              },
+              {
+                "kind": "object-name",
+                "object": "b_bears",
+                "name": "Tayam, Luminous Enigma"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "become_anonymous",
+            "target": "b_commander",
+            "description": "Player B casts Become Anonymous exiling b_commander and two library cards and cloaking them face down as 2/2 creatures."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloaked face-down b_commander enters tapped as a 2/2 creature with ward {2} and retains its commander designation across the exile-to-battlefield transition (CR 903.3)."
+          },
+          "checkpoint": {
+            "id": "cloaked-face-down-commander-retains-designation",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_commander",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "b_commander",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "special-action",
+            "actor": "B",
+            "source": "b_commander",
+            "ability": "cloak-turn-face-up",
+            "description": "Player B turns cloaked b_commander face up for {1}{W}{B}{G} (CR 701.58b)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance from Player B's Turn 5 to Player C's Turn 6 (Player C draws c_lib_1 and passes; Turn 5 mana pools empty under CR 500.5)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 7 precombat main phase (Player A draws a_lib_1 under CR 504.1)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kenriths",
+            "target": "b_commander",
+            "description": "Player A taps two Forests for {1}{G} and enchants b_commander with Kenrith's Transformation (Layer 4 Elk, Layer 6 loses abilities, Layer 7b base 3/3)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kenrith's Transformation attaches to b_commander and its ETB draws a_lib_2 for Player A; commanderness persists (CR 903.3)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 8 precombat main phase (Player B draws b_lib_3 under CR 504.1; b_commander untaps)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "raised_by_giants",
+            "description": "Player B taps six Forests for {5}{G} and casts Raised by Giants ('Commander creatures you own have base power and toughness 10/10 and are Giants in addition to their other types')."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Raised by Giants resolves with a newer Layer 7b timestamp (CR 613.4b, 613.7), making b_commander a 10/10 green Elk Giant while Player B-owned non-commander copy b_bears (controlled by Player A) stays 3/3."
+          },
+          "checkpoint": {
+            "id": "raised-by-giants-overrides-kenriths-for-commander-only",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 10,
+                "toughness": 10
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "b_commander",
+                "subtypes": [
+                  "Elk",
+                  "Giant"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "targets": [
+              "b_commander->A"
+            ],
+            "description": "Player B attacks Player A unblocked with 10/10 Elk Giant b_commander, dealing 10 commander combat damage (Player A life 30, 10 commander damage from b_commander)."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "B",
+            "source": "b_commander",
+            "target": "A",
+            "description": "b_commander deals 10 combat damage to Player A."
+          },
+          "checkpoint": {
+            "id": "elk-giant-deals-ten-commander-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player C's Turn 9 precombat main phase (Player C draws c_lib_2 under CR 504.1; Player C's own commander Sisay remains in COMMAND zone)."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "conscripts",
+            "target": "b_commander",
+            "description": "Player C taps five Mountains for {4}{R} and casts Zealous Conscripts stealing Player B's b_commander until end of turn."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player C controls b_commander; because Raised by Giants applies to 'Commander creatures you own' and Player B still owns b_commander, it remains 10/10 (not 3/3)."
+          },
+          "checkpoint": {
+            "id": "stolen-commander-stays-10-10-under-raised-by-giants",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "b_commander",
+                "controller": "C"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 10,
+                "toughness": 10
+              }
+            ]
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGINNING_OF_COMBAT",
+            "description": "Beginning of combat on Player C's turn: Xenagos triggers targeting 10/10 b_commander, giving it +10/+10 (20/20)."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Xenagos trigger resolves; stolen b_commander is now 20/20 with haste."
+          },
+          "checkpoint": {
+            "id": "xenagos-doubles-stolen-commander-to-20-20",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 21,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "akromas_will",
+            "description": "Player C taps four Plains for {3}{W} and casts Akroma's Will choosing BOTH modes because Player C controls a commander (b_commander) under CR 903.3d."
+          }
+        },
+        {
+          "step": 22,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Akroma's Will resolves granting flying, vigilance, double strike, lifelink, indestructible, and protection from each color to Player C's creatures; protection from green causes green Aura kenriths to fall off b_commander into Player A's graveyard as an SBA (CR 702.16c, 704.5m), while b_commander remains 20/20 via Raised by Giants (base 10/10) plus Xenagos (+10/+10)."
+          },
+          "checkpoint": {
+            "id": "akromas-will-both-modes-unlocked-by-stolen-commander",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "C",
+                "choice": "akromas-will-both-modes"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "b_commander",
+                "abilities": [
+                  "Double strike",
+                  "Flying",
+                  "Indestructible"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "kenriths",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_commander",
+                "power": 20,
+                "toughness": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 23,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "C",
+            "targets": [
+              "b_commander->A"
+            ],
+            "description": "Player C attacks Player A unblocked with 20/20 double-striking b_commander."
+          }
+        },
+        {
+          "step": 24,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "C",
+            "source": "b_commander",
+            "target": "A",
+            "description": "First-strike combat damage step: b_commander deals 20 combat damage to Player A (Player A life drops to 10, cumulative commander damage from b_commander reaches 30 >= 21 under CR 903.10a)."
+          }
+        },
+        {
+          "step": 25,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions check CR 903.10a; Player A loses the game from 30 cumulative commander damage dealt by b_commander across two controllers."
+          },
+          "checkpoint": {
+            "id": "player-a-loses-to-controller-independent-commander-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 10
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commanderness-attribute-and-owner-scoped-background-math",
+          "rules": [
+            "109.3",
+            "205.4b",
+            "613.4b",
+            "613.7",
+            "702.16c",
+            "704.5j",
+            "704.5m",
+            "903.3",
+            "903.3d",
+            "903.10a"
+          ],
+          "description": "Commander-ness cannot be stripped or copied, cross-controller copying avoids CR 704.5j Legend Rule collisions, Raised by Giants checks commander ownership rather than control (keeping stolen commanders 10/10 even after Akroma's Will's protection drops Kenrith's Transformation under CR 702.16c/704.5m), Akroma's Will checks any controlled commander, and commander damage accumulates per commander card regardless of controller."
+        }
+      ]
+    },
+    {
+      "id": "meld-fang-vanille-blink-splitting-chaos-warp-separation-and-leadership-vacuum-trap",
+      "name": "Meld pair Fang + Vanille: blink returns both with counters, Chaos Warp splits commander via CR 903.9c, Leadership Vacuum traps non-commander Fang in command zone",
+      "summary": "Tests meld card rules with commander Vanille, Cheerful l'Cie (B/G identity) and non-commander Fang, Fearless l'Cie (mono-black identity: although CR 903.4d includes double-faced back faces in color identity, CR 712.4b prevents meld back faces from determining characteristics outside a melded battlefield permanent) melded into Ragnarok, Divine Deliverance (a commander under CR 903.3b). Otherworldly Journey exiles and returns both halves separated front-face up with a +1/+1 counter each (CR 712.21, 712.21c, 712.14). Chaos Warp with CR 903.9b replacement puts only commander Vanille into the command zone while shuffling Fang into the library (CR 903.9c). Leadership Vacuum moves the melded commander directly to the command zone without CR 903.9b, putting both Vanille and Fang into the command zone where Fang is permanently uncastable (CR 903.8).",
+      "rules": [
+        "500.5",
+        "504.1",
+        "712.4b",
+        "712.14",
+        "712.21",
+        "712.21c",
+        "903.3",
+        "903.3b",
+        "903.4d",
+        "903.8",
+        "903.9b",
+        "903.9c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 2,
+              "B": 4,
+              "G": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vanille",
+            "card": "vanille",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fang",
+            "card": "fang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "otherworldly",
+            "card": "otherworldly_journey",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chaos_warp",
+            "card": "chaos_warp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "leadership_vacuum",
+            "card": "leadership_vacuum",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_plains_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "source": "vanille",
+            "description": "At beginning of Player A's Turn 7 first main phase, Player A pays {3}{B}{G} to exile and meld commander Vanille and non-commander Fang into Ragnarok, Divine Deliverance (a melded commander under CR 903.3b)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "otherworldly",
+            "target": "vanille",
+            "description": "Player A casts Otherworldly Journey ({1}{W}) targeting the melded Ragnarok permanent."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Otherworldly Journey exiles Ragnarok as two separate cards (Vanille and Fang) under CR 712.21."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "At beginning of Turn 7 end step, Otherworldly Journey's delayed trigger finds both cards (CR 712.21c) and returns both Vanille and Fang front-face up (CR 712.14) with a +1/+1 counter on each (Vanille's ETB mills a_lib_1 and a_lib_2 and returns a_lib_1 to hand)."
+          },
+          "checkpoint": {
+            "id": "blink-returns-both-meld-halves-with-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vanille",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fang",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "vanille",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "fang",
+                "counters": {
+                  "+1/+1": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 8 (Player B draws b_lib_1 under CR 504.1 and passes)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 9 precombat main phase (Player A draws a_lib_3 and untaps all 12 lands)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "source": "vanille",
+            "description": "At beginning of Turn 9 first main phase, Player A taps five lands for {3}{B}{G} to re-meld Vanille and Fang into Ragnarok, Divine Deliverance."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "chaos_warp",
+            "target": "vanille",
+            "description": "Player B taps three Mountains for {2}{R} and casts Chaos Warp targeting melded commander Ragnarok."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "commander-library-to-command-zone"
+            ],
+            "description": "Player A applies CR 903.9b replacement effect; under CR 903.9c only commander Vanille goes to the command zone while non-commander Fang is shuffled into Player A's library."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chaos Warp finishes resolving: Vanille moves to COMMAND and Fang is shuffled into Player A's library, then revealed as the top card and put onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "chaos-warp-separates-only-commander-to-command-zone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vanille",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fang",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vanille",
+            "from_zone": "COMMAND",
+            "description": "Player A taps six remaining untapped lands for {5}{G} ({3}{G} plus {2} commander tax) and recasts Vanille from the command zone."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Vanille resolves onto the battlefield under Player A's control (its ETB mills a_lib_4 and a_lib_5 and returns a_lib_4 to hand, leaving a_lib_6 in library)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 10 (Player B draws b_lib_2 under CR 504.1 and passes)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 11 precombat main phase (Player A draws a_lib_6 and untaps all 12 lands)."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "source": "vanille",
+            "description": "At beginning of Turn 11 first main phase, Player A taps five lands for {3}{B}{G} to re-meld Vanille and Fang into Ragnarok, Divine Deliverance."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "leadership_vacuum",
+            "target": "A",
+            "description": "Player B taps three Islands for {2}{U} and casts Leadership Vacuum targeting Player A while Ragnarok is on the battlefield."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Leadership Vacuum directly puts melded commander Ragnarok into the command zone without using CR 903.9b, so CR 903.9c does not apply and CR 712.21 puts both Vanille and Fang into the command zone; Player B draws b_lib_3."
+          },
+          "checkpoint": {
+            "id": "leadership-vacuum-sends-both-meld-halves-to-command-zone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vanille",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fang",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fang",
+            "from_zone": "COMMAND",
+            "description": "Player A attempts to cast non-commander Fang from the command zone; rejected under CR 903.8 because only a commander may be cast from the command zone."
+          },
+          "checkpoint": {
+            "id": "non-commander-fang-trapped-in-command-zone",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "not-a-commander-in-command-zone"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fang",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "meld-blink-and-command-zone-split-vs-direct-trap",
+          "rules": [
+            "712.4b",
+            "712.14",
+            "712.21",
+            "712.21c",
+            "903.3b",
+            "903.4d",
+            "903.8",
+            "903.9c"
+          ],
+          "description": "Blink tracking returns both meld cards separated; CR 903.9c replacement sends only the commander half to the command zone, whereas direct command-zone effects like Leadership Vacuum trap the non-commander half in the command zone."
+        }
+      ]
+    },
+    {
+      "id": "mutate-pile-ephemerate-split-totally-lost-separation-and-leadership-vacuum-trap",
+      "name": "Merged Mutate piles: Ephemerate splits and returns all components (CR 730.3c), Totally Lost separates bottom commander via CR 903.9c, Leadership Vacuum traps Bears",
+      "summary": "Tests merged permanents under CR 730 and mutate under CR 702.140e (updated from outdated CR 727 numbering). Blinking a Dreamtail Heron + Grizzly Bears mutate pile with Ephemerate exiles and returns both cards separately (CR 730.3, 730.3c). Mutating commander Brokkos, Apex of Forever beneath Grizzly Bears makes the merged permanent Player A's commander (CR 903.3c) with bears_2's characteristics (CR 730.2a) plus Brokkos's abilities (CR 702.140e); applying CR 903.9b to Totally Lost puts only Brokkos into the command zone while Grizzly Bears goes on top of the library (CR 903.9c). Casting Leadership Vacuum on that merged commander puts both Brokkos and Grizzly Bears into the command zone where Grizzly Bears is trapped (CR 903.8).",
+      "rules": [
+        "702.140e",
+        "730.2a",
+        "730.3",
+        "730.3c",
+        "903.3c",
+        "903.8",
+        "903.9b",
+        "903.9c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 1,
+              "U": 6,
+              "B": 4,
+              "G": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "U": 8
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "heron",
+            "card": "dreamtail_heron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ephemerate",
+            "card": "ephemerate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "brokkos",
+            "card": "brokkos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "totally_lost",
+            "card": "totally_lost",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "leadership_vacuum",
+            "card": "leadership_vacuum",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "heron",
+            "target": "bears_1",
+            "description": "Player A casts Dreamtail Heron for its mutate cost targeting bears_1, placing Heron on top (CR 730.2a)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dreamtail Heron merges onto bears_1 as one merged permanent (CR 730.2a, 702.140e), and Dreamtail Heron's mandatory mutate trigger draws a_lib_1 for Player A."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ephemerate",
+            "target": "heron",
+            "description": "Player A casts Ephemerate targeting the merged Heron/Bears permanent."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ephemerate exiles both components separately (CR 730.3) and returns both Heron and bears_1 as separate permanents on the battlefield (CR 730.3c)."
+          },
+          "checkpoint": {
+            "id": "ephemerate-splits-mutate-pile-into-two-permanents",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "heron",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brokkos",
+            "target": "bears_2",
+            "from_zone": "COMMAND",
+            "description": "Player A casts commander Brokkos for its mutate cost from the command zone targeting bears_2, placing Brokkos UNDER bears_2 (merged permanent is still Player A's commander under CR 903.3c)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Brokkos merges underneath bears_2; the merged permanent has bears_2's characteristics (CR 730.2a) plus Brokkos's abilities including trample (CR 702.140e) and commander status (CR 903.3c)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "totally_lost",
+            "target": "bears_2",
+            "description": "Player B casts Totally Lost targeting the merged bears_2/Brokkos commander."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "commander-library-to-command-zone"
+            ],
+            "description": "Player A invokes CR 903.9b; under CR 903.9c only Brokkos moves to COMMAND while bears_2 goes on top of Player A's LIBRARY."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Totally Lost resolves separating Brokkos to COMMAND and bears_2 to top of LIBRARY."
+          },
+          "checkpoint": {
+            "id": "totally-lost-cr-903-9c-separates-bottom-commander",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "brokkos",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brokkos",
+            "target": "bears_1",
+            "from_zone": "COMMAND",
+            "description": "Player A mutates commander Brokkos from the command zone underneath bears_1."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Brokkos merges underneath bears_1."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "leadership_vacuum",
+            "target": "A",
+            "description": "Player B casts Leadership Vacuum targeting Player A."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Leadership Vacuum moves the merged commander directly to COMMAND without CR 903.9b, so CR 730.3 puts both Brokkos and bears_1 into COMMAND, and Player B draws b_lib_1."
+          },
+          "checkpoint": {
+            "id": "leadership-vacuum-traps-mutate-non-commander-in-command-zone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "brokkos",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bears_1",
+            "from_zone": "COMMAND",
+            "description": "Player A attempts to cast non-commander bears_1 from the command zone; rejected under CR 903.8."
+          },
+          "checkpoint": {
+            "id": "bears-trapped-in-command-zone-cannot-be-cast",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "not-a-commander-in-command-zone"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "merged-mutate-permanent-cr-730-3-and-command-zone-rules",
+          "rules": [
+            "702.140e",
+            "730.2a",
+            "730.3",
+            "730.3c",
+            "903.3c",
+            "903.8",
+            "903.9c"
+          ],
+          "description": "Merged permanents split on leaving the battlefield (CR 730.3), tracking effects find every component (CR 730.3c), CR 903.9c separates only the commander on replacement moves, and direct command-zone moves trap non-commander components."
+        }
+      ]
+    },
+    {
+      "id": "wish-and-turtles-forever-cannot-fetch-chosen-companion-in-commander",
+      "name": "Wish and Turtles Forever cannot fetch a chosen Companion from outside the game in Commander (CR 903.11)",
+      "summary": "In Commander, CR 903.11 bars Wish-style spell effects (such as Wish and Turtles Forever) from bringing traditional cards from outside the game into the game, even when the targeted card is the player's revealed Companion (Umori, the Collector). Under CR 702.139d and CR 116.2g, only the {3} companion special action can move a chosen companion from outside the game into hand.",
+      "rules": [
+        "116.2g",
+        "702.139a",
+        "702.139d",
+        "903.11"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "W": 4,
+              "R": 3,
+              "B": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "umori",
+            "card": "umori",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "turtles_forever",
+            "card": "turtles_forever",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wish",
+            "card": "wish",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wish",
+            "description": "Player A casts Wish attempting to gain permission to play chosen companion Umori from outside the game."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wish resolves, but CR 903.11 forbids Wish from bringing outside-the-game cards into a Commander game."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "umori",
+            "from_zone": "COMMAND",
+            "description": "Player A attempts to cast revealed companion Umori directly from outside the game via Wish; rejected under CR 903.11."
+          },
+          "checkpoint": {
+            "id": "wish-cannot-cast-companion-in-commander",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "commander-outside-game-wish-prohibited"
+              },
+              {
+                "kind": "object-zone",
+                "object": "umori",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turtles_forever",
+            "search_choice": "umori",
+            "description": "Player A casts Turtles Forever attempting to fetch revealed companion Umori from outside the game."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Turtles Forever cannot fetch cards from outside the game in Commander (CR 903.11); Umori remains outside the game."
+          },
+          "checkpoint": {
+            "id": "turtles-forever-cannot-fetch-companion-in-commander",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "umori",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "umori",
+            "ability": "companion-put-into-hand",
+            "description": "Player A pays {3} at sorcery speed via the companion special action (CR 116.2g, 702.139a, 702.139d) to put Umori into hand."
+          },
+          "checkpoint": {
+            "id": "companion-special-action-succeeds-in-commander",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A",
+                "choice": "companion-special-action"
+              },
+              {
+                "kind": "object-zone",
+                "object": "umori",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-restricts-companion-entry-to-special-action",
+          "rules": [
+            "116.2g",
+            "702.139a",
+            "702.139d",
+            "903.11"
+          ],
+          "description": "In Commander, Wish-style effects cannot fetch even a revealed Companion from outside the game; only the {3} companion special action may bring it into hand."
+        }
+      ]
+    }
+  ]
+}

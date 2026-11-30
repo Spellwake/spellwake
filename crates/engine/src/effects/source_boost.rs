@@ -1,54 +1,11 @@
 //! Resolving a targetless activated ability changes its original source (CR 113.7a).
 use super::*;
 use crate::{
-    characteristics::{
-        AbilityChange, PowerToughness, ResolvedDuration, ResolvedPart, ResolvedParts,
-    },
+    characteristics::{ResolvedDuration, ResolvedParts},
     occurrence::{EventCause, RulesOccurrence},
     stack_window::StackEntry,
 };
 impl EffectWindow {
-    pub(super) fn resolve_source_boost(
-        &mut self,
-        entry: &StackEntry,
-        index: usize,
-        stats: Option<PowerToughness>,
-        keywords: BTreeSet<KeywordAbility>,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let (StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source }) =
-            entry.kind()
-        else {
-            return Err(EffectError::InconsistentProgram);
-        };
-        let id = source.id();
-        if !self
-            .window
-            .cards()
-            .get(id)
-            .is_some_and(|o| o.zone() == ObjectZone::Battlefield)
-        {
-            return Ok(());
-        }
-        self.modify_objects(entry, index, [id].into(), stats, keywords, append)
-    }
-
-    pub(super) fn modify_group(
-        &mut self,
-        entry: &StackEntry,
-        index: usize,
-        group: crate::program::EffectSubject,
-        stats: Option<PowerToughness>,
-        keywords: BTreeSet<KeywordAbility>,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let affected = self.effect_group(entry, group)?;
-        if affected.is_empty() {
-            return Ok(());
-        }
-        self.modify_objects(entry, index, affected, stats, keywords, append)
-    }
-
     pub(super) fn effect_group(
         &self,
         entry: &StackEntry,
@@ -155,6 +112,15 @@ impl EffectWindow {
                         .collect()
                 })
                 .unwrap_or_default()),
+            EffectSubject::LinkedFirst => Ok(self
+                .legal_linked_targets()?
+                .into_iter()
+                .map(|(first, _)| first)
+                .filter(|id| {
+                    view.get(*id)
+                        .is_some_and(|p| p.zone == ObjectZone::Battlefield)
+                })
+                .collect()),
             EffectSubject::LastMoved => Ok(self
                 .resolution_cursor()
                 .map(|cursor| {
@@ -392,102 +358,6 @@ impl EffectWindow {
                 Ok(affected)
             }
         }
-    }
-
-    pub(super) fn untap_and_control_creatures(
-        &mut self,
-        entry: &StackEntry,
-        index: usize,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let before = self.rules_snapshot(None)?;
-        let affected = before
-            .view()
-            .evaluated
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
-            .map(|p| p.object)
-            .collect::<BTreeSet<_>>();
-        if affected.is_empty() {
-            return Ok(());
-        }
-        let tapped = affected
-            .iter()
-            .copied()
-            .filter(|id| self.window.cards().get(*id).and_then(GameObject::tapped) == Some(true))
-            .collect::<Vec<_>>();
-        let cause = EventCause::Instruction {
-            entry: entry.id(),
-            instruction: index,
-        };
-        if !tapped.is_empty() {
-            let occurrences = self.untap_for_effect_with_stun(entry.id(), &tapped)?;
-            self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
-                Ok(occurrences)
-            })?;
-        }
-        let before = self.rules_snapshot(None)?;
-        let parts = ResolvedParts(vec![
-            ResolvedPart::Control(entry.controller()),
-            ResolvedPart::Abilities(AbilityChange::grant_keywords([KeywordAbility::Haste])),
-        ]);
-        let effect = self.characteristics.add_effect_for_objects(
-            entry.id(),
-            affected,
-            parts,
-            ResolvedDuration::UntilEndOfTurn,
-        )?;
-        self.emit_from(cause, &before, None, append, |old, new, _| {
-            let appearances = occurrence_flow::characteristic_appearance_changes(
-                old,
-                new,
-                effect.affected.iter().copied(),
-            )?;
-            Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                effect,
-                appearances,
-            }])
-        })
-    }
-
-    pub(super) fn modify_objects(
-        &mut self,
-        entry: &StackEntry,
-        index: usize,
-        affected: BTreeSet<ObjectId>,
-        stats: Option<PowerToughness>,
-        keywords: BTreeSet<KeywordAbility>,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        let mut parts = Vec::new();
-        if let Some(stats) = stats {
-            parts.push(ResolvedPart::ModifyPT(stats));
-        }
-        if !keywords.is_empty() {
-            parts.push(ResolvedPart::Abilities(AbilityChange::grant_keywords(
-                keywords,
-            )));
-        }
-        self.modify_objects_until_cleanup(entry, index, affected, ResolvedParts(parts), append)
-    }
-
-    pub(super) fn modify_objects_until_cleanup(
-        &mut self,
-        entry: &StackEntry,
-        index: usize,
-        affected: BTreeSet<ObjectId>,
-        parts: ResolvedParts,
-        append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
-        self.modify_objects_for_duration(
-            entry,
-            index,
-            affected,
-            parts,
-            ResolvedDuration::UntilEndOfTurn,
-            append,
-        )
     }
 
     pub(super) fn modify_objects_for_duration(

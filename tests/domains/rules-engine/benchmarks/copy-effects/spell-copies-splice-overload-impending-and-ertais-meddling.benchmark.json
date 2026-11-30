@@ -1,0 +1,1789 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/spell-copies-splice-overload-impending-and-ertais-meddling",
+  "title": "Stack spell copies preserving Splice, Overload, Fling costs, Impending (CR 702.176a), and Ertai's Meddling choices while excluding Boseiju and Glamerdye",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.1",
+        "summary": "An object is an ability on the stack, a card, a copy of a card, a token, a spell, a permanent, or an emblem (not mana)."
+      },
+      {
+        "rule": "115.9c",
+        "summary": "An object that looks for a spell or ability that targets only a specific creature checks the number of different objects chosen as targets; if all targets point to that single creature, it still targets only that creature."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost can be applied to any one spell as it is being cast (e.g., Impending cannot be paid when casting without paying mana cost via Suspend)."
+      },
+      {
+        "rule": "406.3",
+        "summary": "Exiled cards are face up by default unless a spell or ability specifies otherwise."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "Casting a spell includes announcing splice cards, alternative costs, and additional costs."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "A player who controls multiple simultaneous triggered abilities chooses the order in which to place them on the stack."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell are illegal as it begins to resolve, the spell fails to resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "A copy of a permanent spell becomes a token permanent as it resolves without being created."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Turning a permanent face up via Morph is a special action available only to a face-down permanent that would have Morph if face up."
+      },
+      {
+        "rule": "702.47a",
+        "summary": "Splice adds the spliced card's rules text to the spell and adds its splice cost as an additional cost to cast that spell."
+      },
+      {
+        "rule": "702.47c",
+        "summary": "A spliced spell gains the rules text of each spliced card as a text-changing effect while keeping only the main spell's mana cost and other characteristics."
+      },
+      {
+        "rule": "702.47e",
+        "summary": "A spell loses any splice changes once it leaves the stack for any reason."
+      },
+      {
+        "rule": "702.96a",
+        "summary": "Overload is an alternative cost that replaces all instances of 'target' in the spell's text with 'each' if chosen."
+      },
+      {
+        "rule": "702.96b",
+        "summary": "A spell cast for its overload cost requires no targets and affects each matching object."
+      },
+      {
+        "rule": "702.96c",
+        "summary": "Overload's replacement of 'target' with 'each' creates a text-changing effect driven by the casting choice."
+      },
+      {
+        "rule": "702.176a",
+        "summary": "Under post-Tarkir: Dragonstorm CR, Impending checks whether this permanent's impending cost was paid; a copied impending spell enters as a noncreature token with N time counters and removes a time counter each end step."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object copies its copiable values and, for spells on the stack, choices made while casting, excluding external continuous text-changing effects."
+      },
+      {
+        "rule": "707.10",
+        "summary": "A copy of a spell is not cast, copies casting choices (X, targets, alternative and additional costs, and sacrificed objects), and does not inherit mana-payment continuous effects or external text changes."
+      },
+      {
+        "rule": "707.10d",
+        "summary": "When copying a multi-target spell for each creature it could target, every target of each copy must be that same creature."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "A copy of a permanent spell ceases being a copy of a spell and becomes a token permanent as it resolves."
+      },
+      {
+        "rule": "708.2",
+        "summary": "A face-down spell has only the copiable characteristics defined by the rule that allowed it to be cast face down (a colorless, nameless 2/2 creature with no abilities or mana cost)."
+      },
+      {
+        "rule": "716.2b",
+        "summary": "A Class level is a designation that any permanent can have (not a copiable characteristic and not a counter)."
+      },
+      {
+        "rule": "716.4",
+        "summary": "Level counters do not interact with Class cards, and class levels do not interact with leveler cards."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.1, 115.9c, 118.9a, 406.3, 601.2b, 603.3b, 608.2b, 608.3f, 702.37e, 702.47a/c/e, 702.96a-c, 702.176a, 707.2, 707.10, 707.10d, 707.10f, 708.2, 716.2b, and 716.4 via Keeping It Casual (@keepingitcasualmtg) shorts 1SQ8tPMpXjc, 5XhLNlr5P2E, 0myu5XxMzgY, w2K97CrHbpg, JnIMCCeuAXI, and 4_26bGEHXSY.",
+    "scope_notes": "Preemptive declarative benchmark covering stack spell-copy boundaries: Splice copying and mana-spent counting, Overload/Splice/Fling vs Boseiju/Glamerdye, post-TDM CR 702.176a Impending copies vs Suspend alternative-cost exclusivity, and Ertai's Meddling preserving X/splice/targets and Morph face-down copiable values. Corrects pre-TDM CR 702.176a rulings in w2K97CrHbpg and JnIMCCeuAXI."
+  },
+  "required_capabilities": [
+    "copy.ertais-meddling-returns-card-as-spell-copy-with-lki-choices-707-10",
+    "copy.impending-copy-noncreature-ticks-down-702-176a",
+    "copy.overload-and-splice-copy-over-boseiju-and-glamerdye-do-not-707-10",
+    "copy.spliced-text-copied-and-splice-mana-counted-702-47a"
+  ],
+  "cards": {
+    "tellah": {
+      "name": "Tellah, Great Sage",
+      "oracle_id": "1a080b26-c766-4f7c-9198-4974d2133f75",
+      "mana_cost": "{3}{U}{R}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Whenever you cast a noncreature spell, create a 1/1 colorless Hero creature token. If four or more mana was spent to cast that spell, draw two cards. If eight or more mana was spent to cast that spell, sacrifice Tellah and it deals that much damage to each opponent.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "mirrorwing": {
+      "name": "Mirrorwing Dragon",
+      "oracle_id": "9ea14a03-c6a2-49ec-953d-4249a2c27e1d",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nWhenever a player casts an instant or sorcery spell that targets only this creature, that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "sorcerer_class": {
+      "name": "Sorcerer Class",
+      "oracle_id": "19ba0f2d-4de3-49a0-be7d-da0aa220cd8a",
+      "mana_cost": "{U}{R}",
+      "type_line": "Enchantment — Class",
+      "oracle_text": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, draw two cards, then discard two cards.\n{U}{R}: Level 2\nCreatures you control have \"{T}: Add {U} or {R}. Spend this mana only to cast an instant or sorcery spell or to gain a Class level.\"\n{3}{U}{R}: Level 3\nWhenever you cast an instant or sorcery spell, that spell deals damage to each opponent equal to the number of instant and sorcery spells you've cast this turn."
+    },
+    "into_the_fray": {
+      "name": "Into the Fray",
+      "oracle_id": "3d165dec-1821-4d3f-8407-8ce8bb347f8b",
+      "mana_cost": "{R}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Target creature attacks this turn if able.\nSplice onto Arcane {R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "overblaze": {
+      "name": "Overblaze",
+      "oracle_id": "543599e2-8312-43a6-ab26-0be17e690d4f",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "evermind": {
+      "name": "Evermind",
+      "oracle_id": "14e23074-95b8-4477-b981-6231c19bacdc",
+      "mana_cost": "",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "(Nonexistent mana costs can't be paid.)\nDraw a card.\nSplice onto Arcane {1}{U} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "everdream": {
+      "name": "Everdream",
+      "oracle_id": "5b17d3c5-6085-416e-9afd-8ed0639ae7d2",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nSplice onto instant or sorcery {2}{U} (As you cast an instant or sorcery spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "storm_saruman": {
+      "name": "Storm of Saruman",
+      "oracle_id": "cf5f4860-e805-46a3-9352-a2c583e33403",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Ward {3}\nWhenever you cast your second spell each turn, copy it, except the copy isn't legendary. You may choose new targets for the copy. (A copy of a permanent spell becomes a token.)"
+    },
+    "rise_and_shine": {
+      "name": "Rise and Shine",
+      "oracle_id": "59925461-99f5-4217-8343-49c9b1ce24c1",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way.\nOverload {4}{U}{U} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "boseiju": {
+      "name": "Boseiju, Who Shelters All",
+      "oracle_id": "36937483-30cb-449a-8028-75017a124922",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Boseiju enters tapped.\n{T}, Pay 2 life: Add {C}. If that mana is spent on an instant or sorcery spell, that spell can't be countered."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "turn_to_frog": {
+      "name": "Turn to Frog",
+      "oracle_id": "74c4c1e2-c50d-4c8f-889a-0d5674dc6d67",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1."
+    },
+    "glamerdye": {
+      "name": "Glamerdye",
+      "oracle_id": "570a5e60-ed0f-4c14-8cc3-af819648030b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "fling": {
+      "name": "Fling",
+      "oracle_id": "24227761-b50e-4b9e-93a2-e82d053b3e3d",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nFling deals damage equal to the sacrificed creature's power to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "taigam": {
+      "name": "Taigam, Master Opportunist",
+      "oracle_id": "49f2cbc3-bd03-48e6-b1c4-d7f315b8579d",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "Flurry — Whenever you cast your second spell each turn, copy it, then exile the spell you cast with four time counters on it. If it doesn't have suspend, it gains suspend. (At the beginning of its owner's upkeep, they remove a time counter. When the last is removed, they may play it without paying its mana cost. If it's a creature, it has haste.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "balemurk": {
+      "name": "Overlord of the Balemurk",
+      "oracle_id": "652e87af-7cf0-407f-9fb7-1a630fb8dd47",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment Creature — Avatar Horror",
+      "oracle_text": "Impending 5—{1}{B} (If you cast this spell for its impending cost, it enters with five time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, mill four cards, then you may return a non-Avatar creature card or a planeswalker card from your graveyard to your hand.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "ertais_meddling": {
+      "name": "Ertai's Meddling",
+      "oracle_id": "609c529a-b3b3-46d5-b9d0-ae0117507d6e",
+      "mana_cost": "{X}{U}",
+      "type_line": "Instant",
+      "oracle_text": "X can't be 0.\nTarget spell's controller exiles it with X delay counters on it.\nAt the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell."
+    },
+    "blaze": {
+      "name": "Blaze",
+      "oracle_id": "0596920f-9946-42f4-a03b-24aab67f9f1b",
+      "mana_cost": "{X}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Blaze deals X damage to any target."
+    },
+    "scornful_egotist": {
+      "name": "Scornful Egotist",
+      "oracle_id": "455cbf35-f340-4f1f-a331-5b082c9034ec",
+      "mana_cost": "{7}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "mirrorwing-copies-spliced-text-and-tellah-counts-splice-mana",
+      "name": "Mirrorwing Dragon copies multi-spliced Into the Fray onto Tellah while Tellah counts splice mana and doubles damage via copied Overblaze",
+      "summary": "Player A controls Tellah, Great Sage, Mirrorwing Dragon, Grizzly Bears, and Sorcerer Class, which Player A levels up to Level 2 (a class-level designation rather than level counters under CR 716.2b and 716.4). Casting Into the Fray ({R}) targeting Mirrorwing Dragon while splicing Overblaze ({2}{R}{R}, also targeting Mirrorwing Dragon), Evermind ({1}{U}), and Everdream ({2}{U}) spends 10 total mana (legally using Sorcerer Class mana for splice additional costs under CR 702.47a and 601.2b). Because all targets point only to Mirrorwing Dragon (CR 115.9c), both Mirrorwing Dragon and Tellah trigger. Stacking Mirrorwing above Tellah (CR 603.3b) creates 2 copies (before Tellah's Hero token enters), each carrying all spliced text despite Layer 3 (CR 702.47c, 707.2, 707.10, 707.10d): the Overblaze copy doubles Tellah's damage, all 3 spells draw 2 cards each (6 cards), Into the Fray keeps mana value 1, and Tellah sees 10 mana spent, creating a 1/1 Hero token, drawing 2 more cards (8 total), sacrificing Tellah, and dealing 20 damage (10 doubled) to Player B.",
+      "rules": [
+        "115.9c",
+        "601.2b",
+        "603.3b",
+        "702.47a",
+        "702.47c",
+        "707.2",
+        "707.10",
+        "707.10d",
+        "716.2b",
+        "716.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "R": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 25
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tellah",
+            "card": "tellah",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirrorwing",
+            "card": "mirrorwing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sorcerer_class",
+            "card": "sorcerer_class",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "into_the_fray",
+            "card": "into_the_fray",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "overblaze",
+            "card": "overblaze",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "evermind",
+            "card": "evermind",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib6",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib7",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib8",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sorcerer_class",
+            "ability": "gain-level-2",
+            "description": "Player A activates Sorcerer Class's Level 2 ability ({U}{R}) as a sorcery; under CR 716.2b and 716.4, gaining Level 2 sets a class-level designation rather than placing level counters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sorcerer Class gains the Level 2 designation (with 0 counters), granting Player A's creatures '{T}: Add {U} or {R}' for instant/sorcery spells or Class levels."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "tellah",
+            "ability": "sorcerer-class-level-2-tap-add-r",
+            "description": "Player A taps Tellah, Mirrorwing Dragon, and Grizzly Bears via Sorcerer Class Level 2 to add {R}{R}{R} spendable only on instant or sorcery spells (reaching 10 total mana)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "into_the_fray",
+            "targets": [
+              "mirrorwing",
+              "mirrorwing"
+            ],
+            "description": "Player A casts Into the Fray ({R}) splicing Overblaze ({2}{R}{R}), Evermind ({1}{U}), and Everdream ({2}{U}) for 10 total mana, choosing Mirrorwing Dragon for both targets; stacks Mirrorwing's trigger above Tellah's trigger."
+          },
+          "checkpoint": {
+            "id": "spliced-spell-mv-and-dual-triggers",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "into_the_fray",
+                "mana_value": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "mirrorwing",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "tellah",
+                "count": 1
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "mirrorwing:copy-spell",
+                  "tellah:noncreature-cast",
+                  "into_the_fray"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mirrorwing Dragon's trigger resolves before Tellah's Hero token exists, creating 2 copies of the spliced Into the Fray (one targeting Tellah for both targets, one targeting Grizzly Bears)."
+          },
+          "checkpoint": {
+            "id": "mirrorwing-copies-retain-all-spliced-text",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Hero",
+                "count": 0
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "into_the_fray"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both copies resolve (drawing 4 cards total and applying Overblaze's damage-doubling effect to Tellah and Grizzly Bears), then Tellah's trigger resolves (seeing 10 mana spent: creates 1/1 Hero token, draws 2 cards, sacrifices Tellah to deal 10 damage doubled to 20 to Player B), then the original Into the Fray resolves (drawing 2 more cards)."
+          },
+          "checkpoint": {
+            "id": "tellah-counts-splice-mana-and-overblaze-copy-doubles-damage",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 8
+              },
+              {
+                "kind": "object-zone",
+                "object": "tellah",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Hero",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "overblaze",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "evermind",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "everdream",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spliced-text-copied-on-stack-and-splice-mana-counted-as-spent",
+          "rules": [
+            "115.9c",
+            "702.47a",
+            "702.47c",
+            "707.2",
+            "707.10",
+            "707.10d"
+          ],
+          "description": "Spliced rules text is copied onto stack spell copies despite being a Layer 3 text change, spliced mana counts toward mana spent to cast without increasing mana value, and multiple targets pointing to Mirrorwing Dragon still trigger Mirrorwing."
+        }
+      ]
+    },
+    {
+      "id": "storm-of-saruman-overload-splice-boseiju-glamerdye-and-fling",
+      "name": "Storm of Saruman copies Overload, Splice, and Fling's sacrificed object, but not Glamerdye text changes or Boseiju uncounterability",
+      "summary": "Under CR 707.10, copying a spell on the stack via Storm of Saruman copies casting decisions (Overload alternative cost per CR 702.96a-c, Splice additional cost per CR 702.47a/c) and references to objects sacrificed to pay costs (Fling per CR 109.1, 707.10). However, external Layer 3 text-changing effects (Glamerdye changing 'blue' to 'red' on Turn to Frog) and mana-payment continuous effects (Boseiju, Who Shelters All granting uncounterability) are NOT copied onto the spell copy.",
+      "rules": [
+        "109.1",
+        "702.47a",
+        "702.47c",
+        "702.96a",
+        "702.96b",
+        "702.96c",
+        "707.2",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 18,
+              "R": 8,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "storm_saruman",
+            "card": "storm_saruman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "boseiju",
+            "card": "boseiju",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "my_bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bear1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bear2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt1",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt2",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt3",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt4",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rise_and_shine",
+            "card": "rise_and_shine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turn_to_frog",
+            "card": "turn_to_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "glamerdye",
+            "card": "glamerdye",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fling",
+            "card": "fling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blaze",
+            "card": "blaze",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counter1",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counter2",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_a4",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_a5",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_a6",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_a7",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_a8",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "lib_a9",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt1",
+            "description": "Turn 5: Player A casts and resolves Opt as their first spell of the turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves (1 card drawn)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rise_and_shine",
+            "description": "Player A casts Rise and Shine as their second spell for Overload ({4}{U}{U}) while splicing Everdream ({2}{U}); Storm of Saruman triggers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Storm of Saruman copies Rise and Shine with both Overload ('each' noncreature artifact, no target) and spliced Everdream ('Draw a card'). Both the copy and original resolve: Sol Ring becomes a 4/4 artifact creature (0/0 with four +1/+1 counters) and Player A draws 2 cards from the two Everdream clauses (3 total drawn)."
+          },
+          "checkpoint": {
+            "id": "overload-and-splice-copied-by-storm",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sol_ring",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "sol_ring",
+                "counter": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "sol_ring",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next precombat main phase (Turn 7) to reset Storm of Saruman's second-spell trigger."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt2",
+            "description": "Player A casts Opt as first spell of the turn and resolves it."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turn_to_frog",
+            "target": "opp_bear1",
+            "description": "Player A casts Turn to Frog targeting opp_bear1 as their second spell; Storm of Saruman's copy trigger is placed on the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "glamerdye",
+            "target": "turn_to_frog",
+            "description": "In response to Storm of Saruman's trigger, Player A casts Glamerdye targeting Turn to Frog, changing 'blue' to 'red'."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Glamerdye changes Turn to Frog's text to 'red', then Storm of Saruman copies Turn to Frog choosing opp_bear2 as the new target. Because external Layer 3 text changes are not copied (CR 707.2, 707.10), the copy turns opp_bear2 into a BLUE 1/1 Frog while the original turns opp_bear1 into a RED 1/1 Frog."
+          },
+          "checkpoint": {
+            "id": "glamerdye-text-change-not-copied",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "opp_bear1",
+                "colors": [
+                  "red"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "opp_bear2",
+                "colors": [
+                  "blue"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "opp_bear2",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next precombat main phase to test Fling's sacrificed object reference."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt3",
+            "description": "Player A casts and resolves Opt as first spell of the turn."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fling",
+            "target": "B",
+            "sacrifice": "my_bear",
+            "description": "Player A casts Fling as second spell, sacrificing 2/2 Grizzly Bears and targeting Player B; Storm of Saruman copies Fling."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both the copy of Fling and the original Fling refer to the sacrificed 2/2 Grizzly Bears object (CR 109.1, 707.10), dealing 2 + 2 = 4 damage to Player B (20 -> 16)."
+          },
+          "checkpoint": {
+            "id": "fling-copy-reads-sacrificed-creature-power",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "my_bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next precombat main phase to test Boseiju uncounterability on original vs copy."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt4",
+            "description": "Player A casts and resolves Opt as first spell of the turn."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "boseiju",
+            "ability": "tap-pay-2-life-add-c-uncounterable",
+            "description": "Player A taps Boseiju, Who Shelters All and pays 2 life (20 -> 18) for {C} that makes an instant or sorcery uncounterable."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blaze",
+            "target": "B",
+            "description": "Player A casts Blaze with X=3 targeting Player B using Boseiju's {C} mana as second spell; Storm of Saruman triggers and creates a copy of Blaze (X=3)."
+          }
+        },
+        {
+          "step": 21,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Storm of Saruman's trigger resolves, placing the copy of Blaze (X=3) on the stack above original Blaze."
+          }
+        },
+        {
+          "step": 22,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counter1",
+            "target": "blaze_copy",
+            "description": "Player B casts Counterspell targeting the copy of Blaze."
+          }
+        },
+        {
+          "step": 23,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counter2",
+            "target": "blaze",
+            "description": "Player B casts a second Counterspell targeting the original Blaze."
+          }
+        },
+        {
+          "step": 24,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell #2 fails to counter the original Blaze (protected by Boseiju), Counterspell #1 legally counters the copy of Blaze (Boseiju's effect does not copy under CR 707.10 and 109.1), and only the original Blaze resolves dealing 3 damage to Player B (16 -> 13)."
+          },
+          "checkpoint": {
+            "id": "boseiju-protects-original-only-copy-is-countered",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spell-copy-keeps-casting-choices-and-cost-objects-only",
+          "rules": [
+            "109.1",
+            "702.47a",
+            "702.96a",
+            "707.2",
+            "707.10"
+          ],
+          "description": "Copying a spell copies Overload, Splice, and sacrificed cost objects, while excluding external Layer 3 text-changing effects (Glamerdye) and mana-source continuous effects (Boseiju)."
+        }
+      ]
+    },
+    {
+      "id": "taigam-copying-impending-overlord-cr-702-176a-and-suspend",
+      "name": "Taigam copying Impending Overlord of the Balemurk yields a noncreature token with 5 time counters that ticks down, while suspended original cannot pay Impending",
+      "summary": "Player A controls Taigam, Master Opportunist, casts Opt first, and casts Overlord of the Balemurk for its Impending 5 alternative cost ({1}{B}) as their second spell. Taigam copies the spell on the stack and exiles the original with 4 time counters and Suspend. Under CURRENT post-Tarkir: Dragonstorm CR 702.176a (together with CR 707.2, 707.10, 707.10f, and 608.3f), Impending checks whether this permanent's impending cost was paid rather than whether it was cast; therefore the token copy enters with 5 time counters, IS NOT a creature while it has time counters, and DOES remove a time counter at Player A's end step. Four upkeeps later, when Suspend casts the original without paying its mana cost, CR 118.9a bars paying a second alternative cost (Impending), so the original enters as a 5/5 Enchantment Creature with haste and 0 time counters.",
+      "rules": [
+        "118.9a",
+        "608.3f",
+        "702.176a",
+        "707.2",
+        "707.10",
+        "707.10f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "taigam",
+            "card": "taigam",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "balemurk",
+            "card": "balemurk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib6",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib7",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib8",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "lib9",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "lib10",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 9
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt as their first spell of the turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "balemurk",
+            "description": "Player A casts Overlord of the Balemurk for its Impending 5 alternative cost ({1}{B}) as their second spell; Taigam's Flurry triggers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Taigam copies Overlord of the Balemurk (preserving the Impending choice per CR 707.10) and exiles the original with 4 time counters and Suspend; the token copy resolves under CR 702.176a as a noncreature Enchantment token with 5 time counters and triggers its ETB mill-4 ability."
+          },
+          "checkpoint": {
+            "id": "impending-token-copy-is-noncreature-with-5-time-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "balemurk",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "balemurk",
+                "counter": "time",
+                "count": 4
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Overlord of the Balemurk",
+                "count": 1
+              },
+              {
+                "kind": "object-types",
+                "object": "balemurk_token",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "balemurk_token",
+                "counter": "time",
+                "count": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step; under current CR 702.176a, the impending token triggers to remove a time counter."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "End-step Impending trigger resolves, dropping the token copy from 5 to 4 time counters while keeping it a noncreature Enchantment."
+          },
+          "checkpoint": {
+            "id": "impending-token-copy-ticks-down-at-end-step",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "balemurk_token",
+                "counter": "time",
+                "count": 4
+              },
+              {
+                "kind": "object-types",
+                "object": "balemurk_token",
+                "types": [
+                  "Enchantment"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance through four of Player A's upkeeps so the suspended original Overlord of the Balemurk removes its 4th and final time counter."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "balemurk",
+            "from_zone": "EXILE",
+            "description": "When Suspend instructs Player A to cast Overlord of the Balemurk without paying its mana cost, Player A attempts to also choose Impending ({1}{B}); rejected under CR 118.9a."
+          },
+          "checkpoint": {
+            "id": "cannot-combine-suspend-and-impending-alternative-costs",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "multiple-alternative-costs-illegal-118-9a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "balemurk",
+            "from_zone": "EXILE",
+            "description": "Player A casts the suspended Overlord of the Balemurk without paying its mana cost."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The original Overlord of the Balemurk resolves as a 5/5 Enchantment Creature with haste and 0 time counters."
+          },
+          "checkpoint": {
+            "id": "suspended-original-enters-as-5-5-creature-with-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "balemurk",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "balemurk",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "balemurk",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "balemurk",
+                "counter": "time",
+                "count": 0
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "balemurk",
+                "abilities": [
+                  "haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-impending-spell-obeys-post-tdm-702-176a",
+          "rules": [
+            "118.9a",
+            "608.3f",
+            "702.176a",
+            "707.10",
+            "707.10f"
+          ],
+          "description": "Copying a spell cast for Impending produces a noncreature Enchantment token with N time counters that ticks down at end step under CR 702.176a, and a suspended card cannot also pay Impending under CR 118.9a."
+        }
+      ]
+    },
+    {
+      "id": "ertais-meddling-preserves-x-splice-targets-and-morph-face-down-values",
+      "name": "Ertai's Meddling puts exiled cards back on the stack as spell copies retaining X, splice, illegal targets, and face-down Morph values",
+      "summary": "Unlike Delay or Suspend, Ertai's Meddling does not cast the exiled card when the last delay counter is removed: it puts the card directly onto the stack as a copy of the original spell (CR 707.10). In Part A, Blaze cast with X=5 and spliced Everdream targeting Grizzly Bears returns with X=5, Everdream's text, and its fixed target without allowing retargeting; because Grizzly Bears died in the interim, the spell fizzles under CR 608.2b and Player A draws 0 cards. In Part B, a face-down Morph Scornful Egotist exiled face up (CR 406.3) returns face up as a copy of the face-down spell (CR 707.2, 708.2), entering the battlefield face up as a nameless, colorless 2/2 creature with no abilities that cannot be turned face up via Morph (CR 702.37e).",
+      "rules": [
+        "406.3",
+        "608.2b",
+        "702.37e",
+        "702.47a",
+        "702.47e",
+        "707.2",
+        "707.10",
+        "708.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "R": 6,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "opp_bear",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blaze",
+            "card": "blaze",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "egotist",
+            "card": "scornful_egotist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "meddling1",
+            "card": "ertais_meddling",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "meddling2",
+            "card": "ertais_meddling",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blaze",
+            "target": "opp_bear",
+            "description": "Player A casts Blaze with X=5 targeting opp_bear and splices Everdream ({2}{U}) onto it."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "meddling1",
+            "target": "blaze",
+            "description": "Player B casts Ertai's Meddling with X=1 targeting Blaze."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ertai's Meddling exiles Blaze face up with 1 delay counter."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "egotist",
+            "description": "Player A casts Scornful Egotist face down via Morph ({3})."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "meddling2",
+            "target": "egotist",
+            "description": "Player B casts a second Ertai's Meddling with X=1 targeting the face-down creature spell."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Ertai's Meddling exiles Scornful Egotist face up (CR 406.3) with 1 delay counter."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "opp_bear",
+            "description": "Player B casts Lightning Bolt destroying opp_bear before Player A's next upkeep."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "opp_bear dies and moves to Player B's graveyard."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's next upkeep; both Ertai's Meddling delayed triggers remove the last delay counter and put Blaze (with X=5, spliced Everdream, and fixed target opp_bear) and Scornful Egotist (face up as a copy of the face-down 2/2 spell) onto the stack."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blaze fizzles under CR 608.2b because its fixed target opp_bear is illegal (0 cards drawn from Everdream); Scornful Egotist resolves onto the battlefield FACE UP as a nameless, colorless 2/2 creature with no subtypes or abilities."
+          },
+          "checkpoint": {
+            "id": "blaze-fizzles-and-egotist-enters-face-up-as-nameless-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blaze",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "egotist",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "egotist",
+                "face_down": false
+              },
+              {
+                "kind": "object-name",
+                "object": "egotist",
+                "name": ""
+              },
+              {
+                "kind": "object-colors",
+                "object": "egotist",
+                "colors": []
+              },
+              {
+                "kind": "object-types",
+                "object": "egotist",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "egotist",
+                "subtypes": []
+              },
+              {
+                "kind": "object-stats",
+                "object": "egotist",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "egotist",
+                "abilities": [
+                  "morph"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "egotist",
+            "ability": "morph-turn-face-up",
+            "description": "Player A attempts to pay {U} to turn egotist face up via Morph; rejected under CR 702.37e because egotist is already face up and has no Morph ability."
+          },
+          "checkpoint": {
+            "id": "face-up-morph-copy-cannot-unmorph",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "permanent-already-face-up-and-lacks-morph-702-37e"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ertais-meddling-copies-original-stack-spell-without-casting",
+          "rules": [
+            "406.3",
+            "608.2b",
+            "702.37e",
+            "707.2",
+            "707.10",
+            "708.2"
+          ],
+          "description": "Ertai's Meddling puts the exiled card onto the stack as a copy of the original spell with its original X, splice text, fixed targets, and face-down copiable values while remaining face up."
+        }
+      ]
+    }
+  ]
+}

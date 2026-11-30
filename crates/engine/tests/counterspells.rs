@@ -25,8 +25,17 @@ fn setup(blue: RulesInteger, cost: RulesInteger) -> EffectWindow {
                 program: Program::instant(
                     ManaCost::one(ManaType::Red),
                     ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::Damage { amount: 3.into() }],
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![spellwake_engine::program::Instruction::DealDamage(
+                            Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                    spellwake_engine::program::ValueExpr::Literal(3.into()),
+                                ),
+                                exile_if_dies: false,
+                            }),
+                        )],
                     ),
                 ),
             },
@@ -37,8 +46,12 @@ fn setup(blue: RulesInteger, cost: RulesInteger) -> EffectWindow {
                 program: Program::instant(
                     ManaCost::specific(ManaType::Blue, cost.clone()),
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        vec![Instruction::CounterSpell],
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        ))],
                     ),
                 ),
             },
@@ -60,8 +73,12 @@ fn setup(blue: RulesInteger, cost: RulesInteger) -> EffectWindow {
                 program: Program::instant(
                     ManaCost::specific(ManaType::Blue, cost),
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        vec![Instruction::CounterSpell],
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        ))],
                     ),
                 ),
             },
@@ -285,8 +302,12 @@ fn negative_specific_cost_programs_are_rejected_at_setup() {
                 program: Program::instant(
                     ManaCost::specific(ManaType::Blue, amount),
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        vec![Instruction::CounterSpell],
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        ))],
                     ),
                 ),
             }],

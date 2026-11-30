@@ -1,0 +1,524 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/zone-transitions-and-instant-suspend",
+  "title": "Zone transition origin tracking (Zask, Living End), instant-speed Suspend, and Zur bypassing Hexproof",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "116.2f",
+        "summary": "A player who has a card with suspend in hand may exile it with time counters as a special action any time they could begin to cast that card."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "If an Aura is entering the battlefield under a player's control by any means other than resolving as an Aura spell, that player chooses what it will enchant without targeting."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object; each zone change is evaluated from its immediate prior zone."
+      },
+      {
+        "rule": "601.2a",
+        "summary": "To cast a spell is to take it from where it is and put it on the stack; a creature cast from a graveyard therefore enters the battlefield from the stack."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "Suspend's special-action timing follows when the player could cast the card from hand, so flash enablers allow suspending at instant speed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 116.2f, 303.4f, 400.7, 601.2a, and 702.62a covering Zask + Canoptek Tomb Sentinel, Grafdigger's Cage + Living End, Leyline of Anticipation + Search for Tomorrow, and Zur + Darksteel Mutation onto Hexproof.",
+    "scope_notes": "Preemptive declarative benchmark verifying exact zone-origin tracking across multi-hop transitions, flash-enabled special actions, and non-targeting Aura attachment."
+  },
+  "required_capabilities": [
+    "auras.put-onto-battlefield-no-target-303-4f",
+    "special-actions.suspend-respects-flash-702-62a",
+    "zones.enter-origin-from-stack-not-graveyard",
+    "zones.exile-intermediary-bypasses-graveyard-lock"
+  ],
+  "cards": {
+    "zask": {
+      "name": "Zask, Skittering Swarmlord",
+      "oracle_id": "3c4966b9-26f9-46ff-8d41-7fd01c70986d",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Legendary Creature — Insect",
+      "oracle_text": "You may play lands and cast Insect spells from your graveyard.\nWhenever another Insect you control dies, put it on the bottom of its owner's library, then mill two cards. (Put the top two cards of your library into your graveyard.)\n{1}{B/G}: Target Insect gets +1/+0 and gains deathtouch until end of turn. ({B/G} can be paid with either {B} or {G}.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "tomb_sentinel": {
+      "name": "Canoptek Tomb Sentinel",
+      "oracle_id": "678b3fb5-aa9f-4268-9433-2a89dd37b927",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Insect",
+      "oracle_text": "Vigilance\nExile Cannon — When this creature enters from a graveyard, exile up to one target nonland permanent.\nUnearth {7} ({7}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "cage": {
+      "name": "Grafdigger's Cage",
+      "oracle_id": "753cb2b2-24ce-484f-a2d0-be6fd2c67ebd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+    },
+    "living_end": {
+      "name": "Living End",
+      "oracle_id": "3939fbe0-3be4-41ef-828d-c93f2cb33b4f",
+      "mana_cost": "",
+      "type_line": "Sorcery",
+      "oracle_text": "Suspend 3—{2}{B}{B}\nEach player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "leyline": {
+      "name": "Leyline of Anticipation",
+      "oracle_id": "9dc65ffe-17fc-4280-b4bd-78073ac7e12b",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou may cast spells as though they had flash."
+    },
+    "search": {
+      "name": "Search for Tomorrow",
+      "oracle_id": "9cdc9f99-c6fa-40cd-90b0-e47d43a8cc3c",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a basic land card, put it onto the battlefield, then shuffle.\nSuspend 2—{G} (Rather than cast this card from your hand, you may pay {G} and exile it with two time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)"
+    },
+    "zur": {
+      "name": "Zur the Enchanter",
+      "oracle_id": "d7950018-d744-48a8-81aa-0d8384703f48",
+      "mana_cost": "{1}{W}{U}{B}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Flying\nWhenever Zur attacks, you may search your library for an enchantment card with mana value 3 or less, put it onto the battlefield, then shuffle.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "bogle": {
+      "name": "Slippery Bogle",
+      "oracle_id": "f64878c1-1fba-44f7-a24f-d24bef2e03ae",
+      "mana_cost": "{G/U}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "zask-cast-tomb-sentinel-enters-from-stack-not-graveyard",
+      "name": "Canoptek Tomb Sentinel cast from graveyard via Zask enters from the stack and does not trigger",
+      "summary": "Casting Canoptek Tomb Sentinel from the graveyard via Zask moves it GRAVEYARD -> STACK -> BATTLEFIELD (CR 601.2a, 400.7). Because it enters from the stack rather than a graveyard, its ETB trigger does not fire.",
+      "rules": [
+        "400.7",
+        "601.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zask",
+            "card": "zask",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sentinel",
+            "card": "tomb_sentinel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sentinel",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A casts Canoptek Tomb Sentinel from the graveyard using Zask's permission."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Canoptek Tomb Sentinel resolves from the stack onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "sentinel-entered-from-stack-no-etb",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sentinel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "sentinel",
+                "ability": "etb-from-graveyard-exile"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cast-from-graveyard-enters-from-stack",
+          "rules": [
+            "400.7",
+            "601.2a"
+          ],
+          "description": "A permanent spell cast from the graveyard enters the battlefield from the stack, never directly from the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "grafdiggers-cage-does-not-stop-living-end",
+      "name": "Grafdigger's Cage does not prevent Living End from putting exiled creatures onto the battlefield",
+      "summary": "Living End first exiles all creature cards from graveyards, then puts those cards from EXILE onto the battlefield (CR 400.7). Because they do not enter directly from graveyards, Grafdigger's Cage does not stop Living End.",
+      "rules": [
+        "400.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "cage",
+            "card": "cage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "living_end",
+            "card": "living_end",
+            "owner": "A",
+            "controller": "A",
+            "zone": "STACK"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Living End exiles Grizzly Bears from Player A's graveyard, then returns it from exile to the battlefield."
+          },
+          "checkpoint": {
+            "id": "bears-enters-from-exile-past-cage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cage",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cage-blocks-only-direct-graveyard-to-battlefield",
+          "rules": [
+            "400.7"
+          ],
+          "description": "Grafdigger's Cage must not block creatures entering the battlefield from exile."
+        }
+      ]
+    },
+    {
+      "id": "leyline-of-anticipation-enables-instant-speed-suspend",
+      "name": "Leyline of Anticipation lets a player suspend Search for Tomorrow on the opponent's turn",
+      "summary": "Under CR 116.2f and 702.62a, suspending a card is legal whenever you could begin to cast it from hand. Leyline of Anticipation grants flash to nonland spells, allowing Player A to suspend the sorcery Search for Tomorrow during Player B's turn without using the stack.",
+      "rules": [
+        "116.2f",
+        "702.62a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leyline",
+            "card": "leyline",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "search",
+            "card": "search",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "search",
+            "ability": "suspend",
+            "description": "During Player B's main phase, Player A pays {G} and suspends Search for Tomorrow with 2 time counters."
+          },
+          "checkpoint": {
+            "id": "suspended-at-instant-speed",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "source": "search",
+                "ability": "suspend"
+              },
+              {
+                "kind": "object-zone",
+                "object": "search",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "search",
+                "counter": "time",
+                "count": 2
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspend-timing-inherits-flash-permissions",
+          "rules": [
+            "116.2f",
+            "702.62a"
+          ],
+          "description": "Suspend must check dynamic cast-timing permissions (including flash effects) rather than hardcoding sorcery speed."
+        }
+      ]
+    },
+    {
+      "id": "zur-puts-darksteel-mutation-onto-hexproof-bogle-without-targeting",
+      "name": "Zur the Enchanter attaches Darksteel Mutation to a Hexproof Slippery Bogle without targeting",
+      "summary": "When Zur's attack trigger puts Darksteel Mutation directly from library onto the battlefield, CR 303.4f lets Player A choose Slippery Bogle without targeting, bypassing Hexproof and turning Bogle into an indestructible 0/1 Insect artifact creature with no other abilities.",
+      "rules": [
+        "303.4f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "zur",
+            "card": "zur",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mutation",
+            "card": "mutation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "bogle",
+            "card": "bogle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "zur",
+            "description": "Player A attacks with Zur the Enchanter, putting Zur's search trigger on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "search_choice": "mutation",
+            "target": "bogle",
+            "description": "Zur puts Darksteel Mutation onto the battlefield choosing Slippery Bogle without targeting."
+          },
+          "checkpoint": {
+            "id": "mutation-attached-to-hexproof-bogle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mutation",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "mutation",
+                "attached_to": "bogle"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bogle",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-types",
+                "object": "bogle",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bogle",
+                "subtypes": [
+                  "Insect"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bogle",
+                "abilities": [
+                  "indestructible"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "bogle",
+                "abilities": [
+                  "hexproof"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-cast-aura-bypasses-hexproof",
+          "rules": [
+            "303.4f"
+          ],
+          "description": "Only Aura spells on the stack target; Auras put directly onto the battlefield choose an object to enchant without targeting."
+        }
+      ]
+    }
+  ]
+}

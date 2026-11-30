@@ -14,14 +14,17 @@ export function PackWrapper({
   setName,
   product,
   setCode,
+  keyArtUrl,
 }: {
   setName: string;
   product: string;
   /** Finds the set's symbol; without it the set's name is matched instead. */
   setCode?: string | null;
+  /** Optional server-synced Scryfall key art crop URL for this set. */
+  keyArtUrl?: string | null;
 }): ReactElement {
   const symbol = useSetSymbol(setCode ?? null, setName);
-  const still = usePackStill(setName, product, symbol);
+  const still = usePackStill(setName, product, symbol, keyArtUrl ?? null);
   return (
     <span className={s.packArt} aria-hidden="true" data-pack-wrapper="">
       {still ? (

@@ -1,0 +1,1056 @@
+//! Strictly-typed token creation parser (predefined, creature, X/X, and copy tokens) for `v2`.
+
+use crate::ast::{CardTypeMask, ColorMask};
+use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
+use crate::v2::ir::{
+    CopyException, EntryModifiers, PredefinedToken, TokenSpec, ValueExpr, VarName,
+};
+use crate::v2::lexer::TokenKind;
+use crate::v2::parser::{PResult, TokenStream, opt};
+use crate::v2::value::{parse_for_each_expr, parse_value_expr};
+use crate::vocab::{lookup_card_type, lookup_color};
+
+use super::{compile_quoted_face, compile_quoted_permanent};
+
+pub(crate) fn parse_token_creation(
+    ts: &mut TokenStream<'_>,
+) -> PResult<(ValueExpr, TokenSpec, EntryModifiers)> {
+    parse_token_creation_named(ts, None)
+}
+
+fn finalize_token_count(
+    ts: &mut TokenStream<'_>,
+    count: ValueExpr,
+    deferred_equal_to: bool,
+) -> PResult<ValueExpr> {
+    if deferred_equal_to && ts.eat_phrase(&["equal", "to"]) {
+        parse_value_expr(ts)
+    } else if let Some(fe) = opt(ts, parse_for_each_expr) {
+        Ok(if matches!(count, ValueExpr::Const(1)) {
+            fe
+        } else {
+            ValueExpr::Mul(Box::new(count), Box::new(fe))
+        })
+    } else {
+        Ok(count)
+    }
+}
+
+fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) {
+    let eat_atk_target = |s: &mut TokenStream<'_>| {
+        let _ = s.eat_any_phrase(&[
+            &["that", "opponent"],
+            &["that", "player"],
+            &["the", "defending", "player"],
+            &["defending", "player"],
+            &["them"],
+        ]);
+        let _ = s.eat_any_phrase(&[
+            &["or", "a", "planeswalker", "they", "control"],
+            &["or", "a", "planeswalker", "that", "player", "controls"],
+        ]);
+    };
+    if ts.eat_any_phrase(&[
+        &["and", "that's", "tapped", "and", "attacking"],
+        &["and", "that", "are", "tapped", "and", "attacking"],
+        &["that's", "tapped", "and", "attacking"],
+        &["that", "are", "tapped", "and", "attacking"],
+        &["tapped", "and", "attacking"],
+    ]) {
+        mods.tapped = true;
+        mods.attacking = true;
+        eat_atk_target(ts);
+    } else if ts.eat_any_phrase(&[
+        &["and", "that's", "blocking"],
+        &["and", "that", "are", "blocking"],
+        &["that's", "blocking"],
+        &["blocking"],
+    ]) {
+        let _ = crate::v2::parser::try_parse(ts, parse_subject_ref);
+    } else if ts.eat_any_phrase(&[
+        &["that's", "attacking"],
+        &["that", "are", "attacking"],
+        &["attacking"],
+    ]) {
+        mods.attacking = true;
+        eat_atk_target(ts);
+    } else if ts.eat_any_phrase(&[
+        &["that's", "tapped"],
+        &["that", "are", "tapped"],
+        &["tapped"],
+    ]) {
+        mods.tapped = true;
+    }
+}
+
+fn parse_token_creation_named(
+    ts: &mut TokenStream<'_>,
+    explicit_name: Option<&str>,
+) -> PResult<(ValueExpr, TokenSpec, EntryModifiers)> {
+    // Named legendary token: `Create <Name>, a[n] [legendary] P/T <colors> <subtypes> creature token [with ...]`
+    if explicit_name.is_none() {
+        let ncp = ts.checkpoint();
+        let mut name_parts: Vec<&str> = Vec::new();
+        while name_parts.len() < 7 {
+            if ts.eat_tilde() {
+                let _ = ts.eat_word("'s");
+                name_parts.push("~");
+                if ts.eat_comma()
+                    && (ts.peek_phrase(&["a", "legendary"]) || ts.peek_phrase(&["an", "legendary"]))
+                {
+                    break;
+                }
+            } else if let Some(w) = ts.peek_word()
+                && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    || matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "the" | "of" | "and" | "to" | "in" | "at" | "on" | "from" | "for"
+                    ))
+            {
+                ts.next_word();
+                name_parts.push(w);
+                if ts.eat_comma() {
+                    if ts.peek_phrase(&["a", "legendary"]) || ts.peek_phrase(&["an", "legendary"]) {
+                        break;
+                    }
+                    continue;
+                }
+            } else {
+                break;
+            }
+        }
+        if !name_parts.is_empty()
+            && (ts.peek_phrase(&["a", "legendary"]) || ts.peek_phrase(&["an", "legendary"]))
+        {
+            let joined = name_parts.join(" ");
+            if let Ok(res) =
+                crate::v2::parser::try_parse(ts, |s| parse_token_creation_named(s, Some(&joined)))
+            {
+                return Ok(res);
+            }
+        }
+        ts.restore(ncp);
+    }
+
+    let mut deferred_equal_to = false;
+    let count = if ts.eat_phrase(&["a", "number", "of"]) {
+        deferred_equal_to = true;
+        ValueExpr::Const(1)
+    } else if ts.eat_phrase(&["that", "many"]) {
+        ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::ThatMany)
+    } else if ts.eat_phrase(&["another", "one"])
+        || ts.eat_phrase(&["an", "additional"])
+        || ts.eat_word("a")
+        || ts.eat_word("an")
+    {
+        ValueExpr::Const(1)
+    } else {
+        parse_value_expr(ts)?
+    };
+    if ts.eat_phrase(&["of", "those", "tokens"]) || ts.eat_phrase(&["of", "that", "token"]) {
+        let mut mods = EntryModifiers::default();
+        parse_token_combat_mods(ts, &mut mods);
+        return Ok((
+            count,
+            TokenSpec::CopyOf {
+                source: Box::new(crate::v2::ir::SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatToken,
+                )),
+                exceptions: Vec::new(),
+            },
+            mods,
+        ));
+    }
+    let leading_tapped_and_attacking = ts.eat_phrase(&["tapped", "and", "attacking"]);
+    let leading_tapped = leading_tapped_and_attacking || ts.eat_word("tapped");
+
+    // Copy token: `tokens that are copies of <src> [and that are tapped and attacking] [, except ...]`
+    if (ts.eat_word("token") || ts.eat_word("tokens"))
+        && (ts.eat_phrase(&["that", "are", "copies", "of"])
+            || ts.eat_phrase(&["that's", "a", "copy", "of"]))
+    {
+        let source = parse_subject_ref(ts)?;
+        let mut modifiers = EntryModifiers {
+            tapped: leading_tapped,
+            attacking: leading_tapped_and_attacking,
+            ..EntryModifiers::default()
+        };
+        parse_token_combat_mods(ts, &mut modifiers);
+        if ts.eat_phrase(&["attached", "to"]) {
+            modifiers.attached_to = Some(Box::new(parse_subject_ref(ts)?));
+        }
+        let exceptions = parse_copy_exceptions(ts);
+        if modifiers.attached_to.is_none() && ts.eat_phrase(&["attached", "to"]) {
+            modifiers.attached_to = Some(Box::new(parse_subject_ref(ts)?));
+        }
+        let final_count = finalize_token_count(ts, count, deferred_equal_to)?;
+        return Ok((
+            final_count,
+            TokenSpec::CopyOf {
+                source: Box::new(source),
+                exceptions,
+            },
+            modifiers,
+        ));
+    }
+
+    // Predefined tokens (`Treasure token`, `Clue token`, `Wicked Role token`, `Mutagen token`, etc.)
+    {
+        let cp = ts.checkpoint();
+        let predef = if ts.eat_phrase(&["wicked", "role"]) {
+            Some(PredefinedToken::WickedRole)
+        } else if ts.eat_phrase(&["monster", "role"]) {
+            Some(PredefinedToken::MonsterRole)
+        } else if ts.eat_phrase(&["royal", "role"]) {
+            Some(PredefinedToken::RoyalRole)
+        } else if ts.eat_phrase(&["sorcerer", "role"]) {
+            Some(PredefinedToken::SorcererRole)
+        } else if ts.eat_phrase(&["cursed", "role"]) {
+            Some(PredefinedToken::CursedRole)
+        } else if ts.eat_phrase(&["young", "hero", "role"]) {
+            Some(PredefinedToken::YoungHeroRole)
+        } else if ts.eat_phrase(&["virtuous", "role"]) {
+            Some(PredefinedToken::Role)
+        } else if let Some(w) = ts.next_word() {
+            match w.to_ascii_lowercase().as_str() {
+                "treasure" => Some(PredefinedToken::Treasure),
+                "clue" => Some(PredefinedToken::Clue),
+                "food" => Some(PredefinedToken::Food),
+                "blood" => Some(PredefinedToken::Blood),
+                "map" => Some(PredefinedToken::Map),
+                "powerstone" => Some(PredefinedToken::Powerstone),
+                "shard" => Some(PredefinedToken::Shard),
+                "lander" => Some(PredefinedToken::Lander),
+                "junk" => Some(PredefinedToken::Junk),
+                "gold" => Some(PredefinedToken::Gold),
+                "incubator" => Some(PredefinedToken::Incubator),
+                "role" => Some(PredefinedToken::Role),
+                "walker" => Some(PredefinedToken::Walker),
+                "mutagen" => Some(PredefinedToken::Mutagen),
+                "tarmogoyf" => Some(PredefinedToken::Tarmogoyf),
+                "heartwood" => Some(PredefinedToken::Heartwood),
+                "vibranium" => Some(PredefinedToken::Vibranium),
+                "mutavault" => Some(PredefinedToken::Mutavault),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(pt) = predef
+            && (ts.eat_word("token") || ts.eat_word("tokens"))
+        {
+            let mut mods = EntryModifiers {
+                tapped: leading_tapped,
+                ..EntryModifiers::default()
+            };
+            if ts.eat_word("tapped") {
+                mods.tapped = true;
+            }
+            if ts.eat_phrase(&["attached", "to"]) {
+                mods.attached_to = Some(Box::new(parse_subject_ref(ts)?));
+            }
+            let final_count = finalize_token_count(ts, count, deferred_equal_to)?;
+            return Ok((final_count, TokenSpec::Predefined(pt), mods));
+        }
+        ts.restore(cp);
+    }
+
+    // Creature/artifact token: `[legendary] [<P>/<T>] [colors] [subtypes...] [card_types...] token(s) [named <Name>] [with <kws|"...">] [that are <colors>]`
+    // Also supports `X/X`, `X/1`, `1/X` dynamic P/T tokens and non-P/T tokens (`black Vampire creature token`, `colorless artifact token named Lotus`)!
+    let _ = ts.eat_word("legendary");
+    let (power_expr, toughness_expr) = if let Some((p, t)) = ts.next_base_pt() {
+        (Some(ValueExpr::Const(p)), Some(ValueExpr::Const(t)))
+    } else {
+        let p_cp = ts.checkpoint();
+        let p_val = if ts.eat_word("x") {
+            Some(ValueExpr::Var(VarName::X))
+        } else {
+            ts.next_number(false).map(ValueExpr::Const)
+        };
+        let slash_ok = matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Slash));
+        if let Some(pv) = p_val
+            && slash_ok
+        {
+            ts.next_tok();
+            let t_val = if ts.eat_word("x") {
+                Some(ValueExpr::Var(VarName::X))
+            } else {
+                ts.next_number(false).map(ValueExpr::Const)
+            };
+            if let Some(tv) = t_val {
+                (Some(pv), Some(tv))
+            } else {
+                ts.restore(p_cp);
+                (None, None)
+            }
+        } else {
+            ts.restore(p_cp);
+            (None, None)
+        }
+    };
+    let mut colors = ColorMask::EMPTY;
+    let mut card_types = CardTypeMask::EMPTY;
+    let mut subtypes = Vec::new();
+    let mut saw_token_word = false;
+    loop {
+        if ts.eat_comma() {
+            continue;
+        }
+        let Some(w) = ts.peek_word() else {
+            break;
+        };
+        let low = w.to_ascii_lowercase();
+        if low == "token" || low == "tokens" {
+            ts.next_word();
+            saw_token_word = true;
+            break;
+        }
+        if low == "and" || low == "colorless" || low == "legendary" || low == "snow" {
+            ts.next_word();
+            continue;
+        }
+        if let Some(c) = lookup_color(&low) {
+            ts.next_word();
+            colors = colors.union(c);
+        } else if let Some(ct) = lookup_card_type(&low) {
+            ts.next_word();
+            card_types = card_types.union(ct);
+        } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
+            ts.next_word();
+            subtypes.push(sub.to_string());
+        } else {
+            return Err(ts.err(format!("unexpected token descriptor `{w}`")));
+        }
+    }
+    if !saw_token_word || (power_expr.is_none() && card_types.is_empty() && subtypes.is_empty()) {
+        return Err(ts.err("expected P/T or token types before `token`"));
+    }
+    // Optional `named [~'s] <Capitalized Name>`
+    let mut inline_name: Option<String> = None;
+    if ts.eat_word("named") {
+        let mut parts: Vec<&str> = Vec::new();
+        if ts.eat_tilde() {
+            let _ = ts.eat_word("'s");
+            parts.push("~");
+        }
+        while parts.len() < 6
+            && let Some(w) = ts.peek_word()
+            && !w.eq_ignore_ascii_case("with")
+            && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                || (!parts.is_empty()
+                    && matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "of" | "the" | "in" | "on" | "and" | "to"
+                    )))
+        {
+            ts.next_word();
+            parts.push(w);
+        }
+        if !parts.is_empty() {
+            inline_name = Some(parts.join(" "));
+        }
+    }
+
+    // Optional `of the chosen color [and type]` / `of the chosen type`
+    let _ = ts.eat_phrase(&["of", "the", "chosen", "color", "and", "type"])
+        || ts.eat_phrase(&["of", "the", "chosen", "color"])
+        || ts.eat_phrase(&["of", "the", "chosen", "type"]);
+
+    let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
+    let mut keywords = Vec::new();
+    let mut abilities = Vec::new();
+    let mut power_expr = power_expr;
+    let mut toughness_expr = toughness_expr;
+    if ts.eat_word("with") {
+        if ts.eat_phrase(&["those", "characteristics"]) {
+            // Characteristics selected by a preceding modal choice.
+        } else if (ts.eat_phrase(&["base", "power", "and", "toughness", "each", "equal", "to"])
+            || ts.eat_phrase(&["power", "and", "toughness", "each", "equal", "to"]))
+            && let Ok(val) = crate::v2::parser::try_parse(ts, parse_value_expr)
+        {
+            power_expr = Some(val.clone());
+            toughness_expr = Some(val);
+        } else if ts.eat_phrase(&["power", "equal", "to"])
+            && let Ok(pv) = crate::v2::parser::try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["and", "toughness", "equal", "to"])
+            && let Ok(tv) = crate::v2::parser::try_parse(ts, parse_value_expr)
+        {
+            power_expr = Some(pv);
+            toughness_expr = Some(tv);
+        } else {
+            loop {
+                let wcp = ts.checkpoint();
+                if let Some(quoted) = ts.next_quoted() {
+                    let face_type = if (card_types.0 & CardTypeMask::ENCHANTMENT.0) != 0
+                        && (card_types.0 & CardTypeMask::CREATURE.0) == 0
+                    {
+                        "Enchantment"
+                    } else {
+                        "Creature"
+                    };
+                    let compiled = compile_quoted_face(
+                        ts,
+                        token_face_name,
+                        face_type,
+                        quoted.trim_end_matches(','),
+                    )?;
+                    abilities.push(compiled);
+                } else if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list) {
+                    keywords.extend(kws);
+                } else {
+                    ts.restore(wcp);
+                    break;
+                }
+                // Optional `, and` / `,` / `and` [with] before next quoted ability (or adjacent quoted ability when comma is inside quotes)
+                if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Quoted(_))) {
+                    continue;
+                }
+                let sep_cp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_and = ts.eat_word("and");
+                let _ = ts.eat_word("with");
+                if (had_comma || had_and)
+                    && (matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Quoted(_)))
+                        || (had_and
+                            && ts
+                                .peek_word()
+                                .is_some_and(|w| w.eq_ignore_ascii_case("equip"))))
+                {
+                    continue;
+                }
+                ts.restore(sep_cp);
+                break;
+            }
+            if keywords.is_empty() && abilities.is_empty() {
+                return Err(ts.err("expected keyword or quoted ability after `with`"));
+            }
+        }
+    }
+
+    // Trailing `named <Proper Name>`
+    if ts.eat_word("named") {
+        while let Some(w) = ts.peek_word() {
+            if w.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                ts.next_word();
+            } else {
+                break;
+            }
+        }
+    }
+
+    // Trailing `that are blue, black, and red` / `that's all colors` / `that is every basic land type`
+    {
+        let that_cp = ts.checkpoint();
+        if ts.eat_phrase(&["that", "are"])
+            || ts.eat_phrase(&["that's"])
+            || ts.eat_phrase(&["that", "is"])
+        {
+            if ts.eat_phrase(&["every", "basic", "land", "type"]) {
+                for basic in ["Plains", "Island", "Swamp", "Mountain", "Forest"] {
+                    if !subtypes.iter().any(|s| s.eq_ignore_ascii_case(basic)) {
+                        subtypes.push(basic.to_string());
+                    }
+                }
+            } else if ts.eat_phrase(&["all", "colors"]) {
+                colors = ColorMask::WHITE
+                    .union(ColorMask::BLUE)
+                    .union(ColorMask::BLACK)
+                    .union(ColorMask::RED)
+                    .union(ColorMask::GREEN);
+            } else {
+                let mut matched_colors = 0usize;
+                loop {
+                    let sep_cp = ts.checkpoint();
+                    let _ = ts.eat_comma();
+                    let _ = ts.eat_word("and");
+                    if let Some(w) = ts.peek_word()
+                        && let Some(c) = lookup_color(&w.to_ascii_lowercase())
+                    {
+                        ts.next_word();
+                        colors = colors.union(c);
+                        matched_colors += 1;
+                        continue;
+                    }
+                    ts.restore(sep_cp);
+                    break;
+                }
+                if matched_colors == 0 {
+                    ts.restore(that_cp);
+                }
+            }
+        }
+    }
+
+    let mut mods = EntryModifiers {
+        tapped: leading_tapped,
+        attacking: leading_tapped_and_attacking,
+        ..EntryModifiers::default()
+    };
+    parse_token_combat_mods(ts, &mut mods);
+    if ts.peek_phrase(&["that's"]) || ts.peek_phrase(&["that", "are"]) {
+        return Err(ts.err("expected color or combat modifier after `that's`/`that are`"));
+    }
+    if ts.eat_phrase(&["attached", "to"]) {
+        mods.attached_to = Some(Box::new(parse_subject_ref(ts)?));
+    }
+    // Optional follow-up grant on created tokens: `[.] Those tokens have <kws> and "<quoted>".`
+    {
+        let follow_cp = ts.checkpoint();
+        let _ = ts.eat_period();
+        if ts.eat_any_phrase(&[
+            &["those", "tokens", "have"],
+            &["that", "token", "has"],
+            &["the", "token", "has"],
+            &["the", "tokens", "have"],
+        ]) {
+            let face_type = if (card_types.0 & CardTypeMask::ENCHANTMENT.0) != 0
+                && (card_types.0 & CardTypeMask::CREATURE.0) == 0
+            {
+                "Enchantment"
+            } else {
+                "Creature"
+            };
+            let mut parsed_any = false;
+            loop {
+                let icp = ts.checkpoint();
+                if let Some(quoted) = ts.next_quoted() {
+                    if let Ok(compiled) = compile_quoted_face(
+                        ts,
+                        token_face_name,
+                        face_type,
+                        quoted.trim_end_matches(','),
+                    ) {
+                        abilities.push(compiled);
+                        parsed_any = true;
+                    } else {
+                        ts.restore(icp);
+                        break;
+                    }
+                } else if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list) {
+                    keywords.extend(kws);
+                    parsed_any = true;
+                } else {
+                    ts.restore(icp);
+                    break;
+                }
+                let sep_cp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_and = ts.eat_word("and");
+                if !had_comma && !had_and {
+                    ts.restore(sep_cp);
+                    break;
+                }
+            }
+            if !parsed_any {
+                ts.restore(follow_cp);
+            }
+        } else {
+            ts.restore(follow_cp);
+        }
+    }
+    let final_count = finalize_token_count(ts, count, deferred_equal_to)?;
+
+    Ok((
+        final_count,
+        TokenSpec::Creature {
+            power: power_expr,
+            toughness: toughness_expr,
+            colors,
+            card_types,
+            subtypes,
+            keywords,
+            abilities,
+        },
+        mods,
+    ))
+}
+
+pub(super) fn eat_proper_name_words(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    let mut words: Vec<&str> = Vec::new();
+    while words.len() < 7 {
+        let Some(w) = ts.peek_word() else {
+            break;
+        };
+        let low = w.to_ascii_lowercase();
+        let is_stop = matches!(
+            low.as_str(),
+            "with"
+                | "and"
+                | "or"
+                | "until"
+                | "unless"
+                | "if"
+                | "in"
+                | "that"
+                | "that's"
+                | "tapped"
+                | "attacking"
+                | "blocking"
+                | "except"
+                | "loses"
+                | "lose"
+                | "gains"
+                | "gain"
+                | "has"
+                | "have"
+                | "becomes"
+                | "become"
+                | "isn't"
+                | "aren't"
+                | "onto"
+                | "under"
+        );
+        if is_stop && !words.is_empty() {
+            break;
+        }
+        let is_cap = w.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+        let is_connector = !words.is_empty()
+            && matches!(
+                low.as_str(),
+                "the" | "of" | "to" | "at" | "on" | "from" | "for"
+            );
+        if is_cap || is_connector {
+            ts.next_word();
+            words.push(w);
+            let ccp = ts.checkpoint();
+            if ts.eat_comma() {
+                let next_ok = ts.peek_word().is_some_and(|nw| {
+                    nw.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                        || nw.eq_ignore_ascii_case("the")
+                });
+                if next_ok {
+                    words.push(",");
+                } else {
+                    ts.restore(ccp);
+                    break;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    if words.is_empty() {
+        ts.restore(cp);
+        None
+    } else {
+        Some(words.join(" ").replace(" ,", ","))
+    }
+}
+
+pub(super) fn eat_optional_named_clause(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("named") {
+        return None;
+    }
+    if let Some(name) = eat_proper_name_words(ts) {
+        Some(name)
+    } else {
+        ts.restore(cp);
+        None
+    }
+}
+
+/// Shared strictly-typed parser for `, except ...` copy clauses used across copy tokens,
+/// `copy <spell>` effects, and `becomes a copy of <src>` effects.
+pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
+    let mut exceptions = Vec::new();
+    let cp = ts.checkpoint();
+    let _ = ts.eat_comma();
+    if !ts.eat_word("except") {
+        ts.restore(cp);
+        return exceptions;
+    }
+    let _ = ts.eat_word("that");
+    const HAS_THIS_AB: &[&[&str]] = &[
+        &["it", "has", "this", "ability"],
+        &["they", "have", "this", "ability"],
+        &["has", "this", "ability"],
+        &["have", "this", "ability"],
+    ];
+    const ENTERS_WITH: &[&[&str]] = &[
+        &["it", "enters", "with"],
+        &["they", "enter", "with"],
+        &["the", "token", "enters", "with"],
+    ];
+    const HAS_PREFIXES: &[&[&str]] = &[
+        &["it", "has"],
+        &["he", "has"],
+        &["she", "has"],
+        &["they", "have"],
+        &["the", "token", "has"],
+        &["the", "tokens", "have"],
+        &["the", "copy", "has"],
+        &["the", "copies", "have"],
+        &["has"],
+        &["have"],
+    ];
+    const NOT_LEGENDARY: &[&[&str]] = &[
+        &["it", "isn't", "legendary"],
+        &["it's", "not", "legendary"],
+        &["they", "aren't", "legendary"],
+        &["they're", "not", "legendary"],
+        &["those", "creatures", "aren't", "legendary"],
+        &["those", "permanents", "aren't", "legendary"],
+        &["the", "copy", "isn't", "legendary"],
+        &["the", "token", "isn't", "legendary"],
+        &["the", "tokens", "aren't", "legendary"],
+        &["the", "copies", "aren't", "legendary"],
+    ];
+    const IS_TYPE_PREFIXES: &[&[&str]] = &[
+        &["it's", "an"],
+        &["it's", "a"],
+        &["it's"],
+        &["he's", "an"],
+        &["he's", "a"],
+        &["he's"],
+        &["she's", "an"],
+        &["she's", "a"],
+        &["she's"],
+        &["they're"],
+        &["is", "an"],
+        &["is", "a"],
+        &["the", "token", "is", "an"],
+        &["the", "token", "is", "a"],
+        &["the", "token", "is"],
+        &["the", "copy", "is", "an"],
+        &["the", "copy", "is", "a"],
+        &["the", "copy", "is"],
+        &["the", "tokens", "are"],
+        &["the", "copies", "are"],
+    ];
+    loop {
+        let item_cp = ts.checkpoint();
+        if ts.eat_any_phrase(HAS_THIS_AB) {
+            exceptions.push(CopyException::HasThisAbility);
+        } else if (ts.eat_tilde() && ts.eat_phrase(&["'s", "name", "is"]))
+            || ts.eat_any_phrase(&[
+                &["its", "name", "is"],
+                &["his", "name", "is"],
+                &["her", "name", "is"],
+                &["the", "token's", "name", "is"],
+                &["the", "copy's", "name", "is"],
+            ])
+        {
+            if ts.eat_tilde() {
+                exceptions.push(CopyException::KeepOwnName);
+            } else if let Some(name) = eat_proper_name_words(ts) {
+                exceptions.push(CopyException::SetName(name));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if let Some(name) = eat_optional_named_clause(ts) {
+            exceptions.push(CopyException::SetName(name));
+        } else if ts.eat_any_phrase(NOT_LEGENDARY) {
+            exceptions.push(CopyException::NotLegendary);
+        } else if ts.eat_any_phrase(&[
+            &["it", "isn't", "a"],
+            &["it", "isn't", "an"],
+            &["they", "aren't"],
+            &["the", "token", "isn't", "a"],
+            &["the", "token", "isn't", "an"],
+            &["the", "copy", "isn't", "a"],
+            &["the", "copy", "isn't", "an"],
+            &["isn't", "a"],
+            &["isn't", "an"],
+            &["aren't"],
+        ]) {
+            let mut removed = Vec::new();
+            while let Some(w) = ts.peek_word() {
+                let low = w.to_ascii_lowercase();
+                if let Some(sub) = ts.vocab.lookup_subtype(&low) {
+                    ts.next_word();
+                    removed.push(sub.to_string());
+                    let ocp = ts.checkpoint();
+                    if ts.eat_any_word(&["or", "and"]) {
+                        let _ = ts.eat_any_word(&["a", "an"]);
+                    } else {
+                        ts.restore(ocp);
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if removed.is_empty() {
+                ts.restore(item_cp);
+                break;
+            }
+            exceptions.push(CopyException::RemoveSubtypes(removed));
+        } else if ts.eat_any_phrase(ENTERS_WITH) {
+            let count = if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an"]) {
+                ValueExpr::Const(1)
+            } else {
+                let c = crate::v2::parser::try_parse(ts, parse_value_expr)
+                    .unwrap_or(ValueExpr::Const(1));
+                let _ = ts.eat_word("additional");
+                c
+            };
+            if let Ok(kind) =
+                crate::v2::parser::try_parse(ts, crate::v2::filter::parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+            {
+                let cond = if ts.eat_word("if") {
+                    opt(ts, crate::v2::condition::parse_condition)
+                } else {
+                    None
+                };
+                exceptions.push(CopyException::EntersWithCounters {
+                    kind,
+                    count,
+                    condition: cond,
+                });
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if ts.eat_any_phrase(HAS_PREFIXES) {
+            if ts.eat_tilde() && ts.eat_phrase(&["'s", "other", "abilities"]) {
+                exceptions.push(CopyException::KeepOwnOtherAbilities);
+            } else if let Some(quoted) = ts.next_quoted() {
+                if let Ok(compiled) = compile_quoted_permanent(ts, quoted.trim_end_matches(',')) {
+                    exceptions.push(CopyException::AddAbility(Box::new(compiled)));
+                } else {
+                    ts.restore(item_cp);
+                    break;
+                }
+            } else if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list) {
+                if ts.eat_word("if")
+                    && let Ok(cond) =
+                        crate::v2::parser::try_parse(ts, crate::v2::condition::parse_condition)
+                {
+                    exceptions.push(CopyException::AddKeywordsConditional {
+                        keywords: kws,
+                        condition: cond,
+                    });
+                } else {
+                    exceptions.push(CopyException::AddKeywords(kws));
+                    let tacp = ts.checkpoint();
+                    if ts.eat_phrase(&["and", "this", "ability"]) {
+                        exceptions.push(CopyException::HasThisAbility);
+                    } else {
+                        ts.restore(tacp);
+                    }
+                }
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if !ts.peek_phrase(&["it", "loses", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["they", "lose", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["loses", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["lose", "all", "other", "card", "types"])
+            && ts.eat_any_phrase(&[&["it", "loses"], &["they", "lose"], &["loses"], &["lose"]])
+        {
+            if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list)
+                && !kws.is_empty()
+            {
+                exceptions.push(CopyException::RemoveKeywords(kws));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if ts.eat_any_phrase(IS_TYPE_PREFIXES) {
+            let mut pt = ts.next_base_pt();
+            let mut colors = ColorMask::EMPTY;
+            let mut supertypes = crate::ast::SupertypeMask::EMPTY;
+            let mut subtypes = Vec::new();
+            let mut types = CardTypeMask::EMPTY;
+            loop {
+                if pt.is_none()
+                    && let Some(parsed_pt) = ts.next_base_pt()
+                {
+                    pt = Some(parsed_pt);
+                    continue;
+                }
+                let Some(w) = ts.peek_word() else {
+                    break;
+                };
+                let low = w.to_ascii_lowercase();
+                if let Some(c) = lookup_color(&low) {
+                    ts.next_word();
+                    colors = colors.union(c);
+                } else if let Some(st) = crate::vocab::lookup_supertype(&low) {
+                    ts.next_word();
+                    supertypes = supertypes.union(st);
+                } else if let Some(ct) = lookup_card_type(&low) {
+                    ts.next_word();
+                    types = types.union(ct);
+                } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
+                    ts.next_word();
+                    subtypes.push(sub.to_string());
+                } else if low == "and"
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if {
+                            let nl = nw.to_ascii_lowercase();
+                            lookup_color(&nl).is_some()
+                                || crate::vocab::lookup_supertype(&nl).is_some()
+                                || lookup_card_type(&nl).is_some()
+                                || ts.vocab.lookup_subtype(&nl).is_some()
+                        })
+                    })
+                {
+                    ts.next_word();
+                } else {
+                    break;
+                }
+            }
+            let mut inline_kws = None;
+            let mut inline_ability = None;
+            {
+                let wcp = ts.checkpoint();
+                if ts.eat_word("with") {
+                    if let Some(quoted) = ts.next_quoted()
+                        && let Ok(compiled) =
+                            compile_quoted_permanent(ts, quoted.trim_end_matches(','))
+                    {
+                        inline_ability = Some(compiled);
+                    } else if let Ok((kws, _)) =
+                        crate::v2::parser::try_parse(ts, parse_keyword_list)
+                    {
+                        inline_kws = Some(kws);
+                    } else {
+                        ts.restore(wcp);
+                    }
+                }
+            }
+            let inline_name = eat_optional_named_clause(ts);
+            let keep_existing_types = ts.eat_in_addition_to_other_types()
+                || ts.eat_any_phrase(&[
+                    &["in", "addition", "to", "his", "other", "types"],
+                    &["in", "addition", "to", "her", "other", "types"],
+                ]);
+            let has_pt_or_types = pt.is_some() || !subtypes.is_empty() || !types.is_empty();
+            if has_pt_or_types {
+                if !supertypes.is_empty() {
+                    exceptions.push(CopyException::AddSupertypes {
+                        supertypes,
+                        keep_existing_types,
+                    });
+                }
+                exceptions.push(CopyException::SetBasePTAndTypes {
+                    power: pt.map(|(p, _)| p),
+                    toughness: pt.map(|(_, t)| t),
+                    subtypes,
+                    types,
+                    keep_existing_types,
+                });
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
+                if let Some(kws) = inline_kws {
+                    exceptions.push(CopyException::AddKeywords(kws));
+                }
+                if let Some(ab) = inline_ability {
+                    exceptions.push(CopyException::AddAbility(Box::new(ab)));
+                }
+            } else if !colors.is_empty() {
+                exceptions.push(CopyException::SetColor(colors));
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
+            } else if !supertypes.is_empty() {
+                exceptions.push(CopyException::AddSupertypes {
+                    supertypes,
+                    keep_existing_types,
+                });
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
+            } else if let Some(name) = inline_name {
+                exceptions.push(CopyException::SetName(name));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if ts.eat_any_phrase(&[
+            &["it", "loses", "all", "other", "card", "types"],
+            &["they", "lose", "all", "other", "card", "types"],
+            &["loses", "all", "other", "card", "types"],
+            &["lose", "all", "other", "card", "types"],
+        ]) {
+            if let Some(CopyException::SetBasePTAndTypes {
+                keep_existing_types,
+                ..
+            }) = exceptions
+                .iter_mut()
+                .rev()
+                .find(|e| matches!(e, CopyException::SetBasePTAndTypes { .. }))
+            {
+                *keep_existing_types = false;
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if let Some(quoted) = ts.next_quoted() {
+            if let Ok(compiled) = compile_quoted_permanent(ts, quoted) {
+                exceptions.push(CopyException::AddAbility(Box::new(compiled)));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else {
+            let _ = ts.eat_comma();
+            if !ts.eat_word("if") {
+                ts.restore(item_cp);
+                break;
+            }
+            if let Ok(cond) =
+                crate::v2::parser::try_parse(ts, crate::v2::condition::parse_condition)
+                && ts.eat_comma()
+                && ts.eat_any_phrase(ENTERS_WITH)
+            {
+                let count = if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an"])
+                {
+                    ValueExpr::Const(1)
+                } else {
+                    let c = crate::v2::parser::try_parse(ts, parse_value_expr)
+                        .unwrap_or(ValueExpr::Const(1));
+                    let _ = ts.eat_word("additional");
+                    c
+                };
+                if let Ok(kind) =
+                    crate::v2::parser::try_parse(ts, crate::v2::filter::parse_counter_kind)
+                    && ts.eat_any_word(&["counter", "counters"])
+                    && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+                {
+                    exceptions.push(CopyException::EntersWithCounters {
+                        kind,
+                        count,
+                        condition: Some(cond.clone()),
+                    });
+                    let kw_cp = ts.checkpoint();
+                    if ts.eat_any_phrase(&[&["and", "has"], &["and", "have"]])
+                        && let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list)
+                    {
+                        exceptions.push(CopyException::AddKeywordsConditional {
+                            keywords: kws,
+                            condition: cond,
+                        });
+                    } else {
+                        ts.restore(kw_cp);
+                    }
+                } else {
+                    ts.restore(item_cp);
+                    break;
+                }
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        }
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_and = ts.eat_word("and");
+        if !had_comma && !had_and {
+            ts.restore(sep_cp);
+            break;
+        }
+    }
+    if exceptions.is_empty() {
+        ts.restore(cp);
+    }
+    exceptions
+}

@@ -21,9 +21,15 @@ const LOBBY_PATHS: Record<RoomInvite["mode"], string> = {
 };
 const HELD_KEY = "spellwake.room-invite.v1";
 
+/** A room's lobby, for someone who already has a seat in it. */
+export const lobbyLocation = (
+  mode: RoomInvite["mode"],
+  roomId: string,
+): string => `${LOBBY_PATHS[mode]}?room=${roomId}`;
+
 /** The invitation's place in the app, for the router. */
 export const inviteLocation = (invite: RoomInvite): string =>
-  `${LOBBY_PATHS[invite.mode]}?room=${invite.roomId}#invite=${invite.token}`;
+  `${lobbyLocation(invite.mode, invite.roomId)}#invite=${invite.token}`;
 
 /** The whole address a host hands to a friend. */
 export function inviteAddress(

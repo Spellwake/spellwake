@@ -1,0 +1,489 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/trinisphere-kci-and-bone-splinters",
+  "title": "Spell casting sequence: Trinisphere cost order, KCI mana-ability trigger delay, and Bone Splinters self-target",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "601.2c",
+        "summary": "The player announces all targets for the spell before determining or paying costs."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost is determined in exact order: mana cost or alternative cost, plus cost increases, minus cost reductions, and finally effects that set a minimum total mana cost such as Trinisphere."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "If the total cost includes a mana payment, the player has a chance to activate mana abilities during spell casting."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the total cost in any order after targets and total cost are locked in."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event or game state matches a triggered ability's trigger event, that ability automatically triggers."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Once an ability has triggered, its controller puts it on the stack (choosing its targets) the next time a player would receive priority, after the spell finishes being cast."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability whenever they have priority or while asked to pay a mana cost during spell casting; it does not use the stack."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a resolving spell are illegal, the spell does not resolve and is put into its owner's graveyard."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 601.2c-h, 603.2, 603.3, 605.3a, and 608.2b covering Trinisphere cost calculation order, the Krark-Clan Ironworks + Myr Retriever cast-window trick, and Bone Splinters targeting the creature sacrificed to its own cost.",
+    "scope_notes": "Preemptive declarative benchmark verifying strict adherence to the CR 601.2 spell-casting state machine."
+  },
+  "required_capabilities": [
+    "casting.cost-calculation-order-601-2f",
+    "casting.mana-abilities-during-cast-601-2g",
+    "casting.targets-before-costs-601-2c-h",
+    "triggers.delayed-placement-until-cast-complete"
+  ],
+  "cards": {
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "omniscience": {
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "mana_cost": "{7}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs."
+    },
+    "sphere": {
+      "name": "Sphere of Resistance",
+      "oracle_id": "09c96077-3804-4f12-a613-5bebc5e0413f",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Spells cost {1} more to cast."
+    },
+    "electromancer": {
+      "name": "Goblin Electromancer",
+      "oracle_id": "81f06f84-1580-43c0-89d5-08d34541a519",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature \u2014 Goblin Wizard",
+      "oracle_text": "Instant and sorcery spells you cast cost {1} less to cast.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "impulse": {
+      "name": "Impulse",
+      "oracle_id": "f6bd2902-7f8b-419e-bbc7-bcab0c1b7e01",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Look at the top four cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order."
+    },
+    "kci": {
+      "name": "Krark-Clan Ironworks",
+      "oracle_id": "68e1f7e0-a9b3-437f-8086-0c0cb85f2880",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice an artifact: Add {C}{C}."
+    },
+    "myr_retriever": {
+      "name": "Myr Retriever",
+      "oracle_id": "d07d3be3-f69d-4484-8467-cffd43871788",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature \u2014 Myr",
+      "oracle_text": "When this creature dies, return another target artifact card from your graveyard to your hand.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mystic_forge": {
+      "name": "Mystic Forge",
+      "oracle_id": "994bc16d-fdc6-475c-96df-beeb4d5aa03e",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "You may look at the top card of your library any time.\nYou may cast artifact spells and colorless spells from the top of your library.\n{T}, Pay 1 life: Exile the top card of your library."
+    },
+    "bone_splinters": {
+      "name": "Bone Splinters",
+      "oracle_id": "0c936582-d4c0-4da8-bc7e-49da5a433939",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDestroy target creature."
+    },
+    "skeleton": {
+      "name": "Reassembling Skeleton",
+      "oracle_id": "9dbc3530-b278-4c8d-b2cc-a09dfac9d5e5",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature \u2014 Skeleton Warrior",
+      "oracle_text": "{1}{B}: Return this card from your graveyard to the battlefield tapped.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "trinisphere-applies-last-after-omniscience-sphere-and-electromancer",
+      "name": "Trinisphere forces a {3} payment even with Omniscience, Sphere of Resistance, and Goblin Electromancer",
+      "summary": "Under CR 601.2f, casting Impulse via Omniscience computes {0} (alternative cost) + {1} (Sphere of Resistance) - {1} (Goblin Electromancer) = {0}, and then Trinisphere applies last to raise the total cost to {3}.",
+      "rules": [
+        "601.2f",
+        "601.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "omni",
+            "card": "omniscience",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "electro",
+            "card": "electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "trini",
+            "card": "trinisphere",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sphere",
+            "card": "sphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "impulse",
+            "card": "impulse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "impulse",
+            "ability": "cast-via-omniscience",
+            "description": "Player A casts Impulse via Omniscience under Sphere of Resistance, Goblin Electromancer, and Trinisphere."
+          },
+          "checkpoint": {
+            "id": "trinisphere-floor-applied-last",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "impulse",
+                "mana_cost": "{3}"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "impulse"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cost-order-alt-plus-minus-trinisphere",
+          "rules": [
+            "601.2f"
+          ],
+          "description": "Trinisphere must always evaluate after alternative costs, cost increases, and cost reductions."
+        }
+      ]
+    },
+    {
+      "id": "kci-mana-abilities-during-cast-delay-myr-retriever-trigger",
+      "name": "Sacrificing Myr Retriever and KCI during Mystic Forge cast lets Myr Retriever target KCI",
+      "summary": "Activating KCI's mana ability during step 601.2g while casting Mystic Forge delays Myr Retriever's dies trigger until Mystic Forge finishes being cast (CR 603.2, 603.3, 605.3a), by which time KCI is also in the graveyard and is a legal target.",
+      "rules": [
+        "601.2g",
+        "601.2h",
+        "603.2",
+        "603.3",
+        "605.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kci",
+            "card": "kci",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "retriever",
+            "card": "myr_retriever",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forge",
+            "card": "mystic_forge",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "kci",
+            "sacrifice": "retriever",
+            "during_cast": "forge",
+            "description": "During step 601.2g of casting Mystic Forge, Player A sacrifices Myr Retriever to KCI for {C}{C}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "kci",
+            "sacrifice": "kci",
+            "during_cast": "forge",
+            "description": "Still in step 601.2g, Player A sacrifices KCI to itself for {C}{C}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "forge",
+            "description": "Player A pays {4} to finish casting Mystic Forge; Myr Retriever's waiting trigger goes on stack targeting KCI in the graveyard."
+          },
+          "checkpoint": {
+            "id": "retriever-trigger-legally-targets-kci",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "retriever",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "kci",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "choice-accepted",
+                "source": "retriever",
+                "target": "kci"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "retriever:dies-return-artifact",
+                  "forge"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myr Retriever's trigger returns KCI to hand and Mystic Forge enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "kci-returned-and-forge-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kci",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forge",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "triggers-wait-during-601-2g-mana-abilities",
+          "rules": [
+            "601.2g",
+            "603.2",
+            "603.3",
+            "605.3a"
+          ],
+          "description": "Dies triggers from mana-ability sacrifices made during spell casting must wait until the spell finishes being cast before choosing targets."
+        }
+      ]
+    },
+    {
+      "id": "bone-splinters-self-target-and-sacrifice-same-creature",
+      "name": "Bone Splinters legally targets Reassembling Skeleton and sacrifices that same Skeleton as its additional cost",
+      "summary": "Because targets are chosen in CR 601.2c before additional costs are paid in CR 601.2h, a player may cast Bone Splinters targeting their own Reassembling Skeleton and then sacrifice it to pay the cost; the spell then fails to resolve under CR 608.2b.",
+      "rules": [
+        "601.2c",
+        "601.2h",
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "skeleton",
+            "card": "skeleton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "splinters",
+            "card": "bone_splinters",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "splinters",
+            "target": "skeleton",
+            "sacrifice": "skeleton",
+            "description": "Player A casts Bone Splinters targeting Reassembling Skeleton and sacrificing that same Skeleton to pay its additional cost."
+          },
+          "checkpoint": {
+            "id": "self-target-and-sacrifice-accepted",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "source": "splinters",
+                "target": "skeleton"
+              },
+              {
+                "kind": "object-zone",
+                "object": "skeleton",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "splinters"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bone Splinters fails to resolve because its sole target left the battlefield and moves to the graveyard."
+          },
+          "checkpoint": {
+            "id": "splinters-fizzles-cleanly",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "splinters",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "target-chosen-before-additional-cost-paid",
+          "rules": [
+            "601.2c",
+            "601.2h"
+          ],
+          "description": "Engine must validate target legality at 601.2c before applying sacrifice payments at 601.2h."
+        }
+      ]
+    }
+  ]
+}

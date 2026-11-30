@@ -9,15 +9,27 @@ fn copy_source() -> Program {
             source_cost: SourceCost::None,
             mana_cost: ManaCost::free(),
             body: body(
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![
-                    Instruction::CopyTargetToSource {
-                        duration: ResolvedDuration::NoStatedDuration,
-                        power_toughness: None,
-                    },
-                    Instruction::AdjustControllerLife {
-                        adjustment: crate::life::LifeAdjustment::Gain(5.into()),
-                    },
+                    Instruction::ApplyContinuous(Box::new(
+                        crate::toolbox::ApplyContinuousSpec::become_copy(
+                            crate::toolbox::ObjectQuery::Source,
+                            crate::toolbox::ObjectQuery::Targets,
+                            ResolvedDuration::NoStatedDuration,
+                            crate::program::CopyExceptions {
+                                override_pt: None,
+                                ..Default::default()
+                            },
+                        ),
+                    )),
+                    crate::program::Instruction::AdjustLife(Box::new(
+                        crate::toolbox::AdjustLifeSpec::gain(
+                            crate::toolbox::PlayerSelector::Resolving(
+                                crate::program::ResolvingPlayer::Controller,
+                            ),
+                            crate::program::ValueExpr::Literal(5.into()),
+                        ),
+                    )),
                 ],
             ),
         }],

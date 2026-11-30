@@ -21,6 +21,7 @@ export const economySlotSchema = z.strictObject({
     "listing_buy",
     "pack_buy",
     "pack_open",
+    "container_unpack",
   ]),
   targetId: identifierSchema,
 });
@@ -40,6 +41,7 @@ export function economyIntentSlot(intent: EconomyCommand): EconomySlot {
     case "pack_buy":
       return { kind: intent.kind, targetId: intent.command.recipeId };
     case "pack_open":
+    case "container_unpack":
       return { kind: intent.kind, targetId: intent.command.inventoryAssetId };
   }
 }

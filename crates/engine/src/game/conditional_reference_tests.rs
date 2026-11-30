@@ -5,7 +5,6 @@ use crate::{
     combat::CombatRules,
     effects::SeedCard,
     land::BasicLandType,
-    life::LifeAdjustment,
     mana::{ManaAbilityRef, ManaCost, ManaPayment, ManaSpend, ManaType},
     object_identity::{CardId, ObjectDestination, ObjectId},
     program::{Comparison, Instruction, Program, ResolutionCondition},
@@ -16,19 +15,22 @@ use std::{collections::BTreeSet, fs::OpenOptions, io::Write, sync::Arc};
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
 fn gain(amount: i64) -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(amount.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::Literal(amount.into()),
+    )))
 }
 fn branch(threshold: i64, destination: usize) -> Instruction {
-    Instruction::BranchIfFalse {
-        condition: ResolutionCondition {
-            left: crate::program::ValueExpr::PlayerStat(
-                crate::program::PlayerStatExpr::ControllerLife,
-            ),
-            comparison: Comparison::GreaterOrEqual,
-            right: crate::program::ValueExpr::Literal(threshold.into()),
-        },
+    Instruction::BranchCondition {
+        condition: Box::new(crate::toolbox::ConditionExpr::Resolution(Box::new(
+            ResolutionCondition {
+                left: crate::program::ValueExpr::PlayerStat(
+                    crate::program::PlayerStatExpr::ControllerLife,
+                ),
+                comparison: Comparison::GreaterOrEqual,
+                right: crate::program::ValueExpr::Literal(threshold.into()),
+            },
+        ))),
         destination,
     }
 }
@@ -55,8 +57,17 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
             vec![gain(5), branch(25, 3), gain(2), gain(1)],
         ),
         "CF4" => (
-            BodyTarget::SingleCreature,
-            vec![branch(21, 2), Instruction::ReturnToOwnersHand, gain(1)],
+            BodyTarget::SINGLE_CREATURE,
+            vec![
+                branch(21, 2),
+                crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand,
+                    ),
+                )),
+                gain(1),
+            ],
         ),
         _ => panic!("unknown frozen case"),
     };
@@ -80,8 +91,13 @@ fn seed(case: &str) -> (NativeCandidate, AliasContext) {
             owner: B,
             destination: ObjectDestination::Hand,
             program: spell(
-                BodyTarget::SingleCreature,
-                vec![Instruction::ReturnToOwnersHand],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand,
+                    ),
+                ))],
             ),
         });
         names.push((CardId(3), "R".into()));

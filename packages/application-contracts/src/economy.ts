@@ -17,6 +17,114 @@ export const assetBundleSchema = z
   .refine(
     (lines) => new Set(lines.map((line) => line.assetId)).size === lines.length,
   );
+export const sealedProductLineSchema = z.enum([
+  "draft_booster",
+  "play_booster",
+  "set_booster",
+  "collector_booster",
+  "jumpstart_booster",
+  "theme_booster",
+  "micro_booster",
+  "promo_pack",
+  "tournament_pack",
+  "prerelease_pack",
+  "booster_box",
+  "bundle",
+  "gift_bundle",
+  "commander_deck",
+  "precon_deck",
+  "starter_kit",
+  "duel_deck",
+  "secret_lair",
+  "box_set",
+  "anthology_box",
+  "multiplayer_box",
+  "sealed_case",
+]);
+export type SealedProductLineContract = z.infer<typeof sealedProductLineSchema>;
+
+export const sealedPhysicalModelKindSchema = z.enum([
+  "booster_pack",
+  "prerelease_pack",
+  "booster_box",
+  "bundle_box",
+  "commander_precon_box",
+  "starter_kit_box",
+  "secret_lair_sleeve",
+  "collector_vault_box",
+  "vintage_deck_box",
+  "multiplayer_board_box",
+  "master_carton",
+]);
+export type SealedPhysicalModelKindContract = z.infer<
+  typeof sealedPhysicalModelKindSchema
+>;
+
+export const sealedLegalityScopeSchema = z.enum([
+  "tournament_legal",
+  "casual_un_set",
+  "memorabilia_gold_border",
+]);
+export type SealedLegalityScopeContract = z.infer<
+  typeof sealedLegalityScopeSchema
+>;
+
+export const sealedFinishKindSchema = z.enum([
+  "nonfoil",
+  "traditional",
+  "etched",
+  "galaxy",
+  "surge",
+  "fractured",
+  "halo",
+  "gilded",
+  "neon_ink",
+  "pattern_foil",
+  "double_rainbow",
+]);
+export type SealedFinishKindContract = z.infer<typeof sealedFinishKindSchema>;
+
+export const sealedRevealCardSchema = z.strictObject({
+  printingId: identifierSchema,
+  finishKind: sealedFinishKindSchema.default("nonfoil"),
+  serialNumber: z.string().regex(/^[\x20-\x7E]{1,32}$/).optional(),
+  chapter: z.number().int().min(0).max(32).optional(),
+});
+export type SealedRevealCard = z.infer<typeof sealedRevealCardSchema>;
+
+export const sealedRevealPackSchema = z.strictObject({
+  packCode: z.string().regex(/^[\x20-\x7E]{1,96}$/),
+  setCode: z.string().regex(/^[A-Za-z0-9]{2,16}$/),
+  cards: z.array(sealedRevealCardSchema).min(1).max(400),
+});
+export type SealedRevealPack = z.infer<typeof sealedRevealPackSchema>;
+
+export const sealedRevealTreeSchema = z.strictObject({
+  containerSkuKey: z.string().regex(/^[a-z0-9][a-z0-9_-]{2,95}$/).optional(),
+  packs: z.array(sealedRevealPackSchema).min(1).max(240),
+});
+export type SealedRevealTree = z.infer<typeof sealedRevealTreeSchema>;
+
+export const sealedProductCatalogItemSchema = z.strictObject({
+  id: identifierSchema,
+  skuKey: z.string().regex(/^[a-z0-9][a-z0-9_-]{2,95}$/),
+  setCode: z.string().regex(/^[A-Za-z0-9]{2,16}$/),
+  title: z.string().min(1).max(200),
+  productLine: sealedProductLineSchema,
+  physicalModelKind: sealedPhysicalModelKindSchema,
+  legalityScope: sealedLegalityScopeSchema,
+  packCount: z.number().int().positive().nullable(),
+  cardCount: z.number().int().positive().nullable(),
+  isContainer: z.boolean(),
+  msrpUsdCents: z.number().int().positive(),
+  basePriceCoins: positiveAmountSchema,
+  packEquivalentUnits: z.number().int().positive(),
+  recipe: z.array(z.unknown()).min(1).max(256),
+});
+export type SealedProductCatalogItem = z.infer<
+  typeof sealedProductCatalogItemSchema
+>;
+
 export const economyCommandSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("trade_create"),
@@ -79,6 +187,13 @@ export const economyCommandSchema = z.discriminatedUnion("kind", [
       inventoryAssetId: identifierSchema,
     }),
   }),
+  z.strictObject({
+    kind: z.literal("container_unpack"),
+    command: z.strictObject({
+      requestId: identifierSchema,
+      inventoryAssetId: identifierSchema,
+    }),
+  }),
 ]);
 export type EconomyCommand = z.infer<typeof economyCommandSchema>;
 
@@ -100,20 +215,43 @@ export const ownedPackOutcomeSchema = z.strictObject({
         )
         .min(1)
         .max(10000),
+      revealTree: sealedRevealTreeSchema.optional(),
     })
     .refine((outcome) => {
-      const ids = new Set<string>();
+      const expected = new Map<string, bigint>();
       let total = 0n;
       for (const card of outcome.contents) {
         if (
           !positiveAmountSchema.safeParse(card.quantity).success ||
-          ids.has(card.printingId)
+          expected.has(card.printingId)
         )
           return false;
-        ids.add(card.printingId);
-        total += BigInt(card.quantity);
+        const qty = BigInt(card.quantity);
+        expected.set(card.printingId, qty);
+        total += qty;
       }
-      return total <= 64000n;
+      if (total > 64000n) return false;
+      if (outcome.revealTree) {
+        const revealed = new Map<string, bigint>();
+        let revealedTotal = 0n;
+        for (const pack of outcome.revealTree.packs) {
+          for (const card of pack.cards) {
+            revealed.set(
+              card.printingId,
+              (revealed.get(card.printingId) ?? 0n) + 1n,
+            );
+            revealedTotal += 1n;
+            if (revealedTotal > 64000n) return false;
+          }
+        }
+        if (revealedTotal !== total || revealed.size !== expected.size) {
+          return false;
+        }
+        for (const [printingId, qty] of expected) {
+          if (revealed.get(printingId) !== qty) return false;
+        }
+      }
+      return true;
     }),
 });
 export type OwnedPackOutcome = z.infer<typeof ownedPackOutcomeSchema>;

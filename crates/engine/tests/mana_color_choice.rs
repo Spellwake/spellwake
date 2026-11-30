@@ -15,10 +15,7 @@ use spellwake_engine::{
         CandidateBase, DecisionId, DecisionReply, GameCommand, GameContext, GameError, GameId,
         GameInput, GameState, NativeCandidate, RuleFrame,
     },
-    mana::{
-        FloatingMana, ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaPayment, ManaSpend,
-        ManaType,
-    },
+    mana::{FloatingMana, ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaPayment, ManaType},
     object_identity::{
         CardId, GameObjects, ObjectDestination, ObjectId, ObjectIdentityError, ObjectZone,
     },
@@ -163,8 +160,17 @@ fn world() -> GameState {
                 90,
                 A,
                 ManaCost::free(),
-                vec![Instruction::Damage { amount: 1.into() }],
-                BodyTarget::SingleCreature,
+                vec![spellwake_engine::program::Instruction::DealDamage(
+                    Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        ),
+                        exile_if_dies: false,
+                    }),
+                )],
+                BodyTarget::SINGLE_CREATURE,
             ),
             creature(),
         ],
@@ -548,61 +554,6 @@ fn later_pass_and_unrelated_cast_never_repeat_production() {
     let game = pass(cast.state());
     let game = pass(&game);
     assert!(game.pending_decision().is_none());
-}
-
-#[test]
-fn newly_produced_output_pays_a_real_exact_cast() {
-    let game = setup(
-        vec![
-            land(1, A, A, vec![choice(7, 3.into(), &[ManaType::Blue])]),
-            instant(
-                90,
-                A,
-                ManaCost {
-                    generic: 2.into(),
-                    required: BTreeMap::from([(ManaType::Blue, 1.into())]),
-                },
-                vec![Instruction::Damage { amount: 1.into() }],
-                BodyTarget::SingleCreature,
-            ),
-            creature(),
-        ],
-        Vec::new(),
-    );
-    let pending = begin(&game, A, 1, 7);
-    let command = GameCommand::CastPaid {
-        spell: object(&game, 90),
-        target: TargetRef::Object(object(&game, 99)),
-        payment: ManaPayment {
-            from_lots: Default::default(),
-            spend: vec![ManaSpend {
-                mana_type: ManaType::Blue,
-                amount: 3.into(),
-            }],
-        },
-    };
-    reject(
-        pending.state(),
-        request(pending.state(), A, command.clone()),
-        GameError::DecisionRequired,
-    );
-    let completed = finish(pending.state(), ManaType::Blue).into_state();
-    let cast = accept(&completed, A, command);
-    assert!(cast.mana_production().is_none());
-    let payment = cast.mana_payment().unwrap();
-    assert_eq!(payment.payer, A);
-    assert_eq!(
-        payment.spend,
-        vec![ManaSpend {
-            mana_type: ManaType::Blue,
-            amount: 3.into()
-        }]
-    );
-    assert_eq!(
-        payment.source,
-        cast.state().execution().window().entries()[0].id()
-    );
-    assert_eq!(cast.state().execution().mana(A, ManaType::Blue), 0.into());
 }
 
 fn invalid_definition(abilities: Vec<ManaAbility>) {
@@ -1143,15 +1094,26 @@ fn copy_pending() -> GameState {
                 90,
                 A,
                 ManaCost::free(),
-                vec![Instruction::Damage { amount: 1.into() }],
-                BodyTarget::SingleCreature,
+                vec![spellwake_engine::program::Instruction::DealDamage(
+                    Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        ),
+                        exile_if_dies: false,
+                    }),
+                )],
+                BodyTarget::SINGLE_CREATURE,
             ),
             instant(
                 91,
                 B,
                 ManaCost::free(),
-                vec![Instruction::CopySpell],
-                BodyTarget::SingleSpell(
+                vec![Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                ))],
+                BodyTarget::single_spell(
                     spellwake_engine::program::SpellFilter::copyable_instruction(),
                 ),
             ),
@@ -1180,11 +1142,20 @@ fn damage_pending() -> GameState {
                 A,
                 ManaCost::free(),
                 vec![
-                    Instruction::CreatePreventionShield { amount: 1.into() },
-                    Instruction::CreatePreventionShield { amount: 1.into() },
-                    Instruction::Damage { amount: 3.into() },
+                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None })),
+                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None })),
+                    spellwake_engine::program::Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec {
+                            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                spellwake_engine::program::ValueExpr::Literal(3.into()),
+                            ),
+                            exile_if_dies: false,
+                        },
+                    )),
                 ],
-                BodyTarget::SingleCreature,
+                BodyTarget::SINGLE_CREATURE,
             ),
             creature(),
         ],

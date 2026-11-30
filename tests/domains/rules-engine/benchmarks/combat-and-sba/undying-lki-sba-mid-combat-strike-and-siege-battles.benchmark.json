@@ -1,0 +1,1217 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/undying-lki-sba-mid-combat-strike-and-siege-battles",
+  "title": "Undying LKI during simultaneous 0-toughness and counter-annihilation SBAs, mid-combat first/double strike removal and granting, and Siege battle trample non-overflow with Stifled defeat trigger",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "120.3h",
+        "summary": "Damage dealt to a battle causes that many defense counters to be removed from that battle."
+      },
+      {
+        "rule": "310.6",
+        "summary": "Damage dealt to a battle results in that many defense counters being removed from it."
+      },
+      {
+        "rule": "310.7",
+        "summary": "If a Siege battle's defense is 0 and it isn't the source of an ability that has triggered but not yet left the stack, it is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "310.9b",
+        "summary": "A battle's protector can never attack it, while any attacking player for whom its protector is a defending player (including a Siege's own controller) can attack it."
+      },
+      {
+        "rule": "310.9c",
+        "summary": "A battle's protector may block creatures attacking that battle with creatures they control."
+      },
+      {
+        "rule": "310.12a",
+        "summary": "As a Siege enters the battlefield, its controller must choose its protector from among their opponents."
+      },
+      {
+        "rule": "310.12b",
+        "summary": "Sieges have the intrinsic triggered ability: 'When the last defense counter is removed from this permanent, exile it, then you may cast it transformed without paying its mana cost.'"
+      },
+      {
+        "rule": "508.1b",
+        "summary": "When declaring attackers, if the defending player is the protector of any battles, the active player announces which player, planeswalker, or battle each attacking creature is attacking."
+      },
+      {
+        "rule": "510.1a",
+        "summary": "Each attacking and blocking creature assigns combat damage equal to its power."
+      },
+      {
+        "rule": "510.1b",
+        "summary": "An unblocked creature assigns all of its combat damage to the player, planeswalker, or battle it is attacking."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All assigned combat damage is dealt simultaneously as a turn-based action without using the stack."
+      },
+      {
+        "rule": "510.3",
+        "summary": "After combat damage is dealt in a combat damage step, the active player receives priority."
+      },
+      {
+        "rule": "510.4",
+        "summary": "When a first-strike combat damage step occurs, the only creatures that assign combat damage in the second combat damage step are remaining attackers and blockers that had neither first strike nor double strike as the first combat damage step began, plus those that currently have double strike."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Waiting triggered abilities are placed on the stack in APNAP order after SBAs finish executing."
+      },
+      {
+        "rule": "603.4",
+        "summary": "A triggered ability with an intervening 'if' clause checks that condition when the trigger event occurs; if false, the ability does not trigger."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggered abilities look back in time to the game state immediately before the event to determine whether they trigger."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing continuous effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies continuous effects that set a creature's base power and toughness to specific values."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and +1/+1 or -1/-1 counters that modify power and toughness."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack so it does not resolve and none of its effects occur."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "Creatures with double strike assign combat damage in the first combat damage step and also qualify to assign combat damage in the second combat damage step if they still have double strike."
+      },
+      {
+        "rule": "702.4c",
+        "summary": "Removing double strike from a creature during the first combat damage step stops it from assigning combat damage in the second combat damage step."
+      },
+      {
+        "rule": "702.4d",
+        "summary": "Giving double strike to a creature with first strike after it has already dealt combat damage in the first combat damage step allows it to assign combat damage in the second combat damage step."
+      },
+      {
+        "rule": "702.7b",
+        "summary": "Creatures with first strike assign combat damage in the first combat damage step."
+      },
+      {
+        "rule": "702.7c",
+        "summary": "Giving first strike to a creature without it after the first combat damage step does not stop it from dealing regular combat damage; removing first strike after it already dealt first-strike damage does not allow it to deal damage again."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "An attacking creature with trample assigns excess damage past lethal blocker damage only among blocking creatures and the player, planeswalker, or battle it is attacking; excess damage does not overflow from a battle to its protector."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying triggers when a permanent is put into a graveyard from the battlefield only if it had no +1/+1 counters on it."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority and all applicable SBAs are performed simultaneously as a single event."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "If a creature has toughness 0 or less, it is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "If a permanent has both +1/+1 counters and -1/-1 counters on it, N of each are removed simultaneously as a state-based action."
+      },
+      {
+        "rule": "704.5v",
+        "summary": "If a Siege battle has defense 0 and is not the source of an ability that has triggered but not yet left the stack, it is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.8",
+        "summary": "If an SBA moves a permanent off the battlefield simultaneously with other SBAs, its last known information is derived from the game state before any of those SBAs were performed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 704.5f/704.5q/704.8/702.93a (simultaneous SBA LKI for Undying), CR 510.4/702.4c-d/702.7c (mid-combat stripping and granting of first strike and double strike), and CR 310.7/310.12b/702.19b/704.5v (Siege battle trample non-overflow and defense-0 SBA deferral until Stifle clears the defeat trigger).",
+    "scope_notes": "Preemptive declarative benchmark verifying simultaneous SBA last-known-information snapshots before counter annihilation (note CR 704.8 in CR 2026-09-25), exact two-step combat damage eligibility tracking across mid-combat ability changes, and Siege battle combat trample and SBA lifecycle. Because schema.json v1 enforces additionalProperties: false on initial_state.objects without a protector field, Case 4 encodes Invasion of Ikoria's protector (sole opponent Player B under CR 310.12a) in the case summary and step descriptions."
+  },
+  "required_capabilities": [
+    "battles.siege-defeat-trigger-and-sba-704-5v",
+    "battles.trample-no-overflow-to-protector-702-19b",
+    "combat.mid-combat-first-double-strike-grants-510-4",
+    "combat.mid-combat-first-double-strike-removal-510-4",
+    "sba.simultaneous-lki-before-counter-annihilation-704-8"
+  ],
+  "cards": {
+    "young_wolf": {
+      "name": "Young Wolf",
+      "oracle_id": "8b492764-10b6-4506-be11-22daa9220a91",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Wolf",
+      "oracle_text": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "black_suns_zenith": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "white_knight": {
+      "name": "White Knight",
+      "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "boros_swiftblade": {
+      "name": "Boros Swiftblade",
+      "oracle_id": "377e4dad-866b-4e02-8c10-072bf7f000be",
+      "mana_cost": "{R}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Double strike",
+      "power": "1",
+      "toughness": "2"
+    },
+    "turn_to_frog": {
+      "name": "Turn to Frog",
+      "oracle_id": "74c4c1e2-c50d-4c8f-889a-0d5674dc6d67",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "twinferno": {
+      "name": "Twinferno",
+      "oracle_id": "93989dd7-2d3e-46e2-8e92-8d0479796087",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• When you cast your next instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.\n• Target creature you control gains double strike until end of turn. (It deals both first-strike and regular combat damage.)"
+    },
+    "sure_strike": {
+      "name": "Sure Strike",
+      "oracle_id": "fb694e7e-f66e-4958-b6ed-aa74bc9ac43e",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains first strike until end of turn. (It deals combat damage before creatures without first strike.)"
+    },
+    "invasion_of_ikoria": {
+      "name": "Invasion of Ikoria // Zilortha, Apex of Ikoria",
+      "oracle_id": "21d90735-5e04-4a8c-a546-ff26d4d5998d",
+      "mana_cost": "{X}{G}{G}",
+      "type_line": "Battle — Siege // Legendary Creature — Dinosaur",
+      "oracle_text": "Invasion of Ikoria ({X}{G}{G}, Battle — Siege, Defense 6): (As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library and/or graveyard for a non-Human creature card with mana value X or less and put it onto the battlefield. If you search your library this way, shuffle.\n//\nZilortha, Apex of Ikoria (, Legendary Creature — Dinosaur, 8/8): Reach\nFor each non-Human creature you control, you may have that creature assign its combat damage as though it weren't blocked."
+    },
+    "colossal_dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "undying-lki-simultaneous-zero-toughness-and-counter-annihilation-704-5f-q",
+      "name": "Young Wolf with a +1/+1 counter killed by two -1/-1 counters does not trigger Undying",
+      "summary": "Young Wolf (1/1 with one +1/+1 counter, making it 2/2) receives two -1/-1 counters from Black Sun's Zenith (X=2, paying {2}{B}{B}). Under CR 704.3, 704.5f, and 704.5q, putting Young Wolf into the graveyard for 0 toughness and annihilating +1/+1 with -1/-1 counters happen simultaneously. Under CR 704.8 and 603.10a, last known information comes from before any of those simultaneous SBAs were performed, when Young Wolf still had a +1/+1 counter, so Undying (CR 702.93a, 603.4) does not trigger.",
+      "rules": [
+        "603.4",
+        "603.10a",
+        "613.4c",
+        "702.93a",
+        "704.3",
+        "704.5f",
+        "704.5q",
+        "704.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "young_wolf",
+            "card": "young_wolf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "bsz",
+            "card": "black_suns_zenith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_filler_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bsz",
+            "description": "Player A casts Black Sun's Zenith with X=2 paying {2}{B}{B}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Black Sun's Zenith resolves, placing two -1/-1 counters on Young Wolf (now holding one +1/+1 counter and two -1/-1 counters for 0/0 in Layer 7c) and shuffling Black Sun's Zenith into Player A's library."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Simultaneous SBAs move 0-toughness Young Wolf to Player A's graveyard (CR 704.5f) at the exact same instant +1/+1 and -1/-1 counters annihilate (CR 704.5q); LKI from before SBAs (CR 704.8, 603.10a) still sees the +1/+1 counter, so Undying does not trigger."
+          },
+          "checkpoint": {
+            "id": "undying-suppressed-by-pre-sba-lki",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "young_wolf",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bsz",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "young_wolf",
+                "ability": "undying"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-sba-lki-precedes-counter-annihilation",
+          "rules": [
+            "603.10a",
+            "704.3",
+            "704.5f",
+            "704.5q",
+            "704.8"
+          ],
+          "description": "When a creature dies to 0 toughness in the same SBA check that annihilates its +1/+1 and -1/-1 counters, leaves-the-battlefield triggers must evaluate LKI from before any of those SBAs occurred."
+        },
+        {
+          "id": "undying-intervening-if-fails-when-plus-counter-present",
+          "rules": [
+            "603.4",
+            "702.93a"
+          ],
+          "description": "Because Young Wolf still had a +1/+1 counter immediately before the simultaneous SBAs, Undying does not trigger and Young Wolf remains in the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "mid-combat-removing-first-strike-and-double-strike-510-4-702-4c-702-7c",
+      "name": "Stripping First Strike and Double Strike after first-strike damage prevents both attackers from dealing regular damage",
+      "summary": "White Knight (2/2 First strike) and Boros Swiftblade (1/2 Double strike) attack unblocked and deal 3 total combat damage in the first combat damage step. During the step-1 priority window, Player B casts two copies of Turn to Frog stripping abilities from both attackers. Under CR 510.4, 702.4c, and 702.7c, neither creature assigns combat damage in the second combat damage step.",
+      "rules": [
+        "510.1a",
+        "510.1b",
+        "510.2",
+        "510.3",
+        "510.4",
+        "613.1f",
+        "613.4b",
+        "702.4b",
+        "702.4c",
+        "702.7b",
+        "702.7c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "white_knight",
+            "card": "white_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swiftblade",
+            "card": "boros_swiftblade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "island_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "island_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "turn_to_frog_1",
+            "card": "turn_to_frog",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turn_to_frog_2",
+            "card": "turn_to_frog",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with White Knight (2/2 First strike) and Boros Swiftblade (1/2 Double strike)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "phase": "COMBAT_FIRST_STRIKE_DAMAGE",
+            "description": "First combat damage step: White Knight assigns 2 and Boros Swiftblade assigns 1 to Player B (3 total first-strike combat damage)."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-damage-step",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "white_knight",
+                "target": "B",
+                "amount": 2
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "swiftblade",
+                "target": "B",
+                "amount": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A passes priority during the first combat damage step (CR 510.3)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_1",
+            "description": "Player B taps Island 1 during the first combat damage step priority window to add {U}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_2",
+            "description": "Player B taps Island 2 to add {U} ({U}{U} floating)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_3",
+            "description": "Player B taps Island 3 to add {U} ({U}{U}{U} floating)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_4",
+            "description": "Player B taps Island 4 to add {U} ({U}{U}{U}{U} floating)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "turn_to_frog_1",
+            "target": "swiftblade",
+            "description": "Player B casts Turn to Frog targeting Boros Swiftblade paying {1}{U}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "turn_to_frog_2",
+            "target": "white_knight",
+            "description": "Player B casts the second Turn to Frog targeting White Knight (blue spell bypasses Protection from black) paying {1}{U}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Turn to Frog spells resolve; Boros Swiftblade and White Knight lose all abilities in Layer 6 and become 1/1 blue Frogs in Layer 7b."
+          },
+          "checkpoint": {
+            "id": "both-attackers-stripped-before-second-damage-step",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "swiftblade",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "white_knight",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "swiftblade",
+                "abilities": [
+                  "double strike"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "white_knight",
+                "abilities": [
+                  "first strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Second combat damage step: neither creature qualifies to assign combat damage under CR 510.4 (Swiftblade lost double strike per CR 702.4c; White Knight had first strike when step 1 began per CR 702.7c)."
+          },
+          "checkpoint": {
+            "id": "zero-damage-in-second-combat-damage-step",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "swiftblade",
+                "target": "B",
+                "amount": 0
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "white_knight",
+                "target": "B",
+                "amount": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "losing-double-strike-blocks-second-damage-step",
+          "rules": [
+            "510.4",
+            "702.4c"
+          ],
+          "description": "A creature that had double strike when the first combat damage step began and loses double strike before the second step assigns no combat damage in the second step."
+        },
+        {
+          "id": "losing-first-strike-never-grants-second-hit",
+          "rules": [
+            "510.4",
+            "702.7c"
+          ],
+          "description": "A creature that had first strike when the first combat damage step began cannot assign combat damage again in the second step merely by losing first strike."
+        }
+      ]
+    },
+    {
+      "id": "mid-combat-granting-first-strike-and-double-strike-510-4-702-4d-702-7c",
+      "name": "Granting Double Strike to a first-striker and First Strike to a vanilla attacker after step 1 lets both deal regular damage",
+      "summary": "White Knight (2/2 First strike) and Grizzly Bears (2/2) attack unblocked. Only White Knight deals 2 combat damage in the first combat damage step. During the step-1 priority window, Player A casts Twinferno (mode 2, Double strike) on White Knight and Sure Strike (+3/+0 and First strike) on Grizzly Bears. Under CR 510.4, 702.4d, and 702.7c, both White Knight (2) and Grizzly Bears (5) deal regular combat damage in step 2.",
+      "rules": [
+        "510.1a",
+        "510.1b",
+        "510.2",
+        "510.3",
+        "510.4",
+        "613.1f",
+        "613.4c",
+        "702.4b",
+        "702.4d",
+        "702.7b",
+        "702.7c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "white_knight",
+            "card": "white_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mountain_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mountain_3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mountain_4",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "twinferno",
+            "card": "twinferno",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sure_strike",
+            "card": "sure_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with White Knight (2/2 First strike) and Grizzly Bears (2/2)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "phase": "COMBAT_FIRST_STRIKE_DAMAGE",
+            "description": "First combat damage step: only White Knight has first strike (CR 702.7b) and deals 2 combat damage to Player B; Grizzly Bears assigns 0 damage in step 1."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-step-only-knight-hits",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "white_knight",
+                "target": "B",
+                "amount": 2
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "bears",
+                "target": "B",
+                "amount": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_1",
+            "description": "During the first combat damage step priority window (CR 510.3), Player A taps Mountain 1 to add {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_2",
+            "description": "Player A taps Mountain 2 to add {R} ({R}{R} floating)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_3",
+            "description": "Player A taps Mountain 3 to add {R} ({R}{R}{R} floating)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_4",
+            "description": "Player A taps Mountain 4 to add {R} ({R}{R}{R}{R} floating)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twinferno",
+            "target": "white_knight",
+            "description": "Player A casts Twinferno choosing mode 2 ('Target creature you control gains double strike until end of turn') targeting White Knight, paying {1}{R}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sure_strike",
+            "target": "bears",
+            "description": "Player A casts Sure Strike targeting Grizzly Bears (+3/+0 and first strike until end of turn), paying {1}{R}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both instants resolve: White Knight gains double strike in Layer 6, and Grizzly Bears gets +3/+0 in Layer 7c (becoming 5/2) and gains first strike in Layer 6."
+          },
+          "checkpoint": {
+            "id": "mid-combat-strike-grants-resolved",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "white_knight",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "white_knight",
+                "abilities": [
+                  "first strike",
+                  "double strike"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 5,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "first strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Second combat damage step: White Knight deals 2 regular combat damage because it currently has double strike (CR 702.4d), and Grizzly Bears deals 5 regular combat damage because it had neither first strike nor double strike when step 1 began (CR 702.7c)."
+          },
+          "checkpoint": {
+            "id": "both-attackers-deal-regular-combat-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 11
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "white_knight",
+                "target": "B",
+                "amount": 2
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "bears",
+                "target": "B",
+                "amount": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "granting-double-strike-mid-combat-enables-second-hit",
+          "rules": [
+            "510.4",
+            "702.4d"
+          ],
+          "description": "A creature that dealt first-strike damage and subsequently gains double strike before the second combat damage step deals combat damage again in the second step."
+        },
+        {
+          "id": "granting-first-strike-after-step-one-preserves-regular-hit",
+          "rules": [
+            "510.4",
+            "702.7c"
+          ],
+          "description": "A creature without first strike or double strike when the first combat damage step began still deals combat damage in the second step even if it gains first strike beforehand."
+        }
+      ]
+    },
+    {
+      "id": "siege-battle-trample-non-overflow-and-defense-zero-sba-310-7-704-5v",
+      "name": "Trample does not overflow from a Siege battle to its protector, and CR 704.5v waits until Stifle counters the defeat trigger",
+      "summary": "Player A attacks Invasion of Ikoria (6 defense counters, controlled by A and protected by opponent B under CR 310.12a) with an unblocked 10/10 Trample Colossal Dreadmaw. Under CR 510.1b and 702.19b, all 10 combat damage goes to Invasion of Ikoria and 0 trample damage overflows to Player B. Removing all 6 defense counters triggers the intrinsic Siege defeat ability (CR 310.12b), so CR 310.7 and 704.5v do not move the 0-defense Siege to the graveyard while its trigger is on the stack; once Player B counters the trigger with Stifle (CR 701.6a), CR 704.5v immediately puts Invasion of Ikoria into Player A's graveyard.",
+      "rules": [
+        "120.3h",
+        "310.6",
+        "310.7",
+        "310.9b",
+        "310.9c",
+        "310.12a",
+        "310.12b",
+        "508.1b",
+        "510.1b",
+        "510.2",
+        "603.3b",
+        "701.6a",
+        "702.19b",
+        "704.3",
+        "704.5v"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "invasion_of_ikoria",
+            "card": "invasion_of_ikoria",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "defense": 6
+            }
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "colossal_dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 4
+            }
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "target": "invasion_of_ikoria",
+            "description": "Player A attacks Invasion of Ikoria (protected by opponent B under CR 310.12a and attackable by controller A under CR 310.9b) with 10/10 Trample Colossal Dreadmaw (6/6 plus four +1/+1 counters)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B (protector of Invasion of Ikoria under CR 310.9c) declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked Colossal Dreadmaw assigns and deals all 10 combat damage to Invasion of Ikoria (CR 510.1b, 702.19b); 0 excess trample damage overflows to Player B. All 6 defense counters are removed (CR 120.3h, 310.6), triggering the intrinsic Siege defeat ability (CR 310.12b)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs are checked and the Siege defeat trigger is placed on the stack (CR 704.3, 603.3b). Because Invasion of Ikoria is the source of an ability that has triggered and not yet left the stack, CR 310.7 and 704.5v do not put it into the graveyard."
+          },
+          "checkpoint": {
+            "id": "zero-trample-overflow-and-siege-survives-sba-while-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "invasion_of_ikoria",
+                "amount": 10
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "invasion_of_ikoria",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "invasion_of_ikoria",
+                "counter": "defense",
+                "count": 0
+              },
+              {
+                "kind": "stack-contains",
+                "source": "invasion_of_ikoria",
+                "ability": "siege-defeat-trigger"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A passes priority with the Siege defeat trigger on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_1",
+            "description": "Player B taps Island for {U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "invasion_of_ikoria:siege-defeat-trigger",
+            "description": "Player B casts Stifle targeting Invasion of Ikoria's intrinsic Siege defeat triggered ability."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Stifle resolves (CR 701.6a), countering Invasion of Ikoria's defeat trigger and removing it from the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "With its defeat trigger no longer on the stack and defense at 0, CR 310.7 and 704.5v immediately put Invasion of Ikoria into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "siege-moved-to-graveyard-after-stifle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "invasion_of_ikoria",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "stifle",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-never-overflows-battle-to-protector",
+          "rules": [
+            "510.1b",
+            "702.19b"
+          ],
+          "description": "An attacking creature with trample attacking a battle assigns all unblocked or excess blocker damage to the battle; excess damage beyond the battle's defense never overflows to the protector."
+        },
+        {
+          "id": "siege-defense-zero-sba-waits-for-trigger-to-leave-stack",
+          "rules": [
+            "310.7",
+            "310.12b",
+            "701.6a",
+            "704.5v"
+          ],
+          "description": "A Siege at 0 defense remains on the battlefield while its defeat trigger has triggered and not yet left the stack, and is moved to its owner's graveyard by SBA immediately once that trigger is countered or leaves the stack."
+        }
+      ]
+    }
+  ]
+}

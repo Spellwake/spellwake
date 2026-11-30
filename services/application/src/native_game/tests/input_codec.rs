@@ -110,11 +110,9 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
                     DecisionReply::RedeclareAttackers => "redeclare-attackers",
                     DecisionReply::ResolutionPayment(_) => "resolution-payment",
                     DecisionReply::ChooseLandKind(_) => "choose-land-kind",
-                    DecisionReply::ChooseDamageRecipient(_) => "choose-damage-recipient",
+                    DecisionReply::ChooseDamageSource(_) => "choose-damage-source",
                     DecisionReply::MutateOnTop(_) => "mutate-on-top",
                     DecisionReply::ChoosePile(_) => "choose-pile",
-                    DecisionReply::PlaneswalkerType(_) => "planeswalker-type",
-                    DecisionReply::AttackDirection(_) => "attack-direction",
                     DecisionReply::DrawReplacement(_) => "draw-replacement",
                     DecisionReply::OpponentChoice(_) => "opponent-choice",
                     DecisionReply::ReplacementChooser(_) => "replacement-chooser",
@@ -150,9 +148,9 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
                     DecisionReply::LinkedAuraChoice(_) => "linked-aura-choice",
                     DecisionReply::CastRecovery(_) => "cast-recovery",
                     DecisionReply::Proliferate(_) => "proliferate",
-                    DecisionReply::RemoveCounters(_) => "counter-removal",
                     DecisionReply::CreatureType(_) => "creature-type",
                     DecisionReply::OptionIndex(_) => "option-index",
+                    DecisionReply::PromptChoice(_) => "prompt-choice",
                     DecisionReply::UntapKeepTapped(_) => "untap-keep-tapped",
                     DecisionReply::OpeningBattlefield(_) => "opening-battlefield",
                 }),
@@ -395,8 +393,17 @@ fn locator_bijections_reject_aliases_wrong_types_and_invalid_indices() {
             Program::instant(
                 ManaCost::free(),
                 ExecutableBody::new(
-                    BodyTarget::SingleCreatureOrPlayer,
-                    vec![Instruction::Damage { amount: 2.into() }],
+                    BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                    vec![Instruction::DealDamage(Box::new(
+                        spellwake_engine::toolbox::DealDamageSpec {
+                            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                                spellwake_engine::program::ValueExpr::literal(2),
+                            ),
+                            exile_if_dies: false,
+                        },
+                    ))],
                 ),
             ),
         ),
@@ -666,9 +673,15 @@ fn library_native_stages_project_scry_and_surveil_and_refuse_mill_in_public_adap
         let player = ResolvingPlayer::Controller;
         let amount = spellwake_engine::program::ValueExpr::Literal(2.into());
         let instruction = match kind {
-            LibraryActionKind::Scry => Instruction::Scry { player, amount },
-            LibraryActionKind::Surveil => Instruction::Surveil { player, amount },
-            LibraryActionKind::Mill => Instruction::Mill { player, amount },
+            LibraryActionKind::Scry => Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::scry(player, amount),
+            )),
+            LibraryActionKind::Surveil => Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::surveil(player, amount),
+            )),
+            LibraryActionKind::Mill => Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::mill(player, amount),
+            )),
         };
         let initial = state(vec![
             card(

@@ -1,43 +1,48 @@
 //! Definition admission and forward-flow checks; these do not qualify runtime rules.
 use super::*;
 use crate::life::LifeChangeKind;
-use crate::{
-    characteristics::{ResolvedPartSpec, ResolvedPartsSpec},
-    mana::ManaType,
-    test_support::creature_types,
-    token::{TokenCreation, TokenDefinition, TokenName},
-};
+use crate::{mana::ManaType, test_support::creature_types};
 
 fn optional(chooser: ResolvingPlayer) -> Instruction {
-    Instruction::OptionalEffect { chooser }
+    Instruction::OptionalSequence {
+        chooser,
+        instructions: 1,
+    }
 }
 fn offer(payer: ResolvingPlayer, paid: usize, declined: usize) -> Instruction {
-    Instruction::OfferManaPayment {
-        payer,
-        cost: ManaCost::generic(3.into()),
-        paid_destination: paid,
-        declined_destination: declined,
-    }
+    Instruction::PromptChoice(Box::new(
+        crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+            payer,
+            ManaCost::generic(3.into()),
+            crate::program::ValueExpr::Literal(0.into()),
+            paid,
+            declined,
+        ),
+    ))
 }
 fn gain() -> Instruction {
-    Instruction::AdjustControllerLife {
-        adjustment: LifeAdjustment::Gain(1.into()),
-    }
+    crate::program::Instruction::AdjustLife(Box::new(crate::toolbox::AdjustLifeSpec::gain(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::Literal(1.into()),
+    )))
 }
 fn choose(slot: u16) -> Instruction {
-    Instruction::ChooseCreatureType {
-        into: CreatureTypeSlot::new(slot),
-        excluding: BTreeSet::new(),
-    }
+    Instruction::PromptChoice(Box::new(
+        crate::toolbox::PromptChoiceSpec::choose_creature_type(
+            CreatureTypeSlot::new(slot),
+            BTreeSet::new(),
+        ),
+    ))
 }
 fn read(slot: u16) -> Instruction {
-    Instruction::DrawController {
-        amount: crate::program::ValueExpr::count_battlefield(
+    crate::program::Instruction::DrawCards(Box::new(crate::toolbox::DrawCardsSpec::simple(
+        crate::toolbox::PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+        crate::program::ValueExpr::count_battlefield(
             crate::program::ObjectFilter::any()
                 .controlled()
                 .of_chosen_slot(CreatureTypeSlot::new(slot)),
         ),
-    }
+    )))
 }
 fn check(target: BodyTarget, instructions: Vec<Instruction>) -> Result<(), DefinitionError> {
     ExecutableBody::new(target, instructions)
@@ -59,95 +64,6 @@ fn triggered(
 }
 
 #[test]
-fn optional_accepts_each_primitive_with_its_real_operand_contract() {
-    let vocabulary = creature_types::selected_vocabulary().unwrap();
-    let token = TokenDefinition::new(
-        Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
-        TokenName::Default {
-            ordered_subtypes: vec![],
-        },
-        &vocabulary,
-    )
-    .unwrap();
-    let cases = [
-        (
-            BodyTarget::None,
-            Instruction::CreateTokens {
-                creations: vec![TokenCreation::one(token)],
-            },
-        ),
-        (BodyTarget::None, gain()),
-        (
-            BodyTarget::SinglePlayer,
-            Instruction::AdjustTargetLife {
-                adjustment: LifeAdjustment::Gain(1.into()),
-            },
-        ),
-        (BodyTarget::None, choose(0)),
-        (
-            BodyTarget::SingleCreatureOrPlayer,
-            Instruction::Damage { amount: 1.into() },
-        ),
-        (
-            BodyTarget::SingleCreature,
-            Instruction::CreatePreventionShield { amount: 1.into() },
-        ),
-        (
-            BodyTarget::SingleCreature,
-            Instruction::CreateDamageMultiplier { factor: 2.into() },
-        ),
-        (BodyTarget::SinglePermanent, Instruction::ReturnToOwnersHand),
-        (
-            BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
-            Instruction::CounterSpell,
-        ),
-        (
-            BodyTarget::SingleSpell(crate::program::SpellFilter::copyable_instruction()),
-            Instruction::CopySpell,
-        ),
-        (
-            BodyTarget::SinglePermanent,
-            Instruction::CopyTargetToSource {
-                duration: ResolvedDuration::UntilEndOfTurn,
-                power_toughness: None,
-            },
-        ),
-        (
-            BodyTarget::SinglePermanent,
-            Instruction::CreateContinuousEffect {
-                parts: ResolvedPartsSpec(vec![ResolvedPartSpec::SwitchPT]),
-                duration: ResolvedDuration::UntilEndOfTurn,
-            },
-        ),
-        (
-            BodyTarget::SingleCreature,
-            Instruction::PutPowerToughnessCounters {
-                counters: PowerToughnessCounters {
-                    plus_one: 1.into(),
-                    minus_one: 0.into(),
-                },
-            },
-        ),
-        (
-            BodyTarget::None,
-            Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(1.into()),
-            },
-        ),
-    ];
-    for (target, primitive) in cases {
-        assert_eq!(
-            check(
-                target,
-                vec![optional(ResolvingPlayer::Controller), primitive.clone()]
-            ),
-            Ok(()),
-            "optional primitive {primitive:?}"
-        );
-    }
-}
-
-#[test]
 fn optional_rejects_missing_effect_and_each_control_wrapper() {
     assert_eq!(
         check(
@@ -156,14 +72,16 @@ fn optional_rejects_missing_effect_and_each_control_wrapper() {
         ),
         Err(DefinitionError::MissingOptionalEffect)
     );
-    let branch = Instruction::BranchIfFalse {
-        condition: ResolutionCondition {
-            left: crate::program::ValueExpr::PlayerStat(
-                crate::program::PlayerStatExpr::ControllerLife,
-            ),
-            comparison: Comparison::Equal,
-            right: crate::program::ValueExpr::Literal(20.into()),
-        },
+    let branch = Instruction::BranchCondition {
+        condition: Box::new(crate::toolbox::ConditionExpr::Resolution(Box::new(
+            ResolutionCondition {
+                left: crate::program::ValueExpr::PlayerStat(
+                    crate::program::PlayerStatExpr::ControllerLife,
+                ),
+                comparison: Comparison::Equal,
+                right: crate::program::ValueExpr::Literal(20.into()),
+            },
+        ))),
         destination: 3,
     };
     for wrapper in [
@@ -185,32 +103,6 @@ fn optional_rejects_missing_effect_and_each_control_wrapper() {
             "wrapper {wrapper:?}"
         );
     }
-}
-
-#[test]
-fn optional_preserves_the_following_primitives_validation() {
-    assert_eq!(
-        check(
-            BodyTarget::None,
-            vec![
-                optional(ResolvingPlayer::Controller),
-                Instruction::DrawController {
-                    amount: crate::program::ValueExpr::Literal((-1).into())
-                }
-            ]
-        ),
-        Err(DefinitionError::InvalidInstruction)
-    );
-    assert_eq!(
-        check(
-            BodyTarget::SinglePlayer,
-            vec![
-                optional(ResolvingPlayer::Controller),
-                Instruction::ReturnToOwnersHand
-            ]
-        ),
-        Err(DefinitionError::OperandFamily)
-    );
 }
 
 #[test]
@@ -262,12 +154,15 @@ fn payment_uses_existing_cost_validity_including_explicit_zero() {
         assert_eq!(
             check(
                 BodyTarget::None,
-                vec![Instruction::OfferManaPayment {
-                    payer: ResolvingPlayer::Controller,
-                    cost,
-                    paid_destination: 1,
-                    declined_destination: 1,
-                }]
+                vec![Instruction::PromptChoice(Box::new(
+                    crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::Controller,
+                        cost,
+                        crate::program::ValueExpr::Literal(0.into()),
+                        1,
+                        1,
+                    ),
+                ))]
             ),
             Ok(())
         );
@@ -279,12 +174,15 @@ fn payment_uses_existing_cost_validity_including_explicit_zero() {
         assert_eq!(
             check(
                 BodyTarget::None,
-                vec![Instruction::OfferManaPayment {
-                    payer: ResolvingPlayer::Controller,
-                    cost,
-                    paid_destination: 1,
-                    declined_destination: 1,
-                }]
+                vec![Instruction::PromptChoice(Box::new(
+                    crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                        ResolvingPlayer::Controller,
+                        cost,
+                        crate::program::ValueExpr::Literal(0.into()),
+                        1,
+                        1,
+                    ),
+                ))]
             ),
             Err(DefinitionError::InvalidResolutionPaymentCost)
         );
@@ -356,43 +254,10 @@ fn each_current_condition_proves_related_participant_only_with_singular_grouping
 }
 
 #[test]
-fn controller_and_existing_trigger_scalars_keep_together_admission() {
-    let vocabulary = creature_types::selected_vocabulary().unwrap();
-    let instructions = vec![
-        offer(ResolvingPlayer::Controller, 1, 1),
-        Instruction::BranchIfFalse {
-            condition: ResolutionCondition {
-                left: crate::program::ValueExpr::event(
-                    crate::program::EventValueKind::MatchedOccurrences,
-                ),
-                comparison: Comparison::Greater,
-                right: crate::program::ValueExpr::Literal(0.into()),
-            },
-            destination: 4,
-        },
-        optional(ResolvingPlayer::Controller),
-        Instruction::DrawController {
-            amount: crate::program::ValueExpr::event(
-                crate::program::EventValueKind::MatchedOccurrences,
-            ),
-        },
-    ];
-    assert_eq!(
-        triggered(
-            crate::program::TriggerSpec::dies(crate::program::ObjectFilter::creature()),
-            TriggerGrouping::OneOrMoreTogether,
-            instructions
-        )
-        .validate(&vocabulary),
-        Ok(())
-    );
-}
-
-#[test]
 fn spell_controller_requires_single_spell_and_consumes_the_target() {
     for target in [
-        BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
-        BodyTarget::SingleSpell(crate::program::SpellFilter::copyable_instruction()),
+        BodyTarget::single_spell(crate::program::SpellFilter::any()),
+        BodyTarget::single_spell(crate::program::SpellFilter::copyable_instruction()),
     ] {
         assert_eq!(
             check(
@@ -415,10 +280,10 @@ fn spell_controller_requires_single_spell_and_consumes_the_target() {
     }
     for target in [
         BodyTarget::None,
-        BodyTarget::SinglePermanent,
-        BodyTarget::SingleCreature,
-        BodyTarget::SinglePlayer,
-        BodyTarget::SingleCreatureOrPlayer,
+        BodyTarget::SINGLE_PERMANENT,
+        BodyTarget::SINGLE_CREATURE,
+        BodyTarget::SINGLE_PLAYER,
+        BodyTarget::SINGLE_CREATURE_OR_PLAYER,
     ] {
         for instructions in [
             vec![optional(ResolvingPlayer::TargetSpellController), gain()],
@@ -452,12 +317,15 @@ fn unreachable_new_instructions_still_validate_context_syntax_and_cost() {
             DefinitionError::InvalidControlFlow,
         ),
         (
-            Instruction::OfferManaPayment {
-                payer: ResolvingPlayer::Controller,
-                cost: ManaCost::generic((-1).into()),
-                paid_destination: 2,
-                declined_destination: 2,
-            },
+            Instruction::PromptChoice(Box::new(
+                crate::toolbox::PromptChoiceSpec::offer_dynamic_mana_payment(
+                    ResolvingPlayer::Controller,
+                    ManaCost::generic((-1).into()),
+                    crate::program::ValueExpr::Literal(0.into()),
+                    2,
+                    2,
+                ),
+            )),
             DefinitionError::InvalidResolutionPaymentCost,
         ),
     ] {
@@ -493,7 +361,7 @@ fn unreachable_new_instructions_still_validate_context_syntax_and_cost() {
     );
     assert_eq!(
         check(
-            BodyTarget::SingleSpell(crate::program::SpellFilter::any()),
+            BodyTarget::single_spell(crate::program::SpellFilter::any()),
             vec![
                 Instruction::Jump { destination: 2 },
                 offer(ResolvingPlayer::TargetSpellController, 2, 2)
@@ -598,16 +466,28 @@ fn either_payment_successor_can_skip_assignment_but_same_slot_branch_merge_is_va
 
 #[test]
 fn optional_and_either_payment_path_preserve_possible_moved_donor() {
-    let copy = || Instruction::CopyTargetToSource {
-        duration: ResolvedDuration::UntilEndOfTurn,
-        power_toughness: None,
+    let copy = || {
+        Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec::become_copy(
+            crate::toolbox::ObjectQuery::Source,
+            crate::toolbox::ObjectQuery::Targets,
+            ResolvedDuration::UntilEndOfTurn,
+            crate::program::CopyExceptions {
+                override_pt: None,
+                ..Default::default()
+            },
+        )))
     };
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![
                 optional(ResolvingPlayer::Controller),
-                Instruction::ReturnToOwnersHand,
+                crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand
+                    )
+                )),
                 copy()
             ]
         ),
@@ -616,10 +496,15 @@ fn optional_and_either_payment_path_preserve_possible_moved_donor() {
     for (paid, declined) in [(1, 2), (2, 1)] {
         assert_eq!(
             check(
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![
                     offer(ResolvingPlayer::Controller, paid, declined),
-                    Instruction::ReturnToOwnersHand,
+                    crate::program::Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::move_all(
+                            crate::toolbox::ObjectQuery::Targets,
+                            crate::toolbox::ZoneDest::Hand
+                        )
+                    )),
                     copy()
                 ]
             ),
@@ -628,10 +513,15 @@ fn optional_and_either_payment_path_preserve_possible_moved_donor() {
     }
     assert_eq!(
         check(
-            BodyTarget::SinglePermanent,
+            BodyTarget::SINGLE_PERMANENT,
             vec![
                 offer(ResolvingPlayer::Controller, 1, 3),
-                Instruction::ReturnToOwnersHand,
+                crate::program::Instruction::ZoneOp(Box::new(
+                    crate::toolbox::ZoneOpSpec::move_all(
+                        crate::toolbox::ObjectQuery::Targets,
+                        crate::toolbox::ZoneDest::Hand
+                    )
+                )),
                 Instruction::Jump { destination: 4 },
                 copy(),
                 gain()

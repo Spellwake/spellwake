@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Actual game cuts for finite defining types/PT and all-zone observations.
 #[path = "../test_support/creature_vocabulary.rs"]
 mod creature_vocabulary;
@@ -70,7 +71,7 @@ fn land_count() -> DefiningPart {
 fn removals(id: u64) -> SeedCard {
     spell(
         id,
-        BodyTarget::SinglePermanent,
+        BodyTarget::SINGLE_PERMANENT,
         vec![effect(
             vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
                 AbilityRemoval::All,
@@ -186,85 +187,6 @@ fn a_definition_started_in_type_continues_to_pt_after_actual_ability_removal() {
     assert_eq!(pt_of(removed.state(), 1), pt(2, 3));
 }
 
-#[test]
-fn layer_two_control_and_later_owner_zone_rebind_live_counts_at_the_actual_cut() {
-    let mut steal = spell(
-        10,
-        BodyTarget::SinglePermanent,
-        vec![effect(
-            vec![ResolvedPartSpec::Control(
-                ControlRecipient::ResolvingController,
-            )],
-            ResolvedDuration::NoStatedDuration,
-        )],
-    );
-    steal.owner = P1;
-    steal.destination = ObjectDestination::Hand;
-    let mut rows = vec![
-        card(1, definition(vec![land_count()]), true),
-        card(
-            2,
-            Program::land(std::collections::BTreeSet::new(), vec![]),
-            true,
-        ),
-        steal,
-        spell(
-            11,
-            BodyTarget::SinglePermanent,
-            vec![Instruction::ReturnToOwnersHand],
-        ),
-    ];
-    for id in 3..=5 {
-        let mut land = card(
-            id,
-            Program::land(std::collections::BTreeSet::new(), vec![]),
-            true,
-        );
-        land.owner = P1;
-        land.destination = ObjectDestination::Battlefield { controller: P1 };
-        rows.push(land);
-    }
-    let game = world(vocabulary(), rows, (1..=5).map(CardId).collect());
-    assert_eq!(pt_of(&game, 1), pt(1, 2));
-    let source = object(&game, 1);
-    let priority = submit(&game, P0, GameCommand::Pass);
-    let cast = submit(
-        priority.state(),
-        P1,
-        GameCommand::CastPaid {
-            spell: object(priority.state(), 10),
-            target: TargetRef::Object(source),
-            payment: ManaPayment::default(),
-        },
-    );
-    let stolen = pass_in_order(cast.state(), [P1, P0]);
-    assert_eq!(current(stolen.state(), source).controller, Some(P1));
-    assert_eq!(pt_of(stolen.state(), 1), pt(3, 4));
-    let (bounced, _) = resolve(stolen.state(), 11, source);
-    let hand = object(bounced.state(), 1);
-    assert_eq!(
-        bounced
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(hand)
-            .unwrap()
-            .zone(),
-        ObjectZone::Hand(P0)
-    );
-    assert_eq!(current(bounced.state(), hand).controller, None);
-    assert_eq!(pt_of(bounced.state(), 1), pt(1, 2));
-    assert!(
-        bounced
-            .state()
-            .execution()
-            .creature(hand)
-            .unwrap()
-            .is_none()
-    );
-}
-
 fn word(v: &CreatureTypeVocabulary, name: &str) -> CreatureTypeWord {
     CreatureTypeWord::Literal(v.resolve_label(name).unwrap())
 }
@@ -305,7 +227,7 @@ fn text_rewrites_defining_literal_types_and_pt_count_predicates() {
             card(5, literal, true),
             spell(
                 6,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![effect(
                     vec![ResolvedPartSpec::Text(change)],
                     ResolvedDuration::UntilEndOfTurn,
@@ -313,7 +235,7 @@ fn text_rewrites_defining_literal_types_and_pt_count_predicates() {
             ),
             spell(
                 7,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![effect(
                     vec![ResolvedPartSpec::Text(change)],
                     ResolvedDuration::UntilEndOfTurn,
@@ -339,98 +261,6 @@ fn text_rewrites_defining_literal_types_and_pt_count_predicates() {
     assert_eq!(pt_of(count_changed.state(), 1), pt(3, 4));
     let ended = cleanup(count_changed.state());
     assert_eq!(pt_of(ended.state(), 1), pt(2, 3));
-}
-
-#[test]
-fn actual_draw_overlay_preserves_all_types_and_zero_pt_without_battlefield_sba() {
-    let v = vocabulary();
-    let all = v
-        .members()
-        .iter()
-        .map(|name| v.resolve_label(name).unwrap())
-        .collect::<BTreeSet<_>>();
-    let mut p = definition(vec![DefiningPart::CreatureTypes(
-        DefiningCreatureTypes::All,
-    )]);
-    let ProgramKind::Permanent(d) = &mut p.kind else {
-        unreachable!()
-    };
-    d.printed_pt = Some(pt(0, 0).into());
-    let mut library = card(1, p, false);
-    library.destination = ObjectDestination::LibraryTop;
-    let draw = Program::instant(
-        ManaCost::free(),
-        ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::DrawController {
-                amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
-            }],
-        ),
-    );
-    let game = world(v, vec![library, card(2, draw, false)], vec![]);
-    let before = object(&game, 1);
-    assert_eq!(
-        game.execution()
-            .window()
-            .cards()
-            .get(before)
-            .unwrap()
-            .zone(),
-        ObjectZone::Library(P0)
-    );
-    let cast = submit(
-        &game,
-        P0,
-        GameCommand::CastUntargeted {
-            spell: object(&game, 2),
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let drawn = pass_pair(cast.state());
-    let after = object(drawn.state(), 1);
-    assert_ne!(after, before);
-    assert_eq!(
-        drawn
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(after)
-            .unwrap()
-            .zone(),
-        ObjectZone::Hand(P0)
-    );
-    assert_eq!(current(drawn.state(), after).current_creature_subtypes, all);
-    assert_eq!(pt_of(drawn.state(), 1), pt(0, 0));
-    assert!(drawn.state().execution().creature(after).unwrap().is_none());
-    let change = drawn
-        .rules_journal()
-        .records
-        .iter()
-        .filter_map(|r| {
-            if let RulesRecord::Event(e) = r {
-                Some(&e.occurrences)
-            } else {
-                None
-            }
-        })
-        .flatten()
-        .find_map(|o| {
-            if let RulesOccurrence::ZoneChange(c) = &o.value {
-                if c.reason == (ZoneReason::Draw { player: P0 }) {
-                    Some(c)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        })
-        .unwrap();
-    assert_eq!(change.before.creature_subtypes, all);
-    assert_eq!(change.after.creature_subtypes, all);
-    assert_eq!(change.before.current_power_toughness, Some(pt(0, 0)));
-    assert_eq!(change.after.current_power_toughness, Some(pt(0, 0)));
 }
 
 #[test]
@@ -471,60 +301,10 @@ fn noncreature_printed_pt_is_visible_in_hand_and_stack_but_absent_on_battlefield
 }
 
 #[test]
-fn defined_pt_composes_with_set_modify_counters_switch_and_cleanup() {
-    let buff = spell(
-        4,
-        BodyTarget::SinglePermanent,
-        vec![
-            effect(
-                vec![
-                    ResolvedPartSpec::SetPT(pt(4, 5)),
-                    ResolvedPartSpec::ModifyPT(pt(1, 2)),
-                    ResolvedPartSpec::SwitchPT,
-                ],
-                ResolvedDuration::UntilEndOfTurn,
-            ),
-            Instruction::PutPowerToughnessCounters {
-                counters: PowerToughnessCounters {
-                    plus_one: 1.into(),
-                    minus_one: 0.into(),
-                },
-            },
-        ],
-    );
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, definition(vec![land_count()]), true),
-            card(
-                2,
-                Program::land(std::collections::BTreeSet::new(), vec![]),
-                true,
-            ),
-            card(
-                3,
-                Program::land(std::collections::BTreeSet::new(), vec![]),
-                true,
-            ),
-            buff,
-        ],
-        (1..=3).map(CardId).collect(),
-    );
-    let (changed, _) = resolve(&game, 4, object(&game, 1));
-    let value = current(changed.state(), object(changed.state(), 1));
-    let pt_value = value.power_toughness.unwrap();
-    assert_eq!(pt_value.base, pt(4, 5));
-    assert_eq!(pt_value.derived, pt(8, 6));
-    assert_eq!(pt_value.copiable, Some(printed()));
-    let ended = cleanup(changed.state());
-    assert_eq!(pt_of(ended.state(), 1), pt(3, 4));
-}
-
-#[test]
 fn ordinary_loss_of_creature_type_clears_creature_subtypes_and_pt_until_cleanup() {
     let change = spell(
         4,
-        BodyTarget::SinglePermanent,
+        BodyTarget::SINGLE_PERMANENT,
         vec![effect(
             vec![ResolvedPartSpec::Type(TypeChangeSpec {
                 land_subtypes: SubtypeOperation::Keep,

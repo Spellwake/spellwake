@@ -85,6 +85,7 @@ fn defined(program: &Program) -> DefinedCharacteristics {
             .permanent()
             .and_then(|value| value.printed_pt.clone()),
         has_adventure: program.adventure.is_some(),
+        has_x_in_cost: program.x_mana_symbols > 0,
     }
 }
 fn initial_pt(object: ObjectId, defined: &DefinedCharacteristics) -> PowerToughnessEvaluation {
@@ -114,10 +115,10 @@ pub(crate) fn evaluate(
     for physical in world.cards.iter() {
         let (program, copy_timestamp) = world
             .state
-            .copiable_definition(physical, world.programs)
+            .copiable_definition_in_world(physical, world.cards, world.programs)
             .ok_or(CharacteristicInvariantError::MissingDefinition(
-            physical.id(),
-        ))?;
+                physical.id(),
+            ))?;
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()
@@ -134,6 +135,40 @@ pub(crate) fn evaluate(
             defined.mana_value = mana_value;
         }
         let is_battlefield = physical.zone() == ObjectZone::Battlefield;
+        if is_battlefield
+            && copy_timestamp.is_none()
+            && physical.face_down().is_none()
+            && let Some(split) = program.split.as_deref()
+            && split.is_room()
+        {
+            let doors = world
+                .state
+                .unlocked_doors
+                .get(&physical.id())
+                .copied()
+                .unwrap_or_default();
+            match (doors.left, doors.right) {
+                (true, true) => {}
+                (true, false) => {
+                    defined.names = split.left.names.clone();
+                    defined.mana_value = split.left.mana_value();
+                    defined.colored_mana_symbols = split.left.colored_mana_symbols();
+                    defined.colors = split.left.defined_colors();
+                }
+                (false, true) => {
+                    defined.names = split.right.names.clone();
+                    defined.mana_value = split.right.mana_value();
+                    defined.colored_mana_symbols = split.right.colored_mana_symbols();
+                    defined.colors = split.right.defined_colors();
+                }
+                (false, false) => {
+                    defined.names = spellwake_contracts::names::ObjectNames::nameless();
+                    defined.mana_value = 0.into();
+                    defined.colored_mana_symbols.clear();
+                    defined.colors.clear();
+                }
+            }
+        }
         let power_toughness = (defined.types.contains(&CardType::Creature)
             || !is_battlefield && defined.printed_pt.is_some())
         .then(|| initial_pt(physical.id(), &defined));
@@ -142,36 +177,8 @@ pub(crate) fn evaluate(
         });
         let physical_id = physical.id();
         let pt_counters = world.state.counters(physical_id);
-        let has_any_counter = pt_counters.plus_one.is_positive()
-            || pt_counters.minus_one.is_positive()
-            || [
-                &world.state.blessing_counters,
-                &world.state.despair_counters,
-                &world.state.hatchling_counters,
-                &world.state.indestructible_counters,
-                &world.state.page_counters,
-                &world.state.quest_counters,
-                &world.state.verse_counters,
-                &world.state.suspect_counters,
-                &world.state.charge,
-                &world.state.storage,
-                &world.state.loyalty,
-                &world.state.lore,
-                &world.state.time_counters,
-                &world.state.fade,
-                &world.state.age,
-            ]
-            .iter()
-            .any(|counts| {
-                counts
-                    .get(&physical_id)
-                    .is_some_and(RulesInteger::is_positive)
-            })
-            || world.state.named_counters.values().any(|counts| {
-                counts
-                    .get(&physical_id)
-                    .is_some_and(RulesInteger::is_positive)
-            });
+        let present_counter_kinds = world.state.present_permanent_counter_kinds(physical_id);
+        let has_any_counter = !present_counter_kinds.is_empty();
         let mut object = ObjectCharacteristics {
             paired_with: world.state.paired_creatures.get(&physical_id).copied(),
             tapped: physical.tapped(),
@@ -210,6 +217,7 @@ pub(crate) fn evaluate(
             has_minus_one_counter: pt_counters.minus_one.is_positive(),
             plus_one_counters: pt_counters.plus_one.clone(),
             has_any_counter,
+            present_counter_kinds,
             blessing_counters: world
                 .state
                 .blessing_counters
@@ -228,6 +236,34 @@ pub(crate) fn evaluate(
                 .and_then(|seat| world.state.speed.get(&seat).copied())
                 .unwrap_or(0),
             saddled: world.state.saddled.contains(&physical.id()),
+            is_face_down: physical.face_down().is_some(),
+            entered_this_turn: world.state.entered_objects_this_turn.contains(&physical_id),
+            entry_color: world.state.entry_color_choices.get(&physical_id).copied(),
+            attacked_this_turn: world
+                .state
+                .attacked_objects_this_turn
+                .contains(&physical_id),
+            blocked_this_turn: world.state.blocked_objects_this_turn.contains(&physical_id),
+            dealt_damage_this_turn: world
+                .state
+                .object_damage_taken_this_turn
+                .get(&physical_id)
+                .is_some_and(RulesInteger::is_positive),
+            kicked: world.state.kicked.contains(&physical_id)
+                || world
+                    .state
+                    .kicker_counts
+                    .get(&physical_id)
+                    .is_some_and(|counts| !counts.is_empty()),
+            renowned: world.state.renowned.contains(&physical_id),
+            monstrous: world.state.monstrous.contains(&physical_id),
+            suspected: world
+                .state
+                .suspect_counters
+                .get(&physical_id)
+                .is_some_and(RulesInteger::is_positive),
+            solved: world.state.solved_cases.contains(&physical_id),
+            exerted: world.state.exerted_objects_this_turn.contains(&physical_id),
             attached_to: world.state.attachments.get(&physical.id()).copied(),
             object: physical.id(),
             zone: physical.zone(),
@@ -264,6 +300,7 @@ pub(crate) fn evaluate(
                     .iter()
                     .map(|ability| ability.id)
                     .collect(),
+                cast_abilities_removed: false,
                 source: physical.id(),
                 card: physical.card_id(),
                 mana: program.mana.iter().map(|ability| ability.id).collect(),
@@ -311,6 +348,11 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_auras: false,
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_spells: false,
+            cannot_be_targeted_by_non_colors: Vec::new(),
+            cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_enchanted_by_other_auras: BTreeSet::new(),
+            protection_exempt_attachments: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
             power_toughness,
         };
@@ -508,6 +550,11 @@ pub(crate) fn evaluate(
             .affected
             .intersection(&battlefield)
             .copied()
+            .filter(|&id| {
+                world
+                    .state
+                    .is_copy_effect_live_in_world(effect, id, world.cards, world.programs)
+            })
             .collect();
         if !affected.is_empty() {
             trace.applied.push(AppliedComponent {
@@ -544,6 +591,15 @@ pub(crate) fn evaluate(
             );
         }
     }
+    let mut granted_static_storage: Vec<(
+        ObjectId,
+        CharacteristicTimestamp,
+        StaticContinuousAbility,
+    )> = Vec::new();
+    let mut granted_static_timestamps: BTreeMap<
+        (ObjectId, StaticAbilityId),
+        CharacteristicTimestamp,
+    > = BTreeMap::new();
     for bucket in CharacteristicBucket::ALL {
         if matches!(
             bucket,
@@ -558,6 +614,23 @@ pub(crate) fn evaluate(
             .filter(|(_, instance)| instance.contains_bucket(bucket))
             .map(|(key, instance)| (*key, *instance))
             .collect();
+        for (source, timestamp, ability) in &granted_static_storage {
+            let key = EffectInstanceKey::Static {
+                source: *source,
+                ability: ability.id(),
+            };
+            let inst = Instance {
+                key,
+                timestamp: *timestamp,
+                origin: InstanceOrigin::Static {
+                    source: *source,
+                    ability,
+                },
+            };
+            if inst.contains_bucket(bucket) {
+                remaining.insert(key, inst);
+            }
+        }
         while !remaining.is_empty() {
             let generated: BTreeMap<_, _> = remaining
                 .iter()
@@ -586,7 +659,13 @@ pub(crate) fn evaluate(
                         .keys()
                         .filter_map(|id| objects.get(id).cloned().map(|prev| (*id, prev)))
                         .collect();
-                    apply(b_comp, &mut objects, &world.state.speed);
+                    apply(
+                        b_comp,
+                        &mut objects,
+                        &world.state.speed,
+                        CharacteristicTimestamp(0),
+                        None,
+                    );
                     let mut err = None;
                     for (a_key, a) in &remaining {
                         if a_key == b_key {
@@ -647,7 +726,13 @@ pub(crate) fn evaluate(
                 {
                     *binding = PassBinding::Processed(component.affected.clone());
                 }
-                apply(component, &mut objects, &world.state.speed);
+                apply(
+                    component,
+                    &mut objects,
+                    &world.state.speed,
+                    timestamps[&selection.chosen],
+                    Some(&mut granted_static_timestamps),
+                );
                 trace.applied.push(AppliedComponent {
                     key: component.key,
                     bucket,
@@ -656,6 +741,94 @@ pub(crate) fn evaluate(
                 });
             }
             remaining.remove(&selection.chosen);
+        }
+        if bucket == CharacteristicBucket::Abilities {
+            for &id in &battlefield {
+                let Some(obj) = objects.get(&id) else {
+                    continue;
+                };
+                let host_ts = world
+                    .state
+                    .object_timestamp(id)
+                    .unwrap_or(CharacteristicTimestamp(0));
+                for ability in &obj.printed_text.additional_battlefield_abilities {
+                    if super::world_eval::is_granted_static_id(ability.id())
+                        && obj
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id())
+                        && matches!(ability, StaticContinuousAbility::Battlefield { .. })
+                    {
+                        // CR 613.7b: a granted static ability's timestamp is the later of the
+                        // host permanent's timestamp and the granting effect's timestamp.
+                        let granter_ts = granted_static_timestamps
+                            .get(&(id, ability.id()))
+                            .copied()
+                            .unwrap_or(CharacteristicTimestamp(0));
+                        let effective_ts = host_ts.max(granter_ts);
+                        let key = EffectInstanceKey::Static {
+                            source: id,
+                            ability: ability.id(),
+                        };
+                        trace
+                            .bindings
+                            .entry(key)
+                            .or_insert(PassBinding::NotProcessed);
+                        granted_static_storage.push((id, effective_ts, ability.clone()));
+                    }
+                }
+            }
+            let mut granted_abilities: Vec<_> = granted_static_storage
+                .iter()
+                .filter_map(|(source, timestamp, ability)| {
+                    let key = EffectInstanceKey::Static {
+                        source: *source,
+                        ability: ability.id(),
+                    };
+                    let inst = Instance {
+                        key,
+                        timestamp: *timestamp,
+                        origin: InstanceOrigin::Static {
+                            source: *source,
+                            ability,
+                        },
+                    };
+                    inst.contains_bucket(CharacteristicBucket::Abilities)
+                        .then_some(inst)
+                })
+                .collect();
+            granted_abilities.sort_by_key(|inst| (inst.timestamp, inst.key));
+            for inst in granted_abilities {
+                let component = generate(
+                    world,
+                    inst,
+                    CharacteristicBucket::Abilities,
+                    &objects,
+                    &battlefield,
+                    &trace.bindings,
+                    world.name_rules,
+                )?;
+                if component.present {
+                    if let Some(binding) = trace.bindings.get_mut(&component.key)
+                        && matches!(binding, PassBinding::NotProcessed)
+                    {
+                        *binding = PassBinding::Processed(component.affected.clone());
+                    }
+                    apply(
+                        &component,
+                        &mut objects,
+                        &world.state.speed,
+                        inst.timestamp,
+                        None,
+                    );
+                    trace.applied.push(AppliedComponent {
+                        key: component.key,
+                        bucket: CharacteristicBucket::Abilities,
+                        affected: component.affected.clone(),
+                        generated: component.generated.clone(),
+                    });
+                }
+            }
         }
         if bucket == CharacteristicBucket::ModifyPT {
             for object in &battlefield {
@@ -692,7 +865,7 @@ pub(crate) fn evaluate(
             }
         }
     }
-    // Disable any conditional static battlefield rule whose StaticSourceCondition is not met.
+    // Disable any conditional static battlefield rule whose crate::toolbox::ConditionExpr is not met.
     let mut disabled_statics: Vec<(ObjectId, StaticAbilityId)> = Vec::new();
     for o in objects.values() {
         if o.zone != ObjectZone::Battlefield || o.printed_text.static_conditions.is_empty() {
@@ -729,6 +902,13 @@ pub(crate) fn evaluate(
                 auras_only: bool,
                 colors: crate::program::ColorMask,
             },
+            CantBeTargetedByExtended {
+                source_id: ObjectId,
+                any_spell: bool,
+                non_colors: crate::program::ColorMask,
+                opponent_spells_of_colors: crate::program::ColorMask,
+                other_auras: bool,
+            },
         }
         let mut stamped: Vec<(ObjectId, RestrictionFlag)> = Vec::new();
         let collect_restriction =
@@ -760,6 +940,22 @@ pub(crate) fn evaluate(
                             colors: *colors,
                         },
                     ),
+                    StaticRestriction::CantBeTargetedByExtended {
+                        selector: sel,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => (
+                        sel.as_ref(),
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell: *any_spell,
+                            non_colors: *non_colors,
+                            opponent_spells_of_colors: *opponent_spells_of_colors,
+                            other_auras: *other_auras,
+                        },
+                    ),
                     _ => return,
                 };
                 let affected = select_affected(
@@ -781,6 +977,19 @@ pub(crate) fn evaluate(
                         RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
                             RestrictionFlag::CantBeTargetedBy { auras_only, colors }
                         }
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        } => RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        },
                     };
                     stamped.push((target_id, flag));
                 }
@@ -841,6 +1050,26 @@ pub(crate) fn evaluate(
                         }
                         target.cannot_be_targeted_by_colors =
                             target.cannot_be_targeted_by_colors.union(colors);
+                    }
+                    RestrictionFlag::CantBeTargetedByExtended {
+                        source_id,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => {
+                        if any_spell {
+                            target.cannot_be_targeted_by_spells = true;
+                        }
+                        if !non_colors.is_empty() {
+                            target.cannot_be_targeted_by_non_colors.push(non_colors);
+                        }
+                        target.cannot_be_targeted_by_opponent_spells_of_colors = target
+                            .cannot_be_targeted_by_opponent_spells_of_colors
+                            .union(opponent_spells_of_colors);
+                        if other_auras {
+                            target.cannot_be_enchanted_by_other_auras.insert(source_id);
+                        }
                     }
                 }
             }
@@ -947,7 +1176,9 @@ pub(crate) fn evaluate(
                     },
                     body: crate::program::ExecutableBody::new(
                         crate::program::BodyTarget::None,
-                        vec![crate::program::Instruction::Encore],
+                        vec![crate::program::Instruction::StackOp(Box::new(
+                            crate::toolbox::StackOpSpec::encore(),
+                        ))],
                     ),
                 },
             );
@@ -1130,7 +1361,13 @@ fn apply_definitions(
             component.key,
             PassBinding::Processed(component.affected.clone()),
         );
-        apply(&component, objects, &world.state.speed);
+        apply(
+            &component,
+            objects,
+            &world.state.speed,
+            CharacteristicTimestamp(0),
+            None,
+        );
         trace.applied.push(AppliedComponent {
             key: component.key,
             bucket,
@@ -1140,9 +1377,23 @@ fn apply_definitions(
     }
     Ok(())
 }
+fn selector_subtype_matches(sub: SelectorSubtype, object: &ObjectCharacteristics) -> bool {
+    match sub {
+        SelectorSubtype::Creature(kind) => object.current_creature_subtypes.contains(&kind),
+        SelectorSubtype::Land(kind) => object.current_land_subtypes.contains(&kind),
+        SelectorSubtype::Artifact(kind) => object.current_artifact_subtypes.contains(&kind),
+        SelectorSubtype::Enchantment(kind) => object.current_enchantment_subtypes.contains(&kind),
+        SelectorSubtype::Planeswalker(kind) => object.current_planeswalker_subtypes.contains(&kind),
+        SelectorSubtype::Aura => matches!(
+            object.attachment_kind,
+            Some(crate::attachment::AttachmentKind::Aura(_))
+        ),
+    }
+}
+
 // Private selector helper passes borrowed evaluation context slices directly to avoid allocating a wrapper struct on hot layer sweeps.
 #[allow(clippy::too_many_arguments)]
-fn select_affected(
+pub(super) fn select_affected(
     selector: &PermanentSelector,
     source: ObjectId,
     controller: SeatId,
@@ -1211,16 +1462,85 @@ fn select_affected(
         }
         counts
     });
-    battlefield
-        .iter()
-        .copied()
+    let zone_seat_matches =
+        |sel: ControllerSelector, seat: SeatId, object: &ObjectCharacteristics| -> bool {
+            match sel {
+                ControllerSelector::Any => true,
+                ControllerSelector::SourceController
+                | ControllerSelector::OwnerIsSourceController => seat == controller,
+                ControllerSelector::Opponents | ControllerSelector::OwnerIsOpponent => {
+                    seat != controller
+                }
+                ControllerSelector::EnchantedPlayer => objects.get(&source).is_some_and(|aura| {
+                    aura.attached_to == Some(crate::targets::TargetRef::Player(seat))
+                }),
+                ControllerSelector::SourceItself => object.object == source,
+                ControllerSelector::SelfAtMaxSpeed => {
+                    object.object == source && object.controller_speed == 4
+                }
+                ControllerSelector::SourcePair => false,
+            }
+        };
+    let candidates: Vec<ObjectId> = match selector.zone_scope {
+        SelectorZoneScope::Battlefield => battlefield.iter().copied().collect(),
+        SelectorZoneScope::Hand(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Hand(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Graveyard(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(
+                    o.zone,
+                    ObjectZone::Graveyard(seat) if zone_seat_matches(owner_sel, seat, o)
+                )
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Library(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Library(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Exile(owner_sel) => objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Exile && zone_seat_matches(owner_sel, o.owner, o))
+            .map(|o| o.object)
+            .collect(),
+    };
+    let any_of_union: Option<BTreeSet<ObjectId>> = (!selector.any_of.is_empty()).then(|| {
+        selector
+            .any_of
+            .iter()
+            .flat_map(|branch| {
+                select_affected(
+                    branch,
+                    source,
+                    controller,
+                    objects,
+                    battlefield,
+                    name_rules,
+                    combat,
+                    state,
+                )
+            })
+            .collect()
+    });
+    candidates
+        .into_iter()
         .filter(|id| {
             let object = &objects[id];
-            (!selector.matches_source_entry_type
-                || objects
-                    .get(&source)
-                    .and_then(|object| object.entry_creature_type)
-                    .is_some_and(|kind| object.current_creature_subtypes.contains(&kind)))
+            any_of_union.as_ref().is_none_or(|set| set.contains(id))
+                && (!selector.matches_source_entry_type
+                    || objects
+                        .get(&source)
+                        .and_then(|object| object.entry_creature_type)
+                        .is_some_and(|kind| object.current_creature_subtypes.contains(&kind)))
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
@@ -1262,6 +1582,25 @@ fn select_affected(
                                 .is_some_and(|b| b.attackers().contains(id))
                     }),
                     CombatSelector::NotAttacking => !object.attacking,
+                    CombatSelector::AttackingController => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defender() == controller && a.defending_planeswalker().is_none()
+                        })
+                    }),
+                    CombatSelector::AttackingEnchantedPlayer => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defending_planeswalker().is_none()
+                                && objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(a.defender()))
+                                })
+                        })
+                    }),
+                    CombatSelector::AttackingChosenPlayer => {
+                        super::world_eval::selector_matches_attacking_chosen_player(
+                            *id, source, combat, state,
+                        )
+                    }
                 })
                 && (!selector.requires_untapped || object.tapped == Some(false))
                 && (!selector.requires_tapped || object.tapped == Some(true))
@@ -1293,17 +1632,7 @@ fn select_affected(
                     if let Some(st) = state {
                         st.permanent_counter_count(*id, kind).is_positive()
                     } else {
-                        match kind {
-                            crate::effects::CounterKind::PlusOne => object.has_plus_one_counter,
-                            crate::effects::CounterKind::MinusOne => object.has_minus_one_counter,
-                            crate::effects::CounterKind::Charge => {
-                                object.charge_counters.is_positive()
-                            }
-                            crate::effects::CounterKind::Blessing => {
-                                object.blessing_counters.is_positive()
-                            }
-                            _ => object.has_any_counter,
-                        }
+                        object.present_counter_kinds.contains(&kind)
                     }
                 })
                 && selector
@@ -1326,6 +1655,73 @@ fn select_affected(
                         .as_ref()
                         .is_some_and(|pt| pt.derived.power <= max.into())
                 }))
+                && selector.power_anchor.is_none_or(|(op, anchor)| {
+                    let bound: Option<RulesInteger> = match anchor {
+                        crate::program::DynamicStatAnchor::SourcePower => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.power.clone()),
+                        crate::program::DynamicStatAnchor::SourceToughness => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.toughness.clone()),
+                        crate::program::DynamicStatAnchor::ControllerHandSize => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Hand(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerGraveyardCount => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Graveyard(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerControlledCount(ct) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| o.controller == Some(controller) && o.has_type(ct))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerLandSubtypeCount(lt) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_land_subtypes.contains(&lt)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerSubtypeCount(sub) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_creature_subtypes.contains(&sub)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        _ => None,
+                    };
+                    object
+                        .power_toughness
+                        .as_ref()
+                        .zip(bound)
+                        .is_some_and(|(pt, b)| op.evaluate(&pt.derived.power, &b))
+                })
                 && (selector.min_toughness.is_none_or(|min| {
                     object
                         .power_toughness
@@ -1338,12 +1734,25 @@ fn select_affected(
                         .as_ref()
                         .is_some_and(|pt| pt.derived.toughness <= max.into())
                 }))
+                && (!selector.toughness_greater_than_power
+                    || object
+                        .power_toughness
+                        .as_ref()
+                        .is_some_and(|pt| pt.derived.toughness > pt.derived.power))
                 && selector
                     .min_mana_value
                     .is_none_or(|min| object.defined.mana_value >= i64::from(min).into())
                 && selector
                     .max_mana_value
                     .is_none_or(|max| object.defined.mana_value <= i64::from(max).into())
+                && (!selector.no_abilities || object.has_no_abilities())
+                && selector.forbidden_counter_kind.is_none_or(|kind| {
+                    if let Some(st) = state {
+                        !st.permanent_counter_count(*id, kind).is_positive()
+                    } else {
+                        !object.present_counter_kinds.contains(&kind)
+                    }
+                })
                 && (!selector.requires_enchanted
                     || battlefield
                         .iter()
@@ -1351,6 +1760,32 @@ fn select_affected(
                         .any(|aura| {
                             aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
                                 && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.enchanted_by_controller_aura
+                    || super::world_eval::selector_matches_enchanted_by_controller_aura(
+                        *id,
+                        controller,
+                        objects,
+                        battlefield,
+                    ))
+                && (!selector.forbids_enchanted
+                    || !battlefield
+                        .iter()
+                        .filter_map(|aid| objects.get(aid))
+                        .any(|aura| {
+                            aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.forbids_equipped
+                    || !battlefield
+                        .iter()
+                        .filter_map(|eid| objects.get(eid))
+                        .any(|equipment| {
+                            equipment.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && equipment.has_type(CardType::Artifact)
+                                && equipment
+                                    .current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Equipment)
                         }))
                 && (selector.equipped_by_at_least == 0
                     || battlefield
@@ -1407,6 +1842,88 @@ fn select_affected(
                     || !selector
                         .any_land_subtypes
                         .is_disjoint(&object.current_land_subtypes))
+                && selector
+                    .required_subtypes
+                    .iter()
+                    .all(|sub| selector_subtype_matches(*sub, object))
+                && (selector.any_subtypes.is_empty()
+                    || selector
+                        .any_subtypes
+                        .iter()
+                        .any(|sub| selector_subtype_matches(*sub, object)))
+                && selector
+                    .forbidden_subtypes
+                    .iter()
+                    .all(|sub| !selector_subtype_matches(*sub, object))
+                && selector
+                    .commander
+                    .is_none_or(|want| object.commander_owner.is_some() == want)
+                && (!selector.requires_modified
+                    || object.has_any_counter
+                    || battlefield
+                        .iter()
+                        .filter_map(|aid| objects.get(aid))
+                        .any(|att| {
+                            att.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && ((att.has_type(CardType::Artifact)
+                                    && att
+                                        .current_artifact_subtypes
+                                        .contains(&crate::program::ArtifactSubtype::Equipment))
+                                    || (att.has_type(CardType::Enchantment)
+                                        && matches!(
+                                            att.attachment_kind,
+                                            Some(crate::attachment::AttachmentKind::Aura(_))
+                                        )
+                                        && object.controller.is_some()
+                                        && att.controller == object.controller))
+                        }))
+                && selector
+                    .face_down
+                    .is_none_or(|want| object.is_face_down == want)
+                && (!selector.entered_this_turn || object.entered_this_turn)
+                && (!selector.matches_source_entry_color
+                    || objects
+                        .get(&source)
+                        .and_then(|src| src.entry_color)
+                        .is_some_and(|c| object.current_colors.contains(&c)))
+                && (!selector.without_counters || !object.has_any_counter)
+                && (!selector.attached_to_source_permanent
+                    || object.attached_to == Some(crate::targets::TargetRef::Object(source)))
+                && (!selector.attached_to_source_host
+                    || objects
+                        .get(&source)
+                        .and_then(|src| src.attached_to)
+                        .is_some_and(|host| object.attached_to == Some(host)))
+                && (selector.any_required_keywords.is_empty()
+                    || selector
+                        .any_required_keywords
+                        .iter()
+                        .any(|kw| object.has_keyword(*kw)))
+                && selector.historic.is_none_or(|want| {
+                    let is_historic = object.has_type(CardType::Artifact)
+                        || object
+                            .current_supertypes
+                            .contains(&crate::program::Supertype::Legendary)
+                        || object
+                            .current_enchantment_subtypes
+                            .contains(&crate::program::EnchantmentSubtype::Saga);
+                    is_historic == want
+                })
+                && selector
+                    .attacked_this_turn
+                    .is_none_or(|want| object.attacked_this_turn == want)
+                && selector
+                    .blocked_this_turn
+                    .is_none_or(|want| object.blocked_this_turn == want)
+                && (!selector.paired_with_source || object.paired_with == Some(source))
+                && (!selector.dealt_damage_this_turn || object.dealt_damage_this_turn)
+                && (!selector.kicked || object.kicked)
+                && (!selector.renowned || object.renowned)
+                && (!selector.saddled || object.saddled)
+                && (!selector.monstrous || object.monstrous)
+                && (!selector.suspected || object.suspected)
+                && (!selector.solved || object.solved)
+                && (!selector.exerted || object.exerted)
                 && selector.color.matches(&object.current_colors)
                 && match &selector.name {
                     NameFilter::Any => true,
@@ -1417,407 +1934,83 @@ fn select_affected(
                     NameFilter::DifferentFromSource => objects.get(&source).is_some_and(|source| {
                         name_rules.different_from(&object.current_names, &[&source.current_names])
                     }),
-                }
-                && match selector.controller {
-                    ControllerSelector::Any => true,
-                    ControllerSelector::SourceController => object.controller == Some(controller),
-                    ControllerSelector::Opponents => {
-                        object.controller.is_some_and(|owner| owner != controller)
+                    NameFilter::MatchesSourceChosenName => {
+                        super::world_eval::selector_matches_chosen_card_name(
+                            source, object, name_rules, state,
+                        )
                     }
-                    ControllerSelector::EnchantedPlayer => object.controller.is_some_and(|owner| {
-                        objects.get(&source).is_some_and(|aura| {
-                            aura.attached_to == Some(crate::targets::TargetRef::Player(owner))
-                        })
-                    }),
-
-                    ControllerSelector::SourceItself => *id == source,
-                    ControllerSelector::SourcePair => {
-                        objects[&source].paired_with.is_some_and(|partner| {
-                            (*id == source || *id == partner)
-                                && objects[&source].is_creature()
-                                && battlefield.contains(&partner)
-                                && objects.get(&partner).is_some_and(|other| {
-                                    other.is_creature() && other.controller == Some(controller)
+                }
+                && if selector.zone_scope != SelectorZoneScope::Battlefield {
+                    zone_seat_matches(selector.controller, object.owner, object)
+                } else {
+                    match selector.controller {
+                        ControllerSelector::Any => true,
+                        ControllerSelector::SourceController => {
+                            object.controller == Some(controller)
+                        }
+                        ControllerSelector::Opponents => {
+                            object.controller.is_some_and(|owner| owner != controller)
+                        }
+                        ControllerSelector::EnchantedPlayer => {
+                            object.controller.is_some_and(|owner| {
+                                objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(owner))
                                 })
-                        })
-                    }
-                    ControllerSelector::SelfAtMaxSpeed => {
-                        *id == source && object.controller_speed == 4
+                            })
+                        }
+
+                        ControllerSelector::SourceItself => *id == source,
+                        ControllerSelector::SourcePair => {
+                            objects[&source].paired_with.is_some_and(|partner| {
+                                (*id == source || *id == partner)
+                                    && objects[&source].is_creature()
+                                    && battlefield.contains(&partner)
+                                    && objects.get(&partner).is_some_and(|other| {
+                                        other.is_creature() && other.controller == Some(controller)
+                                    })
+                            })
+                        }
+                        ControllerSelector::SelfAtMaxSpeed => {
+                            *id == source && object.controller_speed == 4
+                        }
+                        ControllerSelector::OwnerIsSourceController => object.owner == controller,
+                        ControllerSelector::OwnerIsOpponent => object.owner != controller,
                     }
                 }
+                && selector.owner.is_none_or(|owner| match owner {
+                    OwnerSelector::SourceController => object.owner == controller,
+                    OwnerSelector::Opponents => object.owner != controller,
+                })
         })
         .collect()
 }
 fn static_source_condition_met(
-    condition: &StaticSourceCondition,
+    condition: &crate::toolbox::ConditionExpr,
     world: CharacteristicWorld<'_>,
     source: ObjectId,
     controller: SeatId,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
-    battlefield: &BTreeSet<ObjectId>,
+    _battlefield: &BTreeSet<ObjectId>,
 ) -> bool {
-    use StaticSourceCondition::*;
-    match condition {
-        ControllerLifeAtMost(limit) => world
-            .life
-            .and_then(|life| life.get(controller))
-            .is_some_and(|life| *life <= i64::from(*limit).into()),
-        ControllerLifeAtLeast(limit) => world
-            .life
-            .and_then(|life| life.get(controller))
-            .is_some_and(|life| *life >= i64::from(*limit).into()),
-        ControllerControlsSubtype(kind) | OpponentControlsSubtype(kind) => {
-            let opponents = matches!(condition, OpponentControlsSubtype(_));
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .any(|card| {
-                    card.controller
-                        .is_some_and(|owner| (owner != controller) == opponents)
-                        && card.current_creature_subtypes.contains(kind)
-                })
-        }
-        OpponentsTurn => world.active_player != controller,
-        ControllersTurn => world.active_player == controller,
-        HasKeyword(keyword) => objects
-            .get(&source)
-            .is_some_and(|o| o.has_keyword(*keyword)),
-        Delirium => {
-            let mut types = BTreeSet::new();
-            for card in objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-            {
-                types.extend(card.current_types.iter().copied());
-            }
-            types.len() >= 4
-        }
-        Metalcraft => {
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .filter(|c| c.controller == Some(controller) && c.has_type(CardType::Artifact))
-                .count()
-                >= 3
-        }
-        Threshold => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-                .count()
-                >= 7
-        }
-        ControlsCardType { kind, minimum } => {
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .filter(|c| c.controller == Some(controller) && c.has_type(*kind))
-                .count()
-                >= usize::from(*minimum)
-        }
-        GraveyardCountAtLeast { types, minimum } => {
-            objects
-                .values()
-                .filter(|c| {
-                    c.zone == ObjectZone::Graveyard(controller)
-                        && types.matches_any(&c.current_types)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        HandCountAtMost(limit) => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(controller))
-                .count()
-                <= usize::from(*limit)
-        }
-        HandCountAtLeast(limit) => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(controller))
-                .count()
-                >= usize::from(*limit)
-        }
-        SourceCounterAtLeast { kind, minimum } => {
-            world.state.permanent_counter_count(source, *kind) >= i64::from(*minimum).into()
-        }
-        SourceAnyCounterAtLeast(minimum) => {
-            world.state.total_permanent_counters(source) >= i64::from(*minimum).into()
-        }
-        SourceIsEquipped => battlefield
-            .iter()
-            .filter_map(|id| objects.get(id))
-            .any(|equipment| {
-                equipment.attached_to == Some(crate::targets::TargetRef::Object(source))
-                    && equipment.has_type(CardType::Artifact)
-                    && equipment
-                        .current_artifact_subtypes
-                        .contains(&crate::program::ArtifactSubtype::Equipment)
-            }),
-        SourceIsEnchanted => battlefield
-            .iter()
-            .filter_map(|id| objects.get(id))
-            .any(|aura| {
-                aura.attached_to == Some(crate::targets::TargetRef::Object(source))
-                    && aura.has_type(CardType::Enchantment)
-            }),
-        AttachedHostMatches(selector) => objects
-            .get(&source)
-            .and_then(|src| match src.attached_to {
-                Some(crate::targets::TargetRef::Object(host)) => Some(host),
-                _ => None,
-            })
-            .is_some_and(|host| {
-                select_affected(
-                    selector,
-                    source,
-                    controller,
-                    objects,
-                    battlefield,
-                    world.name_rules,
-                    world.combat,
-                    Some(world.state),
-                )
-                .contains(&host)
-            }),
-        ControlsExactCount { selector, count } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::SourceController;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) == i64::from(*count).into()
-        }
-        SourceIsTapped => objects.get(&source).is_some_and(|o| o.tapped == Some(true)),
-        SourceIsUntapped => objects
-            .get(&source)
-            .is_some_and(|o| o.tapped == Some(false)),
-        SourceClassLevelAtLeast(min) => {
-            world.state.class_levels.get(&source).copied().unwrap_or(1) >= *min
-        }
-        SourceIsSolved => world.state.solved_cases.contains(&source),
-        SourceEnteredThisTurn => world.state.entered_objects_this_turn.contains(&source),
-        SourcePaired => world.state.paired_creatures.contains_key(&source),
-        SourceIsPrepared => world.state.prepared.contains(&source),
-        EntryOptionChosen(expected) => {
-            world.state.entry_option_choices.get(&source) == Some(expected)
-        }
-        NonlandPermanentsEnteredThisTurnAtLeast(min) => {
-            let total = world
-                .state
-                .permanents_entered_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0);
-            let lands = world
-                .state
-                .entered_types_this_turn
-                .get(&controller)
-                .and_then(|by_type| by_type.get(&CardType::Land))
-                .copied()
-                .unwrap_or(0);
-            total.saturating_sub(lands) >= *min
-        }
-        AnyLibraryAtMost(max) => world.participants.iter().any(|&seat| {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Library(seat))
-                .count()
-                <= usize::from(*max)
-        }),
-        AnyPlayerHandCountAtMost(max) => world.participants.iter().any(|&seat| {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(seat))
-                .count()
-                <= usize::from(*max)
-        }),
-        MostCommonPermanentColor { color, or_tied } => {
-            let mut counts = [0usize; 5];
-            let idx = |c: Color| match c {
-                Color::White => 0,
-                Color::Blue => 1,
-                Color::Black => 2,
-                Color::Red => 3,
-                Color::Green => 4,
-            };
-            for id in battlefield {
-                if let Some(perm) = objects.get(id) {
-                    for &c in &perm.current_colors {
-                        counts[idx(c)] += 1;
-                    }
-                }
-            }
-            let target = counts[idx(*color)];
-            let max_other = counts
-                .iter()
-                .enumerate()
-                .filter(|&(i, _)| i != idx(*color))
-                .map(|(_, &n)| n)
-                .max()
-                .unwrap_or(0);
-            if *or_tied {
-                target >= max_other
-            } else {
-                target > max_other
-            }
-        }
-        ControllerHasCityBlessing => world.state.city_blessing.contains(&controller),
-        ControllerGainedLifeThisTurn => world
-            .state
-            .life_gained_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        ControllerLostLifeThisTurn => world
-            .state
-            .life_lost_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        OpponentLostLifeThisTurn => world
-            .state
-            .life_lost_this_turn
-            .iter()
-            .any(|(&seat, amount)| seat != controller && amount.is_positive()),
-        ControllerAttackedThisTurn => world.state.attacked_this_turn_players.contains(&controller),
-        ControllerCastSpellsThisTurn(min) => {
-            world
-                .state
-                .spells_cast_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        ControllerDiscardedThisTurn => {
-            world
-                .state
-                .cards_discarded_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        ControllerSacrificedThisTurn => {
-            world
-                .state
-                .permanents_sacrificed_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        PermanentLeftBattlefieldThisTurn => {
-            world
-                .state
-                .permanents_left_battlefield_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        CreatureEnteredUnderControlThisTurn => {
-            world
-                .state
-                .creatures_entered_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        DescendedThisTurn => world.state.descended_this_turn.contains(&controller),
-        CommittedCrimeThisTurn => world.state.committed_crime_this_turn.contains(&controller),
-        ControllerDrewCardsThisTurn(min) => {
-            world
-                .state
-                .cards_drawn_this_turn_counts
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        ControlsMatching { selector, minimum } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::SourceController;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) >= i64::from(*minimum).into()
-        }
-        OpponentControlsMatching { selector, minimum } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::Opponents;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) >= i64::from(*minimum).into()
-        }
-        Eval(cond) => {
-            let ctx = super::WorldEvalCtx {
-                active_player: world.active_player,
-                step: world.step,
-                participants: world.participants,
-                life: world.life,
-                combat: world.combat,
-                cards: world.cards,
-                programs: world.programs,
-                state: world.state,
-                objects,
-                source,
-                controller,
-                name_rules: world.name_rules,
-                trigger_subject: None,
-                related_player: None,
-                defending_player: defending_player_for_source(world.combat, objects, source),
-            };
-            super::eval_world_condition(&ctx, cond)
-        }
-        RoomDoorUnlocked(half) => world
-            .state
-            .unlocked_doors
-            .get(&source)
-            .is_some_and(|doors| doors.is_unlocked(*half)),
-        RoomFullyUnlocked => world
-            .state
-            .unlocked_doors
-            .get(&source)
-            .is_some_and(|doors| doors.fully_unlocked()),
-        Not(inner) => {
-            !static_source_condition_met(inner, world, source, controller, objects, battlefield)
-        }
-        And(a, b) => {
-            static_source_condition_met(a, world, source, controller, objects, battlefield)
-                && static_source_condition_met(b, world, source, controller, objects, battlefield)
-        }
-        Or(a, b) => {
-            static_source_condition_met(a, world, source, controller, objects, battlefield)
-                || static_source_condition_met(b, world, source, controller, objects, battlefield)
-        }
-    }
+    let ctx = super::WorldEvalCtx {
+        active_player: world.active_player,
+        step: world.step,
+        participants: world.participants,
+        life: world.life,
+        combat: world.combat,
+        cards: world.cards,
+        programs: world.programs,
+        state: world.state,
+        objects,
+        source,
+        controller,
+        name_rules: world.name_rules,
+        trigger_subject: None,
+        related_player: None,
+        defending_player: defending_player_for_source(world.combat, objects, source),
+    };
+    super::eval_world_condition_expr(&ctx, condition)
 }
 
 fn devotion(
@@ -1889,6 +2082,43 @@ fn numeric(
                     })
                     .count(),
             ),
+            StaticZone::AllGraveyards => RulesInteger::from_usize(
+                objects
+                    .values()
+                    .filter(|card| {
+                        matches!(card.zone, ObjectZone::Graveyard(_))
+                            && types.matches_any(&card.current_types)
+                    })
+                    .count(),
+            ),
+            StaticZone::AnyBattlefield => RulesInteger::from_usize(
+                battlefield
+                    .iter()
+                    .filter(|id| types.matches_any(&objects[id].current_types))
+                    .count(),
+            ),
+            StaticZone::OwnExile => RulesInteger::from_usize(
+                objects
+                    .values()
+                    .filter(|card| {
+                        card.zone == ObjectZone::Exile
+                            && card.owner == controller
+                            && types.matches_any(&card.current_types)
+                    })
+                    .count(),
+            ),
+            StaticZone::LinkedExile => RulesInteger::from_usize(
+                world.state.imprinted_cards.get(&source).map_or(0, |ids| {
+                    ids.iter()
+                        .filter(|id| {
+                            objects.get(id).is_some_and(|card| {
+                                card.zone == ObjectZone::Exile
+                                    && types.matches_any(&card.current_types)
+                            })
+                        })
+                        .count()
+                }),
+            ),
         },
         NumericExpression::Counters {
             source: linked,
@@ -1914,7 +2144,8 @@ fn numeric(
                             crate::program::ObjectStatKind::Power => &pt.derived.power,
                             crate::program::ObjectStatKind::Toughness => &pt.derived.toughness,
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => return acc,
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => return acc,
                         };
                         acc.plus(val)
                     })
@@ -1929,7 +2160,8 @@ fn numeric(
                                 pt.derived.toughness.clone()
                             }
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => 0.into(),
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => 0.into(),
                         },
                     )
             }
@@ -1941,6 +2173,11 @@ fn numeric(
                 .get(&(controller, *kind))
                 .cloned()
                 .unwrap_or_else(|| 0.into()),
+            StaticPlayerStat::TotalUnspentMana => world
+                .mana
+                .iter()
+                .filter(|((seat, _), _)| *seat == controller)
+                .fold(RulesInteger::from(0), |acc, (_, amt)| acc.plus(amt)),
             StaticPlayerStat::HalfHighestOpponentLife => world
                 .life
                 .and_then(|life| {
@@ -1964,6 +2201,40 @@ fn numeric(
                 })
                 .max()
                 .unwrap_or_else(|| 0.into()),
+            StaticPlayerStat::OtherControlledCreatureCounters(kind) => battlefield
+                .iter()
+                .filter(|id| **id != source)
+                .filter(|id| {
+                    let obj = &objects[id];
+                    obj.controller == Some(controller) && obj.is_creature()
+                })
+                .fold(RulesInteger::from(0), |acc, id| {
+                    acc.plus(&world.state.permanent_counter_count(*id, *kind))
+                }),
+            StaticPlayerStat::OwnGraveyardWithCycling => RulesInteger::from_usize(
+                objects
+                    .values()
+                    .filter(|card| {
+                        card.zone == ObjectZone::Graveyard(controller)
+                            && (card.printed_text.activated.iter().any(|ab| {
+                                card.abilities.activated.contains(&ab.id)
+                                    && matches!(
+                                        ab.source_cost,
+                                        crate::activated::SourceCost::HandDiscardSelf(
+                                            crate::activated::HandDiscardKeyword::Cycling
+                                        )
+                                    )
+                            }) || card.granted_activated.values().any(|ab| {
+                                matches!(
+                                    ab.source_cost,
+                                    crate::activated::SourceCost::HandDiscardSelf(
+                                        crate::activated::HandDiscardKeyword::Cycling
+                                    )
+                                )
+                            }))
+                    })
+                    .count(),
+            ),
         },
         NumericExpression::AttachedAurasAndEquipment { multiplier } => RulesInteger::from_usize(
             battlefield
@@ -2020,6 +2291,52 @@ fn numeric(
             };
             super::eval_world_value_expr(&ctx, expr)
         }
+        NumericExpression::Add(lhs, rhs) => {
+            let a = numeric(
+                world,
+                lhs,
+                source,
+                controller,
+                objects,
+                battlefield,
+                name_rules,
+            );
+            let b = numeric(
+                world,
+                rhs,
+                source,
+                controller,
+                objects,
+                battlefield,
+                name_rules,
+            );
+            a.plus(&b)
+        }
+        NumericExpression::Scale {
+            expr,
+            multiplier,
+            offset,
+        } => numeric(
+            world,
+            expr,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )
+        .times(multiplier)
+        .plus(offset),
+        NumericExpression::Cap { expr, max } => numeric(
+            world,
+            expr,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )
+        .min(max.clone()),
     }
 }
 
@@ -2041,7 +2358,7 @@ fn defending_player_for_source(
 }
 // Private wrapper forwarding the same borrowed layer-evaluation context to select_affected.
 #[allow(clippy::too_many_arguments)]
-fn count_matching(
+pub(super) fn count_matching(
     selector: &PermanentSelector,
     source: ObjectId,
     controller: SeatId,
@@ -2117,6 +2434,42 @@ pub(crate) fn selector_matches_permanent(
     )
     .contains(&candidate)
 }
+/// Collect all colored mana types present among battlefield permanents matching `selector`.
+pub(crate) fn colors_among_permanents(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    name_rules: &NameRules,
+) -> BTreeSet<crate::mana::ManaType> {
+    let battlefield = cards
+        .iter()
+        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .map(|card| card.id())
+        .collect();
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &battlefield,
+        name_rules,
+        None,
+        None,
+    )
+    .into_iter()
+    .filter_map(|id| evaluated.objects.get(&id))
+    .flat_map(|obj| obj.current_colors.iter().copied())
+    .map(|color| match color {
+        Color::White => crate::mana::ManaType::White,
+        Color::Blue => crate::mana::ManaType::Blue,
+        Color::Black => crate::mana::ManaType::Black,
+        Color::Red => crate::mana::ManaType::Red,
+        Color::Green => crate::mana::ManaType::Green,
+    })
+    .collect()
+}
 fn last_imprinted_creature(
     source: ObjectId,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
@@ -2190,6 +2543,50 @@ fn static_land_subtype(
         }
     }
 }
+/// Evaluate live per-object `WhileTarget*` duration predicates against the current
+/// world snapshot (CR 611.2b). `watch` is `effect.condition_object.unwrap_or(obj_id)`.
+fn is_target_duration_active(
+    duration: ResolvedDuration,
+    watch: ObjectId,
+    world: CharacteristicWorld<'_>,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+) -> bool {
+    let on_battlefield = || {
+        world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield && world.cards.phased_out_under(watch).is_none()
+        })
+    };
+    match duration {
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            on_battlefield()
+                && world
+                    .state
+                    .permanent_counter_count(watch, kind)
+                    .is_positive()
+        }
+        ResolvedDuration::WhileTargetEnchanted => {
+            on_battlefield()
+                && battlefield.iter().any(|aid| {
+                    objects.get(aid).is_some_and(|att| {
+                        att.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                            && att.has_type(CardType::Enchantment)
+                            && matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            )
+                    })
+                })
+        }
+        ResolvedDuration::WhileTargetTapped => world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield
+                && world.cards.phased_out_under(watch).is_none()
+                && card.tapped() == Some(true)
+        }),
+        _ => true,
+    }
+}
+
 fn generate(
     world: CharacteristicWorld<'_>,
     instance: Instance<'_>,
@@ -2239,13 +2636,18 @@ fn generate(
             else {
                 return Err(CharacteristicInvariantError::NoEligibleComponent);
             };
-            let (controller, sentinel) = match instance.origin {
-                InstanceOrigin::EmblemStatic { emblem, .. } => {
-                    (emblem.controller, ObjectId::SENTINEL)
-                }
+            let (controller, sentinel, locked_objects, temp_duration) = match instance.origin {
+                InstanceOrigin::EmblemStatic { emblem, .. } => (
+                    emblem.controller,
+                    ObjectId::SENTINEL,
+                    None,
+                    ResolvedDuration::NoStatedDuration,
+                ),
                 InstanceOrigin::TemporaryStatic(temp) => (
                     temp.controller,
                     temp.source_object.unwrap_or(ObjectId::SENTINEL),
+                    temp.locked_objects.as_ref(),
+                    temp.duration,
                 ),
                 _ => unreachable!(),
             };
@@ -2264,16 +2666,33 @@ fn generate(
                 {
                     BTreeSet::new()
                 }
-                _ => select_affected(
-                    selector,
-                    sentinel,
-                    controller,
-                    objects,
-                    battlefield,
-                    name_rules,
-                    world.combat,
-                    Some(world.state),
-                ),
+                _ => {
+                    let mut selected = select_affected(
+                        selector,
+                        sentinel,
+                        controller,
+                        objects,
+                        battlefield,
+                        name_rules,
+                        world.combat,
+                        Some(world.state),
+                    );
+                    if let Some(locked) = locked_objects {
+                        selected.retain(|id| locked.contains(id));
+                    }
+                    if temp_duration.is_target_bound() {
+                        selected.retain(|&id| {
+                            is_target_duration_active(
+                                temp_duration,
+                                id,
+                                world,
+                                objects,
+                                battlefield,
+                            )
+                        });
+                    }
+                    selected
+                }
             };
             let operation = if affected.is_empty() {
                 None
@@ -2450,6 +2869,24 @@ fn generate(
                                 name_rules,
                             ),
                         }),
+                        StaticPart::SetPower(expr) => ResolvedPart::SetPower(numeric(
+                            world,
+                            expr,
+                            sentinel,
+                            controller,
+                            objects,
+                            battlefield,
+                            name_rules,
+                        )),
+                        StaticPart::SetToughness(expr) => ResolvedPart::SetToughness(numeric(
+                            world,
+                            expr,
+                            sentinel,
+                            controller,
+                            objects,
+                            battlefield,
+                            name_rules,
+                        )),
                         StaticPart::ModifyPT(pair) => ResolvedPart::ModifyPT(PowerToughness {
                             power: numeric(
                                 world,
@@ -2481,6 +2918,15 @@ fn generate(
                         } => ResolvedPart::GrantActivatedRestricted {
                             ability: ability.clone(),
                             restriction: restriction.clone(),
+                        },
+                        StaticPart::GrantLoyalty {
+                            ability,
+                            loyalty,
+                            variable_loyalty,
+                        } => ResolvedPart::GrantLoyalty {
+                            ability: ability.clone(),
+                            loyalty: *loyalty,
+                            variable_loyalty: *variable_loyalty,
                         },
                         StaticPart::GrantTrigger(ability) => {
                             ResolvedPart::GrantTrigger(ability.clone())
@@ -2525,6 +2971,33 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
+                        }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = Some(controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -2540,8 +3013,12 @@ fn generate(
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
                         }
+                        StaticPart::GrantStatic(ability) => {
+                            ResolvedPart::GrantStatic(ability.clone())
+                        }
                         StaticPart::InheritExiledCreatureAbilities
-                        | StaticPart::InheritCounteredCreatureAbilities => {
+                        | StaticPart::InheritCounteredCreatureAbilities
+                        | StaticPart::InheritZoneAbilities { .. } => {
                             return Err(CharacteristicInvariantError::NoEligibleComponent);
                         }
                     });
@@ -2555,8 +3032,15 @@ fn generate(
             (affected, operation)
         }
         InstanceOrigin::Resolved(effect) => {
-            let affected: BTreeSet<_> =
-                effect.affected.intersection(battlefield).copied().collect();
+            let affected: BTreeSet<_> = effect
+                .affected
+                .intersection(battlefield)
+                .copied()
+                .filter(|&id| {
+                    let watch = effect.condition_object.unwrap_or(id);
+                    is_target_duration_active(effect.duration, watch, world, objects, battlefield)
+                })
+                .collect();
             let mut matching: Vec<ResolvedPart> = effect
                 .parts
                 .0
@@ -2807,6 +3291,24 @@ fn generate(
                                 name_rules,
                             ),
                         }),
+                        StaticPart::SetPower(expr) => ResolvedPart::SetPower(numeric(
+                            world,
+                            expr,
+                            source,
+                            controller,
+                            objects,
+                            battlefield,
+                            name_rules,
+                        )),
+                        StaticPart::SetToughness(expr) => ResolvedPart::SetToughness(numeric(
+                            world,
+                            expr,
+                            source,
+                            controller,
+                            objects,
+                            battlefield,
+                            name_rules,
+                        )),
                         StaticPart::ModifyPT(pair) => ResolvedPart::ModifyPT(PowerToughness {
                             power: numeric(
                                 world,
@@ -2858,6 +3360,109 @@ fn generate(
                                 ),
                             ))
                         }
+                        StaticPart::InheritZoneAbilities {
+                            zone,
+                            filter,
+                            loyalty_only,
+                        } => {
+                            let ctx = super::WorldEvalCtx {
+                                active_player: world.active_player,
+                                step: world.step,
+                                participants: world.participants,
+                                life: world.life,
+                                combat: world.combat,
+                                cards: world.cards,
+                                programs: world.programs,
+                                state: world.state,
+                                objects,
+                                source,
+                                controller,
+                                name_rules: world.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: defending_player_for_source(
+                                    world.combat,
+                                    objects,
+                                    source,
+                                ),
+                            };
+                            let linked_ids: BTreeSet<ObjectId> = if *zone == StaticZone::LinkedExile
+                            {
+                                world
+                                    .state
+                                    .imprinted_cards
+                                    .get(&source)
+                                    .into_iter()
+                                    .flatten()
+                                    .chain(
+                                        world
+                                            .state
+                                            .ability_donors_in_exile
+                                            .get(&source)
+                                            .into_iter()
+                                            .flatten(),
+                                    )
+                                    .chain(
+                                        world
+                                            .state
+                                            .linked_exiles
+                                            .get(&source)
+                                            .into_iter()
+                                            .flatten(),
+                                    )
+                                    .copied()
+                                    .collect()
+                            } else {
+                                BTreeSet::new()
+                            };
+                            let donors: Vec<&ObjectCharacteristics> = objects
+                                .values()
+                                .filter(|card| {
+                                    card.object != source
+                                        && match zone {
+                                            StaticZone::ControlledBattlefield => {
+                                                card.zone == ObjectZone::Battlefield
+                                                    && card.controller == Some(controller)
+                                            }
+                                            StaticZone::AnyBattlefield => {
+                                                card.zone == ObjectZone::Battlefield
+                                            }
+                                            StaticZone::OwnGraveyard => {
+                                                card.zone == ObjectZone::Graveyard(controller)
+                                            }
+                                            StaticZone::AllGraveyards => {
+                                                matches!(card.zone, ObjectZone::Graveyard(_))
+                                            }
+                                            StaticZone::OwnHand => {
+                                                card.zone == ObjectZone::Hand(controller)
+                                            }
+                                            StaticZone::OwnExile => {
+                                                card.zone == ObjectZone::Exile
+                                                    && card.owner == controller
+                                            }
+                                            StaticZone::LinkedExile => {
+                                                card.zone == ObjectZone::Exile
+                                                    && linked_ids.contains(&card.object)
+                                            }
+                                        }
+                                        && super::world_eval::matches_world_object_filter(
+                                            &ctx, **filter, card,
+                                        )
+                                })
+                                .collect();
+                            let mut inherited = super::inheritance::inherit_activated_abilities(
+                                source,
+                                ability.id(),
+                                donors,
+                            );
+                            if *loyalty_only {
+                                inherited.activated.retain(|_, (_, terms)| {
+                                    terms.loyalty.is_some() || terms.variable_loyalty
+                                });
+                                inherited.mana.clear();
+                            }
+                            ResolvedPart::InheritedAbilities(Box::new(inherited))
+                        }
                         StaticPart::GrantActivated(ability) => {
                             ResolvedPart::GrantActivated(ability.clone())
                         }
@@ -2867,6 +3472,15 @@ fn generate(
                         } => ResolvedPart::GrantActivatedRestricted {
                             ability: ability.clone(),
                             restriction: restriction.clone(),
+                        },
+                        StaticPart::GrantLoyalty {
+                            ability,
+                            loyalty,
+                            variable_loyalty,
+                        } => ResolvedPart::GrantLoyalty {
+                            ability: ability.clone(),
+                            loyalty: *loyalty,
+                            variable_loyalty: *variable_loyalty,
                         },
                         StaticPart::GrantTrigger(ability) => {
                             ResolvedPart::GrantTrigger(ability.clone())
@@ -2911,6 +3525,33 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = objects.get(&source).and_then(|o| o.controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -2945,6 +3586,9 @@ fn generate(
                         }
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
+                        }
+                        StaticPart::GrantStatic(ability) => {
+                            ResolvedPart::GrantStatic(ability.clone())
                         }
                     });
                 }
@@ -3006,12 +3650,21 @@ fn apply(
     component: &GeneratedComponent,
     objects: &mut BTreeMap<ObjectId, ObjectCharacteristics>,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     for (object, operation) in &component.generated {
         let Some(object) = objects.get_mut(object) else {
             continue;
         };
-        apply_part(component.key, operation, object, speeds);
+        apply_part(
+            component.key,
+            operation,
+            object,
+            speeds,
+            granter_ts,
+            granted_ts.as_deref_mut(),
+        );
     }
 }
 
@@ -3020,6 +3673,8 @@ fn apply_part(
     operation: &ResolvedPart,
     object: &mut ObjectCharacteristics,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     match operation {
         // Fixed copy snapshots initialize the entire definition before
@@ -3027,7 +3682,14 @@ fn apply_part(
         ResolvedPart::Copy(_) => unreachable!("copy part reached a later characteristic layer"),
         ResolvedPart::CompoundAbilities(parts) => {
             for part in parts {
-                apply_part(key, part, object, speeds);
+                apply_part(
+                    key,
+                    part,
+                    object,
+                    speeds,
+                    granter_ts,
+                    granted_ts.as_deref_mut(),
+                );
             }
         }
         ResolvedPart::Control(controller) => {
@@ -3071,6 +3733,22 @@ fn apply_part(
                 },
             );
         }
+        ResolvedPart::GrantLoyalty {
+            ability,
+            loyalty,
+            variable_loyalty,
+        } => {
+            object.granted_activated.insert(key, (**ability).clone());
+            object.inherited_activation_terms.insert(
+                key,
+                super::ActivationTerms {
+                    restriction: None,
+                    loyalty: *loyalty,
+                    variable_loyalty: *variable_loyalty,
+                    origin: super::ActivationOriginPath::direct(ability.id, Some(key)),
+                },
+            );
+        }
         ResolvedPart::GrantTrigger(ability) => {
             object
                 .granted_triggers
@@ -3100,6 +3778,15 @@ fn apply_part(
         }
         ResolvedPart::GrantRestriction(restriction) => {
             object.granted_restrictions.push((**restriction).clone());
+        }
+        ResolvedPart::GrantStatic(ability) => {
+            let gid = super::world_eval::apply_granted_static_to_object(object, ability);
+            if let Some(map) = granted_ts {
+                map.insert((object.object, gid), granter_ts);
+            }
+        }
+        ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+            object.protection_exempt_attachments.insert(*source_id);
         }
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {
@@ -3152,6 +3839,11 @@ fn apply_part(
             object
                 .suppressed_keywords
                 .extend(&change.suppressed_keywords);
+            if !change.removed_keywords.is_empty() {
+                object
+                    .keywords
+                    .retain(|keyword| !change.removed_keywords.contains(keyword));
+            }
             object.keywords.extend(&change.granted_keywords);
             object
                 .keywords
@@ -3254,6 +3946,13 @@ fn apply_part(
             if let Some(pt) = object.power_toughness.as_mut() {
                 pt.base = pair.clone();
                 pt.derived = pair.clone();
+                pt.applied_effects.push(key);
+            }
+        }
+        ResolvedPart::SetPower(power) => {
+            if let Some(pt) = object.power_toughness.as_mut() {
+                pt.base.power = power.clone();
+                pt.derived.power = power.clone();
                 pt.applied_effects.push(key);
             }
         }

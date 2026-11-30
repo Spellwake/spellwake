@@ -1,6 +1,42 @@
 //! Spell casting validation, cost payment, and stack placement.
 use super::*;
 
+/// Extract a hybrid or Phyrexian mana symbol encoded inside `ConditionalCastCost::EvokeExtra`.
+pub(super) fn evoke_hybrid_symbol(
+    cost: &crate::activated::ExtraActivationCost,
+) -> Option<crate::mana::HybridSymbol> {
+    use crate::activated::{ExtraActivationCost, LifeCostAmount};
+    use crate::mana::{HybridAlternative, HybridSymbol};
+    let ExtraActivationCost::Either(left, right) = cost else {
+        return None;
+    };
+    let single_mana = |mc: &ManaCost| -> Option<ManaType> {
+        if mc.generic != 0.into() || mc.required.len() != 1 {
+            return None;
+        }
+        let (&mt, amt) = mc.required.iter().next()?;
+        (*amt == 1.into()).then_some(mt)
+    };
+    let ExtraActivationCost::PayMana(left_mc) = left.as_ref() else {
+        return None;
+    };
+    let first = single_mana(left_mc)?;
+    let alternative = match right.as_ref() {
+        ExtraActivationCost::PayMana(right_mc) => {
+            if let Some(second) = single_mana(right_mc) {
+                HybridAlternative::Mana(second)
+            } else if right_mc.required.is_empty() && right_mc.generic == 2.into() {
+                HybridAlternative::TwoGeneric
+            } else {
+                return None;
+            }
+        }
+        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)) => HybridAlternative::TwoLife,
+        _ => return None,
+    };
+    Some(HybridSymbol { first, alternative })
+}
+
 impl EffectWindow {
     #[allow(clippy::too_many_arguments)] // One complete cast announcement plus an optional resolving parent.
     #[inline(never)]
@@ -9,7 +45,7 @@ impl EffectWindow {
         expected: u64,
         actor: SeatId,
         spell: ObjectId,
-        target: Option<TargetRef>,
+        mut target: Option<TargetRef>,
         payment: crate::mana::CastingPayment,
         turn: Option<&TurnScheduler>,
         resolving_cast: Option<ResolvingCast<'_>>,
@@ -25,12 +61,36 @@ impl EffectWindow {
         let printed = source.card_id().and_then(|card| self.programs.get(&card));
         let siege = resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Siege);
         let split = printed.and_then(|card| card.split.as_deref());
-        let selected = match (split, payment.split_half, payment.adventure) {
-            (Some(split), half, false) => {
-                Some((split, half.unwrap_or(crate::program::SplitHalf::Left)))
+        if payment.fused {
+            let Some(split) = split else {
+                return Err(EffectError::InvalidCastResource);
+            };
+            if !split.fuse
+                || split.aftermath
+                || split.is_room()
+                || source.zone() != ObjectZone::Hand(actor)
+                || source.face_down().is_some()
+                || resolving_cast.is_some()
+                || payment.split_half.is_some()
+                || payment.adventure
+                || payment.disturb
+                || payment.modal_back
+                || payment.prototype
+                || payment.prepare
+            {
+                return Err(EffectError::InvalidCastResource);
             }
-            (None, None, _) => None,
-            _ => return Err(EffectError::InvalidCastResource),
+        }
+        let selected = if payment.fused {
+            None
+        } else {
+            match (split, payment.split_half, payment.adventure) {
+                (Some(split), half, false) => {
+                    Some((split, half.unwrap_or(crate::program::SplitHalf::Left)))
+                }
+                (None, None, _) => None,
+                _ => return Err(EffectError::InvalidCastResource),
+            }
         };
         let aftermath = selected.is_some_and(|(split, half)| {
             split.aftermath && half == crate::program::SplitHalf::Right
@@ -86,8 +146,38 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
+        let cast_transformed = if payment.use_alternative
+            && source.face_down().is_none()
+            && !siege
+            && disturb.is_none()
+            && !payment.modal_back
+            && !payment.prototype
+            && !payment.prepare
+            && !payment.adventure
+            && !payment.fused
+            && payment.split_half.is_none()
+            && !payment
+                .objects
+                .iter()
+                .any(|r| matches!(r, crate::mana::CastResource::Escape(_)))
+            && let Some(front) = printed
+            && let Some(crate::program::ConditionalCastCost::CastTransformed(price)) =
+                &front.conditional_cost
+        {
+            Some((
+                front
+                    .transform_back
+                    .as_deref()
+                    .ok_or(EffectError::InvalidCastResource)?,
+                price,
+            ))
+        } else {
+            None
+        };
         let definition = if let Some(disturb) = disturb {
             Some(&disturb.back)
+        } else if let Some((back, _)) = cast_transformed {
+            Some(back)
         } else if siege {
             Some(
                 printed
@@ -125,40 +215,41 @@ impl EffectWindow {
         } else {
             printed
         };
-        let proposed_cards = if siege || disturb.is_some() || payment.modal_back {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_reverse_spell(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prototype {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_prototype(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prepare {
-            let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
-            let mut cards = self.window.cards().clone();
-            cards
-                .preview_spell_copy(spell, spell_def.clone())
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if let Some((_, half)) = selected {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_split_half(spell, half)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.adventure {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_adventure(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else {
-            None
-        };
+        let proposed_cards =
+            if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_reverse_spell(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prototype {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_prototype(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prepare {
+                let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
+                let mut cards = self.window.cards().clone();
+                cards
+                    .preview_spell_copy(spell, spell_def.clone())
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if let Some((_, half)) = selected {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_split_half(spell, half)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.adventure {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_adventure(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else {
+                None
+            };
         use crate::mana::CastResource;
         let foretold_turn = self.foretold_on(spell).filter(|_| source.owner() == actor);
         let from_foretell = foretold_turn.is_some();
@@ -226,7 +317,21 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let from_graveyard = source.zone() == ObjectZone::Graveyard(actor);
+        let pre_eval = if from_graveyard || own_aftermath || disturb.is_some() {
+            Some(self.evaluated_characteristics()?)
+        } else {
+            None
+        };
+        let graveyard_view = pre_eval.as_ref().and_then(|ev| ev.get(spell));
+        let gy_abilities_removed =
+            graveyard_view.is_some_and(|v| v.abilities.cast_abilities_removed);
+        if (own_aftermath || disturb.is_some() || (from_graveyard && cast_transformed.is_some()))
+            && gy_abilities_removed
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         let mayhem = from_graveyard
+            && !gy_abilities_removed
             && payment.use_alternative
             && definition.is_some_and(|p| {
                 matches!(
@@ -239,7 +344,23 @@ impl EffectWindow {
                 .as_ref()
                 .and_then(|h| h.discarded.get(&spell))
                 == Some(&actor);
-        let via_escape = from_graveyard
+        let escape_cards = payment
+            .objects
+            .iter()
+            .filter(|r| matches!(r, CastResource::Escape(_)))
+            .count();
+        let printed_escape_matches = from_graveyard
+            && !gy_abilities_removed
+            && payment.use_alternative
+            && definition.is_some_and(|p| {
+                matches!(
+                    p.conditional_cost,
+                    Some(crate::program::ConditionalCastCost::Escape { exile, .. })
+                        if usize::from(exile) == escape_cards
+                )
+            });
+        let printed_escape_any = from_graveyard
+            && !gy_abilities_removed
             && payment.use_alternative
             && definition.is_some_and(|p| {
                 matches!(
@@ -247,11 +368,19 @@ impl EffectWindow {
                     Some(crate::program::ConditionalCastCost::Escape { .. })
                 )
             });
-        let escape_cards = payment
-            .objects
-            .iter()
-            .filter(|r| matches!(r, CastResource::Escape(_)))
-            .count();
+        let granted_escape_matches = from_graveyard
+            && payment.use_alternative
+            && graveyard_view.is_some_and(|v| {
+                v.keywords.iter().any(|kw| {
+                    matches!(
+                        kw,
+                        KeywordAbility::EscapeEqualToManaCost { exile }
+                            if usize::from(*exile) == escape_cards
+                    )
+                })
+            });
+        let via_granted_escape = granted_escape_matches && !printed_escape_matches;
+        let via_escape = printed_escape_any || via_granted_escape;
         if escape_cards > 0 && !via_escape {
             return Err(EffectError::InvalidCastResource);
         }
@@ -271,12 +400,17 @@ impl EffectWindow {
             && !via_escape
             && disturb.is_none()
             && graveyard_discard.is_none();
-        let printed_flashback =
-            may_pay_flashback && definition.is_some_and(|p| p.flashback.is_some());
-        let granted_flashback = may_pay_flashback
+        let printed_flashback = may_pay_flashback
+            && !gy_abilities_removed
+            && definition.is_some_and(|p| p.flashback.is_some());
+        let granted_flashback_by_keyword = may_pay_flashback
+            && graveyard_view
+                .is_some_and(|v| v.has_keyword(KeywordAbility::FlashbackEqualToManaCost));
+        let granted_flashback = (may_pay_flashback
             && self.has_granted_flashback(spell, actor)
             && definition
-                .is_some_and(|p| p.has_type(CardType::Instant) || p.has_type(CardType::Sorcery));
+                .is_some_and(|p| p.has_type(CardType::Instant) || p.has_type(CardType::Sorcery)))
+            || granted_flashback_by_keyword;
         if payment.use_granted_flashback
             && (!granted_flashback
                 || payment.use_alternative
@@ -363,11 +497,13 @@ impl EffectWindow {
             .or(definition)
             .ok_or(EffectError::NotCastableSpell)?;
         let cast_mutating = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 program.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Mutate(_))
             );
         let cast_bestowed = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 program.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Bestow(_))
@@ -380,6 +516,7 @@ impl EffectWindow {
             || payment.prepare
             || siege
             || disturb.is_some()
+            || cast_transformed.is_some()
             || selected.is_some()
         {
             let mut face_up = self.characteristics.clone();
@@ -403,10 +540,13 @@ impl EffectWindow {
                 name_rules: &self.name_rules,
                 step: turn.map(|t| t.position().step).or(self.current_step),
             })?
+        } else if let Some(ev) = pre_eval {
+            ev
         } else {
             self.evaluated_characteristics()?
         };
         let self_graveyard_permission = from_graveyard
+            && !gy_abilities_removed
             && (current
                 .get(spell)
                 .and_then(|card| card.printed_text.graveyard_self_cast.as_ref())
@@ -751,6 +891,41 @@ impl EffectWindow {
         {
             return Err(EffectError::OpponentActionProhibited);
         }
+        let step_now = turn.map(|t| t.position().step).or(self.current_step);
+        let actor_has_sorcery_timing = self.window.active_player() == actor
+            && self.window.entries().is_empty()
+            && matches!(
+                step_now,
+                Some(crate::turn::Step::PrecombatMain | crate::turn::Step::PostcombatMain)
+            );
+        if !actor_has_sorcery_timing
+            && (current.objects.values().any(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && object.controller.is_some_and(|ctrl| ctrl != actor)
+                    && Self::permanent_has_restriction(object, |rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticRestriction::OpponentsSorceryOnly
+                        )
+                    })
+            }) || self.temporary_rules.iter().any(|active| {
+                active.controller != actor
+                    && self
+                        .active_temporary_static(active, &current)
+                        .is_some_and(|ab| {
+                            matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Restriction {
+                                rule:
+                                    crate::characteristics::StaticRestriction::OpponentsSorceryOnly,
+                                ..
+                            }
+                        )
+                        })
+            }))
+        {
+            return Err(EffectError::OpponentActionProhibited);
+        }
         let current_spell = current.get(spell).ok_or(EffectError::InconsistentProgram)?;
         let aura_or_equipment = ((cast_bestowed
             || matches!(
@@ -763,9 +938,80 @@ impl EffectWindow {
                     == Some(crate::attachment::AttachmentKind::Equipment));
         self.check_chosen_name_cast_restriction(current_spell, &current)?;
         if self.temporary_rules.iter().any(|active| {
-            if let crate::program::TemporaryRuleKind::CantCastSpells { filter, .. } = &active.rule {
+            if let crate::program::TemporaryRuleKind::CastMaxMoreSpellsThisTurn { max_more, .. } =
+                &active.rule
+                && active.resolved_players.contains(&actor)
+            {
+                let baseline = active
+                    .spell_cast_baselines
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                let cast_now = self
+                    .characteristics
+                    .spells_cast_this_turn
+                    .get(&actor)
+                    .copied()
+                    .unwrap_or(0);
+                if cast_now >= baseline.saturating_add(u16::from(*max_more)) {
+                    return true;
+                }
+            }
+            if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
+                &active.rule
+            {
                 if !active.resolved_players.contains(&actor) {
                     return false;
+                }
+                if let Some(zone) = zone {
+                    let src_zone = self.window.cards().get(spell).map(GameObject::zone);
+                    let zone_matches = match (zone, src_zone) {
+                        (
+                            crate::program::SourceZoneFilter::Hand
+                            | crate::program::SourceZoneFilter::TargetPlayerHand
+                            | crate::program::SourceZoneFilter::OpponentHand,
+                            Some(ObjectZone::Hand(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::CommandZone,
+                            Some(ObjectZone::Command),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Graveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s == actor,
+                        (
+                            crate::program::SourceZoneFilter::OpponentGraveyard
+                            | crate::program::SourceZoneFilter::TargetPlayerGraveyard,
+                            Some(ObjectZone::Graveyard(s)),
+                        ) => s != actor,
+                        (
+                            crate::program::SourceZoneFilter::AnyGraveyard,
+                            Some(ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::HandOrGraveyard,
+                            Some(ObjectZone::Hand(_) | ObjectZone::Graveyard(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Exile
+                            | crate::program::SourceZoneFilter::OpponentExile
+                            | crate::program::SourceZoneFilter::LinkedExile,
+                            Some(ObjectZone::Exile),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::YourLibrary,
+                            Some(ObjectZone::Library(_)),
+                        ) => true,
+                        (
+                            crate::program::SourceZoneFilter::Battlefield,
+                            Some(ObjectZone::Battlefield),
+                        ) => true,
+                        _ => false,
+                    };
+                    if !zone_matches {
+                        return false;
+                    }
                 }
                 return match filter {
                     None => true,
@@ -950,9 +1196,11 @@ impl EffectWindow {
                                 mana,
                                 once_each_turn,
                                 own_turn_only,
+                                pay_life_mv,
+                                each_player,
                             },
                         ..
-                    } if controller_matches
+                    } if (*each_player || controller_matches)
                         && (!*own_turn_only || actor == self.window.active_player())
                         && self.spell_filter_matches_cast(
                             *filter,
@@ -963,7 +1211,7 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                         ) =>
                     {
-                        Some((*once_each_turn, false, mana.clone()))
+                        Some((*once_each_turn, *pay_life_mv, mana.clone()))
                     }
                     _ => None,
                 };
@@ -989,6 +1237,7 @@ impl EffectWindow {
             }
         });
         let sneak_defender = if payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 current_spell.printed_text.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Sneak(_))
@@ -1011,6 +1260,8 @@ impl EffectWindow {
         }
         let mut consumed_temp_rules = Vec::new();
         let mut temporary_flash = false;
+        let mut granted_next_spell_cascades: usize = 0;
+        let mut granted_next_spell_storms: usize = 0;
         // Every matching "next spell" effect is used by the cast, even when another
         // permission or ordinary timing already allows it. Commit consumption only
         // on the successful candidate below, after all cast checks have passed.
@@ -1020,6 +1271,19 @@ impl EffectWindow {
                 .is_some()
             {
                 consumed_temp_rules.push(rule_idx);
+            }
+            if let Some(cast_kw) =
+                self.next_spell_cast_keyword_for_cast(active, &current, current_spell, actor)
+            {
+                consumed_temp_rules.push(rule_idx);
+                match cast_kw {
+                    crate::program::NextSpellCastKeyword::Cascade => {
+                        granted_next_spell_cascades = granted_next_spell_cascades.saturating_add(1);
+                    }
+                    crate::program::NextSpellCastKeyword::Storm => {
+                        granted_next_spell_storms = granted_next_spell_storms.saturating_add(1);
+                    }
+                }
             }
             if !active.consumed
                 && active.resolved_players.contains(&actor)
@@ -1053,16 +1317,16 @@ impl EffectWindow {
             )
             || self.flash_through_cleanup.contains(&actor)
             || temporary_flash
-            || current.objects.values().any(|source| {
-                source.zone == ObjectZone::Battlefield
-                && source
+            || current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                && perm
                     .printed_text
                     .continuous
                     .iter()
-                    .chain(&source.printed_text.additional_battlefield_abilities)
+                    .chain(&perm.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
-                        let active = source.abilities.continuous == Some(ab.id())
-                            || source
+                        let active = perm.abilities.continuous == Some(ab.id())
+                            || perm
                                 .abilities
                                 .additional_battlefield_abilities
                                 .contains(&ab.id());
@@ -1075,11 +1339,14 @@ impl EffectWindow {
                                         matching,
                                     },
                                     ..
-                                } if (*any_player || source.controller == Some(actor))
-                                    && matching.matches_characteristics(
+                                } if (*any_player || perm.controller == Some(actor))
+                                    && self.spell_filter_matches_cast(
+                                        *matching,
                                         current_spell,
+                                        source,
+                                        actor,
                                         aura_or_equipment,
-                                        source.entry_creature_type,
+                                        perm.entry_creature_type,
                                     )
                             )
                     })
@@ -1097,8 +1364,11 @@ impl EffectWindow {
                         },
                         ..
                     } if (*any_player || active.controller == actor)
-                        && matching.matches_characteristics(
+                        && self.spell_filter_matches_cast(
+                            *matching,
                             current_spell,
+                            source,
+                            actor,
                             aura_or_equipment,
                             None,
                         )
@@ -1139,7 +1409,7 @@ impl EffectWindow {
                 }
             }
         }
-        let spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
+        let mut spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
         let mut mode_targets = Vec::new();
         let mut mode_clauses = Vec::new();
         let via_gy_alt_cost = if from_graveyard
@@ -1189,6 +1459,7 @@ impl EffectWindow {
                             || from_foretell
                             || from_plot
                             || cast_for_miracle
+                            || cast_transformed.is_some()
                             || (payment.use_alternative
                                 && current_spell.printed_text.conditional_cost.is_some())
                         {
@@ -1199,7 +1470,21 @@ impl EffectWindow {
                     } else {
                         &spell.cost
                     },
-                    if spell.modes.is_some() {
+                    if payment.fused {
+                        let split = split.ok_or(EffectError::InvalidCastResource)?;
+                        let fused = self.compose_fused_spell(
+                            program,
+                            split,
+                            &mut target,
+                            &payment,
+                            actor,
+                            &current,
+                            current_spell,
+                        )?;
+                        mode_clauses = fused.clauses;
+                        mode_targets = fused.targets;
+                        fused.payload
+                    } else if spell.modes.is_some() {
                         if !payment.fixed_targets.is_empty() {
                             return Err(EffectError::UnexpectedTarget);
                         }
@@ -1247,7 +1532,9 @@ impl EffectWindow {
                                     ..
                                 }
                                 | crate::program::ConditionalCastCost::Cleave { unbracketed, .. },
-                            ) if payment.use_alternative => unbracketed.as_ref().clone(),
+                            ) if payment.use_alternative && !via_granted_escape => {
+                                unbracketed.as_ref().clone()
+                            }
                             _ => spell.body.clone(),
                         };
                         let has_fixed = body
@@ -1287,11 +1574,13 @@ impl EffectWindow {
                 )
             }
             ProgramKind::Permanent(permanent) if !program.has_type(CardType::Land) => {
-                if !payment.modes.is_empty() || !payment.fixed_targets.is_empty() {
+                if payment.fused || !payment.modes.is_empty() || !payment.fixed_targets.is_empty() {
                     return Err(EffectError::InvalidCastResource);
                 }
                 let cost = if let Some(disturb) = disturb {
                     &disturb.cost
+                } else if let Some((_, transformed_price)) = cast_transformed {
+                    transformed_price
                 } else if source.face_down().is_some() {
                     &face_down_price
                 } else if (from_free_exile
@@ -1325,14 +1614,19 @@ impl EffectWindow {
                 })
         };
         let target_contract = if cast_mutating {
-            BodyTarget::SingleCreature
+            BodyTarget::SINGLE_CREATURE
         } else {
             payload
                 .body()
                 .map(|body| body.target)
                 .unwrap_or_else(|| enchant.map_or(BodyTarget::None, |value| value.target()))
         };
-        if program.cast_during_own_combat
+        let requires_own_combat = program.cast_during_own_combat
+            || (payment.fused
+                && split.is_some_and(|s| {
+                    s.left.cast_during_own_combat || s.right.cast_during_own_combat
+                }));
+        if requires_own_combat
             && (actor != self.window.active_player()
                 || turn
                     .map(|s| s.position().step)
@@ -1341,7 +1635,23 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        if let Some(timing) = &program.cast_timing
+        if payment.fused
+            && let Some(split) = split
+        {
+            for half in [&split.left, &split.right] {
+                if let Some(timing) = &half.cast_timing
+                    && !self.cast_timing_satisfied_with_x(
+                        timing,
+                        source.id(),
+                        actor,
+                        turn,
+                        payment.chosen_x.as_ref(),
+                    )?
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            }
+        } else if let Some(timing) = &program.cast_timing
             && !self.cast_timing_satisfied_with_x(
                 timing,
                 source.id(),
@@ -1352,10 +1662,18 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        if payload
-            .body()
-            .is_some_and(|body| body.instructions == [Instruction::ReturnChosenXGraveyardCreatures])
-        {
+        if payload.body().is_some_and(|body| {
+            matches!(
+                body.instructions.as_slice(),
+                [Instruction::ZoneOp(spec)]
+                    if matches!(
+                        spec.destination,
+                        crate::toolbox::ZoneDest::Delayed(
+                            crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures
+                        )
+                    )
+            )
+        }) {
             let schedule = turn.ok_or(TimingError::TurnRequired)?;
             if !self
                 .combat_rules
@@ -1379,21 +1697,31 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        let one_per_player = payload.body().is_some_and(|body| {
-            body.instructions.first() == Some(&Instruction::ShuffleOnePermanentPerPlayer)
-        });
-        let one_per_opponent = matches!(target_contract, BodyTarget::FilteredPermanent(filter) if filter.is_opposing_even_mana_value());
+        if payload
+            .body()
+            .is_some_and(ExecutableBody::has_up_to_x_target_count)
+            && RulesInteger::from_usize(payment.permanent_targets.len())
+                > payment.chosen_x.clone().unwrap_or_else(|| 0.into())
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let one_per_opponent = matches!(target_contract, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.is_opposing_even_mana_value());
         let target_bounds = payload
             .body()
             .and_then(ExecutableBody::permanent_target_bounds)
             .map(|bounds| {
-                if one_per_player {
-                    let seats = self.window.participants().len();
-                    return (seats, seats);
-                }
                 if payload.body().is_some_and(|body| {
-                    body.instructions == [Instruction::ReturnChosenXGraveyardCreatures]
-                        || body.has_x_target_count()
+                    matches!(
+                        body.instructions.as_slice(),
+                        [Instruction::ZoneOp(spec)]
+                            if matches!(
+                                spec.destination,
+                                crate::toolbox::ZoneDest::Delayed(
+                                    crate::toolbox::DelayedZoneAction::ReturnChosenXGraveyardCreatures
+                                )
+                            )
+                    ) || body.has_x_target_count()
+                        || body.has_up_to_x_target_count()
                 }) {
                     (
                         payment.permanent_targets.len(),
@@ -1441,6 +1769,9 @@ impl EffectWindow {
             if target.is_some() || !(minimum..=maximum).contains(&payment.permanent_targets.len()) {
                 return Err(EffectError::InvalidCastResource);
             }
+            if let Some(body) = payload.body() {
+                self.validate_multi_target_constraints(body, &payment.permanent_targets, &current)?;
+            }
             for (ordinal, &chosen) in payment.permanent_targets.iter().enumerate() {
                 if Self::protected_target(
                     chosen,
@@ -1458,10 +1789,41 @@ impl EffectWindow {
                     target: chosen,
                 });
             }
-            if let Some(total) = payload
+            let dynamic_division_total: Option<u16> = payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
-            {
+                .or_else(|| {
+                    let expr = payload
+                        .body()
+                        .and_then(ExecutableBody::target_division_expr)?;
+                    let val = if expr.is_chosen_x() {
+                        payment.chosen_x.clone().unwrap_or_else(|| 0.into())
+                    } else {
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &current.objects,
+                            source: spell,
+                            controller: actor,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                        };
+                        crate::characteristics::eval_world_value_expr(&ctx, expr)
+                    };
+                    Some(
+                        u16::try_from(val.max(0.into()).to_usize().unwrap_or(0))
+                            .unwrap_or(u16::MAX),
+                    )
+                });
+            if let Some(total) = dynamic_division_total {
                 let shares = &payment.target_division;
                 if shares.len() != mode_targets.len()
                     || shares.contains(&0)
@@ -1486,7 +1848,7 @@ impl EffectWindow {
                         .map(|(choice, &share)| (choice.id, share)),
                 );
             }
-            if one_per_player || one_per_opponent {
+            if one_per_opponent {
                 let StackPayload::Instructions(bound) = &mut payload else {
                     return Err(EffectError::InconsistentProgram);
                 };
@@ -1512,6 +1874,10 @@ impl EffectWindow {
             && payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
+                .is_none()
+            && payload
+                .body()
+                .and_then(ExecutableBody::target_division_expr)
                 .is_none()
         {
             return Err(EffectError::InvalidCastResource);
@@ -1556,7 +1922,7 @@ impl EffectWindow {
         let sacrifice = emerge.next();
         let emerge_type = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::Emerge { from, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 Some(*from)
             }
@@ -1582,7 +1948,7 @@ impl EffectWindow {
         };
         let required_hand_exiles = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::ExileHandCards { count, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 usize::from(*count)
             }
@@ -1599,7 +1965,7 @@ impl EffectWindow {
         }
         let required_taps = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::TapPermanents { count, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 usize::from(*count)
             }
@@ -1622,6 +1988,7 @@ impl EffectWindow {
             }
         });
         let web_paid = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 current_spell.printed_text.conditional_cost,
                 Some(crate::program::ConditionalCastCost::WebSlinging(_))
@@ -1645,15 +2012,40 @@ impl EffectWindow {
         if web.next().is_some() {
             return Err(EffectError::InvalidCastResource);
         }
+        let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
         let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
         } else if from_foretell {
-            let Some(crate::program::ExileAction::Foretell(price)) =
+            if let Some(crate::program::ExileAction::Foretell(price)) =
                 &current_spell.printed_text.exile_action
-            else {
+            {
+                price.clone()
+            } else if let Some(discount) = self
+                .characteristics
+                .foretold_granted_discount
+                .get(&spell)
+                .copied()
+                .or_else(|| {
+                    current_spell.keywords.iter().find_map(|kw| match kw {
+                        KeywordAbility::ForetellReduced { generic_discount } => {
+                            Some(*generic_discount)
+                        }
+                        _ => None,
+                    })
+                })
+            {
+                if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
+                    return Err(EffectError::NotCastableSpell);
+                }
+                let mut discounted = cost.clone();
+                discounted.generic = discounted
+                    .generic
+                    .minus(&i64::from(discount).into())
+                    .max(0.into());
+                discounted
+            } else {
                 return Err(EffectError::InvalidCastResource);
-            };
-            price.clone()
+            }
         } else if resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Madness) {
             current_spell
                 .printed_text
@@ -1672,6 +2064,19 @@ impl EffectWindow {
             || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
         {
             ManaCost::free()
+        } else if via_granted_escape {
+            if via_flashback {
+                return Err(EffectError::InvalidCastResource);
+            }
+            if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
+                return Err(EffectError::NotCastableSpell);
+            }
+            cost.clone()
+        } else if let Some((_, transformed_price)) = cast_transformed {
+            if via_flashback {
+                return Err(EffectError::InvalidCastResource);
+            }
+            transformed_price.clone()
         } else if payment.use_alternative {
             use crate::program::ConditionalCastCost;
             let alternative = current_spell
@@ -1687,7 +2092,9 @@ impl EffectWindow {
                 ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
                 ConditionalCastCost::Overload { .. }
                 | ConditionalCastCost::Cleave { .. }
-                | ConditionalCastCost::Evoke(_) => true,
+                | ConditionalCastCost::Evoke(_)
+                | ConditionalCastCost::EvokeExtra { .. } => true,
+                ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
                 ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::Bestow(_) => cast_bestowed,
@@ -1787,24 +2194,45 @@ impl EffectWindow {
             if via_flashback || !eligible {
                 return Err(EffectError::InvalidCastResource);
             }
-            alternative.mana().clone()
+            if let ConditionalCastCost::EvokeExtra { mana, extra_costs } = alternative {
+                let mut evoke_cost = mana.clone();
+                for extra in extra_costs {
+                    if let Some(sym) = evoke_hybrid_symbol(extra) {
+                        let slot = evoke_cost
+                            .required
+                            .entry(sym.first)
+                            .or_insert_with(|| 0.into());
+                        *slot = slot.plus(&1.into());
+                        evoke_hybrid_symbols.push(sym);
+                    }
+                }
+                evoke_cost
+            } else {
+                alternative.mana().clone()
+            }
         } else if let Some(gy_mana) = via_gy_alt_cost {
             gy_mana.clone()
+        } else if via_granted_flashback
+            && let Some(override_cost) = self.granted_flashback_costs.get(&spell)
+        {
+            override_cost.clone()
         } else {
             cost.clone()
         };
         let mut next_spell_free_used = false;
         for (rule_idx, active) in self.temporary_rules.iter().enumerate() {
-            if active.consumed || active.controller != actor {
+            if active.consumed || !active.resolved_players.contains(&actor) {
                 continue;
             }
-            if let crate::program::TemporaryRuleKind::NextSpellFree { filter } = &active.rule
+            if let crate::program::TemporaryRuleKind::NextSpellModifier {
+                filter, free: true, ..
+            } = &active.rule
                 && filter.is_none_or(|f| {
                     self.matches_object_filter(
                         f,
                         current_spell,
-                        actor,
-                        None,
+                        active.controller,
+                        active.source_object,
                         &BTreeSet::new(),
                         &current,
                     )
@@ -1830,11 +2258,14 @@ impl EffectWindow {
             && via_gy_alt_cost.is_none()
             && source.face_down().is_none()
             && !via_printed_flashback
+            && !(via_granted_flashback && self.granted_flashback_costs.contains_key(&spell))
             && !from_foretell
             && !from_plot
-            && !payment.use_alternative
+            && (!payment.use_alternative || via_granted_escape)
             && resolving_cast.is_none_or(|cast| cast.kind == ExileCastAbility::Impulse);
-        let symbols = if pays_printed_cost {
+        let symbols = if !evoke_hybrid_symbols.is_empty() {
+            evoke_hybrid_symbols.as_slice()
+        } else if pays_printed_cost {
             program.hybrid_symbols.as_slice()
         } else {
             &[]
@@ -1864,6 +2295,8 @@ impl EffectWindow {
                 .x_symbols
         } else if via_printed_flashback {
             program.flashback_x_mana_symbols
+        } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
+            0
         } else {
             program.x_mana_symbols
         };
@@ -1883,12 +2316,18 @@ impl EffectWindow {
                     )
             });
         let active_alt_extra_uses_x = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 &current_spell.printed_text.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Alternative { extra, .. })
-                    if extra
-                        .iter()
-                        .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                Some(
+                    crate::program::ConditionalCastCost::Alternative { extra, .. }
+                        | crate::program::ConditionalCastCost::EvokeExtra {
+                            extra_costs: extra,
+                            ..
+                        }
+                ) if extra
+                    .iter()
+                    .any(crate::activated::ExtraActivationCost::uses_chosen_x)
             );
         let active_gy_self_extra_uses_x = from_graveyard
             && matches!(
@@ -1926,10 +2365,10 @@ impl EffectWindow {
                 || external_alternative.is_some()
                 || via_gy_alt_cost.is_some()
                 || (via_printed_flashback && priced_x_symbols == 0)
-                || from_foretell
+                || (from_foretell && current_spell.printed_text.exile_action.is_some())
                 || from_plot
                 || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
-                || payment.use_alternative;
+                || (payment.use_alternative && !via_granted_escape);
             if x < 0.into()
                 || (priced_x_symbols == 0 && cast_for_miracle
                     || program.x_mana_symbols != 0 && fixed_alternative && !cast_for_miracle)
@@ -2050,12 +2489,27 @@ impl EffectWindow {
                 }
             }
         }
+        if source.face_down().is_none()
+            && let Some(per_extra) = &program.per_extra_target_cost
+        {
+            let extra_targets =
+                (usize::from(target.is_some()) + mode_targets.len()).saturating_sub(1);
+            if extra_targets > 0 {
+                let times = RulesInteger::from_usize(extra_targets);
+                cost.generic = cost.generic.plus(&per_extra.generic.times(&times));
+                for (&color, amount) in &per_extra.required {
+                    let existing = cost.required.entry(color).or_insert_with(|| 0.into());
+                    *existing = existing.plus(&amount.times(&times));
+                }
+            }
+        }
         let keyword_cast_matches = |kind: crate::characteristics::CastKeywordCostKind| -> bool {
             use crate::characteristics::CastKeywordCostKind as K;
             use crate::program::{ConditionalCastCost, EndStepCast};
             match kind {
                 K::Dash => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2066,6 +2520,7 @@ impl EffectWindow {
                 }
                 K::Blitz => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2076,6 +2531,7 @@ impl EffectWindow {
                 }
                 K::Warp => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2089,9 +2545,13 @@ impl EffectWindow {
                 K::Bestow => cast_bestowed,
                 K::Evoke => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::Evoke(_))
+                            Some(
+                                ConditionalCastCost::Evoke(_)
+                                    | ConditionalCastCost::EvokeExtra { .. }
+                            )
                         )
                 }
                 K::Mutate => cast_mutating,
@@ -2103,6 +2563,7 @@ impl EffectWindow {
                 K::Kicker => !kicked.is_empty(),
                 K::Spectacle => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Spectacle(_))
@@ -2110,6 +2571,7 @@ impl EffectWindow {
                 }
                 K::Prowl => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Prowl(_))
@@ -2117,6 +2579,7 @@ impl EffectWindow {
                 }
                 K::Surge => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Surge(_))
@@ -2189,6 +2652,32 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::CostModifier {
                         id,
                         modifier:
+                            crate::characteristics::SpellCostModifier::IncreaseMana {
+                                any_player,
+                                opponents_only,
+                                matching,
+                                mana,
+                            },
+                    } if active_rule(id)
+                        && (*any_player
+                            || (*opponents_only
+                                && permanent.controller.is_some_and(|c| c != actor))
+                            || (!*opponents_only && permanent.controller == Some(actor)))
+                        && matching.matches_characteristics(
+                            current_spell,
+                            aura_or_equipment,
+                            permanent.entry_creature_type,
+                        ) =>
+                    {
+                        cost.generic = cost.generic.plus(&mana.generic);
+                        for (mana_type, qty) in &mana.required {
+                            let entry = cost.required.entry(*mana_type).or_insert_with(|| 0.into());
+                            *entry = entry.plus(qty);
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::CostModifier {
+                        id,
+                        modifier:
                             crate::characteristics::SpellCostModifier::KeywordCastCost {
                                 keyword,
                                 controller,
@@ -2249,30 +2738,12 @@ impl EffectWindow {
                 continue;
             }
             match &active.rule {
-                crate::program::TemporaryRuleKind::SpellCostReduction {
+                crate::program::TemporaryRuleKind::SpellCostModifier {
                     filter,
-                    generic,
+                    amount,
+                    increase,
                     next_only,
-                } if active.controller == actor
-                    && self.matches_object_filter(
-                        *filter,
-                        current_spell,
-                        actor,
-                        None,
-                        &BTreeSet::new(),
-                        &current,
-                    ) =>
-                {
-                    cost.generic = cost
-                        .generic
-                        .minus(&i64::from(*generic).into())
-                        .max(0.into());
-                    if *next_only {
-                        consumed_temp_rules.push(rule_idx);
-                    }
-                }
-                crate::program::TemporaryRuleKind::SpellCostIncrease {
-                    filter, generic, ..
+                    ..
                 } if active.resolved_players.contains(&actor)
                     && self.matches_object_filter(
                         *filter,
@@ -2283,7 +2754,56 @@ impl EffectWindow {
                         &current,
                     ) =>
                 {
-                    cost.generic = cost.generic.plus(&i64::from(*generic).into());
+                    if let crate::program::ValueExpr::Literal(delta) = amount.as_ref()
+                        && delta.is_positive()
+                    {
+                        if *increase {
+                            cost.generic = cost.generic.plus(delta);
+                        } else {
+                            cost.generic = cost.generic.minus(delta).max(0.into());
+                        }
+                        if *next_only {
+                            consumed_temp_rules.push(rule_idx);
+                        }
+                    }
+                }
+                crate::program::TemporaryRuleKind::NextSpellModifier {
+                    filter,
+                    affinity_filter: Some(affinity_filter),
+                    ..
+                } if active.resolved_players.contains(&actor)
+                    && filter.is_none_or(|f| {
+                        self.matches_object_filter(
+                            f,
+                            current_spell,
+                            active.controller,
+                            active.source_object,
+                            &BTreeSet::new(),
+                            &current,
+                        )
+                    }) =>
+                {
+                    let count = current
+                        .objects
+                        .values()
+                        .filter(|p| {
+                            p.zone == ObjectZone::Battlefield
+                                && p.controller == Some(actor)
+                                && self.matches_object_filter(
+                                    *affinity_filter,
+                                    p,
+                                    actor,
+                                    active.source_object,
+                                    &BTreeSet::new(),
+                                    &current,
+                                )
+                        })
+                        .count();
+                    cost.generic = cost
+                        .generic
+                        .minus(&RulesInteger::from_usize(count))
+                        .max(0.into());
+                    consumed_temp_rules.push(rule_idx);
                 }
                 _ => {}
             }
@@ -2455,7 +2975,7 @@ impl EffectWindow {
                         SpellCostModifier::Discount {
                             any_player: true,
                             matching,
-                            amount: SpellDiscount::Fixed(amount),
+                            amount,
                         },
                 } = rule
                     && active_rule(id)
@@ -2465,10 +2985,43 @@ impl EffectWindow {
                         permanent.entry_creature_type,
                     )
                 {
-                    cost.generic = cost
-                        .generic
-                        .minus(&i64::from(amount.get()).into())
-                        .max(0.into());
+                    let delta = match amount {
+                        SpellDiscount::Fixed(amount) => RulesInteger::from(i64::from(amount.get())),
+                        SpellDiscount::SourcePlusOneCounters => {
+                            self.counters_of_kind(permanent.object, CounterKind::PlusOne)
+                        }
+                        SpellDiscount::PerExperienceCounter(value) => self
+                            .experience_counters(actor)
+                            .times(&i64::from(value.get()).into()),
+                        SpellDiscount::ControlledCreaturesWithPlusOneCounters => self
+                            .counted_cast_discount(
+                            crate::program::CastCostCount::ControlledCreaturesWithPlusOneCounters,
+                            spell,
+                            actor,
+                            &current,
+                        ),
+                        SpellDiscount::Dynamic(expr) => {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &current.objects,
+                                source: permanent.object,
+                                controller: actor,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                            };
+                            crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
+                        }
+                    };
+                    cost.generic = cost.generic.minus(&delta).max(0.into());
                 }
                 if let StaticContinuousAbility::CostModifier {
                     id,
@@ -2499,6 +3052,50 @@ impl EffectWindow {
                         .generic
                         .minus(&i64::from(*discount).into())
                         .max(0.into());
+                }
+                if let StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
+                        SpellCostModifier::DiscountMana {
+                            any_player,
+                            matching,
+                            mana,
+                            colored_only,
+                        },
+                } = rule
+                    && active_rule(id)
+                    && (*any_player || permanent.controller == Some(actor))
+                    && self.spell_filter_matches_cast(
+                        *matching,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    let mut generic_reduction = mana.generic.clone();
+                    for (mana_type, red_qty) in &mana.required {
+                        let mut rem = red_qty.clone();
+                        if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                            let used = if *req_qty <= rem {
+                                req_qty.clone()
+                            } else {
+                                rem.clone()
+                            };
+                            *req_qty = req_qty.minus(&used);
+                            rem = rem.minus(&used);
+                            if !req_qty.is_positive() {
+                                cost.required.remove(mana_type);
+                            }
+                        }
+                        if !*colored_only && rem.is_positive() {
+                            generic_reduction = generic_reduction.plus(&rem);
+                        }
+                    }
+                    if generic_reduction.is_positive() {
+                        cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                    }
                 }
                 if let StaticContinuousAbility::CostModifier {
                     id,
@@ -2576,6 +3173,27 @@ impl EffectWindow {
                                 actor,
                                 &current,
                             ),
+                            SpellDiscount::Dynamic(expr) => {
+                                let ctx = crate::characteristics::WorldEvalCtx {
+                                    active_player: self.window.active_player(),
+                                    step: self.current_step,
+                                    participants: self.window.participants(),
+                                    life: Some(&self.life),
+                                    combat: self.combat.as_ref(),
+                                    cards: self.window.cards(),
+                                    programs: &self.programs,
+                                    state: &self.characteristics,
+                                    objects: &current.objects,
+                                    source: permanent.object,
+                                    controller: actor,
+                                    name_rules: &self.name_rules,
+                                    trigger_subject: None,
+                                    related_player: None,
+                                    defending_player: None,
+                                };
+                                crate::characteristics::eval_world_value_expr(&ctx, expr)
+                                    .max(0.into())
+                            }
                         }
                     }
                     StaticContinuousAbility::CostModifier {
@@ -2650,6 +3268,49 @@ impl EffectWindow {
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
+                    crate::characteristics::SpellCostModifier::DiscountMana {
+                        any_player,
+                        matching,
+                        mana,
+                        colored_only,
+                    },
+                ..
+            } = rule
+                && (*any_player || *seat == actor)
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                let mut generic_reduction = mana.generic.clone();
+                for (mana_type, red_qty) in &mana.required {
+                    let mut rem = red_qty.clone();
+                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                        let used = if *req_qty <= rem {
+                            req_qty.clone()
+                        } else {
+                            rem.clone()
+                        };
+                        *req_qty = req_qty.minus(&used);
+                        rem = rem.minus(&used);
+                        if !req_qty.is_positive() {
+                            cost.required.remove(mana_type);
+                        }
+                    }
+                    if !*colored_only && rem.is_positive() {
+                        generic_reduction = generic_reduction.plus(&rem);
+                    }
+                }
+                if generic_reduction.is_positive() {
+                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                }
+            }
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
                         keyword,
                         controller,
@@ -2668,6 +3329,49 @@ impl EffectWindow {
             let Some(rule) = self.active_temporary_static(active, &current) else {
                 continue;
             };
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::DiscountMana {
+                        any_player,
+                        matching,
+                        mana,
+                        colored_only,
+                    },
+                ..
+            } = rule
+                && (*any_player || active.controller == actor)
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                let mut generic_reduction = mana.generic.clone();
+                for (mana_type, red_qty) in &mana.required {
+                    let mut rem = red_qty.clone();
+                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                        let used = if *req_qty <= rem {
+                            req_qty.clone()
+                        } else {
+                            rem.clone()
+                        };
+                        *req_qty = req_qty.minus(&used);
+                        rem = rem.minus(&used);
+                        if !req_qty.is_positive() {
+                            cost.required.remove(mana_type);
+                        }
+                    }
+                    if !*colored_only && rem.is_positive() {
+                        generic_reduction = generic_reduction.plus(&rem);
+                    }
+                }
+                if generic_reduction.is_positive() {
+                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                }
+            }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
@@ -2722,10 +3426,90 @@ impl EffectWindow {
             current_spell,
             actor,
         )?;
-        if let Some(any_type) = self
-            .flexible_exile_mana(spell, actor)
-            .or_else(|| (temp_zone_any_color || static_exile_grant.any_color).then_some(false))
+        let mut flexible_any_type: Option<bool> = self.flexible_exile_mana(spell, actor);
+        for permanent in current
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
         {
+            let Some(perm_ctrl) = permanent.controller else {
+                continue;
+            };
+            for rule in permanent.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                    crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(f) = filter
+                    && !self.spell_filter_matches_cast(
+                        **f,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    continue;
+                }
+                flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+            }
+        }
+        for (seat, rule) in &current.emblem_rules {
+            let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                        player,
+                        filter,
+                        any_type,
+                    },
+                ..
+            } = rule
+            else {
+                continue;
+            };
+            let player_ok = match player {
+                crate::program::PlayerRelation::Controller => *seat == actor,
+                crate::program::PlayerRelation::Opponent => *seat != actor,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            if !player_ok {
+                continue;
+            }
+            if let Some(f) = filter
+                && !self.spell_filter_matches_cast(
+                    **f,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                continue;
+            }
+            flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+        }
+        if temp_zone_any_color || static_exile_grant.any_color {
+            flexible_any_type = Some(flexible_any_type.unwrap_or(false));
+        }
+        if let Some(any_type) = flexible_any_type {
             // Only mana, after object-based payments and discount calculation, is flexible.
             // An explicit colorless requirement is still payable only with colorless mana.
             let colored: Vec<_> = unpaid_mana
@@ -2760,7 +3544,7 @@ impl EffectWindow {
             };
             window.select_split_half(*stacked, half)?;
         }
-        if siege || disturb.is_some() || payment.modal_back {
+        if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
             let Some(StackKind::CardSpell(stacked)) =
                 window.entries().last().map(|entry| entry.kind())
             else {
@@ -2847,6 +3631,23 @@ impl EffectWindow {
                 })
                 .collect();
         }
+        if !spliced.is_empty()
+            && let StackPayload::Instructions(ref base) = payload
+        {
+            let mut offset = base.body.instructions.len();
+            for addition in &mut spliced {
+                let shift =
+                    isize::try_from(offset).map_err(|_| EffectError::InconsistentProgram)?;
+                if shift != 0 {
+                    for op in &mut addition.body.instructions {
+                        op.shift_jumps(shift, 0);
+                    }
+                }
+                offset = offset
+                    .checked_add(addition.body.instructions.len())
+                    .ok_or(EffectError::InconsistentProgram)?;
+            }
+        }
         splice::append_splice_text(&mut payload, &spliced, &mut mode_clauses, &mut mode_targets)?;
         if !mode_clauses.is_empty() {
             window.bind_targets(entry, mode_clauses, mode_targets)?;
@@ -2906,55 +3707,34 @@ impl EffectWindow {
             if active.consumed {
                 continue;
             }
-            match &active.rule {
-                crate::program::TemporaryRuleKind::CantBeCountered {
-                    filter,
-                    controller_only,
-                    next_only: true,
-                } => {
-                    if *controller_only && active.controller != actor {
-                        continue;
-                    }
-                    let matches_spell = filter.is_none_or(|f| {
-                        self.matches_object_filter(
-                            f,
-                            current_spell,
-                            active.controller,
-                            None,
-                            &BTreeSet::new(),
-                            &current,
-                        )
-                    });
-                    if matches_spell {
-                        consumed_temp_rules.push(rule_idx);
-                        mark_entry_uncounterable = true;
-                    }
+            if let crate::program::TemporaryRuleKind::CantBeCountered {
+                colors,
+                filter,
+                controller_only,
+                next_only: true,
+            } = &active.rule
+            {
+                if *controller_only && active.controller != actor {
+                    continue;
                 }
-                crate::program::TemporaryRuleKind::CantBeCounteredByColors {
-                    colors,
-                    filter,
-                    controller_only,
-                    next_only: true,
-                } => {
-                    if *controller_only && active.controller != actor {
-                        continue;
-                    }
-                    let matches_spell = filter.is_none_or(|f| {
-                        self.matches_object_filter(
-                            f,
-                            current_spell,
-                            active.controller,
-                            None,
-                            &BTreeSet::new(),
-                            &current,
-                        )
-                    });
-                    if matches_spell {
-                        consumed_temp_rules.push(rule_idx);
+                let matches_spell = filter.is_none_or(|f| {
+                    self.matches_object_filter(
+                        f,
+                        current_spell,
+                        active.controller,
+                        None,
+                        &BTreeSet::new(),
+                        &current,
+                    )
+                });
+                if matches_spell {
+                    consumed_temp_rules.push(rule_idx);
+                    if colors.is_empty() {
+                        mark_entry_uncounterable = true;
+                    } else {
                         uncounterable_colors = uncounterable_colors.union(*colors);
                     }
                 }
-                _ => {}
             }
         }
         for rule_idx in consumed_temp_rules {
@@ -2996,31 +3776,33 @@ impl EffectWindow {
             next.source_cast_pending.insert(entry, permissions);
         }
         next.characteristics.foretold.remove(&spell);
+        next.characteristics
+            .foretold_granted_discount
+            .remove(&spell);
         next.window = window;
         let mut append = RulesJournal::default();
         let announcement = self.rules_snapshot(turn)?;
-        let StackKind::CardSpell(admitted_object) = next
+        let admitted_object = match next
             .window
             .entries()
             .last()
             .ok_or(EffectError::InconsistentProgram)?
             .kind()
-        else {
-            return Err(EffectError::InconsistentProgram);
+        {
+            StackKind::CardSpell(id) => *id,
+            _ => return Err(EffectError::InconsistentProgram),
         };
         if cast_bestowed {
-            next.characteristics
-                .bestowed_spells
-                .insert(*admitted_object);
+            next.characteristics.bestowed_spells.insert(admitted_object);
         }
         if resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Suspend)
             && current_spell.is_creature()
         {
             next.characteristics
                 .suspend_haste
-                .insert(*admitted_object, (actor, None));
+                .insert(admitted_object, (actor, None));
         }
-        let resulting_mana_value = next.stack_spell_mana_value(*admitted_object)?;
+        let resulting_mana_value = next.stack_spell_mana_value(admitted_object)?;
         if let Some(cast) = resolving_cast
             && cast.kind == ExileCastAbility::Cascade
         {
@@ -3036,7 +3818,7 @@ impl EffectWindow {
             after: next
                 .window
                 .cards()
-                .get(*admitted_object)
+                .get(admitted_object)
                 .ok_or(EffectError::InconsistentProgram)?
                 .clone(),
         };
@@ -3073,6 +3855,42 @@ impl EffectWindow {
             crate::occurrence::RulesRecord::Event(event) if matches!(&event.cause, crate::occurrence::EventCause::CastAnnouncement { entry: actual } if *actual == entry) => Some(event.id),
             _ => None,
         }).ok_or(EffectError::InconsistentProgram)?;
+        if granted_next_spell_cascades > 0 || granted_next_spell_storms > 0 {
+            let spell_appearance = next
+                .rules_snapshot(turn)?
+                .view()
+                .appearance(admitted_object)
+                .ok_or(EffectError::InconsistentProgram)?;
+            for _ in 0..granted_next_spell_cascades {
+                let ability = crate::program::TriggeredAbility::cascade(
+                    crate::program::TriggeredAbilityId(0),
+                );
+                next.triggers.delay_event_trigger(
+                    spell_appearance.clone(),
+                    actor,
+                    ability.condition,
+                    ability.body,
+                    crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    None,
+                );
+            }
+            for _ in 0..granted_next_spell_storms {
+                let ability = crate::program::TriggeredAbility::spell_copies(
+                    crate::program::TriggeredAbilityId(0),
+                    crate::program::CastCopyKeyword::Storm,
+                );
+                next.triggers.delay_event_trigger(
+                    spell_appearance.clone(),
+                    actor,
+                    ability.condition,
+                    ability.body,
+                    crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    None,
+                );
+            }
+        }
         let has_attached_spell_copy_trigger = current.objects.values().any(|permanent| {
             permanent.zone == ObjectZone::Battlefield
                 && self.characteristics.attachments.get(&permanent.object)
@@ -3086,9 +3904,18 @@ impl EffectWindow {
                                 ..
                             }
                         )
-                        && trigger.body.instructions.contains(&Instruction::CopyOnCast(
-                            crate::program::CastCopyKeyword::OfferCopyToOtherPlayers,
-                        ))
+                        && trigger.body.instructions.iter().any(|op| {
+                            matches!(
+                                op,
+                                Instruction::StackOp(spec)
+                                    if matches!(
+                                        spec.op,
+                                        crate::toolbox::StackOpKind::CopyOnCast(
+                                            crate::program::CastCopyKeyword::OfferCopyToOtherPlayers
+                                        )
+                                    )
+                            )
+                        })
                 })
         });
         let prepared = PreparedCastPayment {
@@ -3116,6 +3943,7 @@ impl EffectWindow {
                 .entry_counter_abilities
                 .contains(&crate::program::EntryCounterAbility::Sunburst),
             copy_source_needed: paid_granted_replicate
+                || granted_next_spell_storms > 0
                 || current_spell
                     .printed_text
                     .triggered
@@ -3309,20 +4137,55 @@ impl EffectWindow {
         spell: &crate::characteristics::ObjectCharacteristics,
         actor: SeatId,
     ) -> Option<KeywordAbility> {
-        let crate::program::TemporaryRuleKind::NextSpellKeyword { filter, keyword } = &active.rule
+        let crate::program::TemporaryRuleKind::NextSpellModifier {
+            filter,
+            keyword: Some(keyword),
+            ..
+        } = &active.rule
         else {
             return None;
         };
         (!active.consumed
-            && active.controller == actor
-            && self.matches_object_filter(
-                *filter,
-                spell,
-                active.controller,
-                None,
-                &BTreeSet::new(),
-                evaluated,
-            ))
+            && active.resolved_players.contains(&actor)
+            && filter.is_none_or(|f| {
+                self.matches_object_filter(
+                    f,
+                    spell,
+                    active.controller,
+                    active.source_object,
+                    &BTreeSet::new(),
+                    evaluated,
+                )
+            }))
+        .then_some(*keyword)
+    }
+    fn next_spell_cast_keyword_for_cast(
+        &self,
+        active: &ActiveTemporaryRule,
+        evaluated: &EvaluatedCharacteristics,
+        spell: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+    ) -> Option<crate::program::NextSpellCastKeyword> {
+        let crate::program::TemporaryRuleKind::NextSpellModifier {
+            filter,
+            cast_keyword: Some(keyword),
+            ..
+        } = &active.rule
+        else {
+            return None;
+        };
+        (!active.consumed
+            && active.resolved_players.contains(&actor)
+            && filter.is_none_or(|f| {
+                self.matches_object_filter(
+                    f,
+                    spell,
+                    active.controller,
+                    active.source_object,
+                    &BTreeSet::new(),
+                    evaluated,
+                )
+            }))
         .then_some(*keyword)
     }
     pub(super) fn spell_has_granted_keyword(
@@ -3440,6 +4303,25 @@ impl EffectWindow {
             crate::program::SpellCastZoneFilter::NotOwnersHand => {
                 physical.zone() != ObjectZone::Hand(physical.owner())
             }
+            crate::program::SpellCastZoneFilter::LinkedExile => {
+                physical.zone() == ObjectZone::Exile
+                    && source_object.is_some_and(|src| {
+                        self.characteristics
+                            .linked_exiles
+                            .get(&src)
+                            .is_some_and(|v| v.contains(&physical.id()))
+                            || self
+                                .characteristics
+                                .imprinted_cards
+                                .get(&src)
+                                .is_some_and(|v| v.contains(&physical.id()))
+                            || self
+                                .characteristics
+                                .ability_donors_in_exile
+                                .get(&src)
+                                .is_some_and(|v| v.contains(&physical.id()))
+                    })
+            }
         };
         if !zone_ok {
             return false;
@@ -3548,10 +4430,7 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.object.any_clause(|&c| clause_ok(c))
     }
 
     fn spell_filter_matches_cast(
@@ -3578,6 +4457,7 @@ impl EffectWindow {
             crate::program::SpellCastZoneFilter::NotOwnersHand => {
                 physical.zone() != ObjectZone::Hand(physical.owner())
             }
+            crate::program::SpellCastZoneFilter::LinkedExile => false,
         };
         if !zone_ok {
             return false;
@@ -3631,10 +4511,7 @@ impl EffectWindow {
             single.matches_characteristics(spell, aura_or_equipment, source_entry_type)
                 && extra_clause_ok(c)
         };
-        let object_ok = match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        };
+        let object_ok = filter.object.any_clause(|&c| clause_ok(c));
         if !object_ok {
             return false;
         }
@@ -3750,6 +4627,7 @@ impl EffectWindow {
             crate::program::SpellCastZoneFilter::OwnLibrary => {
                 !rec.from_hand && !rec.from_graveyard && !rec.from_exile
             }
+            crate::program::SpellCastZoneFilter::LinkedExile => false,
         };
         if !zone_ok {
             return false;
@@ -3796,6 +4674,12 @@ impl EffectWindow {
             }
         }
         let match_clause = |c: crate::program::ObjectClause| -> bool {
+            if c.exact_name.is_some()
+                || c.required_counter_kind.is_some()
+                || c.forbidden_counter_kind.is_some()
+            {
+                return false;
+            }
             if !c.any_types.matches_any(&record_types)
                 || !c.required_types.matches_all(&record_types)
                 || !c.forbidden_types.matches_none(&record_types)
@@ -3827,6 +4711,29 @@ impl EffectWindow {
                 {
                     return false;
                 }
+                crate::program::SubtypeFilter::AnyOfList(list) => {
+                    if !list.iter().any(|item| match item {
+                        crate::program::SingleSubtype::Creature(k) => rec.subtypes.contains(k),
+                        _ => false,
+                    }) {
+                        return false;
+                    }
+                }
+                crate::program::SubtypeFilter::AllOfList(list) => {
+                    if !list.iter().all(|item| match item {
+                        crate::program::SingleSubtype::Creature(k) => rec.subtypes.contains(k),
+                        _ => false,
+                    }) {
+                        return false;
+                    }
+                }
+                crate::program::SubtypeFilter::NoneOfList(list)
+                    if !list.iter().all(|item| {
+                        matches!(item, crate::program::SingleSubtype::Creature(k) if !rec.subtypes.contains(k))
+                    }) =>
+                {
+                    return false;
+                }
                 _ => {}
             }
             if c.flags
@@ -3838,9 +4745,405 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => match_clause(c),
-            crate::program::ObjectFilter::Either(a, b) => match_clause(a) || match_clause(b),
-        }
+        filter.object.any_clause(|&c| match_clause(c))
     }
+
+    /// Build the combined executable payload, target clauses, and bound targets for a fused split spell (CR 702.102).
+    #[allow(clippy::too_many_arguments)] // Combines both halves of a fused split spell with full announcement context.
+    fn compose_fused_spell(
+        &self,
+        program: &Program,
+        split: &crate::program::SplitCard,
+        target: &mut Option<TargetRef>,
+        payment: &crate::mana::CastingPayment,
+        actor: SeatId,
+        current: &EvaluatedCharacteristics,
+        current_spell: &ObjectCharacteristics,
+    ) -> Result<FusedSpellPlan, EffectError> {
+        let (ProgramKind::Spell(left_spell), ProgramKind::Spell(right_spell)) =
+            (&split.left.kind, &split.right.kind)
+        else {
+            return Err(EffectError::InconsistentProgram);
+        };
+        if !payment.modes.is_empty()
+            || !payment.permanent_targets.is_empty()
+            || left_spell.modes.is_some()
+            || right_spell.modes.is_some()
+            || left_spell.body.permanent_target_bounds().is_some()
+            || right_spell.body.permanent_target_bounds().is_some()
+            || left_spell.body.dependent_targets().is_some()
+            || right_spell.body.dependent_targets().is_some()
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let half_target_spec = |body: &ExecutableBody| -> (bool, usize) {
+            let fixed = body
+                .instructions
+                .iter()
+                .filter(|op| matches!(op, Instruction::FixedTargetClause(_)))
+                .count();
+            if fixed > 0 {
+                (true, fixed)
+            } else if body.target != BodyTarget::None {
+                (false, 1)
+            } else {
+                (false, 0)
+            }
+        };
+        let (left_has_fixed, left_count) = half_target_spec(&left_spell.body);
+        let (right_has_fixed, right_count) = half_target_spec(&right_spell.body);
+        let total_required = left_count + right_count;
+        let chosen_targets: Vec<TargetRef> = match total_required {
+            0 => {
+                if target.is_some() || !payment.fixed_targets.is_empty() {
+                    return Err(EffectError::UnexpectedTarget);
+                }
+                Vec::new()
+            }
+            1 => match (*target, payment.fixed_targets.as_slice()) {
+                (Some(chosen), []) => vec![chosen],
+                (None, [chosen]) => vec![*chosen],
+                (None, []) => return Err(EffectError::TargetRequired),
+                _ => return Err(EffectError::UnexpectedTarget),
+            },
+            _ => {
+                if target.is_some() {
+                    return Err(EffectError::UnexpectedTarget);
+                }
+                if payment.fixed_targets.len() < total_required {
+                    return Err(EffectError::TargetRequired);
+                }
+                if payment.fixed_targets.len() > total_required {
+                    return Err(EffectError::UnexpectedTarget);
+                }
+                payment.fixed_targets.clone()
+            }
+        };
+        *target = None;
+
+        let mut combined_instructions = Vec::new();
+        let mut segments = Vec::new();
+        let mut clauses = Vec::new();
+        let mut targets = Vec::new();
+        let mut splice_target_bodies = BTreeMap::new();
+        let mut next_target_id: u32 = 0;
+        let mut next_clause_id: u32 = 0;
+        let mut cursor: usize = 0;
+
+        for (half_body, has_fixed, count) in [
+            (&left_spell.body, left_has_fixed, left_count),
+            (&right_spell.body, right_has_fixed, right_count),
+        ] {
+            let half_targets = &chosen_targets[cursor..cursor + count];
+            cursor += count;
+            let base_offset = combined_instructions.len();
+            if has_fixed {
+                let expanded = self.expand_fused_fixed_clauses(
+                    half_body,
+                    half_targets,
+                    base_offset,
+                    next_target_id,
+                    next_clause_id,
+                    actor,
+                    current,
+                    current_spell,
+                )?;
+                let added = u32::try_from(expanded.targets.len())
+                    .map_err(|_| EffectError::InvalidCastResource)?;
+                next_target_id = next_target_id
+                    .checked_add(added)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                next_clause_id = next_clause_id
+                    .checked_add(added)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                for seg in &expanded.segments {
+                    if let Some(clause) = &seg.clause {
+                        clauses.push(clause.clone());
+                    }
+                }
+                combined_instructions.extend(expanded.instructions);
+                segments.extend(expanded.segments);
+                targets.extend(expanded.targets);
+            } else {
+                let shift =
+                    isize::try_from(base_offset).map_err(|_| EffectError::InconsistentProgram)?;
+                for mut op in half_body.instructions.iter().cloned() {
+                    if shift != 0 {
+                        op.shift_jumps(shift, 0);
+                    }
+                    combined_instructions.push(op);
+                }
+                let end = combined_instructions.len();
+                let mut bound_target = None;
+                let mut half_clause = None;
+                if count == 1 {
+                    let chosen = half_targets[0];
+                    if Self::protected_target(
+                        chosen,
+                        &protection::ProtectionSource::from(current_spell).with_controller(actor),
+                        current,
+                    ) || !self.legal_body_target_in(half_body, chosen, actor, current)
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    let id = TargetId(next_target_id);
+                    let clause_id = TargetClauseId(next_clause_id);
+                    next_target_id = next_target_id
+                        .checked_add(1)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    next_clause_id = next_clause_id
+                        .checked_add(1)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    let clause = TargetClause {
+                        id: clause_id,
+                        minimum: 1,
+                        maximum: 1,
+                    };
+                    clauses.push(clause.clone());
+                    targets.push(TargetChoice {
+                        id,
+                        clause: clause_id,
+                        target: chosen,
+                    });
+                    splice_target_bodies.insert(id, half_body.clone());
+                    bound_target = Some((id, half_body.target));
+                    half_clause = Some(clause);
+                }
+                let mut segment =
+                    modes::SelectedMode::splice(base_offset, end, bound_target.into_iter());
+                segment.clause = half_clause;
+                segments.push(segment);
+            }
+        }
+
+        let mut payload = StackPayload::from_body(
+            ExecutableBody::new(BodyTarget::None, combined_instructions),
+            Some(CopiableSpellTraits::from_program(program)),
+        );
+        if let StackPayload::Instructions(p) = &mut payload {
+            p.modes = segments;
+            p.splice_target_bodies = splice_target_bodies;
+        }
+        Ok(FusedSpellPlan {
+            payload,
+            clauses,
+            targets,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)] // Rebases a fixed-target split half onto the combined instruction stream.
+    fn expand_fused_fixed_clauses(
+        &self,
+        body: &ExecutableBody,
+        choices: &[TargetRef],
+        base_offset: usize,
+        next_target_id: u32,
+        next_clause_id: u32,
+        actor: SeatId,
+        current: &EvaluatedCharacteristics,
+        source: &ObjectCharacteristics,
+    ) -> Result<FusedFixedExpansion, EffectError> {
+        let fights = body.instructions.iter().any(|op| {
+            matches!(
+                op,
+                Instruction::DealDamage(spec)
+                    if matches!(
+                        &spec.recipients,
+                        crate::toolbox::DamageTargetQuery::Fight { first, second }
+                            if **first == crate::toolbox::ObjectQuery::LinkedTarget { index: 0 }
+                                && **second
+                                    == crate::toolbox::ObjectQuery::LinkedTarget { index: 1 }
+                    )
+            )
+        });
+        if fights && matches!(choices, [first, second] if first == second) {
+            return Err(EffectError::IllegalTarget);
+        }
+        let shared_action = fights
+            || body.instructions.iter().any(|op| {
+                matches!(
+                    op,
+                    Instruction::DealDamage(spec)
+                        if matches!(
+                            spec.recipients,
+                            crate::toolbox::DamageTargetQuery::CreaturePowerToOther { .. }
+                        )
+                )
+            });
+        let mut mandatory_after = vec![0usize; body.instructions.len()];
+        let mut optional_after = vec![0usize; body.instructions.len()];
+        let mut mand = 0usize;
+        let mut opt = 0usize;
+        for (idx, op) in body.instructions.iter().enumerate().rev() {
+            mandatory_after[idx] = mand;
+            optional_after[idx] = opt;
+            if let Instruction::FixedTargetClause(clause) = op {
+                if clause.is_up_to_one_target() {
+                    opt += 1;
+                } else {
+                    mand += 1;
+                }
+            }
+        }
+        let mut choices = choices.iter();
+        let mut instructions = Vec::new();
+        let mut segments = Vec::new();
+        let mut targets = Vec::new();
+        let mut old_to_new = Vec::with_capacity(body.instructions.len() + 1);
+        let mut outer_indices = Vec::new();
+        let mut first_target_controller: Option<SeatId> = None;
+        let protection_source = protection::ProtectionSource::from(source).with_controller(actor);
+        for (idx, op) in body.instructions.iter().enumerate() {
+            old_to_new.push(base_offset + instructions.len());
+            if let Instruction::FixedTargetClause(clause) = op {
+                let mut bound_clause = (**clause).clone();
+                if let BodyTarget::Object {
+                    zone: crate::program::TargetZone::Battlefield,
+                    filter,
+                } = &mut bound_clause.target
+                    && filter.uses_first_target_controller()
+                {
+                    let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
+                    *filter = filter.bind_first_target_controller(seat);
+                }
+                let target = if clause.is_up_to_one_target() {
+                    let rem = choices.as_slice();
+                    if rem.len() <= mandatory_after[idx] {
+                        continue;
+                    }
+                    let candidate = rem[0];
+                    if Self::protected_target(candidate, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, candidate, actor, current)
+                    {
+                        if rem.len() <= mandatory_after[idx] + optional_after[idx] {
+                            continue;
+                        }
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    *choices.next().ok_or(EffectError::TargetRequired)?
+                } else {
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    if Self::protected_target(target, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, target, actor, current)
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    target
+                };
+                if first_target_controller.is_none() {
+                    first_target_controller = match target {
+                        TargetRef::Player(seat) => Some(seat),
+                        TargetRef::Object(id) => {
+                            current.get(id).and_then(|p| p.controller).or_else(|| {
+                                self.window.cards().get(id).and_then(GameObject::controller)
+                            })
+                        }
+                        _ => None,
+                    };
+                }
+                let local_ord =
+                    u32::try_from(targets.len()).map_err(|_| EffectError::InvalidCastResource)?;
+                let id = TargetId(
+                    next_target_id
+                        .checked_add(local_ord)
+                        .ok_or(EffectError::InvalidCastResource)?,
+                );
+                let clause_id = TargetClauseId(
+                    next_clause_id
+                        .checked_add(local_ord)
+                        .ok_or(EffectError::InvalidCastResource)?,
+                );
+                targets.push(TargetChoice {
+                    id,
+                    clause: clause_id,
+                    target,
+                });
+                let start = base_offset + instructions.len();
+                if shared_action {
+                    instructions.push(Instruction::Jump {
+                        destination: start + 1,
+                    });
+                } else {
+                    let shift =
+                        isize::try_from(start).map_err(|_| EffectError::InconsistentProgram)?;
+                    for mut cloned in bound_clause.instructions.iter().cloned() {
+                        cloned.shift_jumps(shift, 0);
+                        instructions.push(cloned);
+                    }
+                }
+                let mut segment = modes::SelectedMode::splice(
+                    start,
+                    base_offset + instructions.len(),
+                    std::iter::once((id, bound_clause.target)),
+                );
+                segment.clause = Some(TargetClause {
+                    id: clause_id,
+                    minimum: 1,
+                    maximum: 1,
+                });
+                segments.push(segment);
+            } else {
+                outer_indices.push(instructions.len());
+                instructions.push(op.clone());
+            }
+        }
+        old_to_new.push(base_offset + instructions.len());
+        let remap = |dest: &mut usize| {
+            if let Some(&mapped) = old_to_new.get(*dest) {
+                *dest = mapped;
+            }
+        };
+        for idx in outer_indices {
+            match &mut instructions[idx] {
+                Instruction::MutatePlayer(spec) => match &mut spec.op {
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::FlipCoins {
+                            lose_destination: Some(destination),
+                            ..
+                        },
+                    ) => remap(destination),
+                    crate::toolbox::PlayerMutation::OfferSourceCounters {
+                        placed_destination,
+                        declined_destination,
+                        ..
+                    } => {
+                        remap(placed_destination);
+                        remap(declined_destination);
+                    }
+                    _ => {}
+                },
+                Instruction::BranchCondition { destination, .. }
+                | Instruction::Jump { destination } => remap(destination),
+                Instruction::PromptChoice(spec) => {
+                    if let Some((_, paid_destination, declined_destination)) =
+                        spec.as_mana_payment_mut()
+                    {
+                        remap(paid_destination);
+                        remap(declined_destination);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if choices.next().is_some() {
+            return Err(EffectError::UnexpectedTarget);
+        }
+        Ok(FusedFixedExpansion {
+            instructions,
+            segments,
+            targets,
+        })
+    }
+}
+
+struct FusedSpellPlan {
+    payload: StackPayload,
+    clauses: Vec<TargetClause>,
+    targets: Vec<TargetChoice>,
+}
+
+struct FusedFixedExpansion {
+    instructions: Vec<Instruction>,
+    segments: Vec<modes::SelectedMode>,
+    targets: Vec<TargetChoice>,
 }

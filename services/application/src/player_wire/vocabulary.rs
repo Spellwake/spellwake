@@ -28,6 +28,7 @@ pub enum DecisionKind {
     OpponentChoice,
     ReplacementChooser,
     DamageRecipient,
+    DamageSource,
     EntryPlayers,
     MyriadDefender,
     ReselectAttackDefender,
@@ -49,6 +50,7 @@ pub enum DecisionKind {
     CardName,
     Number,
     Distribution,
+    PromptChoice,
 }
 impl TryFrom<String> for DecisionKind {
     type Error = InvalidPlayerWire;
@@ -78,6 +80,7 @@ impl TryFrom<String> for DecisionKind {
             "opponent-choice" => Ok(Self::OpponentChoice),
             "replacement-chooser" => Ok(Self::ReplacementChooser),
             "damage-recipient" => Ok(Self::DamageRecipient),
+            "damage-source" => Ok(Self::DamageSource),
             "entry-players" => Ok(Self::EntryPlayers),
             "myriad-defender" => Ok(Self::MyriadDefender),
             "reselect-attack-defender" => Ok(Self::ReselectAttackDefender),
@@ -99,6 +102,7 @@ impl TryFrom<String> for DecisionKind {
             "card-name" => Ok(Self::CardName),
             "number" => Ok(Self::Number),
             "distribution" => Ok(Self::Distribution),
+            "prompt-choice" => Ok(Self::PromptChoice),
             _ => Err(InvalidPlayerWire),
         }
     }
@@ -293,6 +297,9 @@ pub enum PlayerKeyword {
     DamageCannotBePrevented,
     Retrace,
     JumpStart,
+    Flashback,
+    Escape,
+    Foretell,
     Rebound,
     Delve,
     Lifelink,
@@ -401,6 +408,9 @@ impl TryFrom<String> for PlayerKeyword {
             "protection-from-green" => Ok(Self::ProtectionFromGreen),
             "retrace" => Ok(Self::Retrace),
             "jump-start" => Ok(Self::JumpStart),
+            "flashback" => Ok(Self::Flashback),
+            "escape" => Ok(Self::Escape),
+            "foretell" => Ok(Self::Foretell),
             "rebound" => Ok(Self::Rebound),
             "lifelink" => Ok(Self::Lifelink),
             "indestructible" => Ok(Self::Indestructible),

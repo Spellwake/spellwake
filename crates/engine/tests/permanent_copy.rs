@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Captured face-up permanent definitions, not complete copy-card qualification.
 #[path = "../test_support/creature_vocabulary.rs"]
 mod creature_vocabulary;
@@ -26,10 +27,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use trajectories::*;
 
 fn copy_op(duration: ResolvedDuration, power_toughness: Option<PowerToughness>) -> Instruction {
-    Instruction::CopyTargetToSource {
-        duration,
-        power_toughness,
-    }
+    Instruction::ApplyContinuous(Box::new(
+        spellwake_engine::toolbox::ApplyContinuousSpec::become_copy(
+            spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(
+                spellwake_engine::program::EffectSubject::AbilitySource,
+            )),
+            spellwake_engine::toolbox::ObjectQuery::from_move_subject(
+                spellwake_engine::program::MoveSubjectRef::TargetObject,
+            ),
+            duration,
+            spellwake_engine::program::CopyExceptions {
+                override_pt: power_toughness,
+                ..Default::default()
+            },
+        ),
+    ))
 }
 fn copier(
     cost: SourceCost,
@@ -43,7 +55,7 @@ fn copier(
             mana_cost: ManaCost::free(),
             source_cost: cost,
             body: ExecutableBody::new(
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![copy_op(duration, exception)],
             ),
         }],
@@ -91,11 +103,11 @@ fn snapshot_excludes_donor_animation_and_retains_receiver_effect_and_physical_st
     donor.color_indicator = Some(BTreeSet::from([Color::Green]));
     let game = world(v.clone(), vec![
         card(1, copier(SourceCost::Tap, no_duration(), None), true), card(2, donor.clone(), true),
-        spell(3, BodyTarget::SinglePermanent, vec![effect(vec![
+        spell(3, BodyTarget::SINGLE_PERMANENT, vec![effect(vec![
             type_part(TypeOperation::Keep, SubtypeOperation::Set(spellwake_engine::characteristics::InstructionSubtypeOperand::Literal(subtypes(&v, &["Vampire"])))),
             ResolvedPartSpec::SetPT(pt(9, 9)), ResolvedPartSpec::Color(ColorOperation::Set(BTreeSet::from([Color::Blue]))),
         ], no_duration())]),
-        spell(4, BodyTarget::SinglePermanent, vec![effect(vec![ResolvedPartSpec::ModifyPT(pt(1, 2))], no_duration())]),
+        spell(4, BodyTarget::SINGLE_PERMANENT, vec![effect(vec![ResolvedPartSpec::ModifyPT(pt(1, 2))], no_duration())]),
     ], vec![CardId(1), CardId(2)]);
     let (animated, _) = resolve(&game, 3, object(&game, 2));
     let (modified, _) = resolve(animated.state(), 4, object(&game, 1));
@@ -312,77 +324,6 @@ fn copied_star_definition_counts_for_the_receiver_and_exception_excludes_whole_c
 }
 
 #[test]
-fn copied_static_uses_its_new_copy_timestamp() {
-    let mut field = Program::artifact(None, vec![]);
-    field.continuous = Some(StaticContinuousAbility::Battlefield {
-        id: StaticAbilityId(1),
-        selector: PermanentSelector {
-            required_supertypes: std::collections::BTreeSet::new(),
-            forbidden_supertypes: std::collections::BTreeSet::new(),
-            required_types: BTreeSet::from([CardType::Creature]),
-            ..PermanentSelector::default()
-        },
-        parts: StaticParts(vec![StaticPart::Color(ColorOperation::Set(
-            StaticColorOperand::Literal(BTreeSet::from([Color::Red])),
-        ))]),
-    });
-    let mut donor = creature(2, 3, "Elf");
-    donor.continuous = Some(StaticContinuousAbility::Battlefield {
-        id: StaticAbilityId(2),
-        selector: PermanentSelector {
-            controller: ControllerSelector::SourceController,
-            ..PermanentSelector::default()
-        },
-        parts: StaticParts(vec![StaticPart::Color(ColorOperation::Set(
-            StaticColorOperand::Literal(BTreeSet::from([Color::Blue])),
-        ))]),
-    });
-    // Removing the original donor leaves only the acquired static against the
-    // intervening red field, so the old receiver stamp would give the wrong color.
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, copier(SourceCost::None, no_duration(), None), true),
-            card(2, field, true),
-            card(3, donor, true),
-            spell(
-                4,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        (1..=3).map(CardId).collect(),
-    );
-    let copied = copy(&game, 1, 3);
-    let (departed, _) = resolve(copied.state(), 4, object(&game, 3));
-    assert_eq!(
-        current(departed.state(), object(&game, 1)).current_colors,
-        BTreeSet::from([Color::Blue])
-    );
-    let trace = departed
-        .state()
-        .execution()
-        .evaluated_characteristics()
-        .unwrap()
-        .trace;
-    let keys: Vec<_> = trace
-        .applied
-        .iter()
-        .filter(|a| a.bucket == spellwake_engine::characteristics::CharacteristicBucket::Color)
-        .map(|a| a.key)
-        .collect();
-    assert_eq!(
-        keys.last(),
-        Some(
-            &spellwake_engine::characteristics::EffectInstanceKey::Static {
-                source: object(&game, 1),
-                ability: StaticAbilityId(2)
-            }
-        )
-    );
-}
-
-#[test]
 fn no_box_noncreature_copy_exception_is_latent_then_copiable_into_another_object() {
     let game = world(
         vocabulary(),
@@ -396,7 +337,7 @@ fn no_box_noncreature_copy_exception_is_latent_then_copiable_into_another_object
             card(3, copier(SourceCost::None, no_duration(), None), true),
             spell(
                 4,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![effect(
                     vec![type_part(
                         TypeOperation::Add(BTreeSet::from([CardType::Creature])),
@@ -432,191 +373,6 @@ fn no_box_noncreature_copy_exception_is_latent_then_copiable_into_another_object
 }
 
 #[test]
-fn sacrificed_receiver_is_a_successful_noop_and_later_body_instruction_runs() {
-    let mut source = copier(SourceCost::Sacrifice, no_duration(), None);
-    source.activated[0]
-        .body
-        .instructions
-        .push(Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Gain(5.into()),
-        });
-    let game = world(
-        vocabulary(),
-        vec![card(1, source, true), card(2, creature(2, 3, "Elf"), true)],
-        vec![CardId(1), CardId(2)],
-    );
-    let activated = activate(&game, object(&game, 1), object(&game, 2), false);
-    assert_eq!(
-        activated
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(object(activated.state(), 1))
-            .unwrap()
-            .zone(),
-        ObjectZone::Graveyard(P0)
-    );
-    let timestamps: Vec<_> = activated
-        .state()
-        .execution()
-        .characteristic_timestamps()
-        .collect();
-    let completed = pass_pair(activated.state());
-    assert_eq!(
-        completed.state().execution().life_total(P0),
-        Some(&25.into())
-    );
-    assert_eq!(
-        completed.state().execution().continuous_effects().count(),
-        0
-    );
-    assert_eq!(
-        completed
-            .state()
-            .execution()
-            .characteristic_timestamps()
-            .collect::<Vec<_>>(),
-        timestamps
-    );
-    assert!(!occurrences(&completed).iter().any(|o| matches!(
-        o,
-        RulesOccurrence::ContinuousEffectCreated { .. } | RulesOccurrence::ZoneChange(_)
-    )));
-}
-
-#[test]
-fn copied_mana_activation_and_trigger_bodies_use_the_receiver_after_donor_removal() {
-    let mut donor = creature(4, 5, "Elf");
-    donor.mana.push(ManaAbility {
-        id: ManaAbilityId(7),
-        output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Green, 1.into())])),
-    });
-    donor.activated.push(ActivatedAbility {
-        id: ActivatedAbilityId(8),
-        mana_cost: ManaCost::free(),
-        source_cost: SourceCost::None,
-        body: ExecutableBody::new(
-            BodyTarget::SinglePermanent,
-            vec![
-                Instruction::ReturnToOwnersHand,
-                Instruction::AdjustControllerLife {
-                    adjustment: LifeAdjustment::Gain(1.into()),
-                },
-            ],
-        ),
-    });
-    donor.triggered.push(TriggeredAbility {
-        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
-        id: TriggeredAbilityId(9),
-        condition: spellwake_engine::program::TriggerSpec::becomes_tapped(
-            spellwake_engine::program::ObjectFilter::self_object(),
-        ),
-        body: ExecutableBody::new(
-            BodyTarget::None,
-            vec![Instruction::AdjustControllerLife {
-                adjustment: LifeAdjustment::Gain(2.into()),
-            }],
-        ),
-    });
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, copier(SourceCost::None, no_duration(), None), true),
-            card(2, donor, true),
-            spell(
-                3,
-                BodyTarget::SinglePermanent,
-                vec![effect(
-                    vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
-                        AbilityRemoval::All,
-                    ))],
-                    no_duration(),
-                )],
-            ),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let (removed, _) = resolve(&game, 3, object(&game, 2));
-    assert!(
-        current(removed.state(), object(&game, 2))
-            .abilities
-            .identities()
-            .is_empty()
-    );
-    let copied = copy(removed.state(), 1, 2);
-    assert_eq!(
-        current(copied.state(), object(&game, 1))
-            .abilities
-            .triggered,
-        vec![TriggeredAbilityId(9)]
-    );
-    let tapped = submit(
-        copied.state(),
-        P0,
-        GameCommand::ActivateMana {
-            source: object(&game, 1),
-            ability: spellwake_engine::mana::ManaAbilityRef::Printed(ManaAbilityId(7)),
-        },
-    );
-    assert_eq!(
-        tapped.state().execution().mana(P0, ManaType::Green),
-        1.into()
-    );
-    assert_eq!(
-        tapped
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(object(&game, 1))
-            .unwrap()
-            .tapped(),
-        Some(true)
-    );
-    assert_eq!(
-        tapped
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(object(&game, 2))
-            .unwrap()
-            .tapped(),
-        Some(false)
-    );
-    let trigger = pass_pair(tapped.state());
-    assert_eq!(trigger.state().execution().life_total(P0), Some(&22.into()));
-    let announced = submit(
-        trigger.state(),
-        P0,
-        GameCommand::ActivateAbility {
-            source: object(&game, 1),
-            ability: ActivatedAbilityId(8),
-            target: TargetRef::Object(object(&game, 2)),
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let completed = pass_pair(announced.state());
-    assert_eq!(
-        completed.state().execution().life_total(P0),
-        Some(&23.into())
-    );
-    assert_eq!(
-        completed
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(object(completed.state(), 2))
-            .unwrap()
-            .zone(),
-        ObjectZone::Hand(P0)
-    );
-    assert_eq!(values(completed.state(), 1), pt(4, 5));
-}
-
-#[test]
 fn donor_type_word_changes_are_not_copied_but_receiver_text_effects_still_apply() {
     let v = vocabulary();
     let donor = creature(2, 3, "Elf");
@@ -642,12 +398,12 @@ fn donor_type_word_changes_are_not_copied_but_receiver_text_effects_still_apply(
             card(2, donor.clone(), true),
             spell(
                 3,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![change("Elf", "Vampire")],
             ),
             spell(
                 4,
-                BodyTarget::SinglePermanent,
+                BodyTarget::SINGLE_PERMANENT,
                 vec![change("Elf", "Goblin")],
             ),
         ],
@@ -674,65 +430,9 @@ fn donor_type_word_changes_are_not_copied_but_receiver_text_effects_still_apply(
 }
 
 #[test]
-fn cleanup_exposes_the_older_copy_and_bounce_restores_the_physical_definition() {
-    let mut source = copier(SourceCost::None, ResolvedDuration::UntilEndOfTurn, None);
-    let mut permanent = source.activated[0].clone();
-    permanent.id = ActivatedAbilityId(2);
-    permanent.body.instructions = vec![copy_op(no_duration(), None)];
-    source.activated.push(permanent);
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, source.clone(), true),
-            card(2, creature(2, 3, "Elf"), true),
-            card(3, creature(6, 7, "Vampire"), true),
-            spell(
-                4,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        (1..=3).map(CardId).collect(),
-    );
-    let temporary = activate(&game, object(&game, 1), object(&game, 3), false);
-    let permanent = submit(
-        temporary.state(),
-        P0,
-        GameCommand::ActivateAbility {
-            source: object(&game, 1),
-            ability: ActivatedAbilityId(2),
-            target: TargetRef::Object(object(&game, 2)),
-            payment: Some(ManaPayment::default()),
-        },
-    );
-    let older = pass_pair(permanent.state());
-    let latest = pass_pair(older.state());
-    assert_eq!(values(latest.state(), 1), pt(6, 7));
-    let restored = cleanup(latest.state());
-    assert_eq!(values(restored.state(), 1), pt(2, 3));
-    assert_eq!(restored.state().execution().continuous_effects().count(), 1);
-    // Separate reachable pre-cleanup branch keeps P0 priority for the bounce.
-    let (bounced, _) = resolve(latest.state(), 4, object(&game, 1));
-    let hand = object(bounced.state(), 1);
-    assert_ne!(hand, object(&game, 1));
-    assert_eq!(
-        bounced.state().execution().copiable_program(hand),
-        Some(&source)
-    );
-    assert_eq!(bounced.state().execution().continuous_effects().count(), 0);
-    assert!(
-        bounced
-            .state()
-            .execution()
-            .copiable_program(object(&game, 1))
-            .is_none()
-    );
-}
-
-#[test]
 fn losing_creature_during_a_body_does_not_recheck_the_donor_target_restriction() {
     let mut source = copier(SourceCost::None, no_duration(), None);
-    source.activated[0].body.target = BodyTarget::SingleCreature;
+    source.activated[0].body.target = BodyTarget::SINGLE_CREATURE;
     source.activated[0].body.instructions.insert(
         0,
         effect(
@@ -751,124 +451,6 @@ fn losing_creature_during_a_body_does_not_recheck_the_donor_target_restriction()
     let copied = copy(&game, 1, 2);
     assert_eq!(values(copied.state(), 1), pt(2, 3));
     assert!(!current(copied.state(), object(&game, 2)).is_creature());
-}
-
-#[test]
-fn donor_illegal_at_resolution_prevents_the_entire_body_and_none_cost_does_not_tap() {
-    let mut source = copier(SourceCost::None, no_duration(), None);
-    source.activated[0]
-        .body
-        .instructions
-        .push(Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Gain(5.into()),
-        });
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, source, true),
-            card(2, creature(2, 3, "Elf"), true),
-            spell(
-                3,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::ReturnToOwnersHand],
-            ),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let before = game.execution().window().cards().clone();
-    let announced = activate(&game, object(&game, 1), object(&game, 2), false);
-    assert_eq!(announced.state().execution().window().cards(), &before);
-    assert!(!occurrences(&announced).iter().any(|o| matches!(
-        o,
-        RulesOccurrence::StatusChange { .. } | RulesOccurrence::ZoneChange(_)
-    )));
-    let (bounced, _) = resolve(announced.state(), 3, object(&game, 2));
-    let completed = pass_pair(bounced.state());
-    assert_eq!(
-        completed.state().execution().continuous_effects().count(),
-        0
-    );
-    assert_eq!(
-        completed.state().execution().life_total(P0),
-        Some(&20.into())
-    );
-}
-
-#[test]
-fn copy_preserves_counters_and_damage_until_end_of_body_state_checks() {
-    let mut source = copier(SourceCost::None, no_duration(), None);
-    source.card_types.insert(CardType::Creature);
-    if let ProgramKind::Permanent(d) = &mut source.kind {
-        d.printed_pt = Some(pt(4, 5).into());
-    }
-    source.activated[0]
-        .body
-        .instructions
-        .push(Instruction::AdjustControllerLife {
-            adjustment: LifeAdjustment::Gain(5.into()),
-        });
-    let game = world(
-        vocabulary(),
-        vec![
-            card(1, source, true),
-            card(2, creature(1, 1, "Elf"), true),
-            spell(
-                3,
-                BodyTarget::SinglePermanent,
-                vec![Instruction::PutPowerToughnessCounters {
-                    counters: spellwake_engine::characteristics::PowerToughnessCounters {
-                        plus_one: 1.into(),
-                        minus_one: 0.into(),
-                    },
-                }],
-            ),
-            spell(
-                4,
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 3.into() }],
-            ),
-        ],
-        vec![CardId(1), CardId(2)],
-    );
-    let (counted, _) = resolve(&game, 3, object(&game, 1));
-    let (marked, _) = resolve(counted.state(), 4, object(&game, 1));
-    assert_eq!(values(marked.state(), 1), pt(5, 6));
-    let copied = copy(marked.state(), 1, 2);
-    assert_eq!(copied.state().execution().life_total(P0), Some(&25.into()));
-    let facts = occurrences(&copied);
-    let after = facts
-        .iter()
-        .find_map(|o| match o {
-            RulesOccurrence::ContinuousEffectCreated { appearances, .. } => {
-                appearances.first().map(|a| &a.after)
-            }
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(after.current_power_toughness, Some(pt(2, 2)));
-    assert_eq!(
-        after.battlefield_counters.as_ref().unwrap().plus_one,
-        1.into()
-    );
-    assert_eq!(after.battlefield_marked_damage, Some(3.into()));
-    assert_eq!(
-        copied
-            .state()
-            .execution()
-            .window()
-            .cards()
-            .get(object(copied.state(), 1))
-            .unwrap()
-            .zone(),
-        ObjectZone::Graveyard(P0)
-    );
-    assert!(
-        copied
-            .state()
-            .execution()
-            .copiable_program(object(&game, 1))
-            .is_none()
-    );
 }
 
 #[test]

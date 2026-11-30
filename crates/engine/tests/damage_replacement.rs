@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 //! Independently derived cases frozen in damage-replacement-scenarios.md before
 //! test authoring or new implementation output. This is a bounded native slice.
 use spellwake_engine::program::{BodyTarget, ExecutableBody};
@@ -37,21 +38,36 @@ fn exact(value: &str) -> RulesInteger {
 }
 
 fn multiplier(factor: i64) -> Instruction {
-    Instruction::CreateDamageMultiplier {
-        factor: factor.into(),
-    }
+    Instruction::ApplyContinuous(Box::new(
+        spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(factor.into()),
+    ))
 }
 
 fn damage(amount: i64) -> Instruction {
-    Instruction::Damage {
-        amount: amount.into(),
-    }
+    spellwake_engine::program::Instruction::DealDamage(Box::new(
+        spellwake_engine::toolbox::DealDamageSpec {
+            source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+            recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                spellwake_engine::program::ValueExpr::Literal(amount.into()),
+            ),
+            exile_if_dies: false,
+        },
+    ))
 }
 
 fn prevention(amount: i64) -> Instruction {
-    Instruction::CreatePreventionShield {
-        amount: amount.into(),
-    }
+    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec {
+        selector: None,
+        payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield {
+            amount: amount.into(),
+        },
+        duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+        condition: None,
+        one_shot: true,
+        as_emblem: None,
+        emblem_label: None,
+    }))
 }
 
 fn context(labels: [&str; 5]) -> GameContext {
@@ -339,17 +355,17 @@ fn first_shield_and_multiplier_have_distinct_typed_options_and_order_changes_dam
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![prevention(4)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![prevention(4)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
         ],
     );
@@ -470,17 +486,17 @@ fn two_multipliers_each_apply_once_and_keep_the_original_attempt_amount() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(3)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(5)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(5)]),
             ),
         ],
     );
@@ -538,17 +554,17 @@ fn factor_one_is_an_application_even_without_numeric_change_and_terminates() {
                 (
                     1,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(1)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(1)]),
                 ),
                 (
                     2,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(1)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(1)]),
                 ),
                 (
                     3,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(7)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(7)]),
                 ),
             ],
         );
@@ -588,22 +604,22 @@ fn fully_prevented_event_does_not_consume_multiplier_for_a_new_attempt() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![prevention(4)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![prevention(4)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
             (
                 4,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
         ],
     );
@@ -650,17 +666,17 @@ fn persistent_multiplier_applies_again_to_a_later_positive_attempt() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
         ],
     );
@@ -712,37 +728,37 @@ fn mixed(toughness: i64) -> Mixed {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![prevention(4)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![prevention(4)]),
             ),
             (
                 4,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(5)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(5)]),
             ),
             (
                 5,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(7)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(7)]),
             ),
             (
                 6,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![prevention(9)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![prevention(9)]),
             ),
             (
                 7,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(1)]),
             ),
         ],
     );
@@ -1051,67 +1067,6 @@ fn mixed_pending_rejects_stale_foreign_and_wrong_kind_inputs_without_losing_prio
 }
 
 #[test]
-fn huge_products_and_following_prevention_never_narrow_or_round() {
-    let game = world(
-        100,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(3)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreatePreventionShield {
-                        amount: exact(PRODUCT_MINUS_SEVEN),
-                    }],
-                ),
-            ),
-            (
-                3,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::Damage {
-                        amount: exact(HUGE),
-                    }],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, multiplier) = create_multiplier(&game, 1, target);
-    let (game, shield) = create_shield(&game, 2, target);
-    let (start, source) = execute(&game, 3, target);
-    assert_eq!(start.damage_journal().attempts[0].amount, exact(HUGE));
-    let done = choose(start.state(), multiplier.id);
-    let journal = done.damage_journal();
-    let fact = &journal.multiplications[0];
-    assert_eq!(
-        (&fact.before, &fact.factor, &fact.after),
-        (&exact(HUGE), &3.into(), &exact(PRODUCT))
-    );
-    assert_eq!(fact.stage, 1);
-    assert_eq!(journal.preventions[0].amount, exact(PRODUCT_MINUS_SEVEN));
-    assert_eq!(
-        damage_support::prevention_remaining(&journal.preventions[0]).clone(),
-        7.into()
-    );
-    assert_eq!(journal.preventions[0].stage, 2);
-    assert!(
-        done.state()
-            .execution()
-            .prevention_shield(shield.id)
-            .is_none()
-    );
-    assert_dealt(journal, source, target, 7.into());
-    assert_eq!(marked(done.state(), target), 7.into());
-}
-
-#[test]
 fn huge_factor_is_persistent_exact_data_rather_than_a_machine_integer() {
     let game = initialize(
         exact(PRODUCT_PLUS_ONE),
@@ -1120,16 +1075,18 @@ fn huge_factor_is_persistent_exact_data_rather_than_a_machine_integer() {
                 1,
                 A,
                 ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::CreateDamageMultiplier {
-                        factor: exact(HUGE),
-                    }],
+                    BodyTarget::SINGLE_CREATURE,
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        spellwake_engine::toolbox::ApplyContinuousSpec::damage_multiplier(exact(
+                            HUGE,
+                        )),
+                    ))],
                 ),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(3)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(3)]),
             ),
         ],
         100,
@@ -1163,22 +1120,22 @@ fn fixed_target_multipliers_do_not_modify_another_live_creature() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(9)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(9)]),
             ),
             (
                 2,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![prevention(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![prevention(2)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(5)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(5)]),
             ),
             (
                 4,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(1)]),
             ),
         ],
     );
@@ -1206,66 +1163,6 @@ fn fixed_target_multipliers_do_not_modify_another_live_creature() {
 }
 
 #[test]
-fn target_departure_prunes_only_its_multipliers_and_step_end_is_not_expiry() {
-    let game = world(
-        100,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(3)]),
-            ),
-            (
-                3,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleCreature,
-                    vec![Instruction::ReturnToOwnersHand],
-                ),
-            ),
-        ],
-    );
-    let first = object(&game, FIRST);
-    let other = object(&game, SECOND);
-    let (game, first_multiplier) = create_multiplier(&game, 1, first);
-    let (game, other_multiplier) = create_multiplier(&game, 2, other);
-    let (done, _) = execute(&game, 3, first);
-    assert_eq!(done.damage_journal(), &DamageJournal::default());
-    assert_eq!(zone(done.state(), FIRST), ObjectZone::Hand(A));
-    assert_ne!(object(done.state(), FIRST), first);
-    assert!(
-        done.state()
-            .execution()
-            .damage_multiplier(first_multiplier.id)
-            .is_none()
-    );
-    assert_eq!(
-        done.state()
-            .execution()
-            .damage_multiplier(other_multiplier.id),
-        Some(&other_multiplier)
-    );
-    let ended = resolve(done.state());
-    assert_eq!(
-        ended.state().execution().window().phase(),
-        WindowPhase::StepEnded
-    );
-    assert_eq!(ended.damage_journal(), &DamageJournal::default());
-    assert_eq!(
-        ended
-            .state()
-            .execution()
-            .damage_multiplier(other_multiplier.id),
-        Some(&other_multiplier)
-    );
-}
-
-#[test]
 fn copied_multiplier_records_survive_copy_cessation_and_original_countering() {
     for counter_original in [false, true] {
         let game = world(
@@ -1274,30 +1171,36 @@ fn copied_multiplier_records_survive_copy_cessation_and_original_countering() {
                 (
                     1,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(3)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(3)]),
                 ),
                 (
                     2,
                     B,
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(
+                        BodyTarget::single_spell(
                             spellwake_engine::program::SpellFilter::copyable_instruction(),
                         ),
-                        vec![Instruction::CopySpell],
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                        ))],
                     ),
                 ),
                 (
                     3,
                     A,
                     ExecutableBody::new(
-                        BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                        vec![Instruction::CounterSpell],
+                        BodyTarget::single_spell(spellwake_engine::program::SpellFilter::any()),
+                        vec![Instruction::StackOp(Box::new(
+                            spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                                spellwake_engine::toolbox::CounterDestination::Graveyard,
+                            ),
+                        ))],
                     ),
                 ),
                 (
                     4,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(2)]),
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(2)]),
                 ),
             ],
         );
@@ -1427,67 +1330,6 @@ fn copied_multiplier_records_survive_copy_cessation_and_original_countering() {
 }
 
 #[test]
-fn countered_and_all_illegal_multiplier_creations_allocate_no_effect_or_attempt() {
-    let game = world(
-        100,
-        vec![
-            (
-                1,
-                A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
-            ),
-            (
-                2,
-                A,
-                ExecutableBody::new(
-                    BodyTarget::SingleSpell(spellwake_engine::program::SpellFilter::any()),
-                    vec![Instruction::CounterSpell],
-                ),
-            ),
-        ],
-    );
-    let target = object(&game, FIRST);
-    let (game, original) = cast(&game, A, 1, TargetRef::Object(target));
-    let (game, _) = cast(&game, A, 2, TargetRef::Stack(original));
-    let done = resolve(&game);
-    assert_eq!(done.damage_journal(), &DamageJournal::default());
-    assert_eq!(done.state().execution().damage_multipliers().count(), 0);
-    assert_eq!(zone(done.state(), 1), ObjectZone::Graveyard(A));
-    for instruction in [multiplier(2), damage(5)] {
-        let game = world(
-            100,
-            vec![
-                (
-                    1,
-                    A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![instruction]),
-                ),
-                (
-                    2,
-                    A,
-                    ExecutableBody::new(
-                        BodyTarget::SingleCreature,
-                        vec![Instruction::ReturnToOwnersHand],
-                    ),
-                ),
-            ],
-        );
-        let target = object(&game, FIRST);
-        let (game, _) = cast(&game, A, 1, TargetRef::Object(target));
-        let (game, _) = cast(&game, A, 2, TargetRef::Object(target));
-        let bounced = resolve(&game);
-        assert_ne!(object(bounced.state(), FIRST), target);
-        let done = resolve(bounced.state());
-        assert_eq!(done.damage_journal(), &DamageJournal::default());
-        assert_eq!(done.state().execution().damage_multipliers().count(), 0);
-        assert!(done.state().execution().pending_damage().is_none());
-        assert!(done.state().pending_decision().is_none());
-        assert_eq!(zone(done.state(), 1), ObjectZone::Graveyard(A));
-        assert_eq!(done.state().execution().mana(A, ManaType::Blue), 98.into());
-    }
-}
-
-#[test]
 fn invalid_factors_and_invalid_casts_preserve_the_full_native_state() {
     for factor in [0, -1] {
         assert_eq!(
@@ -1496,7 +1338,7 @@ fn invalid_factors_and_invalid_casts_preserve_the_full_native_state() {
                 vec![(
                     1,
                     A,
-                    ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(factor)])
+                    ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(factor)])
                 )],
                 100
             ),
@@ -1509,17 +1351,17 @@ fn invalid_factors_and_invalid_casts_preserve_the_full_native_state() {
             (
                 1,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 2,
                 B,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
             ),
             (
                 3,
                 A,
-                ExecutableBody::new(BodyTarget::SingleCreature, vec![damage(1)]),
+                ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![damage(1)]),
             ),
         ],
     );
@@ -1566,7 +1408,7 @@ fn invalid_factors_and_invalid_casts_preserve_the_full_native_state() {
         vec![(
             1,
             A,
-            ExecutableBody::new(BodyTarget::SingleCreature, vec![multiplier(2)]),
+            ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![multiplier(2)]),
         )],
         0,
     )

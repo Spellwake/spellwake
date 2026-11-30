@@ -42,13 +42,16 @@ fn cast_garrison(extra: impl IntoIterator<Item = SeedCard>) -> GameState {
                 program: Program::instant(
                     ManaCost::free(),
                     ExecutableBody::new(
-                        BodyTarget::SinglePermanent,
-                        vec![Instruction::CreateContinuousEffect {
-                            parts: ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
-                                ControlRecipient::TargetOwner,
-                            )]),
-                            duration: ResolvedDuration::NoStatedDuration,
-                        }],
+                        BodyTarget::SINGLE_PERMANENT,
+                        vec![
+                            crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
+                                spellwake_engine::toolbox::ObjectQuery::Targets,
+                                ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
+                                    ControlRecipient::TargetOwner,
+                                )]),
+                                ResolvedDuration::NoStatedDuration,
+                            ),
+                        ],
                     ),
                 ),
             },

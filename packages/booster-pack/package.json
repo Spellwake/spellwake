@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./three": "./src/three-primitives.ts"
   },
   "dependencies": {
     "three": "0.186.0"

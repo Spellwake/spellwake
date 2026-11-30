@@ -76,7 +76,7 @@ impl TryFrom<String> for QuotePurpose {
     }
 }
 
-/// A valuation-only quote never authorizes a purchase, including exhausted stock.
+/// A valuation-only quote never authorizes a purchase, including exhausted or wave-locked stock.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WireQuote", into = "WireQuote")]
 pub struct PackQuote {
@@ -85,6 +85,7 @@ pub struct PackQuote {
     policy_id: Uuid,
     revision: Amount,
     remaining: Amount,
+    available_now: Option<Amount>,
     unit_price: Amount,
     quantity: PackQuantity,
     total: Option<Amount>,
@@ -102,6 +103,8 @@ struct WireQuote {
     policy_id: Uuid,
     revision: Amount,
     remaining: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    available_now: Option<Amount>,
     unit_price: Amount,
     quantity: PackQuantity,
     #[serde(deserialize_with = "required_total")]
@@ -118,12 +121,18 @@ impl TryFrom<WireQuote> for PackQuote {
     type Error = &'static str;
 
     fn try_from(value: WireQuote) -> Result<Self, Self::Error> {
-        let available = value.remaining >= Amount::from(value.quantity);
+        let wave_valid = value
+            .available_now
+            .as_ref()
+            .is_none_or(|avail| *avail <= value.remaining);
+        let purchasable = value.available_now.as_ref().unwrap_or(&value.remaining);
+        let available = *purchasable >= Amount::from(value.quantity);
         let has_total = value.total.as_ref().is_some_and(|total| !total.is_zero());
         if value.recipe_id.is_nil()
             || value.product_id.is_nil()
             || value.policy_id.is_nil()
             || value.unit_price.is_zero()
+            || !wave_valid
             || match value.purpose {
                 QuotePurpose::Purchase => !available || !has_total,
                 QuotePurpose::ValuationOnly => available || value.total.is_some(),
@@ -137,6 +146,7 @@ impl TryFrom<WireQuote> for PackQuote {
             policy_id: value.policy_id,
             revision: value.revision,
             remaining: value.remaining,
+            available_now: value.available_now,
             unit_price: value.unit_price,
             quantity: value.quantity,
             total: value.total,
@@ -170,6 +180,7 @@ impl From<PackQuote> for WireQuote {
             policy_id: value.policy_id,
             revision: value.revision,
             remaining: value.remaining,
+            available_now: value.available_now,
             unit_price: value.unit_price,
             quantity: value.quantity,
             total: value.total,
@@ -228,6 +239,13 @@ mod tests {
         quote["total"] = json!("1000");
         assert!(serde_json::from_value::<PackQuote>(quote.clone()).is_ok());
         quote["total"] = json!(null);
+        assert!(serde_json::from_value::<PackQuote>(quote.clone()).is_err());
+        // Wave-gated stock: quarter remaining > 0, availableNow = 0 -> valid ValuationOnly.
+        quote["availableNow"] = json!("0");
+        quote["purpose"] = json!("valuation_only");
+        assert!(serde_json::from_value::<PackQuote>(quote.clone()).is_ok());
+        quote["purpose"] = json!("purchase");
+        quote["total"] = json!("1000");
         assert!(serde_json::from_value::<PackQuote>(quote).is_err());
     }
 }

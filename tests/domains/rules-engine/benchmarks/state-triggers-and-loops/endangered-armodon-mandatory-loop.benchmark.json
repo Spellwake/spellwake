@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/endangered-armodon-mandatory-loop",
+  "title": "Endangered Armodon state-triggered ability and Assault Suit mandatory draw loop",
+  "category": "state-triggers-and-loops",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "104.4b",
+        "summary": "If a game that is not using the limited range of influence option somehow enters a loop of mandatory actions, repeating a sequence of events with no way to stop, the game is a draw."
+      },
+      {
+        "rule": "603.8",
+        "summary": "A state-triggered ability triggers when its condition is true and the ability is not already on the stack; once it leaves the stack, it immediately triggers again if the condition is still true."
+      },
+      {
+        "rule": "732.4",
+        "summary": "If a loop contains only mandatory actions, the game is a draw."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 603.8 state-triggered ability rules, CR 101.2 restriction precedence, and CR 104.4b / 732.4 mandatory infinite loop rules via the Endangered Armodon + Assault Suit interaction.",
+    "scope_notes": "Preemptive declarative benchmark verifying state-trigger deduplication while on the stack, inability to sacrifice under Assault Suit, and mandatory infinite loop detection resulting in a game draw."
+  },
+  "required_capabilities": [
+    "equipment.cant-be-sacrificed-restriction",
+    "game-flow.mandatory-infinite-loop-draw",
+    "triggers.state-triggered-603-8"
+  ],
+  "cards": {
+    "armodon": {
+      "name": "Endangered Armodon",
+      "oracle_id": "68879437-bbe2-4e99-b17b-ddec30bfd3d0",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature \u2014 Elephant",
+      "oracle_text": "When you control a creature with toughness 2 or less, sacrifice this creature.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "assault_suit": {
+      "name": "Assault Suit",
+      "oracle_id": "c3b6e114-7bc8-4890-97d9-edbeea1f425f",
+      "mana_cost": "{4}",
+      "type_line": "Artifact \u2014 Equipment",
+      "oracle_text": "Equipped creature gets +2/+2, has haste, can't attack you or planeswalkers you control, and can't be sacrificed.\nAt the beginning of each opponent's upkeep, you may have that player gain control of equipped creature until end of turn. If you do, untap it.\nEquip {3}"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "armodon-assault-suit-mandatory-loop-draws-game",
+      "name": "Endangered Armodon equipped with Assault Suit plus a toughness-2 creature draws the game",
+      "summary": "With Assault Suit preventing sacrifice (CR 101.2) and Grizzly Bears (toughness 2) on board, Endangered Armodon's state-triggered ability (CR 603.8) triggers once, resolves without sacrificing Armodon, and immediately re-triggers indefinitely, forcing a draw under CR 104.4b and 732.4.",
+      "rules": [
+        "101.2",
+        "104.4b",
+        "603.8",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "armodon",
+            "card": "armodon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "suit",
+            "card": "assault_suit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "armodon"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Game checks state-based actions and places Endangered Armodon's state-triggered ability on the stack once."
+          },
+          "checkpoint": {
+            "id": "single-state-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "armodon",
+                "ability": "state-sacrifice-self",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "armodon",
+                "ability": "state-sacrifice-self"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Armodon's state trigger resolves, fails to sacrifice Armodon due to Assault Suit, and immediately re-triggers because Grizzly Bears still has toughness 2 or less."
+          },
+          "checkpoint": {
+            "id": "retriggers-after-blocked-sacrifice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "armodon",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "armodon",
+                "ability": "state-sacrifice-self"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Neither player intervenes; the mandatory state-trigger loop repeats without bound and ends the game in a draw."
+          },
+          "checkpoint": {
+            "id": "mandatory-loop-draw",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw",
+                "reason": "mandatory-infinite-loop"
+              },
+              {
+                "kind": "object-zone",
+                "object": "armodon",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "state-trigger-does-not-stack-duplicate",
+          "rules": [
+            "603.8"
+          ],
+          "description": "A state-triggered ability must never trigger again while an instance of itself is already on the stack."
+        },
+        {
+          "id": "cant-be-sacrificed-beats-sacrifice-instruction",
+          "rules": [
+            "101.2"
+          ],
+          "description": "Assault Suit's 'can't be sacrificed' restriction overrides Endangered Armodon's sacrifice instruction."
+        },
+        {
+          "id": "unbreakable-mandatory-loop-draws-game",
+          "rules": [
+            "104.4b",
+            "732.4"
+          ],
+          "description": "When no player elects an optional action to interrupt a mandatory loop, the game immediately ends in a draw."
+        }
+      ]
+    },
+    {
+      "id": "armodon-without-assault-suit-sacrifices-cleanly",
+      "name": "Control: Endangered Armodon without Assault Suit sacrifices itself cleanly once",
+      "summary": "Without Assault Suit preventing sacrifice, Endangered Armodon's state trigger resolves by moving Armodon to the graveyard and the game continues normally.",
+      "rules": [
+        "603.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "armodon",
+            "card": "armodon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Endangered Armodon's state trigger is placed on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The state trigger resolves and sacrifices Endangered Armodon."
+          },
+          "checkpoint": {
+            "id": "armodon-sacrificed-no-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "armodon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "normal-state-trigger-terminates",
+          "rules": [
+            "603.8"
+          ],
+          "description": "Once Endangered Armodon leaves the battlefield, the state-triggered ability no longer triggers."
+        }
+      ]
+    }
+  ]
+}

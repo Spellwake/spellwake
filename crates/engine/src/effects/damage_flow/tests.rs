@@ -37,8 +37,20 @@ fn prepared() -> (
         program: Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::CreatePreventionShield { amount: 3.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![Instruction::ApplyContinuous(Box::new(
+                    crate::toolbox::ApplyContinuousSpec {
+                        selector: None,
+                        payload: crate::toolbox::ContinuousPayload::TargetPreventionShield {
+                            amount: 3.into(),
+                        },
+                        duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                        condition: None,
+                        one_shot: true,
+                        as_emblem: None,
+                        emblem_label: None,
+                    },
+                ))],
             ),
         ),
     });
@@ -449,8 +461,17 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         program: Program::instant(
             ManaCost::free(),
             ExecutableBody::new(
-                BodyTarget::SingleCreature,
-                vec![Instruction::Damage { amount: 1.into() }],
+                BodyTarget::SINGLE_CREATURE,
+                vec![crate::program::Instruction::DealDamage(Box::new(
+                    crate::toolbox::DealDamageSpec {
+                        source: crate::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: crate::toolbox::DamageTargetQuery::Targets,
+                        amount: crate::program::DamageAmountSpec::Expr(
+                            crate::program::ValueExpr::Literal(1.into()),
+                        ),
+                        exile_if_dies: false,
+                    },
+                ))],
             ),
         ),
     });
@@ -514,6 +535,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         revealed_piles: None,
         chosen_opponent: None,
         chosen_damage_recipient: None,
+        chosen_damage_source: None,
         damage_offer_opponents: None,
         vowed_creatures: Default::default(),
         meld_pair: None,
@@ -532,6 +554,9 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         chosen_token_equipment: None,
         found_spells: Vec::new(),
         largest_discard: None,
+        env: crate::toolbox::ExecEnv::new(),
+        pending_prompt_frame: None,
+        pending_prompt_reply: None,
         impulse: ImpulseState::default(),
         entry: entry.id(),
         instruction: 0,

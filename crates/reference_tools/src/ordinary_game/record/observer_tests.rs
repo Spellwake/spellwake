@@ -8,7 +8,7 @@ use crate::projection;
 use serde::Serialize;
 use serde_json::{Value, json};
 use spellwake_engine::{
-    characteristics::{Color, PowerToughnessCounters},
+    characteristics::Color,
     combat::CombatRules,
     effects::SeedCard,
     game::{GameCommand, GameContext, GameId, GameInput, GameState, OpeningSetup},
@@ -202,19 +202,35 @@ fn fixture() -> Fixture {
             },
         ),
         (
-            BodyTarget::SingleCreature,
-            Instruction::PutPowerToughnessCounters {
-                counters: PowerToughnessCounters {
-                    plus_one: 2.into(),
-                    minus_one: 0.into(),
-                },
-            },
+            BodyTarget::SINGLE_CREATURE,
+            Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Add {
+                        kind: spellwake_engine::effects::CounterKind::PlusOne,
+                        amount: spellwake_engine::program::ValueExpr::literal(2),
+                    },
+                ),
+            ))),
         ),
         (
-            BodyTarget::SingleCreature,
-            Instruction::Damage { amount: 1.into() },
+            BodyTarget::SINGLE_CREATURE,
+            Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec {
+                source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+                exile_if_dies: false,
+            })),
         ),
-        (BodyTarget::SingleCreature, Instruction::ReturnToOwnersHand),
+        (
+            BodyTarget::SINGLE_CREATURE,
+            Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Hand,
+            ))),
+        ),
     ];
     let cards: Vec<_> = programs
         .into_iter()

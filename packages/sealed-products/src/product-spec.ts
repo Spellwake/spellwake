@@ -1,0 +1,293 @@
+/**
+ * Canonical 11-form procedural 3D sealed Magic product-line specification.
+ *
+ * Maps all 22 real Magic sealed card product lines (covering 100% of the 4,367
+ * MTGJSON v5 sealed SKUs from 1993 Alpha through 2026 Draft Night) onto 11
+ * reusable sculpted 3D forms driven by full-bleed Scryfall key artwork,
+ * official set symbols, Pack Architecture v3 foil pouches, and tactile PBR
+ * packaging materials.
+ */
+
+import type { PackThickness, PackTier } from "@spellwake/booster-pack";
+
+export const SEALED_PRODUCT_LINES = [
+  "draft_booster",
+  "play_booster",
+  "set_booster",
+  "collector_booster",
+  "jumpstart_booster",
+  "promo_pack",
+  "theme_booster",
+  "micro_booster",
+  "tournament_pack",
+  "precon_deck",
+  "duel_deck",
+  "prerelease_pack",
+  "booster_box",
+  "bundle",
+  "gift_bundle",
+  "commander_deck",
+  "starter_kit",
+  "secret_lair",
+  "box_set",
+  "anthology_box",
+  "multiplayer_box",
+  "sealed_case",
+] as const;
+
+export type SealedProductLine = (typeof SEALED_PRODUCT_LINES)[number];
+
+export const SEALED_PRODUCT_MODEL_KINDS = [
+  "booster_pack",
+  "prerelease_pack",
+  "booster_box",
+  "bundle_box",
+  "commander_precon_box",
+  "starter_kit_box",
+  "secret_lair_sleeve",
+  "collector_vault_box",
+  "vintage_deck_box",
+  "multiplayer_board_box",
+  "master_carton",
+] as const;
+
+export type SealedProductModelKind =
+  (typeof SEALED_PRODUCT_MODEL_KINDS)[number];
+
+export type SealedSurfaceFinish = "matte" | "satin" | "collector_foil";
+
+export type SealedLegalityScope =
+  | "tournament_legal"
+  | "casual_un_set"
+  | "memorabilia_gold_border";
+
+export interface SealedProductSkin {
+  readonly setCode: string;
+  readonly title: string;
+  readonly primaryColor: number;
+  readonly accentColor: number;
+  readonly trimColor: number;
+  readonly finish: SealedSurfaceFinish;
+  /** Optional official Scryfall set key artwork URL (full-bleed retail wrap). */
+  readonly artUrl?: string | null;
+  /** Optional secondary Scryfall artwork URL (used for second Starter/Duel Kit window). */
+  readonly secondaryArtUrl?: string | null;
+  /** Optional official Scryfall SVG set symbol URL. */
+  readonly symbolUrl?: string | null;
+  /** Optional Pack Architecture v3 tier for booster pouches. */
+  readonly packTier?: PackTier;
+  /** Optional pillow thickness profile for booster pouches (`slim`, `standard`, `thick`). */
+  readonly packThickness?: PackThickness;
+  /** Optional pack count for display boxes (4, 12, 18, 24, 30, 36, 45, 60) or cases. */
+  readonly packCount?: number;
+  /** Optional custom uppercase badge line printed on packaging (e.g. "COLLECTOR BOOSTER DISPLAY"). */
+  readonly retailBadgeOverride?: string | null;
+  /** Optional custom contents micro-line printed on packaging (e.g. "12 COLLECTOR BOOSTERS · 15 CARDS"). */
+  readonly contentsLineOverride?: string | null;
+  /** Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats. */
+  readonly legalityScope?: SealedLegalityScope;
+}
+
+export const DEFAULT_PRODUCT_SKIN: SealedProductSkin = {
+  setCode: "FDN",
+  title: "Foundations",
+  primaryColor: 0x162442,
+  accentColor: 0xe3b14d,
+  trimColor: 0x0b101d,
+  finish: "satin",
+  artUrl:
+    "https://cards.scryfall.io/art_crop/front/7/a/7a69a618-d588-4745-8ede-0ff0a9f356f1.jpg?1783909092",
+  secondaryArtUrl:
+    "https://cards.scryfall.io/art_crop/front/c/b/cb28d217-795e-4320-a032-cd713f7ecc8a.jpg?1783909073",
+  symbolUrl: "https://svgs.scryfall.io/sets/fdn.svg",
+  packTier: "play",
+  packThickness: "standard",
+  packCount: 36,
+  legalityScope: "tournament_legal",
+};
+
+export function productLineToModelKind(
+  line: SealedProductLine,
+): SealedProductModelKind {
+  switch (line) {
+    case "draft_booster":
+    case "play_booster":
+    case "set_booster":
+    case "collector_booster":
+    case "jumpstart_booster":
+    case "promo_pack":
+    case "theme_booster":
+    case "micro_booster":
+      return "booster_pack";
+    case "tournament_pack":
+    case "precon_deck":
+      return "vintage_deck_box";
+    case "prerelease_pack":
+      return "prerelease_pack";
+    case "booster_box":
+      return "booster_box";
+    case "bundle":
+      return "bundle_box";
+    case "gift_bundle":
+    case "box_set":
+    case "anthology_box":
+      return "collector_vault_box";
+    case "commander_deck":
+      return "commander_precon_box";
+    case "starter_kit":
+    case "duel_deck":
+      return "starter_kit_box";
+    case "secret_lair":
+      return "secret_lair_sleeve";
+    case "multiplayer_box":
+      return "multiplayer_board_box";
+    case "sealed_case":
+      return "master_carton";
+  }
+}
+
+export function defaultFinishForProductLine(
+  line: SealedProductLine,
+): SealedSurfaceFinish {
+  switch (line) {
+    case "collector_booster":
+    case "gift_bundle":
+    case "secret_lair":
+    case "promo_pack":
+    case "box_set":
+    case "anthology_box":
+      return "collector_foil";
+    case "prerelease_pack":
+    case "commander_deck":
+    case "bundle":
+    case "multiplayer_box":
+    case "duel_deck":
+      return "satin";
+    default:
+      return "matte";
+  }
+}
+
+export function defaultPackThicknessForProductLine(
+  line: SealedProductLine,
+): PackThickness {
+  switch (line) {
+    case "micro_booster":
+    case "promo_pack":
+      return "slim";
+    case "theme_booster":
+    case "jumpstart_booster":
+      return "thick";
+    default:
+      return "standard";
+  }
+}
+
+export interface SealedModelMetadata {
+  readonly kind: SealedProductModelKind;
+  readonly label: string;
+  readonly retailBadge: string;
+  readonly contentsLine: string;
+  readonly coversLines: readonly SealedProductLine[];
+  readonly supportsLidReveal: boolean;
+}
+
+export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
+  {
+    kind: "booster_pack",
+    label: "Booster Pack",
+    retailBadge: "PLAY BOOSTER",
+    contentsLine: "14 MAGIC CARDS",
+    coversLines: [
+      "draft_booster",
+      "play_booster",
+      "set_booster",
+      "collector_booster",
+      "jumpstart_booster",
+      "promo_pack",
+      "theme_booster",
+      "micro_booster",
+    ],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "prerelease_pack",
+    label: "Prerelease Pack",
+    retailBadge: "PRERELEASE PACK",
+    contentsLine: "6 PLAY BOOSTERS · FOIL PROMO · SPINDOWN D20",
+    coversLines: ["prerelease_pack"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "booster_box",
+    label: "Booster Display Box",
+    retailBadge: "PLAY BOOSTER DISPLAY",
+    contentsLine: "36 PLAY BOOSTERS · 14 CARDS PER PACK",
+    coversLines: ["booster_box"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "bundle_box",
+    label: "Bundle / Fat Pack",
+    retailBadge: "BUNDLE",
+    contentsLine: "9 PLAY BOOSTERS · 30 LANDS · FOIL PROMO",
+    coversLines: ["bundle"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "commander_precon_box",
+    label: "Commander Precon Box",
+    retailBadge: "COMMANDER DECK",
+    contentsLine: "100-CARD READY DECK · 2-CARD COLLECTOR SAMPLE",
+    coversLines: ["commander_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "starter_kit_box",
+    label: "Starter / Duel Dual-Deck Box",
+    retailBadge: "DUAL-DECK SET",
+    contentsLine: "2 READY-TO-PLAY 60-CARD DECKS",
+    coversLines: ["starter_kit", "duel_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "secret_lair_sleeve",
+    label: "Secret Lair Drop Sleeve",
+    retailBadge: "SECRET LAIR DROP",
+    contentsLine: "LIMITED FOIL COLLECTOR EDITION",
+    coversLines: ["secret_lair"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "collector_vault_box",
+    label: "Collector Vault / Anthology",
+    retailBadge: "COLLECTOR VAULT",
+    contentsLine: "CURATED COLLECTOR EDITION · FOIL BOX",
+    coversLines: ["gift_bundle", "box_set", "anthology_box"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "vintage_deck_box",
+    label: "Starter / Tournament / Precon Tuck Box",
+    retailBadge: "TOURNAMENT DECK",
+    contentsLine: "60-75 CARDS · FLIP-TOP TUCK BOX",
+    coversLines: ["tournament_pack", "precon_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "multiplayer_board_box",
+    label: "Multiplayer / Draft Night Box",
+    retailBadge: "MULTIPLAYER EDITION",
+    contentsLine: "MULTI-DECK TRAY · BOOSTERS · OVERSIZED CARDS",
+    coversLines: ["multiplayer_box"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "master_carton",
+    label: "Sealed Master Case",
+    retailBadge: "SEALED MASTER CASE",
+    contentsLine: "6X DISPLAY BOXES · FACTORY SEALED CARTON",
+    coversLines: ["sealed_case"],
+    supportsLidReveal: true,
+  },
+] as const;

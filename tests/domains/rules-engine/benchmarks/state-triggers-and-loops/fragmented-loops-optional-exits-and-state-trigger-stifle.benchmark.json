@@ -1,0 +1,877 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/fragmented-loops-optional-exits-and-state-trigger-stifle",
+  "title": "Worldgorger Dragon + Animate Dead optional exit shortcut vs draw, Dark Depths + Vampire Hexmage + Stifle state-trigger re-trigger, and two-player fragmented loop deviation",
+  "category": "state-triggers-and-loops",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.4b",
+        "summary": "A mandatory infinite loop with no way to stop ends the game in a draw, whereas loops that contain an optional action do not result in a draw."
+      },
+      {
+        "rule": "117.1b",
+        "summary": "A player may activate an activated ability any time they have priority."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature's activated ability with the tap symbol can be activated once that creature has been under its controller's control continuously since their most recent turn began."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "When an Aura enters the battlefield without being cast as a spell, its controller chooses a legal object or player for it to enchant as it enters."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Triggered abilities waiting to be placed on the stack are put onto the stack in APNAP order after state-based actions finish."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "A resolving spell or ability can create a delayed triggered ability (such as Animate Dead's sacrifice trigger when the Aura leaves the battlefield)."
+      },
+      {
+        "rule": "603.8",
+        "summary": "A state-triggered ability triggers once when its condition is true and does not trigger again while already on the stack; once it resolves, is countered, or otherwise leaves the stack, it immediately triggers again if the condition is still true."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies continuous effects that modify power and toughness (such as Animate Dead's -1/-0)."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "To counter an ability means to cancel it and remove it from the stack without resolving any of its effects."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner's graveyard."
+      },
+      {
+        "rule": "732.1b",
+        "summary": "When a set of actions can be repeated indefinitely in a loop, shortcut rules determine how many times those actions repeat and how the loop is broken."
+      },
+      {
+        "rule": "732.2a",
+        "summary": "The player with priority may propose a finite shortcut describing a repeatable loop sequence for a specified number of iterations ending at a point where a player has priority."
+      },
+      {
+        "rule": "732.2b",
+        "summary": "Each other player in turn order may accept the proposed shortcut or shorten it by naming a point where they will make a different choice."
+      },
+      {
+        "rule": "732.2c",
+        "summary": "Once accepted, the game advances directly to the ending point of the shortcut with all included choices taken."
+      },
+      {
+        "rule": "732.3",
+        "summary": "If a loop is fragmented across multiple players each performing an independent optional action that repeatedly reaches the same game state, the active player (or first player in turn order involved) must make a different choice so the loop does not continue."
+      },
+      {
+        "rule": "732.4",
+        "summary": "Only a loop containing solely mandatory actions ends the game in a draw."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 104.4b, 303.4f, 732.2a-c, and 732.4 (Worldgorger Dragon + Animate Dead optional exit via Grizzly Bears in graveyard), CR 603.8 and 701.6a (Dark Depths + Vampire Hexmage + Stifle state-trigger re-trigger), and CR 732.3 (two-player Seeker of Skybreak fragmented untap loop requiring active-player deviation).",
+    "scope_notes": "Preemptive declarative benchmark verifying loop shortcut termination when an optional exit exists, immediate state-trigger re-triggering after Stifle removes a state trigger from the stack, and active-player deviation rules for fragmented two-player loops."
+  },
+  "required_capabilities": [
+    "loops.fragmented-active-player-deviation-732-3",
+    "loops.optional-exit-finite-shortcut-732-2",
+    "triggers.state-trigger-retriggers-after-stifle-603-8"
+  ],
+  "cards": {
+    "worldgorger_dragon": {
+      "name": "Worldgorger Dragon",
+      "oracle_id": "a628186d-b7d9-40a5-9ae2-fbc9d2a14c7c",
+      "mana_cost": "{3}{R}{R}{R}",
+      "type_line": "Creature — Nightmare Dragon",
+      "oracle_text": "Flying, trample\nWhen this creature enters, exile all other permanents you control.\nWhen this creature leaves the battlefield, return the exiled cards to the battlefield under their owners' control.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "animate_dead": {
+      "name": "Animate Dead",
+      "oracle_id": "c0d8fef4-65f4-4769-982d-b397d2b7e977",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "dark_depths": {
+      "name": "Dark Depths",
+      "oracle_id": "c9b82110-7dfd-4617-9399-9510be449043",
+      "mana_cost": "",
+      "type_line": "Legendary Snow Land",
+      "oracle_text": "Dark Depths enters with ten ice counters on it.\n{3}: Remove an ice counter from Dark Depths.\nWhen Dark Depths has no ice counters on it, sacrifice it. If you do, create Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible."
+    },
+    "vampire_hexmage": {
+      "name": "Vampire Hexmage",
+      "oracle_id": "fcb2a95b-cef0-4b29-8b2b-538f380aff2b",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "First strike\nSacrifice this creature: Remove all counters from target permanent.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "seeker_of_skybreak": {
+      "name": "Seeker of Skybreak",
+      "oracle_id": "704723f3-0490-4d96-930a-aacc6d19ba8d",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf",
+      "oracle_text": "{T}: Untap target creature.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "worldgorger-animate-dead-optional-exit-vs-mandatory-draw-732-2-732-4",
+      "name": "Worldgorger Dragon + Animate Dead with another creature in graveyard must terminate via optional exit instead of drawing",
+      "summary": "Player A casts Animate Dead targeting Worldgorger Dragon while Grizzly Bears is also in Player A's graveyard. Each time Worldgorger Dragon leaves the battlefield and returns Animate Dead without casting it (CR 303.4f), Player A has an optional choice between Worldgorger Dragon and Grizzly Bears. Unlike an empty-graveyard Worldgorger loop (which draws under CR 104.4b and 732.4), this optional exit requires Player A to pick a finite iteration count under CR 732.2a-c (floating {R}{R} from Mountain) and break the loop by enchanting Grizzly Bears.",
+      "rules": [
+        "104.4b",
+        "303.4f",
+        "603.7a",
+        "613.4c",
+        "701.21a",
+        "732.1b",
+        "732.2a",
+        "732.2b",
+        "732.2c",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "worldgorger",
+            "card": "worldgorger_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "animate_dead",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swamp_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "swamp_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mountain_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_1",
+            "description": "Player A taps Swamp 1 in PRECOMBAT_MAIN to add {B}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_2",
+            "description": "Player A taps Swamp 2 in PRECOMBAT_MAIN to add {B} ({B}{B} floating)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "animate_dead",
+            "target": "worldgorger",
+            "description": "Player A casts Animate Dead targeting Worldgorger Dragon in Player A's graveyard, paying {1}{B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead resolves and enters the battlefield attached to Worldgorger Dragon in Player A's graveyard, placing Animate Dead's ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's ETB trigger resolves: Animate Dead changes to 'enchant creature put onto the battlefield with this Aura', returns Worldgorger Dragon to the battlefield attached to Animate Dead, and creates the delayed sacrifice trigger (CR 603.7a). Worldgorger Dragon's ETB trigger ('exile all other permanents you control') goes on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_1",
+            "description": "Loop iteration 1 (CR 732.2a-c): with Worldgorger Dragon's ETB trigger on the stack, Player A taps Mountain 1 to float {R}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Worldgorger Dragon's ETB trigger resolves, exiling Animate Dead, Swamp 1, Swamp 2, and Mountain 1; Animate Dead leaving the battlefield puts its delayed sacrifice trigger (CR 603.7a) on the stack."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's delayed sacrifice trigger resolves, sacrificing Worldgorger Dragon (CR 701.21a) and putting Worldgorger Dragon's LTB trigger on the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Worldgorger Dragon's LTB trigger resolves, returning Swamp 1, Swamp 2, and Mountain 1 untapped and returning Animate Dead without being cast (CR 303.4f). For iteration 2 of the finite 2-iteration loop (CR 732.2a-c), Player A chooses to attach Animate Dead to Worldgorger Dragon rather than Grizzly Bears, placing Animate Dead's ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's ETB trigger resolves, reanimating Worldgorger Dragon attached to Animate Dead (creating a fresh delayed sacrifice trigger, CR 603.7a) and putting Worldgorger Dragon's ETB exile trigger on the stack."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_1",
+            "description": "Loop iteration 2 (CR 732.2a-c): with Worldgorger Dragon's ETB trigger on the stack, Player A taps the returned untapped Mountain 1 to float a second {R} ({R}{R} total)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Worldgorger Dragon's ETB trigger resolves, exiling Animate Dead, Swamp 1, Swamp 2, and Mountain 1; Animate Dead's delayed sacrifice trigger goes on the stack."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's delayed sacrifice trigger resolves, sacrificing Worldgorger Dragon and putting Worldgorger Dragon's LTB trigger on the stack."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Worldgorger Dragon's LTB trigger resolves, returning Swamp 1, Swamp 2, and Mountain 1 untapped and returning Animate Dead without being cast (CR 303.4f). Exiting the finite 2-iteration loop under CR 732.2a-c and 732.4, Player A chooses Grizzly Bears in the graveyard instead of Worldgorger Dragon, placing Animate Dead's ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's ETB trigger resolves, returning Grizzly Bears to the battlefield attached to Animate Dead (1/2 due to -1/-0 in Layer 7c); Worldgorger Dragon stays in Player A's graveyard, Player A retains {R}{R} floating, and the game continues without a draw."
+          },
+          "checkpoint": {
+            "id": "optional-exit-terminates-worldgorger-loop",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "animate_dead",
+                "target": "bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "worldgorger",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "R": 2
+                }
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "optional-graveyard-choice-prevents-mandatory-draw",
+          "rules": [
+            "104.4b",
+            "303.4f",
+            "732.4"
+          ],
+          "description": "When Animate Dead returns to the battlefield without being cast and another creature card exists in a graveyard, the loop contains an optional choice and cannot force a CR 732.4 draw."
+        },
+        {
+          "id": "finite-shortcut-followed-by-mandatory-termination",
+          "rules": [
+            "732.1b",
+            "732.2a",
+            "732.2b",
+            "732.2c"
+          ],
+          "description": "The player controlling the optional choice must name a finite iteration count for the shortcut and then choose the non-looping option to break the loop."
+        }
+      ]
+    },
+    {
+      "id": "dark-depths-vampire-hexmage-state-trigger-stifle-retrigger-603-8",
+      "name": "Countering Dark Depths's state-triggered ability with Stifle causes it to immediately trigger again",
+      "summary": "Player A sacrifices Vampire Hexmage to remove all 10 ice counters from Dark Depths, triggering Dark Depths's state-triggered ability once (CR 603.8). Player B casts Stifle to counter that trigger (CR 701.6a). Immediately after the countered trigger leaves the stack, Dark Depths is still on the battlefield with 0 ice counters, so its state-triggered ability triggers again, sacrifices Dark Depths, and creates Marit Lage.",
+      "rules": [
+        "603.3b",
+        "603.8",
+        "701.6a",
+        "701.21a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dark_depths",
+            "card": "dark_depths",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "ice": 10
+            }
+          },
+          {
+            "alias": "hexmage",
+            "card": "vampire_hexmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hexmage",
+            "target": "dark_depths",
+            "sacrifice": "hexmage",
+            "description": "Player A activates Vampire Hexmage's ability, sacrificing Vampire Hexmage as a cost (CR 701.21a) targeting Dark Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Vampire Hexmage's ability resolves, removing all 10 ice counters from Dark Depths. Dark Depths's state-triggered ability triggers once and goes onto the stack (CR 603.8, 603.3b)."
+          },
+          "checkpoint": {
+            "id": "initial-dark-depths-state-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hexmage",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "dark_depths",
+                "counter": "ice",
+                "count": 0
+              },
+              {
+                "kind": "trigger-count",
+                "source": "dark_depths",
+                "ability": "state-sacrifice-for-marit-lage",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "dark_depths",
+                "ability": "state-sacrifice-for-marit-lage"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A passes priority with Dark Depths's state trigger on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "island_1",
+            "description": "Player B taps Island to add {U}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle",
+            "target": "dark_depths:state-sacrifice-for-marit-lage",
+            "description": "Player B casts Stifle targeting Dark Depths's state-triggered ability on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Stifle resolves (CR 701.6a), countering the state trigger and removing it from the stack. Because Dark Depths is still on the battlefield with 0 ice counters, CR 603.8 immediately triggers the state-triggered ability again."
+          },
+          "checkpoint": {
+            "id": "state-trigger-immediately-retriggers-after-stifle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "stifle",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dark_depths",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "dark_depths",
+                "counter": "ice",
+                "count": 0
+              },
+              {
+                "kind": "trigger-count",
+                "source": "dark_depths",
+                "ability": "state-sacrifice-for-marit-lage",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "dark_depths",
+                "ability": "state-sacrifice-for-marit-lage"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "With no further responses, the re-triggered state ability resolves: Player A sacrifices Dark Depths (CR 701.21a) and creates Marit Lage (legendary 20/20 black Avatar token with flying and indestructible), after which the state trigger stops."
+          },
+          "checkpoint": {
+            "id": "marit-lage-created-and-state-trigger-terminates",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dark_depths",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Marit Lage",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Marit Lage",
+                "power": 20,
+                "toughness": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "countering-state-trigger-causes-immediate-retrigger",
+          "rules": [
+            "603.8",
+            "701.6a"
+          ],
+          "description": "Once a state-triggered ability leaves the stack for any reason including being countered by Stifle, it immediately triggers again if its source remains in the same zone and the game state still matches its condition."
+        },
+        {
+          "id": "state-trigger-deduplicates-while-on-stack",
+          "rules": [
+            "603.8"
+          ],
+          "description": "Dark Depths's state-triggered ability never places a second instance onto the stack while one instance is already on the stack."
+        }
+      ]
+    },
+    {
+      "id": "fragmented-loop-two-player-untap-active-player-must-deviate-732-3",
+      "name": "Two-player fragmented untap loop forces the active player to make a different choice rather than drawing the game",
+      "summary": "Active player A controls an untapped Seeker of Skybreak and non-active player B controls a tapped Seeker of Skybreak (neither summoning sick, CR 302.6). Player A taps seeker_a to untap seeker_b, and Player B then taps seeker_b to untap seeker_a, returning to the exact prior game state. Under CR 732.3, this fragmented loop is not a draw (CR 104.4b) and the active player (A) must make a different game choice so the loop does not continue.",
+      "rules": [
+        "104.4b",
+        "117.1b",
+        "302.6",
+        "732.1b",
+        "732.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "seeker_a",
+            "card": "seeker_of_skybreak",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "seeker_b",
+            "card": "seeker_of_skybreak",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "seeker_a",
+            "target": "seeker_b",
+            "description": "Active player A activates seeker_a ('{T}: Untap target creature') targeting seeker_b."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "seeker_a's ability resolves, untapping seeker_b (seeker_a is now tapped and seeker_b is now untapped)."
+          },
+          "checkpoint": {
+            "id": "after-active-player-untaps-opponents-seeker",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "seeker_a",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "seeker_b",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "seeker_b",
+            "target": "seeker_a",
+            "description": "Player B activates seeker_b ('{T}: Untap target creature') targeting seeker_a."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "seeker_b's ability resolves, untapping seeker_a and restoring the exact prior game state via independent optional actions by both players (a fragmented loop under CR 732.3)."
+          },
+          "checkpoint": {
+            "id": "fragmented-loop-reaches-identical-state",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "seeker_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "seeker_b",
+                "tapped": true
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "seeker_a",
+            "target": "seeker_b",
+            "description": "Active player A attempts to perpetuate the fragmented loop indefinitely by again tapping seeker_a to untap seeker_b; CR 732.3 requires the active player to make a different game choice instead."
+          },
+          "checkpoint": {
+            "id": "active-player-loop-continuation-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "actor": "A",
+                "reason": "fragmented-loop-active-player-must-deviate"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active player A complies with CR 732.3 by making a different game choice (passing priority without activating seeker_a), ending the fragmented loop while the game continues."
+          },
+          "checkpoint": {
+            "id": "fragmented-loop-broken-without-draw",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "seeker_a",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "seeker_b",
+                "tapped": true
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fragmented-loop-forces-active-player-deviation",
+          "rules": [
+            "732.3"
+          ],
+          "description": "When independent optional actions by multiple players repeatedly produce the exact same game state, the active player (or first player in turn order involved in the loop) must make a different choice to stop the loop."
+        },
+        {
+          "id": "fragmented-optional-loop-never-draws",
+          "rules": [
+            "104.4b",
+            "732.3"
+          ],
+          "description": "Because a fragmented loop consists of optional player actions rather than mandatory actions, it does not end the game in a draw."
+        }
+      ]
+    }
+  ]
+}

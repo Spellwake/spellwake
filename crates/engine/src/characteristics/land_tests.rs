@@ -75,8 +75,13 @@ fn printed_land() -> Program {
         mana_cost: ManaCost::free(),
         source_cost: crate::activated::SourceCost::None,
         body: crate::program::ExecutableBody::new(
-            crate::program::BodyTarget::SinglePermanent,
-            vec![crate::program::Instruction::ReturnToOwnersHand],
+            crate::program::BodyTarget::SINGLE_PERMANENT,
+            vec![crate::program::Instruction::ZoneOp(Box::new(
+                crate::toolbox::ZoneOpSpec::move_all(
+                    crate::toolbox::ObjectQuery::Targets,
+                    crate::toolbox::ZoneDest::Hand,
+                ),
+            ))],
         ),
     }];
     program.triggered = vec![crate::program::TriggeredAbility {
@@ -87,9 +92,14 @@ fn printed_land() -> Program {
         ),
         body: crate::program::ExecutableBody::new(
             crate::program::BodyTarget::None,
-            vec![crate::program::Instruction::DrawController {
-                amount: crate::program::ValueExpr::Literal(0.into()),
-            }],
+            vec![crate::program::Instruction::DrawCards(Box::new(
+                crate::toolbox::DrawCardsSpec::simple(
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    crate::program::ValueExpr::Literal(0.into()),
+                ),
+            ))],
         ),
     }];
     program.continuous = ability(

@@ -1,0 +1,248 @@
+import { describe, expect, test } from "bun:test";
+import * as THREE from "three";
+import {
+  CARD_WIDTH,
+  createCardSilhouette,
+  createCardStockGeometry,
+  createDeckLayerGeometry,
+  createMappedFaceGeometry,
+  createRimGeometry,
+  createSoftSleeveGeometries,
+} from "spellwake-renderer-benchmark/card-geometry";
+import {
+  cardTargetQuaternion,
+  dirnameUrl,
+  foldedFan,
+  joinAssetUrl,
+  parseCameraAngleMode,
+  parseGraphicsQuality,
+  parseHarnessScreenshotRequest,
+  PROCEDURAL_FELT_ROOM_ID,
+  resolveGraphicsProfile,
+  RoomCatalogSchema,
+  RoomManifestSchema,
+  SceneVfxManager,
+  stageToHandLocal,
+  stageToTableWorld,
+  tableCameraDistance,
+  TabletopPropsRig,
+} from "./index";
+
+describe("@spellwake/game-scene core contracts and geometry", () => {
+  test("approved card, pressed sleeve, rim, and deck geometries construct finite vertices", () => {
+    const shape = createCardSilhouette();
+    const face = createMappedFaceGeometry(shape, CARD_WIDTH, 3.49);
+    const stock = createCardStockGeometry(shape);
+    const sleeve = createSoftSleeveGeometries();
+    const layer = createDeckLayerGeometry();
+    const rim = createRimGeometry();
+
+    for (const geo of [
+      face,
+      stock,
+      sleeve.backFace,
+      sleeve.stock,
+      sleeve.seam,
+      sleeve.frontFilm,
+      layer,
+      rim,
+    ]) {
+      const pos = geo.getAttribute("position");
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i))).toBe(true);
+        expect(Number.isFinite(pos.getY(i))).toBe(true);
+        expect(Number.isFinite(pos.getZ(i))).toBe(true);
+      }
+      geo.dispose();
+    }
+  });
+
+  test("stageToTableWorld and stageToHandLocal map coordinates deterministically", () => {
+    const center = stageToTableWorld(720, 450, 120, {
+      width: 1440,
+      height: 900,
+    });
+    expect(center.x).toBeCloseTo(0, 5);
+    expect(center.z).toBeCloseTo(0, 5);
+    expect(center.scale).toBeGreaterThan(0);
+
+    const hand = stageToHandLocal(720, 820, 160, { width: 1440, height: 900 });
+    expect(hand.x).toBeCloseTo(0, 5);
+    expect(hand.y).toBeLessThan(0);
+    expect(tableCameraDistance()).toBeGreaterThan(40);
+  });
+
+  test("cardTargetQuaternion lays battlefield cards face-up, flips face-down, and rotates tapped", () => {
+    const up = cardTargetQuaternion("battlefield", false, 0);
+    const frontNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(up);
+    const topDir = new THREE.Vector3(0, 1, 0).applyQuaternion(up);
+    expect(frontNormal.y).toBeCloseTo(1, 4);
+    expect(topDir.z).toBeCloseTo(-1, 4);
+
+    const tapped = cardTargetQuaternion("battlefield", false, 90);
+    const tappedTop = new THREE.Vector3(0, 1, 0).applyQuaternion(tapped);
+    expect(tappedTop.x).toBeCloseTo(1, 4);
+
+    const faceDown = cardTargetQuaternion("pile", true, 0);
+    const backNormal = new THREE.Vector3(0, 0, -1).applyQuaternion(faceDown);
+    expect(backNormal.y).toBeCloseTo(1, 4);
+  });
+
+  test("graphics quality presets scale down predictably to Potato", () => {
+    const ultra = resolveGraphicsProfile("ultra", 2);
+    const high = resolveGraphicsProfile("high", 2);
+    const med = resolveGraphicsProfile("medium", 2);
+    const potato = resolveGraphicsProfile("potato", 2);
+
+    expect(ultra.effectivePixelRatio).toBe(2);
+    expect(high.effectivePixelRatio).toBe(1.5);
+    expect(med.shadowMapSize).toBe(1024);
+    expect(potato.shadowsEnabled).toBe(false);
+    expect(potato.pomScale).toBe(0);
+    expect(potato.specularLightsEnabled).toBe(false);
+    expect(potato.vfxEnabled).toBe(false);
+
+    expect(parseGraphicsQuality("invalid", "high")).toBe("high");
+    expect(parseCameraAngleMode("room", "classic")).toBe("room");
+  });
+
+  test("room manifest and catalog schemas validate Cycles room packs and URL helpers", () => {
+    const manifest = RoomManifestSchema.parse({
+      sceneName: "Cozy Attic Lounge",
+      glbFile: "cozy-attic-lounge.glb",
+      glbSizeMB: 17.27,
+      probeFile: "cozy-attic-probe.hdr",
+      tableCenterThree: [-3.81, 1.01, -2.23],
+      recommendedYawRad: Math.PI / 2,
+      lightmapHeadroom: 1.0,
+      atlases: { "0": "lightmap_0.hdr" },
+      meshToAtlas: { "PPR Dinner Table": 0 },
+      specularLights: [
+        {
+          name: "Lamp1",
+          kind: "spot",
+          posThree: [0, 2.5, 0],
+          targetThree: [0, 1.0, 0],
+          color: "#ffd9a8",
+          intensity: 4.5,
+          distance: 7,
+        },
+      ],
+    });
+    expect(manifest.tableMode).toBe("native");
+    expect(manifest.maxSeats).toBe(6);
+
+    const catalog = RoomCatalogSchema.parse({
+      rooms: [
+        {
+          id: "cozy-attic",
+          name: "Cozy Attic Lounge",
+          manifestPath: "cozy-attic/manifest.json",
+        },
+      ],
+    });
+    expect(catalog.rooms[0]?.id).toBe("cozy-attic");
+    expect(joinAssetUrl("/__rooms/", "cozy-attic/manifest.json")).toBe(
+      "/__rooms/cozy-attic/manifest.json",
+    );
+    expect(dirnameUrl("/__rooms/cozy-attic/manifest.json?t=1")).toBe(
+      "/__rooms/cozy-attic",
+    );
+    expect(PROCEDURAL_FELT_ROOM_ID).toBe("procedural-felt");
+  });
+
+  test("VFX manager supports impact-scaled stack, counterspell, turn-start, and Spike Fast Mode", () => {
+    const vfx = new SceneVfxManager();
+    vfx.configure({ enabled: true, reducedMotion: false, fastMode: true });
+    expect(vfx.trigger({ kind: "stack-resolve", at: { x: 0, z: 0 } })).toBe(true);
+    expect(vfx.trigger({ kind: "counterspell", at: { x: 1, z: -1 } })).toBe(true);
+    expect(vfx.trigger({ kind: "turn-start", at: { x: 0, z: 5 } })).toBe(true);
+    expect(
+      vfx.trigger({
+        kind: "damage-hit",
+        at: { x: 0, z: -4 },
+        amount: 8,
+        impactTier: "epic",
+      }),
+    ).toBe(true);
+    expect(vfx.hasActive).toBe(true);
+    for (let i = 0; i < 40; i++) vfx.step(0.05);
+    expect(vfx.hasActive).toBe(false);
+    vfx.dispose();
+  });
+
+  test("TabletopPropsRig stays hidden while idle, rolls d20, flips d2 coin, aligns to playmat, and auto-hides cleanly", () => {
+    const rig = new TabletopPropsRig({ diceStyle: "gold-relic" });
+    rig.alignToViewerPlaymat(0, 6.5, 10.5, 6.1, true);
+    expect(rig.group.visible).toBe(false);
+    const rolled = rig.rollD20(17);
+    expect(rolled).toBe(17);
+    const side = rig.flipCoin("heads");
+    expect(side).toBe("heads");
+    expect(rig.group.visible).toBe(true);
+    expect(rig.hasActive).toBe(true);
+    for (let i = 0; i < 80; i++) rig.step(0.04);
+    expect(rig.hasActive).toBe(false);
+    expect(rig.group.visible).toBe(false);
+    rig.setDiceStyle("obsidian-ember");
+    rig.setDeckBoxColors(["U", "B"]);
+    rig.dispose();
+  });
+
+  test("VFX manager spawns, steps, and settles cleanly while respecting reducedMotion", () => {
+    const vfx = new SceneVfxManager();
+    expect(vfx.hasActive).toBe(false);
+    expect(vfx.trigger({ kind: "card-play", at: { x: 0, z: 0 } })).toBe(true);
+    expect(
+      vfx.trigger({
+        kind: "spell-cast",
+        from: { x: -4, z: 6 },
+        to: { x: 3, z: -5 },
+      }),
+    ).toBe(true);
+    expect(vfx.hasActive).toBe(true);
+
+    vfx.step(0.25);
+    expect(vfx.hasActive).toBe(true);
+    vfx.step(1.0);
+    expect(vfx.hasActive).toBe(false);
+
+    vfx.configure({ enabled: true, reducedMotion: true });
+    expect(vfx.trigger({ kind: "mana-tap", at: { x: 1, z: 1 } })).toBe(false);
+    vfx.dispose();
+  });
+
+  test("harness screenshot request parser validates and rejects malformed input", () => {
+    const ok = parseHarnessScreenshotRequest({
+      format: "image/webp",
+      quality: 0.85,
+      maxWidth: 1024,
+      viewMode: "overview",
+    });
+    expect(ok.status).toBe("success");
+    if (ok.status === "success") {
+      expect(ok.data.tiltedOverride).toBe(false);
+      expect(ok.data.maxWidth).toBe(1024);
+    }
+
+    const bad = parseHarnessScreenshotRequest({ maxWidth: 42 });
+    expect(bad.status).toBe("fail");
+  });
+
+  test("foldedFan preserves card order and folds large stacks continuously around focus", () => {
+    expect(foldedFan(0, 0)).toEqual([]);
+    const small = foldedFan(5, 2);
+    expect(small).toHaveLength(5);
+    expect(small.every((pose) => !pose.folded)).toBe(true);
+
+    const large = foldedFan(40, 20);
+    expect(large).toHaveLength(40);
+    expect(large[0]?.folded).toBe(true);
+    expect(large[20]?.folded).toBe(false);
+    expect(large[39]?.folded).toBe(true);
+    for (let i = 1; i < large.length; i += 1) {
+      expect(large[i]!.x).toBeGreaterThanOrEqual(large[i - 1]!.x - 1e-6);
+    }
+  });
+});

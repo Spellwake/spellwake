@@ -799,8 +799,13 @@ fn compact_prompt_snapshot_only_fallback_exposes_ninjutsu_and_library_top_handle
 fn bounce_to_opponent_hand_tracks_bounced_card_and_invalidates_when_cast() {
     let unsummon = free_instant(
         "Unsummon",
-        BodyTarget::SingleCreature,
-        vec![Instruction::ReturnToOwnersHand],
+        BodyTarget::SINGLE_CREATURE,
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Hand,
+            ),
+        ))],
     );
     let mut h = Harness::scheduled(
         vec![
@@ -984,23 +989,31 @@ fn scry_and_surveil_are_private_to_actor_and_invalidated_by_shuffle() {
     let scry2 = free_instant(
         "Scry Two",
         BodyTarget::None,
-        vec![Instruction::Scry {
-            player: ResolvingPlayer::Controller,
-            amount: ValueExpr::literal(2),
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                ResolvingPlayer::Controller,
+                ValueExpr::literal(2),
+            ),
+        ))],
     );
     let surveil2 = free_instant(
         "Surveil Two",
         BodyTarget::None,
-        vec![Instruction::Surveil {
-            player: ResolvingPlayer::Controller,
-            amount: ValueExpr::literal(2),
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::surveil(
+                ResolvingPlayer::Controller,
+                ValueExpr::literal(2),
+            ),
+        ))],
     );
     let shuffle = free_instant(
         "Shuffle Self",
         BodyTarget::None,
-        vec![Instruction::ShuffleOwnLibrary],
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::shuffle(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ),
+        ))],
     );
     // Index 0 rotates to bottom of library; indices 1..=7 are drawn into hand;
     // indices 8..=10 stay at top of library in order.
@@ -1154,15 +1167,26 @@ fn opponent_scry_invalidates_prior_public_library_top_knowledge_without_leaking_
     let scry2 = free_instant(
         "Scry Two",
         BodyTarget::None,
-        vec![Instruction::Scry {
-            player: ResolvingPlayer::Controller,
-            amount: ValueExpr::literal(2),
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                ResolvingPlayer::Controller,
+                ValueExpr::literal(2),
+            ),
+        ))],
     );
     let destroy = free_instant(
         "Destroy Courser",
-        BodyTarget::SinglePermanent,
-        vec![Instruction::DestroyTarget],
+        BodyTarget::SINGLE_PERMANENT,
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::Targets,
+                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                        allow_regenerate: true,
+                    },
+                },
+            ),
+        ))],
     );
     let mut courser = plain_creature("Public Top Seer", 2, 4);
     courser
@@ -1271,9 +1295,12 @@ fn public_vs_private_library_top_access_and_draw_transfer_to_opponent_hand() {
     let draw1 = free_instant(
         "Draw One",
         BodyTarget::None,
-        vec![Instruction::DrawController {
-            amount: ValueExpr::literal(1),
-        }],
+        vec![Instruction::DrawCards(Box::new(
+            spellwake_engine::toolbox::DrawCardsSpec::simple(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                ValueExpr::literal(1),
+            ),
+        ))],
     );
     let mut h_pub = Harness::scheduled(
         vec![
@@ -1431,16 +1458,20 @@ fn public_and_private_library_searches_scope_reveals_and_invalidate_shuffled_car
                 pair_constraint: None,
                 destination: SearchDestination::LibraryTop,
                 reveal: false,
+                shuffle: true,
+                conjunctive_slots: Vec::new(),
             }),
         }],
     );
     let scry1 = free_instant(
         "Scry One",
         BodyTarget::None,
-        vec![Instruction::Scry {
-            player: ResolvingPlayer::Controller,
-            amount: ValueExpr::literal(1),
-        }],
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::scry(
+                ResolvingPlayer::Controller,
+                ValueExpr::literal(1),
+            ),
+        ))],
     );
     let mut h = Harness::opening_to_main(
         vec![
@@ -1605,13 +1636,23 @@ fn public_and_private_library_searches_scope_reveals_and_invalidate_shuffled_car
 fn hand_reveal_tracks_remaining_cards_and_invalidates_discarded_and_played_cards() {
     let peek_and_discard = free_instant(
         "Peek and Discard Fixture",
-        BodyTarget::SingleOpponent,
+        BodyTarget::SINGLE_OPPONENT,
         vec![
-            Instruction::RevealPlayerHand(ResolvingPlayer::TargetPlayer),
-            Instruction::Discard {
-                players: AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
-                amount: ValueExpr::literal(1),
-            },
+            Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Hand(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::TargetPlayer,
+                        ),
+                    )),
+                    spellwake_engine::program::ObjectFilter::any(),
+                ),
+                spellwake_engine::toolbox::ZoneDest::RevealOnly,
+            ))),
+            Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::discard(
+                AffectedPlayers::One(ResolvingPlayer::TargetPlayer),
+                ValueExpr::literal(1),
+            ))),
         ],
     );
     let mut h = Harness::scheduled(
@@ -1725,7 +1766,11 @@ fn london_mulligan_bottom_is_private_to_owner_and_invalidated_on_shuffle() {
     let shuffle = free_instant(
         "Shuffle Self",
         BodyTarget::None,
-        vec![Instruction::ShuffleOwnLibrary],
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::shuffle(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ),
+        ))],
     );
     for i in 1..=12_u64 {
         let prog = if i <= 6 {
@@ -1889,8 +1934,20 @@ fn morph_and_foretell_hidden_information_never_leaks_and_invalidates_prior_hand_
     foretell.exile_action = Some(ExileAction::Foretell(ManaCost::generic(1.into())));
     let peek = free_instant(
         "Peek Hand",
-        BodyTarget::SingleOpponent,
-        vec![Instruction::RevealPlayerHand(ResolvingPlayer::TargetPlayer)],
+        BodyTarget::SINGLE_OPPONENT,
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                spellwake_engine::toolbox::ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Hand(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::TargetPlayer,
+                        ),
+                    )),
+                    spellwake_engine::program::ObjectFilter::any(),
+                ),
+                spellwake_engine::toolbox::ZoneDest::RevealOnly,
+            ),
+        ))],
     );
 
     let mut h = Harness::scheduled(
@@ -2021,7 +2078,11 @@ fn cascade_bottomed_cards_stay_bottom_unordered_and_clear_on_shuffle() {
     let shuffle = free_instant(
         "Shuffle Self",
         BodyTarget::None,
-        vec![Instruction::ShuffleOwnLibrary],
+        vec![Instruction::ZoneOp(Box::new(
+            spellwake_engine::toolbox::ZoneOpSpec::shuffle(
+                spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            ),
+        ))],
     );
     // Index 0 rotates to bottom of library (after Cascaded Mox), indices 1..=7 go to hand,
     // indices 8..=10 stay on top of library so Cascade hits Zeta, Alpha, then Cascaded Mox!
