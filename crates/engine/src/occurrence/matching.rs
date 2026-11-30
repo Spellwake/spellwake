@@ -5243,6 +5243,19 @@ fn matches_cast_spell_filter(
             .spell()
             .cast_origin
             .is_some_and(|(_, from_hand)| from_hand),
+        SpellCastZoneFilter::ZoneMask(mask) => {
+            ((mask & SpellCastZoneFilter::ZONE_HAND) != 0 && cast.cast_from_hand)
+                || ((mask & SpellCastZoneFilter::ZONE_GRAVEYARD) != 0 && cast.cast_from_graveyard)
+                || ((mask & SpellCastZoneFilter::ZONE_EXILE) != 0 && cast.cast_from_exile)
+                || ((mask & SpellCastZoneFilter::ZONE_LIBRARY) != 0
+                    && cast.cast_from_library.is_some())
+                || ((mask & SpellCastZoneFilter::ZONE_COMMAND) != 0
+                    && !cast.cast_from_hand
+                    && !cast.cast_from_graveyard
+                    && !cast.cast_from_exile
+                    && cast.cast_from_library.is_none()
+                    && cast.spell.commander_owner.is_some())
+        }
         SpellCastZoneFilter::LinkedExile => {
             cast.cast_from_exile
                 && cast.cast_original_object.is_some_and(|orig| {

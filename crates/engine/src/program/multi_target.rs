@@ -23,6 +23,7 @@ pub enum TargetRelationConstraint {
     SharedCardType,
     MaxTotalPower(Box<ValueExpr>),
     MinTotalPower(Box<ValueExpr>),
+    DifferentNames,
 }
 
 /// Complete heterogeneous multi-target announcement contract (`BodyTarget::MultiTarget`).
@@ -155,7 +156,7 @@ impl MultiTargetSpec {
         let mut referenced = BTreeSet::new();
         collect_instructions_bindings(instructions, &mut referenced);
         for slot in &self.slots {
-            if !referenced.contains(&slot.bind_to) {
+            if !slot.condition_only && !referenced.contains(&slot.bind_to) {
                 return Err(DefinitionError::PhantomTarget);
             }
         }
@@ -177,6 +178,11 @@ pub enum PlayerTargetFilter {
     DealtCombatDamageBySourceThisTurn,
     OpponentsOnly,
     ExcludeRelated,
+    MoreLifeThanRelated,
+    MoreLandsThanRelated,
+    MoreCreaturesThanRelated,
+    MoreCardsInHandThanRelated,
+    FewerCreaturesInGyThanRelated,
 }
 
 /// One typed slot inside a [`MultiTargetSpec`].
@@ -190,6 +196,8 @@ pub struct TargetSlotSpec {
     pub per_player: Option<AffectedPlayers>,
     pub chooser: Option<TargetChooser>,
     pub kicker_widened_kind: Option<Box<SingleTargetKind>>,
+    pub kicker_widened_max: Option<TargetBound>,
+    pub condition_only: bool,
 }
 
 impl TargetSlotSpec {
@@ -210,7 +218,16 @@ impl TargetSlotSpec {
             per_player: None,
             chooser: None,
             kicker_widened_kind: None,
+            kicker_widened_max: None,
+            condition_only: false,
         }
+    }
+
+    /// Mark this target slot as used only for targeting/condition checks (exempt from phantom-target rejection).
+    #[must_use]
+    pub const fn with_condition_only(mut self) -> Self {
+        self.condition_only = true;
+        self
     }
 
     /// Delegate choosing this target slot to `chooser` instead of the spell/ability controller.
@@ -224,6 +241,13 @@ impl TargetSlotSpec {
     #[must_use]
     pub fn with_kicker_widened_kind(mut self, kind: SingleTargetKind) -> Self {
         self.kicker_widened_kind = Some(Box::new(kind));
+        self
+    }
+
+    /// Widen this target slot's maximum bound when an optional kicker/additional cost is paid.
+    #[must_use]
+    pub fn with_kicker_widened_max(mut self, max: TargetBound) -> Self {
+        self.kicker_widened_max = Some(max);
         self
     }
 
@@ -650,7 +674,20 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 PromptDomain::Partition { query, .. } => {
                     collect_object_query_bindings(query, out);
                 }
+                PromptDomain::ManaPayment {
+                    extra_generic,
+                    from_object,
+                    ..
+                } => {
+                    collect_value_expr_bindings(extra_generic, out);
+                    if let Some(q) = from_object {
+                        collect_object_query_bindings(q, out);
+                    }
+                }
                 _ => {}
+            }
+            for branch in &spec.option_branches {
+                collect_body_bindings(branch, out);
             }
         }
         Instruction::BranchCondition { condition, .. } => {

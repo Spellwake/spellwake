@@ -1291,6 +1291,10 @@ pub struct PermanentSelector {
     pub paired_with_source: bool,
     /// Disjunctive sub-selectors: when nonempty, recipient must match at least one branch in addition to outer predicates.
     pub any_of: Vec<PermanentSelector>,
+    /// Extra 256-bit object filter flags evaluated against the recipient.
+    pub extra_flags: crate::program::ObjectFilterFlags,
+    /// Require the recipient not to have this exact card name.
+    pub forbidden_name: Option<String>,
 }
 impl Default for PermanentSelector {
     fn default() -> Self {
@@ -1379,6 +1383,8 @@ impl Default for PermanentSelector {
             blocked_this_turn: None,
             paired_with_source: false,
             any_of: Vec::new(),
+            extra_flags: crate::program::ObjectFilterFlags::EMPTY,
+            forbidden_name: None,
         }
     }
 }

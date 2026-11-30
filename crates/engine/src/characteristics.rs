@@ -253,6 +253,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) saddled_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Lands tapped for mana this turn.
     pub(crate) tapped_land_for_mana_this_turn: BTreeSet<ObjectId>,
+    /// Most recent mana types produced by each mana source this turn (for `EffectManaYield::TriggerSourceProduced`).
+    pub(crate) last_mana_produced_by_source: BTreeMap<ObjectId, BTreeSet<crate::mana::ManaType>>,
     /// Permanents controlled continuously by their current controller since turn start.
     pub(crate) controlled_continuously_since_turn_start: BTreeSet<ObjectId>,
     /// Permanents that came under their current controller's control this turn.
@@ -283,12 +285,116 @@ pub(crate) struct CharacteristicState {
     pub(crate) cast_spell_or_put_permanent_last_turn: BTreeSet<SeatId>,
     /// Colors of the most recently cast spell in the game.
     pub(crate) most_recent_spell_colors: BTreeSet<Color>,
+    /// Color mask of the most recently cast spell during the current turn (for Mana Maze).
+    pub(crate) last_cast_spell_colors: crate::program::ColorMask,
+    /// `(attacker_seat, defender_seat)` pairs where `attacker_seat` directly attacked `defender_seat` this turn.
+    pub(crate) attacked_player_this_turn: BTreeSet<(SeatId, SeatId)>,
+    /// `(attacker_seat, defender_seat)` pairs where `attacker_seat` attacked a planeswalker controlled by `defender_seat` this turn.
+    pub(crate) attacked_planeswalker_controller_this_turn: BTreeSet<(SeatId, SeatId)>,
+    /// `(attacker_seat, defender_seat)` pairs rotated from `attacked_player_this_turn` at turn start.
+    pub(crate) attacked_player_last_turn: BTreeSet<(SeatId, SeatId)>,
+    /// Seats dealt noncombat damage during the previous turn (rotated from `players_dealt_noncombat_damage_this_turn`).
+    pub(crate) dealt_noncombat_damage_last_turn: BTreeSet<SeatId>,
+    /// Seats that had zero cards in hand as the current turn began.
+    pub(crate) empty_hand_at_turn_start: BTreeSet<SeatId>,
+    /// Monotone total number of spells cast across the entire game (for `IsFirstSpellCastThisGame`).
+    pub(crate) spells_cast_this_game: u32,
+    /// Seats that searched a library during the current turn.
+    pub(crate) searched_library_this_turn: BTreeSet<SeatId>,
+    /// Seats that scried or surveilled during the current turn.
+    pub(crate) scried_or_surveilled_this_turn: BTreeSet<SeatId>,
+    /// Player who held the monarch designation as the current turn began.
+    pub(crate) monarch_at_turn_start: Option<SeatId>,
+    /// Permanent game-long player designation for `StaticModifierRule::Storied` (mirrors `city_blessing`).
+    pub(crate) enduring_story_players: BTreeSet<SeatId>,
+    /// Number of times each object became tapped during the current turn.
+    pub(crate) times_tapped_this_turn: BTreeMap<ObjectId, u16>,
+    /// Number of counter-placement events on each object during the current turn.
+    pub(crate) times_counters_put_on_object_this_turn: BTreeMap<ObjectId, u16>,
+    /// Total counters of each kind placed on each object during the current turn.
+    pub(crate) counters_put_by_kind_this_turn:
+        BTreeMap<(ObjectId, crate::effects::CounterKind), u16>,
+    /// Total counters of each kind placed on each object by a specific seat during the current turn.
+    pub(crate) counters_put_by_controller_this_turn:
+        BTreeMap<(ObjectId, SeatId, crate::effects::CounterKind), u16>,
+    /// Number of times each object regenerated during the current turn.
+    pub(crate) regenerated_this_turn: BTreeMap<ObjectId, u16>,
+    /// Number of times each object was declared as an attacker during the current turn.
+    pub(crate) times_attacked_this_turn: BTreeMap<ObjectId, u16>,
+    /// Objects dealt damage by each source object during the current turn.
+    pub(crate) dealt_damage_by_source_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Current 1-based game turn number synchronized at turn start.
+    pub(crate) current_turn_number: u64,
+    /// Borrowable unspent mana snapshot per seat and mana type for world-eval queries.
+    pub(crate) unspent_mana_by_seat: BTreeMap<SeatId, BTreeMap<crate::mana::ManaType, u32>>,
+    /// Optional additional-cost payment count from the most recent cast/resolution event.
+    pub(crate) last_additional_cost_paid_count: u16,
+    /// Per-player vote counts from the most recent `PlayerMutation::Vote` event.
+    pub(crate) last_vote_counts_by_player: BTreeMap<SeatId, u16>,
+    /// Coin-flip outcomes (`true` = heads, `false` = tails) from the most recent coin-flip event.
+    pub(crate) last_coin_flip_results: Vec<bool>,
     /// Origin zone each battlefield permanent entered from.
     pub(crate) entered_from_zone: BTreeMap<ObjectId, crate::program::SourceZoneFilter>,
     /// Battlefield permanents cast by their current controller.
     pub(crate) cast_by_controller_objects: BTreeSet<ObjectId>,
     /// Battlefield permanents cast from hand.
     pub(crate) cast_from_hand_objects: BTreeSet<ObjectId>,
+    /// Battlefield permanents that entered or were cast from a graveyard.
+    pub(crate) entered_from_graveyard_objects: BTreeSet<ObjectId>,
+    /// Battlefield permanents that entered or were cast from exile.
+    pub(crate) entered_from_exile_objects: BTreeSet<ObjectId>,
+    /// Card incarnations cycled or discarded during the current turn.
+    pub(crate) cycled_or_discarded_objects_this_turn: BTreeSet<ObjectId>,
+    /// Creatures explicitly declared as attackers during the current turn (excludes put-onto-bf attacking).
+    pub(crate) declared_attackers_this_turn: BTreeSet<ObjectId>,
+    /// Battlefield permanents that attacked or blocked since their controller's last upkeep.
+    pub(crate) attacked_or_blocked_since_last_upkeep: BTreeSet<ObjectId>,
+    /// Greatest single damage amount dealt to a creature during the current turn.
+    pub(crate) greatest_damage_dealt_to_creature_this_turn: u32,
+    /// Seats under whose control a permanent entered face down during the current turn.
+    pub(crate) permanent_entered_face_down_this_turn: BTreeSet<SeatId>,
+    /// Seats that activated an exhaust ability during the current turn.
+    pub(crate) exhaust_activated_this_turn: BTreeSet<SeatId>,
+    /// Objects whose ability added mana during the current turn.
+    pub(crate) ability_added_mana_this_turn: BTreeSet<ObjectId>,
+    /// Count of spells cast per `(seat, card_name)` across the entire game (Approach of the Second Sun).
+    pub(crate) spell_names_cast_this_game: BTreeMap<(SeatId, String), u32>,
+    /// Spells owned/controlled by each seat countered by an opponent's spell or ability this turn (Summoning Trap).
+    pub(crate) spells_countered_by_opponent_this_turn: BTreeMap<SeatId, Vec<ObjectId>>,
+    /// Permanents controlled by each seat destroyed by an opponent's spell or ability this turn (Cobra Trap).
+    pub(crate) permanents_destroyed_by_opponent_this_turn: BTreeMap<SeatId, Vec<ObjectId>>,
+    /// Seats from whose graveyard a creature card left during the current turn (Syrix).
+    pub(crate) creatures_left_graveyard_this_turn: BTreeSet<SeatId>,
+    /// Number of token-creation events per seat during the current turn (`FirstTokenCreationThisTurn`).
+    pub(crate) token_creations_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of activated ability activations per seat during the current turn (`FirstActivatedAbilityThisTurn`).
+    pub(crate) activated_abilities_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of end steps that have begun during the current turn (`IsFirstEndStepOfTurn`).
+    pub(crate) end_steps_begun_this_turn: u8,
+    /// Number chosen as a permanent entered the battlefield (Shapeshifter).
+    pub(crate) entry_chosen_numbers: BTreeMap<ObjectId, u32>,
+    /// Number of permanents sacrificed as a permanent entered the battlefield (Wood Elemental).
+    pub(crate) entry_sacrificed_counts: BTreeMap<ObjectId, u32>,
+    /// Permanent chosen as a source permanent entered the battlefield (Scheming Fence).
+    pub(crate) entry_chosen_permanents: BTreeMap<ObjectId, ObjectId>,
+    /// Objects that dealt combat damage during the current turn (`NotDealtCombatDamageYet`).
+    pub(crate) dealt_combat_damage_objects_this_turn: BTreeSet<ObjectId>,
+    /// Number of creatures devoured by each permanent as it entered (CR 702.82).
+    pub(crate) devoured_counts: BTreeMap<ObjectId, u32>,
+    /// Seats that have lost/departed the game so far (`PlayersWhoLostGame`).
+    pub(crate) players_who_lost_game: BTreeSet<SeatId>,
+    /// Attacking creature objects mapped by the player they attacked this turn (`PlayerAttackedByFilterThisTurn`).
+    pub(crate) attacked_by_objects_this_turn: BTreeMap<SeatId, BTreeSet<ObjectId>>,
+    /// Blocker -> set of attacking creatures blocked by that blocker during the current turn
+    /// (`BLOCKED_BY_TARGET_THIS_TURN`, Glyph of Doom, Triton Tactics, Glyph of Reincarnation).
+    pub(crate) blocked_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Graveyard object incarnations put into a graveyard during the current combat phase
+    /// (`NOT_PUT_INTO_GY_THIS_COMBAT`, Storrev).
+    pub(crate) put_into_gy_this_combat: BTreeSet<ObjectId>,
+    /// Game-scoped `(seat, card_name)` pairs for resolved spells with `Program.paradigm`.
+    pub(crate) paradigm_resolved_names: BTreeSet<(SeatId, String)>,
+    /// Current turn's active player seat, updated at turn start (`CONTROLLED_BY_ACTIVE_PLAYER`).
+    pub(crate) active_player_seat: Option<SeatId>,
     /// Actual damage pairs retained until cleanup when a definition uses that history.
     pub(crate) creature_damage_pairs: Option<BTreeSet<(ObjectId, ObjectId)>>,
     pub(crate) vow_counters: BTreeMap<ObjectId, RulesInteger>,
@@ -465,6 +571,7 @@ impl Default for CharacteristicState {
             crewed_by_this_turn: BTreeMap::new(),
             saddled_by_this_turn: BTreeMap::new(),
             tapped_land_for_mana_this_turn: BTreeSet::new(),
+            last_mana_produced_by_source: BTreeMap::new(),
             controlled_continuously_since_turn_start: BTreeSet::new(),
             came_under_control_this_turn: BTreeSet::new(),
             activated_this_turn: BTreeSet::new(),
@@ -480,9 +587,59 @@ impl Default for CharacteristicState {
             entered_under_control_last_turn: BTreeMap::new(),
             cast_spell_or_put_permanent_last_turn: BTreeSet::new(),
             most_recent_spell_colors: BTreeSet::new(),
+            last_cast_spell_colors: crate::program::ColorMask::EMPTY,
+            attacked_player_this_turn: BTreeSet::new(),
+            attacked_planeswalker_controller_this_turn: BTreeSet::new(),
+            attacked_player_last_turn: BTreeSet::new(),
+            dealt_noncombat_damage_last_turn: BTreeSet::new(),
+            empty_hand_at_turn_start: BTreeSet::new(),
+            spells_cast_this_game: 0,
+            searched_library_this_turn: BTreeSet::new(),
+            scried_or_surveilled_this_turn: BTreeSet::new(),
+            monarch_at_turn_start: None,
+            enduring_story_players: BTreeSet::new(),
+            times_tapped_this_turn: BTreeMap::new(),
+            times_counters_put_on_object_this_turn: BTreeMap::new(),
+            counters_put_by_kind_this_turn: BTreeMap::new(),
+            counters_put_by_controller_this_turn: BTreeMap::new(),
+            regenerated_this_turn: BTreeMap::new(),
+            times_attacked_this_turn: BTreeMap::new(),
+            dealt_damage_by_source_this_turn: BTreeMap::new(),
+            current_turn_number: 1,
+            unspent_mana_by_seat: BTreeMap::new(),
+            last_additional_cost_paid_count: 0,
+            last_vote_counts_by_player: BTreeMap::new(),
+            last_coin_flip_results: Vec::new(),
             entered_from_zone: BTreeMap::new(),
             cast_by_controller_objects: BTreeSet::new(),
             cast_from_hand_objects: BTreeSet::new(),
+            entered_from_graveyard_objects: BTreeSet::new(),
+            entered_from_exile_objects: BTreeSet::new(),
+            cycled_or_discarded_objects_this_turn: BTreeSet::new(),
+            declared_attackers_this_turn: BTreeSet::new(),
+            attacked_or_blocked_since_last_upkeep: BTreeSet::new(),
+            greatest_damage_dealt_to_creature_this_turn: 0,
+            permanent_entered_face_down_this_turn: BTreeSet::new(),
+            exhaust_activated_this_turn: BTreeSet::new(),
+            ability_added_mana_this_turn: BTreeSet::new(),
+            spell_names_cast_this_game: BTreeMap::new(),
+            spells_countered_by_opponent_this_turn: BTreeMap::new(),
+            permanents_destroyed_by_opponent_this_turn: BTreeMap::new(),
+            creatures_left_graveyard_this_turn: BTreeSet::new(),
+            token_creations_this_turn: BTreeMap::new(),
+            activated_abilities_this_turn: BTreeMap::new(),
+            end_steps_begun_this_turn: 0,
+            entry_chosen_numbers: BTreeMap::new(),
+            entry_sacrificed_counts: BTreeMap::new(),
+            entry_chosen_permanents: BTreeMap::new(),
+            dealt_combat_damage_objects_this_turn: BTreeSet::new(),
+            devoured_counts: BTreeMap::new(),
+            players_who_lost_game: BTreeSet::new(),
+            attacked_by_objects_this_turn: BTreeMap::new(),
+            blocked_by_this_turn: BTreeMap::new(),
+            put_into_gy_this_combat: BTreeSet::new(),
+            paradigm_resolved_names: BTreeSet::new(),
+            active_player_seat: None,
             players_dealt_noncombat_damage_this_turn: BTreeSet::new(),
             object_damage_taken_this_turn: BTreeMap::new(),
             creature_damage_pairs: None,
@@ -554,14 +711,8 @@ impl Default for CharacteristicState {
         }
     }
 }
+#[allow(dead_code)]
 impl CharacteristicState {
-    #[must_use]
-    pub(crate) fn damaged_by_source_this_turn(&self, source: ObjectId, target: ObjectId) -> bool {
-        self.creature_damage_pairs
-            .as_ref()
-            .is_some_and(|pairs| pairs.contains(&(source, target)))
-    }
-
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 4] {
         [
             self.next_effect,
@@ -1205,6 +1356,7 @@ impl CharacteristicState {
         self.resolved.get(&id)
     }
     pub(crate) fn expire_departed_player_control(&mut self, players: &BTreeSet<SeatId>) {
+        self.players_who_lost_game.extend(players.iter().copied());
         self.resolved.retain(|_, effect| {
             effect.parts.0.retain(|part| {
                 !matches!(part, ResolvedPart::Control(controller) if players.contains(controller))
@@ -1222,11 +1374,17 @@ impl CharacteristicState {
     }
 
     pub(crate) fn expire_at_end_of_combat(&mut self) -> Vec<ContinuousEffectId> {
+        self.put_into_gy_this_combat.clear();
         self.expire_effects_matching(ResolvedDuration::expires_at_end_of_combat)
     }
 
     fn rotate_last_turn_history(&mut self) {
         self.attacked_objects_last_turn = self.attacked_objects_this_turn.clone();
+        self.attacked_player_last_turn = self.attacked_player_this_turn.clone();
+        self.dealt_noncombat_damage_last_turn =
+            self.players_dealt_noncombat_damage_this_turn.clone();
+        self.monarch_at_turn_start = self.monarch;
+        self.empty_hand_at_turn_start.clear();
         self.entered_under_control_last_turn = self.permanents_entered_this_turn.clone();
         let mut active_last_turn = BTreeSet::new();
         for (&seat, &count) in &self.spells_cast_this_turn {
@@ -1266,6 +1424,7 @@ impl CharacteristicState {
         self.crewed_by_this_turn.clear();
         self.saddled_by_this_turn.clear();
         self.tapped_land_for_mana_this_turn.clear();
+        self.last_mana_produced_by_source.clear();
         self.controlled_continuously_since_turn_start =
             self.object_timestamps.keys().copied().collect();
         self.came_under_control_this_turn.clear();
@@ -1278,8 +1437,37 @@ impl CharacteristicState {
         self.noncombat_damage_dealt_to_opponents_this_turn.clear();
         self.destroyed_by_controller_this_turn.clear();
         self.returned_to_hand_from_bf_this_turn.clear();
-        // Keep game-scoped `dealt_damage_by_source_this_game` and `most_recent_spell_colors`
-        // as well as the rotated `*_last_turn` snapshots across turns.
+        self.attacked_player_this_turn.clear();
+        self.attacked_planeswalker_controller_this_turn.clear();
+        self.searched_library_this_turn.clear();
+        self.scried_or_surveilled_this_turn.clear();
+        self.times_tapped_this_turn.clear();
+        self.times_counters_put_on_object_this_turn.clear();
+        self.counters_put_by_kind_this_turn.clear();
+        self.counters_put_by_controller_this_turn.clear();
+        self.regenerated_this_turn.clear();
+        self.times_attacked_this_turn.clear();
+        self.dealt_damage_by_source_this_turn.clear();
+        self.cycled_or_discarded_objects_this_turn.clear();
+        self.declared_attackers_this_turn.clear();
+        self.greatest_damage_dealt_to_creature_this_turn = 0;
+        self.permanent_entered_face_down_this_turn.clear();
+        self.exhaust_activated_this_turn.clear();
+        self.ability_added_mana_this_turn.clear();
+        self.spells_countered_by_opponent_this_turn.clear();
+        self.permanents_destroyed_by_opponent_this_turn.clear();
+        self.creatures_left_graveyard_this_turn.clear();
+        self.token_creations_this_turn.clear();
+        self.activated_abilities_this_turn.clear();
+        self.end_steps_begun_this_turn = 0;
+        self.dealt_combat_damage_objects_this_turn.clear();
+        self.attacked_by_objects_this_turn.clear();
+        self.blocked_by_this_turn.clear();
+        self.put_into_gy_this_combat.clear();
+        self.last_cast_spell_colors = crate::program::ColorMask::EMPTY;
+        // Keep game-scoped `dealt_damage_by_source_this_game`, `most_recent_spell_colors`,
+        // `spells_cast_this_game`, `paradigm_resolved_names`, and `enduring_story_players`, as
+        // well as the rotated `*_last_turn` / `*_at_turn_start` snapshots across turns.
     }
 
     pub(crate) fn expire_at_turn_start(
@@ -1287,13 +1475,13 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
+        self.current_turn_number = turn.max(1);
+        self.active_player_seat = Some(active);
         self.rotate_last_turn_history();
         self.clear_extra_turn_history();
         self.expire_effects_matching(|duration| duration.expires_at_turn_start(active, turn))
     }
 
-    // Wired by lifecycle_flow.rs step-entry expiry during integration.
-    #[allow(dead_code)]
     pub(crate) fn expire_at_end_step_start(
         &mut self,
         active: crate::priority::SeatId,
@@ -1770,6 +1958,20 @@ impl CharacteristicState {
         self.evoked.retain(|object| live.contains(object));
         self.entered_from_graveyard
             .retain(|object| live.contains(object));
+        self.entered_from_graveyard_objects
+            .retain(|object| live.contains(object));
+        self.entered_from_exile_objects
+            .retain(|object| live.contains(object));
+        self.attacked_or_blocked_since_last_upkeep
+            .retain(|object| live.contains(object));
+        self.entry_chosen_numbers
+            .retain(|object, _| live.contains(object));
+        self.entry_sacrificed_counts
+            .retain(|object, _| live.contains(object));
+        self.entry_chosen_permanents
+            .retain(|source, chosen| live.contains(source) && live.contains(chosen));
+        self.devoured_counts
+            .retain(|object, _| live.contains(object));
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
         self.saddled.retain(|object| live.contains(object));
@@ -1788,6 +1990,686 @@ impl CharacteristicState {
             .retain(|object, _| live.contains(object));
         // World departures remain until the actual publisher reconciles history
         // and records Lost; ordinary battlefield pruning cannot erase that fact.
+    }
+
+    // Turn-history, game-history, and event-snapshot helpers wired by integration hooks.
+    #[allow(dead_code)]
+    pub(crate) fn record_card_discarded(&mut self, seat: SeatId, count: u16) {
+        let entry = self.cards_discarded_this_turn.entry(seat).or_insert(0);
+        *entry = entry.saturating_add(count);
+    }
+
+    #[must_use]
+    pub(crate) fn cards_discarded_by(&self, seat: SeatId) -> u16 {
+        self.cards_discarded_this_turn
+            .get(&seat)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_attacked_player(&mut self, attacker: SeatId, defender: SeatId) {
+        self.attacked_player_this_turn.insert((attacker, defender));
+        self.attacked_this_turn_players.insert(attacker);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_attacked_planeswalker_controller(
+        &mut self,
+        attacker: SeatId,
+        defender: SeatId,
+    ) {
+        self.attacked_planeswalker_controller_this_turn
+            .insert((attacker, defender));
+        self.attacked_this_turn_players.insert(attacker);
+    }
+
+    #[must_use]
+    pub(crate) fn player_attacked_controller_this_turn(
+        &self,
+        attacker: SeatId,
+        defender: SeatId,
+        include_planeswalkers: bool,
+    ) -> bool {
+        self.attacked_player_this_turn
+            .contains(&(attacker, defender))
+            || (include_planeswalkers
+                && self
+                    .attacked_planeswalker_controller_this_turn
+                    .contains(&(attacker, defender)))
+    }
+
+    #[must_use]
+    pub(crate) fn player_attacked_controller_last_turn(
+        &self,
+        attacker: SeatId,
+        defender: SeatId,
+    ) -> bool {
+        self.attacked_player_last_turn
+            .contains(&(attacker, defender))
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn players_attacked_this_turn_count(&self, attacker: SeatId) -> usize {
+        self.attacked_player_this_turn
+            .iter()
+            .filter(|&&(a, _)| a == attacker)
+            .count()
+    }
+
+    #[must_use]
+    pub(crate) fn player_dealt_noncombat_damage_last_turn(&self, seat: SeatId) -> bool {
+        self.dealt_noncombat_damage_last_turn.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn set_empty_hand_at_turn_start(&mut self, seats: BTreeSet<SeatId>) {
+        self.empty_hand_at_turn_start = seats;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_empty_hand_at_turn_start(&mut self, seat: SeatId) {
+        self.empty_hand_at_turn_start.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn had_empty_hand_at_turn_start(&self, seat: SeatId) -> bool {
+        self.empty_hand_at_turn_start.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_spell_cast_this_game(&mut self, colors: crate::program::ColorMask) {
+        self.spells_cast_this_game = self.spells_cast_this_game.saturating_add(1);
+        self.last_cast_spell_colors = colors;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_last_cast_spell_colors(&mut self, colors: crate::program::ColorMask) {
+        self.last_cast_spell_colors = colors;
+    }
+
+    #[must_use]
+    pub(crate) fn last_cast_spell_colors(&self) -> crate::program::ColorMask {
+        self.last_cast_spell_colors
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn spells_cast_this_game(&self) -> u32 {
+        self.spells_cast_this_game
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_searched_library(&mut self, seat: SeatId) {
+        self.searched_library_this_turn.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn opponent_searched_library_this_turn(&self, controller: SeatId) -> bool {
+        self.searched_library_this_turn
+            .iter()
+            .any(|&seat| seat != controller)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_scried_or_surveilled(&mut self, seat: SeatId) {
+        self.scried_or_surveilled_this_turn.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn scried_or_surveilled_this_turn(&self, seat: SeatId) -> bool {
+        self.scried_or_surveilled_this_turn.contains(&seat)
+    }
+
+    #[must_use]
+    pub(crate) fn was_monarch_at_turn_start(&self, seat: SeatId) -> bool {
+        self.monarch_at_turn_start == Some(seat)
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn has_enduring_story(&self, seat: SeatId) -> bool {
+        self.enduring_story_players.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn grant_enduring_story(&mut self, seat: SeatId) -> bool {
+        self.enduring_story_players.insert(seat)
+    }
+
+    /// Mirror `update_city_blessing`: award enduring story to any participant who controls a
+    /// `StaticModifierRule::Storied` permanent and 3+ artifacts, legendaries, and/or Sagas.
+    #[allow(dead_code)]
+    #[allow(dead_code)]
+    pub(crate) fn record_crewed_this_turn(&mut self, vehicle: ObjectId, crewer: ObjectId) {
+        self.crewed_by_this_turn
+            .entry(vehicle)
+            .or_default()
+            .insert(crewer);
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn crewers_this_turn(&self, vehicle: ObjectId) -> Option<&BTreeSet<ObjectId>> {
+        self.crewed_by_this_turn.get(&vehicle)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_tapped_this_turn(&mut self, object: ObjectId) {
+        let entry = self.times_tapped_this_turn.entry(object).or_insert(0);
+        *entry = entry.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn times_tapped_this_turn(&self, object: ObjectId) -> u16 {
+        self.times_tapped_this_turn
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_counters_put_on_object(
+        &mut self,
+        object: ObjectId,
+        kind: crate::effects::CounterKind,
+        amount: u16,
+        actor: Option<SeatId>,
+    ) {
+        if amount == 0 {
+            return;
+        }
+        self.counters_put_on_objects_this_turn.insert(object);
+        let events = self
+            .times_counters_put_on_object_this_turn
+            .entry(object)
+            .or_insert(0);
+        *events = events.saturating_add(1);
+        let by_kind = self
+            .counters_put_by_kind_this_turn
+            .entry((object, kind))
+            .or_insert(0);
+        *by_kind = by_kind.saturating_add(amount);
+        if let Some(seat) = actor {
+            let by_ctrl = self
+                .counters_put_by_controller_this_turn
+                .entry((object, seat, kind))
+                .or_insert(0);
+            *by_ctrl = by_ctrl.saturating_add(amount);
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn times_counters_put_on_object_this_turn(&self, object: ObjectId) -> u16 {
+        self.times_counters_put_on_object_this_turn
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn counters_put_by_kind_this_turn(
+        &self,
+        object: ObjectId,
+        kind: crate::effects::CounterKind,
+    ) -> u16 {
+        self.counters_put_by_kind_this_turn
+            .get(&(object, kind))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[must_use]
+    pub(crate) fn counter_kind_added_this_turn(
+        &self,
+        object: ObjectId,
+        kind: crate::effects::CounterKind,
+    ) -> bool {
+        self.counters_put_by_kind_this_turn
+            .get(&(object, kind))
+            .copied()
+            .unwrap_or(0)
+            > 0
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_regenerated_this_turn(&mut self, object: ObjectId) {
+        let entry = self.regenerated_this_turn.entry(object).or_insert(0);
+        *entry = entry.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn regenerated_this_turn(&self, object: ObjectId) -> u16 {
+        self.regenerated_this_turn
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_object_attacked_this_turn(&mut self, object: ObjectId) {
+        self.attacked_objects_this_turn.insert(object);
+        let entry = self.times_attacked_this_turn.entry(object).or_insert(0);
+        *entry = entry.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn times_attacked_this_turn(&self, object: ObjectId) -> u16 {
+        self.times_attacked_this_turn
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[must_use]
+    pub(crate) fn attacked_last_turn(&self, object: ObjectId) -> bool {
+        self.attacked_objects_last_turn.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_damage_dealt_by_source_this_turn(
+        &mut self,
+        source: ObjectId,
+        target: ObjectId,
+    ) {
+        self.dealt_damage_by_source_this_turn
+            .entry(source)
+            .or_default()
+            .insert(target);
+    }
+
+    #[must_use]
+    pub(crate) fn damaged_by_source_this_turn(&self, source: ObjectId, target: ObjectId) -> bool {
+        self.dealt_damage_by_source_this_turn
+            .get(&source)
+            .is_some_and(|targets| targets.contains(&target))
+            || self
+                .creature_damage_pairs
+                .as_ref()
+                .is_some_and(|pairs| pairs.contains(&(source, target)))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn set_unspent_mana_snapshot(
+        &mut self,
+        seat: SeatId,
+        pool: BTreeMap<crate::mana::ManaType, u32>,
+    ) {
+        self.unspent_mana_by_seat.insert(seat, pool);
+    }
+
+    #[must_use]
+    pub(crate) fn unspent_mana_amount(
+        &self,
+        seat: SeatId,
+        color: Option<crate::mana::ManaType>,
+    ) -> u32 {
+        let Some(pool) = self.unspent_mana_by_seat.get(&seat) else {
+            return 0;
+        };
+        match color {
+            Some(mt) => pool.get(&mt).copied().unwrap_or(0),
+            None => pool.values().fold(0u32, |acc, &n| acc.saturating_add(n)),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_additional_cost_paid_count(&mut self, count: u16) {
+        self.last_additional_cost_paid_count = count;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_vote_counts(&mut self, counts: BTreeMap<SeatId, u16>) {
+        self.last_vote_counts_by_player = counts;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_coin_flip_results(&mut self, results: Vec<bool>) {
+        self.last_coin_flip_results = results;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_entered_from_graveyard(&mut self, object: ObjectId) {
+        self.entered_from_graveyard.insert(object);
+        self.entered_from_graveyard_objects.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn entered_or_cast_from_graveyard(&self, object: ObjectId) -> bool {
+        self.entered_from_graveyard.contains(&object)
+            || self.entered_from_graveyard_objects.contains(&object)
+            || self.entered_from_zone.get(&object)
+                == Some(&crate::program::SourceZoneFilter::Graveyard)
+            || self
+                .cast_summaries
+                .get(&object)
+                .is_some_and(|summary| summary.cast_from_graveyard)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_entered_from_exile(&mut self, object: ObjectId) {
+        self.entered_from_exile_objects.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn entered_or_cast_from_exile(&self, object: ObjectId) -> bool {
+        self.entered_from_exile_objects.contains(&object)
+            || self.entered_from_zone.get(&object) == Some(&crate::program::SourceZoneFilter::Exile)
+            || self
+                .cast_summaries
+                .get(&object)
+                .is_some_and(|summary| summary.cast_from_exile)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_cycled_or_discarded_this_turn(&mut self, object: ObjectId) {
+        self.cycled_or_discarded_objects_this_turn.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn cycled_or_discarded_this_turn(&self, object: ObjectId) -> bool {
+        self.cycled_or_discarded_objects_this_turn.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_declared_attacker_this_turn(&mut self, object: ObjectId) {
+        self.declared_attackers_this_turn.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn declared_as_attacker_this_turn(&self, object: ObjectId) -> bool {
+        self.declared_attackers_this_turn.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_attacked_or_blocked_since_last_upkeep(&mut self, object: ObjectId) {
+        self.attacked_or_blocked_since_last_upkeep.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn attacked_or_blocked_since_last_upkeep(&self, object: ObjectId) -> bool {
+        self.attacked_or_blocked_since_last_upkeep.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn clear_attacked_or_blocked_since_last_upkeep_for_seat(
+        &mut self,
+        seat: SeatId,
+        cards: &GameObjects,
+    ) {
+        self.attacked_or_blocked_since_last_upkeep.retain(|object| {
+            cards
+                .get(*object)
+                .and_then(|card| card.controller())
+                .is_none_or(|controller| controller != seat)
+        });
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_damage_dealt_to_creature_this_turn(&mut self, amount: u32) {
+        self.greatest_damage_dealt_to_creature_this_turn =
+            self.greatest_damage_dealt_to_creature_this_turn.max(amount);
+    }
+
+    #[must_use]
+    pub(crate) fn greatest_damage_dealt_to_creature_this_turn(&self) -> u32 {
+        self.greatest_damage_dealt_to_creature_this_turn
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_permanent_entered_face_down_this_turn(&mut self, seat: SeatId) {
+        self.permanent_entered_face_down_this_turn.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn permanent_entered_face_down_this_turn(&self, seat: SeatId) -> bool {
+        self.permanent_entered_face_down_this_turn.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_exhaust_activated_this_turn(&mut self, seat: SeatId) {
+        self.exhaust_activated_this_turn.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn exhaust_activated_this_turn(&self, seat: SeatId) -> bool {
+        self.exhaust_activated_this_turn.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_ability_added_mana_this_turn(&mut self, source: ObjectId) {
+        self.ability_added_mana_this_turn.insert(source);
+    }
+
+    #[must_use]
+    pub(crate) fn ability_added_mana_this_turn(&self) -> bool {
+        !self.ability_added_mana_this_turn.is_empty()
+    }
+
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) fn source_ability_added_mana_this_turn(&self, source: ObjectId) -> bool {
+        self.ability_added_mana_this_turn.contains(&source)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_spell_name_cast_this_game(
+        &mut self,
+        seat: SeatId,
+        name: impl Into<String>,
+    ) {
+        let slot = self
+            .spell_names_cast_this_game
+            .entry((seat, name.into()))
+            .or_insert(0);
+        *slot = slot.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn spell_name_cast_count_this_game(&self, seat: SeatId, name: &str) -> u32 {
+        self.spell_names_cast_this_game
+            .iter()
+            .filter(|((owner, recorded), _)| *owner == seat && recorded == name)
+            .map(|(_, count)| *count)
+            .fold(0u32, u32::saturating_add)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_spell_countered_by_opponent_this_turn(
+        &mut self,
+        seat: SeatId,
+        spell: ObjectId,
+    ) {
+        self.spells_countered_by_opponent_this_turn
+            .entry(seat)
+            .or_default()
+            .push(spell);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_permanent_destroyed_by_opponent_this_turn(
+        &mut self,
+        seat: SeatId,
+        permanent: ObjectId,
+    ) {
+        self.permanents_destroyed_by_opponent_this_turn
+            .entry(seat)
+            .or_default()
+            .push(permanent);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_creature_left_graveyard_this_turn(&mut self, seat: SeatId) {
+        self.creatures_left_graveyard_this_turn.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn creature_left_graveyard_this_turn(&self, seat: SeatId) -> bool {
+        self.creatures_left_graveyard_this_turn.contains(&seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_token_creation_this_turn(&mut self, seat: SeatId) {
+        let slot = self.token_creations_this_turn.entry(seat).or_insert(0);
+        *slot = slot.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn token_creations_this_turn(&self, seat: SeatId) -> u16 {
+        self.token_creations_this_turn
+            .get(&seat)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_activated_ability_this_turn(&mut self, seat: SeatId) {
+        let slot = self.activated_abilities_this_turn.entry(seat).or_insert(0);
+        *slot = slot.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn activated_abilities_this_turn(&self, seat: SeatId) -> u16 {
+        self.activated_abilities_this_turn
+            .get(&seat)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_end_step_begun_this_turn(&mut self) {
+        self.end_steps_begun_this_turn = self.end_steps_begun_this_turn.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn end_steps_begun_this_turn(&self) -> u8 {
+        self.end_steps_begun_this_turn
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_entry_chosen_number(&mut self, object: ObjectId, number: u32) {
+        self.entry_chosen_numbers.insert(object, number);
+    }
+
+    #[must_use]
+    pub(crate) fn entry_chosen_number(&self, object: ObjectId) -> Option<u32> {
+        self.entry_chosen_numbers.get(&object).copied()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_entry_sacrificed_count(&mut self, object: ObjectId, count: u32) {
+        self.entry_sacrificed_counts.insert(object, count);
+    }
+
+    #[must_use]
+    pub(crate) fn entry_sacrificed_count(&self, object: ObjectId) -> u32 {
+        self.entry_sacrificed_counts
+            .get(&object)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_entry_chosen_permanent(&mut self, source: ObjectId, chosen: ObjectId) {
+        self.entry_chosen_permanents.insert(source, chosen);
+    }
+
+    #[must_use]
+    pub(crate) fn entry_chosen_permanent(&self, source: ObjectId) -> Option<ObjectId> {
+        self.entry_chosen_permanents.get(&source).copied()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_dealt_combat_damage_object_this_turn(&mut self, object: ObjectId) {
+        self.dealt_combat_damage_objects_this_turn.insert(object);
+        self.dealt_combat_damage_this_turn.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn has_dealt_combat_damage_this_turn(&self, object: ObjectId) -> bool {
+        self.dealt_combat_damage_objects_this_turn.contains(&object)
+            || self.dealt_combat_damage_this_turn.contains(&object)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_devoured_count(&mut self, object: ObjectId, count: u32) {
+        self.devoured_counts.insert(object, count);
+    }
+
+    #[must_use]
+    pub(crate) fn devoured_count(&self, object: ObjectId) -> u32 {
+        self.devoured_counts.get(&object).copied().unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_player_lost_game(&mut self, seat: SeatId) {
+        self.players_who_lost_game.insert(seat);
+    }
+
+    #[must_use]
+    pub(crate) fn players_who_lost_game_count(&self) -> usize {
+        self.players_who_lost_game.len()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn record_attacked_by_object_this_turn(
+        &mut self,
+        victim: SeatId,
+        attacker: ObjectId,
+    ) {
+        self.attacked_by_objects_this_turn
+            .entry(victim)
+            .or_default()
+            .insert(attacker);
+    }
+
+    pub(crate) fn record_blocked_by_this_turn(&mut self, blocker: ObjectId, attacker: ObjectId) {
+        self.blocked_by_this_turn
+            .entry(blocker)
+            .or_default()
+            .insert(attacker);
+    }
+
+    #[must_use]
+    pub(crate) fn was_blocked_by_this_turn(&self, attacker: ObjectId, blocker: ObjectId) -> bool {
+        self.blocked_by_this_turn
+            .get(&blocker)
+            .is_some_and(|attackers| attackers.contains(&attacker))
+    }
+
+    pub(crate) fn record_put_into_gy_this_combat(&mut self, object: ObjectId) {
+        self.put_into_gy_this_combat.insert(object);
+    }
+
+    #[must_use]
+    pub(crate) fn was_put_into_gy_this_combat(&self, object: ObjectId) -> bool {
+        self.put_into_gy_this_combat.contains(&object)
+    }
+
+    pub(crate) fn record_milled_this_turn(&mut self, object: ObjectId) {
+        self.milled_this_turn.insert(object);
+    }
+
+    pub(crate) fn record_from_library_to_gy_this_turn(&mut self, object: ObjectId) {
+        self.put_into_gy_from_library_this_turn.insert(object);
+    }
+
+    pub(crate) fn record_paradigm_resolved(&mut self, seat: SeatId, card_name: impl Into<String>) {
+        self.paradigm_resolved_names
+            .insert((seat, card_name.into()));
+    }
+
+    #[must_use]
+    pub(crate) fn has_paradigm_resolved(&self, seat: SeatId, card_name: &str) -> bool {
+        self.paradigm_resolved_names
+            .iter()
+            .any(|(s, name)| *s == seat && name == card_name)
+    }
+
+    pub(crate) fn set_active_player_seat(&mut self, active: SeatId) {
+        self.active_player_seat = Some(active);
     }
 }
 

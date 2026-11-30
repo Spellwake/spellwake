@@ -572,6 +572,20 @@ fn object_has_nontap_activated_ability(p: &ObjectCharacteristics) -> bool {
         .any(|out| !out.is_triggered() && out.skips_source_tap())
 }
 
+fn object_has_activated_non_mana_ability(p: &ObjectCharacteristics) -> bool {
+    !p.abilities.activated.is_empty()
+        || !p.inherited_activation_terms.is_empty()
+        || !p.granted_activated.is_empty()
+}
+
+fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
+    !p.intrinsic_mana.is_empty()
+        || !p.granted_any_color_mana.is_empty()
+        || !p.granted_fixed_mana.is_empty()
+        || !p.abilities.mana.is_empty()
+        || !p.inherited_mana.is_empty()
+}
+
 fn object_can_produce_mana_in_mask(
     p: &ObjectCharacteristics,
     mask: crate::program::ColorMask,
@@ -617,6 +631,33 @@ fn object_can_produce_mana_in_mask(
             crate::mana::ManaOutput::Triggered(_) | crate::mana::ManaOutput::Modified { .. } => {
                 false
             }
+        })
+}
+
+pub(crate) fn object_can_produce_colorless_mana(p: &ObjectCharacteristics) -> bool {
+    if p.granted_fixed_mana
+        .values()
+        .any(|mt| *mt == crate::mana::ManaType::Colourless)
+    {
+        return true;
+    }
+    p.printed_text
+        .mana
+        .iter()
+        .filter(|a| p.abilities.mana.contains(&a.id))
+        .map(|a| &a.output)
+        .chain(p.inherited_mana.values())
+        .any(|output| match output.base() {
+            crate::mana::ManaOutput::Fixed(map) => {
+                map.contains_key(&crate::mana::ManaType::Colourless)
+            }
+            crate::mana::ManaOutput::ChooseColor { colors, .. } => {
+                colors.contains(&crate::mana::ManaType::Colourless)
+            }
+            crate::mana::ManaOutput::Counted { mana_type, .. } => {
+                *mana_type == Some(crate::mana::ManaType::Colourless)
+            }
+            _ => false,
         })
 }
 
@@ -979,6 +1020,15 @@ fn object_mana_value(
 
 fn matches_world_clause(
     ctx: &WorldEvalCtx<'_>,
+    clause: ObjectClause,
+    p: &ObjectCharacteristics,
+) -> bool {
+    matches_world_clause_with_loop(ctx, None, clause, p)
+}
+
+fn matches_world_clause_with_loop(
+    ctx: &WorldEvalCtx<'_>,
+    loop_player: Option<SeatId>,
     clause: ObjectClause,
     p: &ObjectCharacteristics,
 ) -> bool {
@@ -2506,6 +2556,404 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CREWED_SOURCE_THIS_TURN)
+        && !ctx
+            .state
+            .crewers_this_turn(ctx.source)
+            .is_some_and(|set| set.contains(&id))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_ENCHANTED_PLAYER)
+        && !ctx.state.attachments.get(&ctx.source).is_some_and(|host| {
+            matches!(host, TargetRef::Player(_)) && p.attached_to == Some(*host)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_ENTERED_THIS_TURN)
+        && ctx.state.entered_objects_this_turn.contains(&id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_TO_SOURCE_THIS_TURN)
+        && !ctx.state.damaged_by_source_this_turn(id, ctx.source)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DIDNT_ATTACK_EXCEPT_SUMMONING_SICK)
+    {
+        let summoning_sick = p.is_creature()
+            && !p.has_keyword(super::KeywordAbility::Haste)
+            && !ctx
+                .state
+                .controlled_continuously_since_turn_start
+                .contains(&id);
+        if ctx.state.attacked_objects_this_turn.contains(&id) || summoning_sick {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER)
+    {
+        let Some(chosen) = ctx.state.entry_chosen_number(ctx.source) else {
+            return false;
+        };
+        let Some(mv) = object_mana_value(ctx, p) else {
+            return false;
+        };
+        if mv != i64::from(chosen).into() {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_ATTACHED_HOST_THIS_TURN)
+    {
+        let host = ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(h)) => Some(h),
+                _ => None,
+            });
+        if !host.is_some_and(|h| ctx.state.damaged_by_source_this_turn(h, id)) {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ENTERED_OR_CAST_FROM_GRAVEYARD)
+        && !ctx.state.entered_or_cast_from_graveyard(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ENTERED_OR_CAST_FROM_EXILE)
+        && !ctx.state.entered_or_cast_from_exile(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_ANY_PERMANENT)
+        && !matches!(p.attached_to, Some(TargetRef::Object(_)))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::HAS_LEGENDARY_EQUIPMENT_ATTACHED)
+        && !ctx.objects.values().any(|att| {
+            att.zone == ObjectZone::Battlefield
+                && att.attached_to == Some(TargetRef::Object(id))
+                && att
+                    .current_supertypes
+                    .contains(&crate::program::Supertype::Legendary)
+                && att.has_type(CardType::Artifact)
+                && att
+                    .current_artifact_subtypes
+                    .contains(&crate::program::ArtifactSubtype::Equipment)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CAN_PRODUCE_COLORLESS_MANA)
+        && !object_can_produce_colorless_mana(p)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CYCLED_OR_DISCARDED_THIS_TURN)
+        && !ctx.state.cycled_or_discarded_this_turn(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_ANOTHER_CONTROLLED)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.object != id
+                && other.controller == Some(ctx.controller)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DIFFERENT_NAME_FROM_EACH_CONTROLLED)
+        && ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.object != id
+                && other.controller == Some(ctx.controller)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NO_SHARED_CREATURE_TYPE_WITH_CONTROLLED_OR_GY)
+        && !p.current_creature_subtypes.is_empty()
+        && ctx.objects.values().any(|other| {
+            other.object != id
+                && ((other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(ctx.controller))
+                    || other.zone == ObjectZone::Graveyard(ctx.controller))
+                && !p
+                    .current_creature_subtypes
+                    .is_disjoint(&other.current_creature_subtypes)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CONTROLLER_DEALT_COMBAT_DAMAGE_BY_SOURCE)
+        && !p.controller.is_some_and(|ctrl| {
+            ctx.state
+                .combat_damage_dealt_to_player_this_turn
+                .contains(&ctx.source)
+                && ctx
+                    .state
+                    .damage_dealt_to_players_this_turn
+                    .get(&ctx.source)
+                    .is_some_and(|players| players.contains(&ctrl))
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CAN_BE_ENCHANTED_BY_SOURCE)
+        && !ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attachment_kind {
+                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
+                _ => None,
+            })
+            .is_some_and(|restriction| restriction.permits(p, ctx.controller))
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::CAN_ENCHANT_SOURCE)
+        && !ctx.objects.get(&ctx.source).is_some_and(|src| {
+            matches!(
+                p.attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(restriction))
+                    if restriction.permits(src, p.controller.unwrap_or(p.owner))
+            )
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER)
+        && ctx.state.declared_as_attacker_this_turn(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP)
+        && !ctx.state.attacked_or_blocked_since_last_upkeep(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN)
+        && ctx.state.times_tapped_this_turn(id) != 1
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
+        && ctx.state.times_counters_put_on_object_this_turn(id) != 1
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::COIN_FLIP_TAILS_THIS_WAY)
+        && ctx.state.last_coin_flip_results.last() != Some(&false)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
+        || clause
+            .flags
+            .contains(ObjectFilterFlags::TARGETS_CONTROLLED_PERMANENT)
+        || clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE)
+        || clause.flags.contains(ObjectFilterFlags::EXCLUDE_TARGET)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACKED_CONTROLLER_THIS_TURN)
+        && !(ctx
+            .state
+            .attacked_by_objects_this_turn
+            .get(&ctx.controller)
+            .is_some_and(|set| set.contains(&id))
+            || ctx
+                .combat
+                .and_then(|c| c.attacker(id))
+                .is_some_and(|a| a.defender() == ctx.controller))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACKED_OPPONENT_THIS_TURN)
+        && !(ctx
+            .state
+            .attacked_by_objects_this_turn
+            .iter()
+            .any(|(&victim, set)| victim != ctx.controller && set.contains(&id))
+            || ctx
+                .combat
+                .and_then(|c| c.attacker(id))
+                .is_some_and(|a| a.defender() != ctx.controller))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::BLOCKED_BY_SOURCE_THIS_COMBAT)
+        && !ctx.combat.is_some_and(|c| {
+            c.blockers()
+                .any(|b| b.combatant().object() == ctx.source && b.attackers().contains(&id))
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::BLOCKED_BY_TARGET_THIS_TURN)
+        && !ctx
+            .trigger_subject
+            .is_some_and(|blocker| ctx.state.was_blocked_by_this_turn(id, blocker))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::CONTROLLED_BY_ACTIVE_PLAYER)
+    {
+        let active = ctx.state.active_player_seat.unwrap_or(ctx.active_player);
+        if p.controller != Some(active) {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_PUT_INTO_GY_THIS_COMBAT)
+        && ctx.state.was_put_into_gy_this_combat(id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACKING_OWNER_OR_OWNED_PERMANENT)
+        && !ctx.combat.and_then(|c| c.attacker(id)).is_some_and(|a| {
+            match a.defending_planeswalker() {
+                Some(pw_id) => ctx
+                    .objects
+                    .get(&pw_id)
+                    .is_some_and(|pw| pw.owner == p.owner),
+                None => a.defender() == p.owner,
+            }
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACKING_LOOP_PLAYER)
+        && !loop_player.or(ctx.related_player).is_some_and(|seat| {
+            ctx.combat
+                .and_then(|c| c.attacker(id))
+                .is_some_and(|a| a.defender() == seat)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::HAS_ACTIVATED_NON_MANA_ABILITY)
+        && !object_has_activated_non_mana_ability(p)
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::HAS_MANA_ABILITY) && !object_has_mana_ability(p) {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_ANOTHER_BATTLEFIELD)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.object != id
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::POWER_GREATER_THAN_BASE)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived.power > pt.base.power)
+    {
+        return false;
+    }
+    if let Some(land_type) = clause.controller_controls_land_type
+        && !p.controller.is_some_and(|seat| {
+            ctx.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(seat)
+                    && other.has_type(CardType::Land)
+                    && other.current_land_subtypes.contains(&land_type)
+            })
+        })
+    {
+        return false;
+    }
+    let _ = clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_CHOSEN_THIS_WAY);
     if let Some(tag) = clause.required_keyword_tag
         && !object_has_keyword_tag(p, tag)
     {
@@ -2828,6 +3276,16 @@ pub(crate) fn matches_world_object_filter(
     p: &ObjectCharacteristics,
 ) -> bool {
     filter.any_clause(|&clause| matches_world_clause(ctx, clause, p))
+}
+
+#[allow(dead_code)]
+fn matches_world_object_filter_with_loop(
+    ctx: &WorldEvalCtx<'_>,
+    loop_player: Option<SeatId>,
+    filter: ObjectFilter,
+    p: &ObjectCharacteristics,
+) -> bool {
+    filter.any_clause(|&clause| matches_world_clause_with_loop(ctx, loop_player, clause, p))
 }
 
 fn count_zone_for_seat(
@@ -5710,4 +6168,773 @@ fn filter_uses_unavailable_prune_state(filter: &ObjectFilter) -> bool {
                 .flags
                 .contains(ObjectFilterFlags::COLOR_NOT_IN_COMMANDER_IDENTITY)
     })
+}
+
+/// Evaluate all orthogonal [`ObjectFilterFlags`] bits for [`super::PermanentSelector::extra_flags`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn matches_selector_extra_flags(
+    flags: ObjectFilterFlags,
+    id: ObjectId,
+    p: &ObjectCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+    name_rules: &NameRules,
+    combat: Option<&CombatState>,
+    state: Option<&CharacteristicState>,
+    cards: Option<&GameObjects>,
+) -> bool {
+    if flags.is_empty() {
+        return true;
+    }
+    if !p.matches_non_static_keyword_flags(flags) {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NON_AURA)
+        && matches!(
+            p.attachment_kind,
+            Some(crate::attachment::AttachmentKind::Aura(_))
+        )
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NON_SAGA)
+        && p.current_enchantment_subtypes
+            .contains(&crate::program::EnchantmentSubtype::Saga)
+    {
+        return false;
+    }
+    let is_historic = p.has_type(CardType::Artifact)
+        || p.current_supertypes
+            .contains(&crate::program::Supertype::Legendary)
+        || p.current_enchantment_subtypes
+            .contains(&crate::program::EnchantmentSubtype::Saga);
+    if flags.contains(ObjectFilterFlags::HISTORIC) && !is_historic {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NON_HISTORIC) && is_historic {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITHOUT_COUNTERS) && p.has_any_counter {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITH_ANY_COUNTER) && !p.has_any_counter {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITH_PLUS_ONE_COUNTER) && !p.has_plus_one_counter {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER) && !p.has_minus_one_counter {
+        return false;
+    }
+    let is_equipped = battlefield
+        .iter()
+        .filter_map(|aid| objects.get(aid))
+        .any(|att| {
+            att.attached_to == Some(TargetRef::Object(id))
+                && att.has_type(CardType::Artifact)
+                && att
+                    .current_artifact_subtypes
+                    .contains(&crate::program::ArtifactSubtype::Equipment)
+        });
+    let is_enchanted = battlefield
+        .iter()
+        .filter_map(|aid| objects.get(aid))
+        .any(|att| {
+            att.attached_to == Some(TargetRef::Object(id)) && att.has_type(CardType::Enchantment)
+        });
+    if flags.contains(ObjectFilterFlags::EQUIPPED) && !is_equipped {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_EQUIPPED) && is_equipped {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ENCHANTED) && !is_enchanted {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_ENCHANTED) && is_enchanted {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MODIFIED) {
+        let modified = p.has_any_counter
+            || is_equipped
+            || battlefield
+                .iter()
+                .filter_map(|aid| objects.get(aid))
+                .any(|att| {
+                    att.attached_to == Some(TargetRef::Object(id))
+                        && att.has_type(CardType::Enchantment)
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                        && p.controller.is_some()
+                        && att.controller == p.controller
+                });
+        if !modified {
+            return false;
+        }
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_THIS_TURN) && !p.dealt_damage_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKED_THIS_TURN) && !p.attacked_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DID_NOT_ATTACK_THIS_TURN) && p.attacked_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::BLOCKED_THIS_TURN) && !p.blocked_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PAIRED_WITH_SELF) && p.paired_with != Some(source) {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ENTERED_THIS_TURN) && !p.entered_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_ENTERED_THIS_TURN) && p.entered_this_turn {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::COMMANDER_ONLY) && p.commander_owner.is_none() {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_COMMANDER) && p.commander_owner.is_some() {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FACE_DOWN) && !p.is_face_down {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FACE_UP) && p.is_face_down {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::KICKED) && !p.kicked {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::RENOWNED) && !p.renowned {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SADDLED) && !p.saddled {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MONSTROUS) && !p.monstrous {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SUSPECTED) && !p.suspected {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SOLVED) && !p.solved {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PREPARED)
+        && !state.is_some_and(|st| st.prepared.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::EXERTED) && !p.exerted {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_TOXIC)
+        && !p
+            .toxic_value
+            .as_ref()
+            .is_some_and(RulesInteger::is_positive)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NO_ABILITIES) && !p.has_no_abilities() {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_OWNED_BY_CONTROLLER)
+        && p.controller.is_some_and(|ctrl| ctrl == p.owner)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::EVEN_MANA_VALUE)
+        && !p
+            .defined
+            .mana_value
+            .to_usize()
+            .is_some_and(|n| n.is_multiple_of(2))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ODD_MANA_VALUE)
+        && !p
+            .defined
+            .mana_value
+            .to_usize()
+            .is_some_and(|n| !n.is_multiple_of(2))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_BASIC_LAND_TYPE)
+        && !p
+            .current_land_subtypes
+            .iter()
+            .any(|lt| lt.basic().is_some())
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_NONBASIC_LAND_TYPE)
+        && !p
+            .current_land_subtypes
+            .iter()
+            .any(|lt| lt.basic().is_none())
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::TOUGHNESS_GREATER_THAN_POWER)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived.toughness > pt.derived.power)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::POWER_GREATER_THAN_TOUGHNESS)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived.power > pt.derived.toughness)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SAME_TOTAL_PT) {
+        let my_total = p
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.plus(&pt.derived.toughness));
+        let src_total = objects
+            .get(&source)
+            .and_then(|s| s.power_toughness.as_ref())
+            .map(|pt| pt.derived.power.plus(&pt.derived.toughness));
+        if my_total.is_none() || my_total != src_total {
+            return false;
+        }
+    }
+    let has_act = object_has_tap_activated_ability(p) || object_has_nontap_activated_ability(p);
+    if flags.contains(ObjectFilterFlags::HAS_ACTIVATED_ABILITY) && !has_act {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NO_ACTIVATED_ABILITIES) && has_act {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITH_TAP_ACTIVATED_ABILITY)
+        && !object_has_tap_activated_ability(p)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WITHOUT_TAP_IN_ACTIVATION_COST)
+        && !object_has_nontap_activated_ability(p)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SHARES_COLOR_WITH_SOURCE)
+        && !objects
+            .get(&source)
+            .is_some_and(|src| !p.current_colors.is_disjoint(&src.current_colors))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_SOURCE)
+        && !objects.get(&source).is_some_and(|src| {
+            !p.current_creature_subtypes
+                .is_disjoint(&src.current_creature_subtypes)
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_SOURCE)
+        && !objects
+            .get(&source)
+            .is_some_and(|src| !p.current_types.is_disjoint(&src.current_types))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SAME_NAME_AS_SOURCE)
+        && !objects
+            .get(&source)
+            .is_some_and(|src| name_rules.shares_name(&p.current_names, &src.current_names))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE)
+        && !objects
+            .get(&source)
+            .is_some_and(|src| name_rules.different_from(&p.current_names, &[&src.current_names]))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR)
+        && !objects
+            .get(&source)
+            .and_then(|src| src.entry_color)
+            .is_some_and(|c| p.current_colors.contains(&c))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
+        && !objects
+            .get(&source)
+            .and_then(|src| src.entry_creature_type)
+            .is_some_and(|ct| p.current_creature_subtypes.contains(&ct))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MATCHES_CHOSEN_NAME)
+        && !selector_matches_chosen_card_name(source, p, name_rules, state)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_MATCHES_CHOSEN_NAME)
+        && selector_matches_chosen_card_name(source, p, name_rules, state)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACHED_TO_SOURCE)
+        && p.attached_to != Some(TargetRef::Object(source))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACHED_TO_ANY_PERMANENT)
+        && !matches!(p.attached_to, Some(TargetRef::Object(_)))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLED_CREATURE)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if objects.get(&host).is_some_and(|h| {
+                    h.zone == ObjectZone::Battlefield
+                        && h.is_creature()
+                        && h.controller == Some(controller)
+                })
+        )
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ENCHANTED_BY_CONTROLLER_AURA)
+        && !selector_matches_enchanted_by_controller_aura(id, controller, objects, battlefield)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_LEGENDARY_EQUIPMENT_ATTACHED)
+        && !battlefield
+            .iter()
+            .filter_map(|aid| objects.get(aid))
+            .any(|att| {
+                att.attached_to == Some(TargetRef::Object(id))
+                    && att
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && att.has_type(CardType::Artifact)
+                    && att
+                        .current_artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Equipment)
+            })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CAN_PRODUCE_COLORLESS_MANA)
+        && !object_can_produce_colorless_mana(p)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SAME_NAME_AS_ANOTHER_CONTROLLED)
+        && !battlefield
+            .iter()
+            .filter_map(|oid| objects.get(oid))
+            .any(|other| {
+                other.object != id
+                    && other.controller == Some(controller)
+                    && name_rules.shares_name(&p.current_names, &other.current_names)
+            })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DIFFERENT_NAME_FROM_EACH_CONTROLLED)
+        && battlefield
+            .iter()
+            .filter_map(|oid| objects.get(oid))
+            .any(|other| {
+                other.object != id
+                    && other.controller == Some(controller)
+                    && name_rules.shares_name(&p.current_names, &other.current_names)
+            })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::UNIQUE_NAME_AMONG_CONTROLLED)
+        && battlefield
+            .iter()
+            .filter_map(|oid| objects.get(oid))
+            .any(|other| {
+                other.object != id
+                    && other.controller == Some(controller)
+                    && name_rules.shares_name(&p.current_names, &other.current_names)
+            })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NO_SHARED_CREATURE_TYPE_WITH_CONTROLLED_OR_GY)
+        && !p.current_creature_subtypes.is_empty()
+        && objects.values().any(|other| {
+            other.object != id
+                && ((other.zone == ObjectZone::Battlefield
+                    && battlefield.contains(&other.object)
+                    && other.controller == Some(controller))
+                    || other.zone == ObjectZone::Graveyard(controller))
+                && !p
+                    .current_creature_subtypes
+                    .is_disjoint(&other.current_creature_subtypes)
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CAN_BE_ENCHANTED_BY_SOURCE)
+        && !objects
+            .get(&source)
+            .and_then(|src| match src.attachment_kind {
+                Some(crate::attachment::AttachmentKind::Aura(restriction)) => Some(restriction),
+                _ => None,
+            })
+            .is_some_and(|restriction| restriction.permits(p, controller))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CAN_ENCHANT_SOURCE)
+        && !objects.get(&source).is_some_and(|src| {
+            matches!(
+                p.attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(restriction))
+                    if restriction.permits(src, p.controller.unwrap_or(p.owner))
+            )
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+        && !matches!(
+            p.attachment_kind,
+            Some(crate::attachment::AttachmentKind::Aura(
+                crate::attachment::EnchantRestriction::Creature
+                    | crate::attachment::EnchantRestriction::CreatureYouControl
+                    | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                    | crate::attachment::EnchantRestriction::NonblackCreature
+            ))
+        )
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::STAT_DIFFERS_FROM_BASE)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived != pt.base)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKING_ALONE)
+        && !combat.is_some_and(|c| c.attacker(id).is_some() && c.attackers().count() == 1)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKED_THIS_COMBAT)
+        && !combat.is_some_and(|c| c.attacker(id).is_some())
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::BLOCKED_BY_ONLY_SELF)
+        && !combat.is_some_and(|c| {
+            let blockers: Vec<_> = c
+                .blockers()
+                .filter(|b| b.attackers().contains(&id))
+                .map(|b| b.combatant().object())
+                .collect();
+            blockers == [source]
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::TRANSFORMED)
+        && !cards.is_some_and(|c| {
+            c.get(id)
+                .is_some_and(crate::object_identity::GameObject::transformed)
+        })
+    {
+        return false;
+    }
+    matches_selector_state_flags(flags, id, p, source, controller, objects, state)
+}
+
+fn matches_selector_state_flags(
+    flags: ObjectFilterFlags,
+    id: ObjectId,
+    p: &ObjectCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    state: Option<&CharacteristicState>,
+) -> bool {
+    if flags.contains(ObjectFilterFlags::EXILED_WITH_SELF)
+        && !state.is_some_and(|st| {
+            p.zone == ObjectZone::Exile
+                && (st
+                    .imprinted_cards
+                    .get(&source)
+                    .is_some_and(|list| list.contains(&id))
+                    || st
+                        .ability_donors_in_exile
+                        .get(&source)
+                        .is_some_and(|list| list.contains(&id))
+                    || st
+                        .linked_exiles
+                        .get(&source)
+                        .is_some_and(|list| list.contains(&id)))
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN)
+        && !state.is_some_and(|st| st.damaged_by_source_this_turn(source, id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME)
+        && !state.is_some_and(|st| {
+            st.dealt_damage_by_source_this_game
+                .get(&source)
+                .is_some_and(|set| set.contains(&id))
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_BY_ATTACHED_HOST_THIS_TURN) {
+        let host = objects.get(&source).and_then(|src| match src.attached_to {
+            Some(TargetRef::Object(h)) => Some(h),
+            _ => None,
+        });
+        if !host.is_some_and(|h| state.is_some_and(|st| st.damaged_by_source_this_turn(h, id))) {
+            return false;
+        }
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_TO_SOURCE_THIS_TURN)
+        && !state.is_some_and(|st| st.damaged_by_source_this_turn(id, source))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+        && !state.is_some_and(|st| {
+            st.damage_dealt_to_players_this_turn
+                .get(&id)
+                .is_some_and(|players| players.contains(&controller))
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ENTERED_OR_CAST_FROM_GRAVEYARD)
+        && !state.is_some_and(|st| st.entered_or_cast_from_graveyard(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ENTERED_OR_CAST_FROM_EXILE)
+        && !state.is_some_and(|st| st.entered_or_cast_from_exile(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CYCLED_OR_DISCARDED_THIS_TURN)
+        && !state.is_some_and(|st| st.cycled_or_discarded_this_turn(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER)
+        && state.is_some_and(|st| st.declared_as_attacker_this_turn(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP)
+        && !state.is_some_and(|st| st.attacked_or_blocked_since_last_upkeep(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN)
+        && !state.is_some_and(|st| st.times_tapped_this_turn(id) == 1)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
+        && !state.is_some_and(|st| st.times_counters_put_on_object_this_turn(id) == 1)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CONTROLLER_DEALT_COMBAT_DAMAGE_BY_SOURCE)
+        && !p.controller.is_some_and(|ctrl| {
+            state.is_some_and(|st| {
+                st.combat_damage_dealt_to_player_this_turn.contains(&source)
+                    && st
+                        .damage_dealt_to_players_this_turn
+                        .get(&source)
+                        .is_some_and(|players| players.contains(&ctrl))
+            })
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DIED_THIS_TURN)
+        && !state.is_some_and(|st| st.died_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN)
+        && !state.is_some_and(|st| st.put_into_gy_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PUT_INTO_GY_FROM_LIBRARY_THIS_TURN)
+        && !state.is_some_and(|st| st.put_into_gy_from_library_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FORETOLD)
+        && !state.is_some_and(|st| st.foretold.contains_key(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WAS_TURNED_FACE_UP_THIS_TURN)
+        && !state.is_some_and(|st| st.turned_face_up_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ACTIVATED_THIS_TURN)
+        && !state.is_some_and(|st| {
+            st.activated_this_turn.contains(&id)
+                || st
+                    .activated_sources_this_turn
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(0)
+                    > 0
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DEALT_COMBAT_DAMAGE_THIS_TURN)
+        && !state.is_some_and(|st| st.has_dealt_combat_damage_this_turn(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MILLED_THIS_TURN)
+        && !state.is_some_and(|st| st.milled_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::SURVEILLED_THIS_TURN)
+        && !state.is_some_and(|st| st.surveilled_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::FOUGHT_THIS_TURN)
+        && !state.is_some_and(|st| st.fought_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PUT_COUNTERS_ON_THIS_TURN)
+        && !state.is_some_and(|st| st.counters_put_on_objects_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKED_LAST_TURN)
+        && !state.is_some_and(|st| st.attacked_last_turn(id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::TAPPED_LAND_FOR_MANA_THIS_TURN)
+        && !state.is_some_and(|st| st.tapped_land_for_mana_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WAS_BLOCKED_THIS_TURN)
+        && !state.is_some_and(|st| st.was_blocked_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CAME_UNDER_YOUR_CONTROL_THIS_TURN)
+        && !state.is_some_and(|st| st.came_under_control_this_turn.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CONTROLLED_CONTINUOUSLY_SINCE_TURN_START)
+        && !state.is_some_and(|st| st.controlled_continuously_since_turn_start.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::NOT_CONTROLLED_CONTINUOUSLY)
+        && state.is_some_and(|st| st.controlled_continuously_since_turn_start.contains(&id))
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::IS_RING_BEARER)
+        && !state.is_some_and(|st| st.ring_bearer.values().any(|&bearer| bearer == id))
+    {
+        return false;
+    }
+    let was_cast = state.is_some_and(|st| {
+        st.cast_summaries.contains_key(&id) || st.cast_by_controller_objects.contains(&id)
+    });
+    if flags.contains(ObjectFilterFlags::WAS_CAST) && !was_cast {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::WAS_NOT_CAST) && was_cast {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CAST_THIS_TURN) && !(p.entered_this_turn && was_cast) {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::CREWED_SOURCE_THIS_TURN)
+        && !state.is_some_and(|st| {
+            st.crewers_this_turn(source)
+                .is_some_and(|set| set.contains(&id))
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER)
+        && !state
+            .and_then(|st| st.entry_chosen_number(source))
+            .is_some_and(|chosen| p.defined.mana_value == i64::from(chosen).into())
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::DIDNT_ATTACK_EXCEPT_SUMMONING_SICK) {
+        let summoning_sick = p.is_creature()
+            && !p.has_keyword(super::KeywordAbility::Haste)
+            && !state.is_some_and(|st| st.controlled_continuously_since_turn_start.contains(&id));
+        if p.attacked_this_turn || summoning_sick {
+            return false;
+        }
+    }
+    if flags.contains(ObjectFilterFlags::ATTACHED_TO_ENCHANTED_PLAYER)
+        && !state.is_some_and(|st| {
+            st.attachments.get(&source).is_some_and(|host| {
+                matches!(host, TargetRef::Player(_)) && p.attached_to == Some(*host)
+            })
+        })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::COIN_FLIP_TAILS_THIS_WAY)
+        && !state.is_some_and(|st| st.last_coin_flip_results.last() == Some(&false))
+    {
+        return false;
+    }
+    true
 }
