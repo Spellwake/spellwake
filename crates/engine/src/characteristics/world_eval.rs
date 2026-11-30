@@ -3609,7 +3609,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(RulesInteger::is_positive)
             }))
             .into(),
-            PlayerStatExpr::CardsShortOfHandSize(_) => 0.into(),
+            PlayerStatExpr::CardsShortOfHandSize(required) => {
+                let count = ctx
+                    .cards
+                    .iter()
+                    .filter(|o| o.zone() == ObjectZone::Hand(ctx.controller))
+                    .count();
+                RulesInteger::from_usize(usize::from(*required).saturating_sub(count))
+            }
             PlayerStatExpr::LoyaltyActivatedThisTurn => {
                 i64::from(ctx.state.loyalty_activators.contains(&ctx.controller)).into()
             }

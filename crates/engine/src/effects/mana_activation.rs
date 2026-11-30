@@ -188,38 +188,39 @@ impl EffectWindow {
             mana_synth_id,
             crate::characteristics::ActivationOriginPath::direct(mana_synth_id, mana_origin),
         );
-        for cond in &activation_conditions {
-            if matches!(cond, crate::activated::ActivationRestriction::Sorcery) {
-                if self.window.active_player() != actor
-                    || !self.window.entries().is_empty()
-                    || !matches!(
-                        self.current_step,
-                        Some(crate::turn::Step::PrecombatMain | crate::turn::Step::PostcombatMain)
+        let mut pending_restrictions: Vec<&crate::activated::ActivationRestriction> =
+            activation_conditions.iter().collect();
+        while let Some(cond) = pending_restrictions.pop() {
+            match cond {
+                crate::activated::ActivationRestriction::All(items) => {
+                    pending_restrictions.extend(items.iter());
+                }
+                crate::activated::ActivationRestriction::Sorcery => {
+                    if self.window.active_player() != actor
+                        || !self.window.entries().is_empty()
+                        || !matches!(
+                            self.current_step,
+                            Some(
+                                crate::turn::Step::PrecombatMain
+                                    | crate::turn::Step::PostcombatMain
+                            )
+                        )
+                    {
+                        return Err(EffectError::ManaActivationConditionNotMet);
+                    }
+                }
+                other => {
+                    self.check_activation_restriction(
+                        other,
+                        actor,
+                        source,
+                        card,
+                        &evaluated,
+                        None,
+                        &mana_exhaust_key,
                     )
-                {
-                    return Err(EffectError::ManaActivationConditionNotMet);
+                    .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
                 }
-                if let Some(limit) = cond.max_per_turn()
-                    && self
-                        .activated_this_turn
-                        .get(&mana_exhaust_key)
-                        .copied()
-                        .unwrap_or(0)
-                        >= limit
-                {
-                    return Err(EffectError::ManaActivationConditionNotMet);
-                }
-            } else {
-                self.check_activation_restriction(
-                    cond,
-                    actor,
-                    source,
-                    card,
-                    &evaluated,
-                    None,
-                    &mana_exhaust_key,
-                )
-                .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
             }
         }
         if let Some(sac_cost) = sacrifice {

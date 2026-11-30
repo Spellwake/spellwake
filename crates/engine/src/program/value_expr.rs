@@ -1010,14 +1010,14 @@ impl ValueExpr {
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
-            | Self::CountAttackingController
-            | Self::BoundInt(_)
+            | Self::CountAttackingController => true,
+            Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
             | Self::QueryCount(_)
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
-            | Self::ChoiceHistoryCount { .. } => true,
+            | Self::ChoiceHistoryCount { .. } => false,
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1282,14 +1282,14 @@ impl ValueExpr {
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
-            | Self::CountAttackingController
-            | Self::BoundInt(_)
+            | Self::CountAttackingController => true,
+            Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
             | Self::QueryCount(_)
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
-            | Self::ChoiceHistoryCount { .. } => true,
+            | Self::ChoiceHistoryCount { .. } => false,
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,

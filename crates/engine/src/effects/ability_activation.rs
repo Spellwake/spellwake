@@ -2852,7 +2852,15 @@ impl EffectWindow {
                     };
                     crate::characteristics::eval_world_condition_expr(&ctx, cond)
                 } else {
-                    self.eval_condition_expr_at(actor, None, cond, None)?
+                    let step = turn.map(|t| t.position().step).or(self.current_step);
+                    self.eval_condition_expr_with_source(
+                        actor,
+                        None,
+                        cond,
+                        None,
+                        Some(source),
+                        step,
+                    )?
                 };
                 if !met {
                     return Err(EffectError::ActivationConditionNotMet);

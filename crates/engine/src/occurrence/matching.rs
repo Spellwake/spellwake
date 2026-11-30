@@ -172,6 +172,9 @@ fn check_intervening_if_with_ctx(
         triggering_ability_is_mana: Some(matches!(
             occurrence_value,
             RulesOccurrence::ManaAbility { .. }
+                | RulesOccurrence::ManaProduced { .. }
+                | RulesOccurrence::ArtifactTappedForMana { .. }
+                | RulesOccurrence::PermanentTappedForMana { .. }
         )),
     };
     crate::characteristics::eval_world_condition_expr_with_overlay(&ctx, cond, overlay)

@@ -670,16 +670,17 @@ impl EffectWindow {
         out
     }
 
-    fn eval_via_world(
+    fn eval_via_world_at(
         &self,
         controller: SeatId,
         expr: &crate::program::ValueExpr,
         source_id: Option<ObjectId>,
+        step_override: Option<crate::turn::Step>,
     ) -> Result<RulesInteger, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let ctx = crate::characteristics::WorldEvalCtx {
             active_player: self.window.active_player(),
-            step: self.current_step,
+            step: step_override.or(self.current_step),
             participants: self.window.participants(),
             life: Some(&self.life),
             combat: self.combat.as_ref(),
@@ -703,6 +704,23 @@ impl EffectWindow {
         expr: &crate::program::ValueExpr,
         cursor: Option<&ResolutionCursor>,
         explicit_source: Option<ObjectId>,
+    ) -> Result<RulesInteger, EffectError> {
+        self.resolve_value_expr_with_source_and_step(
+            controller,
+            expr,
+            cursor,
+            explicit_source,
+            None,
+        )
+    }
+
+    pub(super) fn resolve_value_expr_with_source_and_step(
+        &self,
+        controller: SeatId,
+        expr: &crate::program::ValueExpr,
+        cursor: Option<&ResolutionCursor>,
+        explicit_source: Option<ObjectId>,
+        step_override: Option<crate::turn::Step>,
     ) -> Result<RulesInteger, EffectError> {
         use crate::program::{
             AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
@@ -738,15 +756,26 @@ impl EffectWindow {
         match expr {
             ValueExpr::Literal(value) => Ok(value.clone()),
             ValueExpr::Scale { expr, factor } => Ok(self
-                .resolve_value_expr_with_source(controller, expr, cursor, explicit_source)?
+                .resolve_value_expr_with_source_and_step(
+                    controller,
+                    expr,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?
                 .times(factor)),
             ValueExpr::DivConst {
                 expr,
                 divisor,
                 round_up,
             } => {
-                let value =
-                    self.resolve_value_expr_with_source(controller, expr, cursor, explicit_source)?;
+                let value = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    expr,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
                 let d = usize::from(divisor.get());
                 if d == 2 {
                     Ok(if *round_up {
@@ -762,29 +791,104 @@ impl EffectWindow {
                 }
             }
             ValueExpr::Add(a, b) => {
-                let lhs =
-                    self.resolve_value_expr_with_source(controller, a, cursor, explicit_source)?;
-                let rhs =
-                    self.resolve_value_expr_with_source(controller, b, cursor, explicit_source)?;
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    a,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    b,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
                 Ok(lhs.plus(&rhs))
             }
             ValueExpr::Sub(a, b) => {
-                let lhs =
-                    self.resolve_value_expr_with_source(controller, a, cursor, explicit_source)?;
-                let rhs =
-                    self.resolve_value_expr_with_source(controller, b, cursor, explicit_source)?;
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    a,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    b,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
                 Ok(lhs.minus(&rhs))
             }
             ValueExpr::DomainCount
             | ValueExpr::OpponentsCount
             | ValueExpr::Devotion(_)
-            | ValueExpr::OpponentMaxCount { .. }
-            | ValueExpr::OpponentMinCount { .. }
             | ValueExpr::PartyCount(_)
             | ValueExpr::DistinctColors { .. }
-            | ValueExpr::CountOtherSharingSourceSubtype
             | ValueExpr::CountAttackingController => {
-                self.eval_via_world(controller, expr, resolve_ability_source())
+                self.eval_via_world_at(controller, expr, resolve_ability_source(), step_override)
+            }
+            ValueExpr::OpponentMaxCount { zone, filter }
+            | ValueExpr::OpponentMinCount { zone, filter } => {
+                let mut bound_filter = **filter;
+                if let Some(slot) = bound_filter.chosen_type_slot() {
+                    let selected = cursor
+                        .and_then(|c| c.values.get(&slot))
+                        .copied()
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    if self.creature_vocabulary.label(selected).is_none() {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    bound_filter = bound_filter.bind_matching_chosen_slot(slot, selected);
+                }
+                let ability_source = if bound_filter.excludes_ability_source() {
+                    Some(resolve_ability_source().ok_or(EffectError::InconsistentProgram)?)
+                } else {
+                    resolve_ability_source()
+                };
+                let bound_expr = if matches!(expr, ValueExpr::OpponentMinCount { .. }) {
+                    ValueExpr::OpponentMinCount {
+                        zone: *zone,
+                        filter: Box::new(bound_filter),
+                    }
+                } else {
+                    ValueExpr::OpponentMaxCount {
+                        zone: *zone,
+                        filter: Box::new(bound_filter),
+                    }
+                };
+                self.eval_via_world_at(controller, &bound_expr, ability_source, step_override)
+            }
+            ValueExpr::CountOtherSharingSourceSubtype => {
+                let source = resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
+                let evaluated = self.evaluated_characteristics()?;
+                let subtypes = evaluated
+                    .get(source)
+                    .filter(|object| object.zone == ObjectZone::Battlefield)
+                    .map(|object| &object.current_creature_subtypes)
+                    .or_else(|| {
+                        self.departed_damage_sources
+                            .get(&source)
+                            .map(|source| &source.creature_subtypes)
+                    });
+                let count = evaluated
+                    .objects
+                    .values()
+                    .filter(|object| {
+                        object.object != source
+                            && object.zone == ObjectZone::Battlefield
+                            && object.controller == Some(controller)
+                            && object.is_creature()
+                            && subtypes.is_some_and(|types| {
+                                !object.current_creature_subtypes.is_disjoint(types)
+                            })
+                    })
+                    .count();
+                Ok(RulesInteger::from_usize(count))
             }
             ValueExpr::BoundInt(_)
             | ValueExpr::BoundCount { .. }
@@ -802,27 +906,35 @@ impl EffectWindow {
                 then_value,
                 else_value,
             } => {
-                let lhs =
-                    self.resolve_value_expr_with_source(controller, left, cursor, explicit_source)?;
-                let rhs = self.resolve_value_expr_with_source(
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    left,
+                    cursor,
+                    explicit_source,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
                     controller,
                     right,
                     cursor,
                     explicit_source,
+                    step_override,
                 )?;
                 if comparison.evaluate(&lhs, &rhs) {
-                    self.resolve_value_expr_with_source(
+                    self.resolve_value_expr_with_source_and_step(
                         controller,
                         then_value,
                         cursor,
                         explicit_source,
+                        step_override,
                     )
                 } else {
-                    self.resolve_value_expr_with_source(
+                    self.resolve_value_expr_with_source_and_step(
                         controller,
                         else_value,
                         cursor,
                         explicit_source,
+                        step_override,
                     )
                 }
             }
@@ -1032,6 +1144,12 @@ impl EffectWindow {
                             .ok();
                         i64::from(related == Some(controller)).into()
                     }
+                    SourceStateExpr::Goaded => i64::from(
+                        self.goaded
+                            .get(&source_id)
+                            .is_some_and(|seats| !seats.is_empty()),
+                    )
+                    .into(),
                     SourceStateExpr::KickedIndex(idx) => i64::from(
                         self.characteristics
                             .cast_summaries
@@ -1047,7 +1165,9 @@ impl EffectWindow {
                             }),
                     )
                     .into(),
-                    _ => self.eval_via_world(controller, expr, Some(source_id))?,
+                    _ => {
+                        self.eval_via_world_at(controller, expr, Some(source_id), step_override)?
+                    }
                 };
                 Ok(val)
             }
@@ -3084,7 +3204,7 @@ impl EffectWindow {
                     Ok(i64::from(is_most).into())
                 }
                 PlayerStatExpr::IsInStep { step, player } => {
-                    let step_ok = self.current_step == Some(*step);
+                    let step_ok = step_override.or(self.current_step) == Some(*step);
                     let player_ok = match *player {
                         None => true,
                         Some(role) => {
@@ -3101,23 +3221,26 @@ impl EffectWindow {
                 PlayerStatExpr::IsInPhase { phase, player } => {
                     use crate::program::PhaseCheck;
                     use crate::turn::Step;
-                    let phase_ok = self.current_step.is_some_and(|step| match phase {
-                        PhaseCheck::Beginning => {
-                            matches!(step, Step::Untap | Step::Upkeep | Step::Draw)
-                        }
-                        PhaseCheck::Main => {
-                            matches!(step, Step::PrecombatMain | Step::PostcombatMain)
-                        }
-                        PhaseCheck::Combat => matches!(
-                            step,
-                            Step::BeginningCombat
-                                | Step::DeclareAttackers
-                                | Step::DeclareBlockers
-                                | Step::CombatDamage
-                                | Step::EndCombat
-                        ),
-                        PhaseCheck::Ending => matches!(step, Step::End | Step::Cleanup),
-                    });
+                    let phase_ok =
+                        step_override
+                            .or(self.current_step)
+                            .is_some_and(|step| match phase {
+                                PhaseCheck::Beginning => {
+                                    matches!(step, Step::Untap | Step::Upkeep | Step::Draw)
+                                }
+                                PhaseCheck::Main => {
+                                    matches!(step, Step::PrecombatMain | Step::PostcombatMain)
+                                }
+                                PhaseCheck::Combat => matches!(
+                                    step,
+                                    Step::BeginningCombat
+                                        | Step::DeclareAttackers
+                                        | Step::DeclareBlockers
+                                        | Step::CombatDamage
+                                        | Step::EndCombat
+                                ),
+                                PhaseCheck::Ending => matches!(step, Step::End | Step::Cleanup),
+                            });
                     let player_ok = match *player {
                         None => true,
                         Some(role) => {
@@ -3809,7 +3932,31 @@ impl EffectWindow {
                     }
                     Ok(total)
                 }
-                _ => self.eval_via_world(controller, expr, resolve_ability_source()),
+                PlayerStatExpr::OtherSpellsCastManaValueThisTurn => {
+                    let total = self
+                        .characteristics
+                        .other_spells_mv_this_turn
+                        .get(&controller)
+                        .copied()
+                        .unwrap_or(0);
+                    let own_mv = self
+                        .window
+                        .resolving()
+                        .filter(|entry| {
+                            entry.controller() == controller
+                                && matches!(entry.kind(), StackKind::CardSpell(_))
+                        })
+                        .and_then(|entry| self.entry_spell_mana_value(entry.id()))
+                        .and_then(|mv| mv.to_usize())
+                        .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+                    Ok(i64::from(total.saturating_sub(own_mv)).into())
+                }
+                _ => self.eval_via_world_at(
+                    controller,
+                    expr,
+                    resolve_ability_source(),
+                    step_override,
+                ),
             },
             ValueExpr::ObjectMatches { subject, filter } => {
                 let (clause_a, _) = filter.clauses();
