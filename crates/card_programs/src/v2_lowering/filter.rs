@@ -15,7 +15,8 @@ use spellwake_engine::{
         ControllerFilter, DynamicStatAnchor, ExactNameKey, ManaValueFilter, ObjectClause,
         ObjectColorFilter, ObjectFilter as EngineObjectFilter, ObjectFilterFlags, PowerFilter,
         ResolvingPlayer, SingleSubtype, SourceRelation, SpellCastZoneFilter, SpellFilter,
-        SpellSpecialFilter, SpellTargetShape, SubtypeFilter, SubtypeList, ToughnessFilter,
+        SpellSpecialFilter, SpellTargetShape, SubtypeFilter, SubtypeList, Supertype,
+        ToughnessFilter,
     },
     toolbox::BindingId,
 };
@@ -731,13 +732,32 @@ fn lower_dynamic_stat_anchor(
                             v2::PriorActionKind::ThatMany
                                 | v2::PriorActionKind::ExiledThisWay
                                 | v2::PriorActionKind::SacrificedThisWay
+                                | v2::PriorActionKind::DestroyedThisWay
                                 | v2::PriorActionKind::DiscardedThisWay
                                 | v2::PriorActionKind::MilledThisWay
                                 | v2::PriorActionKind::ReturnedThisWay
                                 | v2::PriorActionKind::RevealedThisWay
                                 | v2::PriorActionKind::SearchedThisWay
+                                | v2::PriorActionKind::CreatedThisWay
+                                | v2::PriorActionKind::ShuffledThisWay
+                                | v2::PriorActionKind::PutIntoHandThisWay
                         )]
                     ))
+                    || (f.all_types.is_empty()
+                        && f.any_types.is_empty()
+                        && ctx.last_moved_binding.is_some()
+                        && matches!(
+                            f.predicates.as_slice(),
+                            [v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ChosenThisWay
+                                    | v2::PriorActionKind::TappedThisWay
+                                    | v2::PriorActionKind::GoadedThisWay
+                                    | v2::PriorActionKind::CounteredThisWay
+                                    | v2::PriorActionKind::GainedControlThisWay
+                                    | v2::PriorActionKind::PhasedOutThisWay
+                                    | v2::PriorActionKind::BecameCreatureThisWay
+                            )]
+                        ))
                     || ((f.all_types.0.count_ones() + f.any_types.0.count_ones() == 1)
                         && matches!(
                             f.predicates.as_slice(),
@@ -752,12 +772,25 @@ fn lower_dynamic_stat_anchor(
             v2::PriorActionKind::ThatMany
             | v2::PriorActionKind::ExiledThisWay
             | v2::PriorActionKind::SacrificedThisWay
+            | v2::PriorActionKind::DestroyedThisWay
             | v2::PriorActionKind::DiscardedThisWay
             | v2::PriorActionKind::MilledThisWay
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::RevealedThisWay
-            | v2::PriorActionKind::SearchedThisWay,
+            | v2::PriorActionKind::SearchedThisWay
+            | v2::PriorActionKind::CreatedThisWay
+            | v2::PriorActionKind::ShuffledThisWay
+            | v2::PriorActionKind::PutIntoHandThisWay,
         ) => Some(DynamicStatAnchor::LastMovedCount),
+        v2::ValueExpr::PriorActionCount(
+            v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::TappedThisWay
+            | v2::PriorActionKind::GoadedThisWay
+            | v2::PriorActionKind::CounteredThisWay
+            | v2::PriorActionKind::GainedControlThisWay
+            | v2::PriorActionKind::PhasedOutThisWay
+            | v2::PriorActionKind::BecameCreatureThisWay,
+        ) if ctx.last_moved_binding.is_some() => Some(DynamicStatAnchor::LastMovedCount),
         v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DealtDamageThisWay)
             if ctx.in_trigger =>
         {
@@ -1522,6 +1555,60 @@ fn is_plain_single_type_host(flt: &v2::ObjectFilter, want: ast::CardTypeMask) ->
         && is_plain_anchor_count_filter(flt)
 }
 
+fn is_plain_aura_filter(flt: &v2::ObjectFilter) -> bool {
+    let type_ok = (flt.all_types.is_empty() && flt.any_types.is_empty())
+        || (flt.all_types == ast::CardTypeMask::ENCHANTMENT && flt.any_types.is_empty())
+        || (flt.any_types == ast::CardTypeMask::ENCHANTMENT && flt.all_types.is_empty());
+    type_ok
+        && flt.subtypes.len() == 1
+        && flt.subtypes[0].eq_ignore_ascii_case("aura")
+        && flt.zones.is_empty()
+        && !flt.any_spell
+        && !flt.is_ability
+        && is_plain_anchor_count_filter(flt)
+}
+
+fn is_plain_equipment_filter(flt: &v2::ObjectFilter) -> bool {
+    let type_ok = (flt.all_types.is_empty() && flt.any_types.is_empty())
+        || (flt.all_types == ast::CardTypeMask::ARTIFACT && flt.any_types.is_empty())
+        || (flt.any_types == ast::CardTypeMask::ARTIFACT && flt.all_types.is_empty());
+    type_ok
+        && flt.subtypes.len() == 1
+        && flt.subtypes[0].eq_ignore_ascii_case("equipment")
+        && flt.zones.is_empty()
+        && !flt.any_spell
+        && !flt.is_ability
+        && is_plain_anchor_count_filter(flt)
+}
+
+fn is_self_named_only_filter(flt: &v2::ObjectFilter) -> bool {
+    matches!(flt.predicates.as_slice(), [v2::FilterPredicate::NamedSelf])
+        && flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && !flt.any_permanent
+        && !flt.any_card
+        && !flt.any_spell
+        && !flt.is_ability
+}
+
 fn apply_greatest_or_least_stat(
     clause: &mut ObjectClause,
     stat: ast::StatKind,
@@ -1787,6 +1874,9 @@ fn apply_predicates_to_clause(
     let mut deferred_exclude_basic_land = false;
     let mut deferred_attached_to_creature_or_land = false;
     let mut deferred_attacked_or_blocked_this_turn = false;
+    let mut deferred_flag_disjunctions: Vec<(ObjectFilterFlags, ObjectFilterFlags)> = Vec::new();
+    let mut deferred_color_disjunctions: Vec<(ObjectColorFilter, ObjectColorFilter)> = Vec::new();
+    let mut deferred_demorgan_excludes: Vec<Vec<v2::ObjectFilter>> = Vec::new();
 
     for pred in predicates {
         match pred {
@@ -1858,6 +1948,36 @@ fn apply_predicates_to_clause(
                         clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_LAND);
                     } else if is_plain_creature_or_land_host {
                         deferred_attached_to_creature_or_land = true;
+                    } else if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
+                        && is_plain_aura_filter(flt)
+                        && flt.controller.is_none()
+                    {
+                        // Unconstrained "enchanted by an Aura" is already encoded by `ENCHANTED`.
+                    } else if clause.flags.contains(ObjectFilterFlags::EQUIPPED)
+                        && is_plain_equipment_filter(flt)
+                        && flt.controller.is_none()
+                    {
+                        // Unconstrained "equipped by an Equipment" is already encoded by `EQUIPPED`.
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                    }
+                }
+                v2::SubjectRef::Compound(parts) if parts.len() == 2 => {
+                    let is_host_type = |s: &v2::SubjectRef, mask: ast::CardTypeMask| {
+                        matches!(
+                            s,
+                            v2::SubjectRef::Group(flt)
+                                | v2::SubjectRef::All(flt)
+                                | v2::SubjectRef::Each(flt)
+                                if is_plain_single_type_host(flt, mask)
+                        )
+                    };
+                    if (is_host_type(&parts[0], ast::CardTypeMask::CREATURE)
+                        && is_host_type(&parts[1], ast::CardTypeMask::LAND))
+                        || (is_host_type(&parts[0], ast::CardTypeMask::LAND)
+                            && is_host_type(&parts[1], ast::CardTypeMask::CREATURE))
+                    {
+                        deferred_attached_to_creature_or_land = true;
                     } else {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     }
@@ -1887,7 +2007,14 @@ fn apply_predicates_to_clause(
                 | v2::PriorActionKind::PutIntoHandThisWay => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
                 }
-                v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::TappedThisWay
+                v2::PriorActionKind::ChosenThisWay
+                | v2::PriorActionKind::TappedThisWay
+                | v2::PriorActionKind::ThatMany
+                | v2::PriorActionKind::GoadedThisWay
+                | v2::PriorActionKind::GainedControlThisWay
+                | v2::PriorActionKind::PhasedOutThisWay
+                | v2::PriorActionKind::CounteredThisWay
+                | v2::PriorActionKind::BecameCreatureThisWay
                     if ctx.last_moved_binding.is_some() =>
                 {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
@@ -1906,32 +2033,17 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::Exclude(_) if is_no_abilities_predicate(pred) => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::NO_ABILITIES);
             }
-            v2::FilterPredicate::Exclude(subj) => match subj.as_ref() {
-                v2::SubjectRef::SelfObject => apply_exclude_self(clause, ctx.in_trigger)?,
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::EnchantedCreature
-                    | v2::AnaphoraRef::EnchantedPermanent
-                    | v2::AnaphoraRef::EquippedCreature,
-                ) => {
-                    if !matches!(
-                        clause.source_relation,
-                        SourceRelation::Any | SourceRelation::OtherThanAttachedHost
-                    ) {
-                        return Err(LoweringError::Unsupported(
-                            "v2:filter:conflicting-source-relation",
-                        ));
-                    }
-                    clause.source_relation = SourceRelation::OtherThanAttachedHost;
-                }
-                v2::SubjectRef::Group(ex_flt) => {
-                    if is_basic_land_only_filter(ex_flt) {
-                        deferred_exclude_basic_land = true;
-                    } else {
-                        apply_excluded_group_filter(clause, ex_flt, ctx)?;
-                    }
-                }
-                _ => return Err(LoweringError::Unsupported("v2:filter:pred:exclude")),
-            },
+            v2::FilterPredicate::Exclude(subj) => {
+                apply_excluded_subject_to_clause(
+                    clause,
+                    subj,
+                    &mut deferred_exclude_basic_land,
+                    &mut deferred_flag_disjunctions,
+                    &mut deferred_color_disjunctions,
+                    &mut deferred_demorgan_excludes,
+                    ctx,
+                )?;
+            }
             v2::FilterPredicate::HasCounterKind(ck) => match ck {
                 v2::CounterKind::Any => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::WITH_ANY_COUNTER);
@@ -2168,14 +2280,12 @@ fn apply_predicates_to_clause(
                 }
                 let anchor = if ctx.has_object_target {
                     DynamicStatAnchor::TargetManaValue
-                } else if ctx.in_trigger && ctx.last_moved_binding.is_none() {
+                } else if ctx.last_moved_binding.is_some() {
+                    DynamicStatAnchor::LastMovedManaValue
+                } else if ctx.in_trigger {
                     DynamicStatAnchor::TriggerSubjectManaValue
-                } else if !ctx.in_trigger && ctx.last_moved_binding.is_none() {
-                    DynamicStatAnchor::SourceManaValue
                 } else {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:pred:lesser-mana-value",
-                    ));
+                    DynamicStatAnchor::SourceManaValue
                 };
                 let op = if *or_equal {
                     Comparison::LessOrEqual
@@ -2191,12 +2301,20 @@ fn apply_predicates_to_clause(
                 } else {
                     ManaValueFilter::Even
                 };
-                if clause.mana_value != ManaValueFilter::Any && clause.mana_value != target {
+                if clause.mana_value == ManaValueFilter::Any || clause.mana_value == target {
+                    clause.mana_value = target;
+                } else if !ctx.in_trigger {
+                    let flag = if *odd {
+                        ObjectFilterFlags::ODD_MANA_VALUE
+                    } else {
+                        ObjectFilterFlags::EVEN_MANA_VALUE
+                    };
+                    clause.flags = clause.flags.union(flag);
+                } else {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:multiple-mana-value-bounds",
                     ));
                 }
-                clause.mana_value = target;
             }
             v2::FilterPredicate::Prepared => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::PREPARED);
@@ -2361,7 +2479,12 @@ fn apply_predicates_to_clause(
                     }
                     v2::PlayerRef::TargetPlayer => ControllerFilter::TargetPlayer,
                     v2::PlayerRef::TargetOpponent => ControllerFilter::TargetOpponent,
-                    v2::PlayerRef::ActivePlayer => ControllerFilter::ActivePlayer,
+                    v2::PlayerRef::ActivePlayer
+                    | v2::PlayerRef::PlayerWhoseTurnItIs
+                    | v2::PlayerRef::AttackingPlayer => ControllerFilter::ActivePlayer,
+                    v2::PlayerRef::AnyOtherPlayer | v2::PlayerRef::EachOtherPlayer => {
+                        ControllerFilter::NotYou
+                    }
                     v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
                     v2::PlayerRef::EnchantedPlayer => ControllerFilter::EnchantedPlayer,
                     v2::PlayerRef::ThatPlayer => {
@@ -2431,6 +2554,15 @@ fn apply_predicates_to_clause(
                         "v2:filter:pred:put-into-hand-this-way",
                     ));
                 }
+            }
+            v2::FilterPredicate::DealtDamageBy {
+                source,
+                combat_only: false,
+                this_turn: true,
+            } if is_self_named_only_filter(source) => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
             }
             v2::FilterPredicate::ManaValueOfChosenQuality
             | v2::FilterPredicate::MinCardTypes(_)
@@ -2649,6 +2781,69 @@ fn apply_predicates_to_clause(
         if clauses_out.len() > 4 {
             return Err(LoweringError::Unsupported(
                 "v2:filter:pred:attacked-or-blocked-this-turn",
+            ));
+        }
+    }
+
+    for (flag_a, flag_b) in deferred_flag_disjunctions {
+        if clauses_out.len() * 2 > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        let mut expanded = Vec::with_capacity(clauses_out.len() * 2);
+        for base in clauses_out {
+            let mut branch_a = base;
+            branch_a.flags = branch_a.flags.union(flag_a);
+            let mut branch_b = base;
+            branch_b.flags = branch_b.flags.union(flag_b);
+            expanded.push(branch_a);
+            expanded.push(branch_b);
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+    }
+
+    for (color_a, color_b) in deferred_color_disjunctions {
+        if clauses_out.len() * 2 > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        let mut expanded = Vec::with_capacity(clauses_out.len() * 2);
+        for base in clauses_out {
+            if base.color != ObjectColorFilter::Any {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+            let mut branch_a = base;
+            branch_a.color = color_a;
+            let mut branch_b = base;
+            branch_b.color = color_b;
+            expanded.push(branch_a);
+            expanded.push(branch_b);
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+    }
+
+    for factors in deferred_demorgan_excludes {
+        if clauses_out.len().saturating_mul(factors.len()) > 4 {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:multi-axis-exclude",
+            ));
+        }
+        let mut expanded = Vec::with_capacity(clauses_out.len() * factors.len());
+        for base in clauses_out {
+            for factor in &factors {
+                let mut branch = base;
+                apply_excluded_group_filter(&mut branch, factor, ctx)?;
+                expanded.push(branch);
+            }
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:multi-axis-exclude",
             ));
         }
     }
@@ -3519,6 +3714,435 @@ fn card_type_mask_from_bits(bits: u16) -> EngineCardTypeMask {
     out
 }
 
+fn extract_self_pt_exclusion_flags(
+    ex: &v2::ObjectFilter,
+) -> Option<(ObjectFilterFlags, ObjectFilterFlags)> {
+    let [bound] = ex.stat_bounds.as_slice() else {
+        return None;
+    };
+    let no_other_fields = ex.all_types.is_empty()
+        && ex.any_types.is_empty()
+        && ex.forbidden_types.is_empty()
+        && ex.required_supertypes.is_empty()
+        && ex.forbidden_supertypes.is_empty()
+        && ex.subtypes.is_empty()
+        && ex.forbidden_subtypes.is_empty()
+        && ex.any_colors.is_empty()
+        && ex.forbidden_colors.is_empty()
+        && ex.color_arity.is_none()
+        && ex.controller.is_none()
+        && ex.owner.is_none()
+        && ex.zones.is_empty()
+        && ex.combat.is_none()
+        && ex.tapped.is_none()
+        && ex.token.is_none()
+        && ex.required_keywords.is_empty()
+        && ex.forbidden_keywords.is_empty()
+        && ex.flags.is_empty()
+        && ex.predicates.is_empty()
+        && !ex.any_spell
+        && !ex.is_ability;
+    if !no_other_fields {
+        return None;
+    }
+    let v2::ValueExpr::ObjectStat {
+        subject,
+        stat: rhs_stat,
+    } = bound.value.as_ref()
+    else {
+        return None;
+    };
+    if !matches!(
+        subject.as_ref(),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+    ) {
+        return None;
+    }
+    match (bound.stat, bound.op, rhs_stat) {
+        (ast::StatKind::Power, ast::CompareOp::Eq, ast::StatKind::Toughness)
+        | (ast::StatKind::Toughness, ast::CompareOp::Eq, ast::StatKind::Power) => Some((
+            ObjectFilterFlags::POWER_GREATER_THAN_TOUGHNESS,
+            ObjectFilterFlags::TOUGHNESS_GREATER_THAN_POWER,
+        )),
+        (ast::StatKind::Power, ast::CompareOp::Gt, ast::StatKind::Toughness)
+        | (ast::StatKind::Toughness, ast::CompareOp::Lt, ast::StatKind::Power) => Some((
+            ObjectFilterFlags::SAME_TOTAL_PT,
+            ObjectFilterFlags::TOUGHNESS_GREATER_THAN_POWER,
+        )),
+        (ast::StatKind::Toughness, ast::CompareOp::Gt, ast::StatKind::Power)
+        | (ast::StatKind::Power, ast::CompareOp::Lt, ast::StatKind::Toughness) => Some((
+            ObjectFilterFlags::SAME_TOTAL_PT,
+            ObjectFilterFlags::POWER_GREATER_THAN_TOUGHNESS,
+        )),
+        _ => None,
+    }
+}
+
+fn extract_arity_exclusion_colors(
+    ex: &v2::ObjectFilter,
+    clause: &ObjectClause,
+) -> Option<(ObjectColorFilter, ObjectColorFilter)> {
+    let arity = ex.color_arity?;
+    if !matches!(
+        arity,
+        ast::ColorArity::Multicolored | ast::ColorArity::Monocolored
+    ) {
+        return None;
+    }
+    let guaranteed_type_bits = clause.required_types.bits()
+        | if clause.any_types.bits().count_ones() == 1 {
+            clause.any_types.bits()
+        } else {
+            0
+        };
+    let eff_all = lower_engine_type_mask(ex.all_types);
+    let eff_any = lower_engine_type_mask(ex.any_types);
+    let types_redundant = (eff_all.is_empty() && eff_any.is_empty())
+        || (guaranteed_type_bits != 0
+            && ((eff_any.is_empty() && (eff_all.bits() & !guaranteed_type_bits) == 0)
+                || (eff_all.is_empty() && (eff_any.bits() & guaranteed_type_bits) != 0)));
+    if !types_redundant
+        || !ex.forbidden_types.is_empty()
+        || !ex.required_supertypes.is_empty()
+        || !ex.forbidden_supertypes.is_empty()
+        || !ex.subtypes.is_empty()
+        || !ex.forbidden_subtypes.is_empty()
+        || !ex.any_colors.is_empty()
+        || !ex.forbidden_colors.is_empty()
+        || ex.controller.is_some()
+        || ex.owner.is_some()
+        || !ex.zones.is_empty()
+        || ex.combat.is_some()
+        || ex.tapped.is_some()
+        || ex.token.is_some()
+        || !ex.required_keywords.is_empty()
+        || !ex.forbidden_keywords.is_empty()
+        || !ex.stat_bounds.is_empty()
+        || !ex.flags.is_empty()
+        || !ex.predicates.is_empty()
+        || ex.any_spell
+        || ex.is_ability
+    {
+        return None;
+    }
+    match arity {
+        ast::ColorArity::Multicolored => {
+            Some((ObjectColorFilter::Colorless, ObjectColorFilter::Monocolored))
+        }
+        ast::ColorArity::Monocolored => Some((
+            ObjectColorFilter::Colorless,
+            ObjectColorFilter::Multicolored,
+        )),
+        _ => None,
+    }
+}
+
+/// Decompose a conjunctive `Exclude(Group(ex))` filter into 2..=4 single-axis factor filters
+/// so `NOT (A AND B ...)` can be lowered faithfully as `(NOT A) OR (NOT B) ...` by De Morgan.
+fn try_split_conjunctive_exclude_factors(
+    clause: &ObjectClause,
+    ex: &v2::ObjectFilter,
+) -> Option<Vec<v2::ObjectFilter>> {
+    if !ex.forbidden_types.is_empty()
+        || !ex.forbidden_supertypes.is_empty()
+        || !ex.forbidden_subtypes.is_empty()
+        || !ex.forbidden_colors.is_empty()
+        || ex.owner.is_some()
+        || !ex.zones.is_empty()
+        || !ex.forbidden_keywords.is_empty()
+        || ex.any_spell
+        || ex.is_ability
+        || ex.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        || ex.flags.contains(v2::FilterFlags::BOTH_COLORS)
+    {
+        return None;
+    }
+    if (ex.flags.contains(v2::FilterFlags::ENCHANTED)
+        || ex.flags.contains(v2::FilterFlags::EQUIPPED))
+        && (!ex.all_types.is_empty() || !ex.any_types.is_empty())
+    {
+        return None;
+    }
+
+    let guaranteed_type_bits = clause.required_types.bits()
+        | if clause.any_types.bits().count_ones() == 1 {
+            clause.any_types.bits()
+        } else {
+            0
+        };
+    let mut eff_all = ex.all_types.0;
+    let mut eff_any = ex.any_types.0;
+    if guaranteed_type_bits != 0 {
+        if eff_all != 0 && eff_any == 0 {
+            eff_all &= !guaranteed_type_bits;
+        } else if eff_any != 0 && eff_all == 0 && (eff_any & guaranteed_type_bits) != 0 {
+            eff_any = 0;
+        }
+    }
+
+    let eff_controller = match (ex.controller, clause.controller) {
+        (Some(ast::ControllerRelation::You), ControllerFilter::You) => None,
+        (
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
+            ControllerFilter::Opponent,
+        ) => None,
+        (Some(ast::ControllerRelation::NotYou), ControllerFilter::NotYou) => None,
+        (Some(ast::ControllerRelation::EnchantedPlayer), ControllerFilter::EnchantedPlayer) => None,
+        (other, _) => other,
+    };
+    let eff_token = if ex.token.is_some() && ex.token == clause.token {
+        None
+    } else {
+        ex.token
+    };
+    let eff_tapped = if ex.tapped.is_some() && ex.tapped == clause.tapped {
+        None
+    } else {
+        ex.tapped
+    };
+
+    let mut factors: Vec<v2::ObjectFilter> = Vec::new();
+    if eff_all != 0 {
+        for bit in 0..16u16 {
+            let mask = 1u16 << bit;
+            if (eff_all & mask) != 0 {
+                factors.push(v2::ObjectFilter {
+                    all_types: ast::CardTypeMask(mask),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if eff_any != 0 {
+        factors.push(v2::ObjectFilter {
+            any_types: ast::CardTypeMask(eff_any),
+            ..Default::default()
+        });
+    }
+    if !ex.required_supertypes.is_empty() {
+        for bit in 0..8u8 {
+            let mask = 1u8 << bit;
+            if (ex.required_supertypes.0 & mask) != 0 {
+                factors.push(v2::ObjectFilter {
+                    required_supertypes: ast::SupertypeMask(mask),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if !ex.subtypes.is_empty() {
+        if ex.subtypes.len() == 1 || ex.subtypes_match_any {
+            factors.push(v2::ObjectFilter {
+                subtypes: ex.subtypes.clone(),
+                subtypes_match_any: ex.subtypes_match_any,
+                ..Default::default()
+            });
+        } else {
+            for sub in &ex.subtypes {
+                factors.push(v2::ObjectFilter {
+                    subtypes: vec![sub.clone()],
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if !ex.any_colors.is_empty() {
+        factors.push(v2::ObjectFilter {
+            any_colors: ex.any_colors,
+            ..Default::default()
+        });
+    }
+    if let Some(arity) = ex.color_arity {
+        factors.push(v2::ObjectFilter {
+            color_arity: Some(arity),
+            ..Default::default()
+        });
+    }
+    if let Some(ctrl) = eff_controller {
+        factors.push(v2::ObjectFilter {
+            controller: Some(ctrl),
+            ..Default::default()
+        });
+    }
+    if let Some(combat) = ex.combat {
+        factors.push(v2::ObjectFilter {
+            combat: Some(combat),
+            ..Default::default()
+        });
+    }
+    if let Some(tok) = eff_token {
+        factors.push(v2::ObjectFilter {
+            token: Some(tok),
+            ..Default::default()
+        });
+    }
+    if let Some(tap) = eff_tapped {
+        factors.push(v2::ObjectFilter {
+            tapped: Some(tap),
+            ..Default::default()
+        });
+    }
+    if !ex.required_keywords.is_empty() {
+        if ex.required_keywords.len() == 1 {
+            factors.push(v2::ObjectFilter {
+                required_keywords: ex.required_keywords.clone(),
+                ..Default::default()
+            });
+        } else if !ex.keywords_match_any {
+            for &kw in &ex.required_keywords {
+                factors.push(v2::ObjectFilter {
+                    required_keywords: vec![kw],
+                    ..Default::default()
+                });
+            }
+        } else {
+            return None;
+        }
+    }
+    if !ex.flags.is_empty() {
+        let mut rem = ex.flags.0 & !v2::FilterFlags::LKI_PAST_TENSE.0;
+        let single_flags = [
+            v2::FilterFlags::ENCHANTED,
+            v2::FilterFlags::EQUIPPED,
+            v2::FilterFlags::ATTACKED_THIS_TURN,
+            v2::FilterFlags::IS_COMMANDER,
+            v2::FilterFlags::NOT_COMMANDER,
+            v2::FilterFlags::WITH_ANY_COUNTER,
+            v2::FilterFlags::WITHOUT_COUNTERS,
+            v2::FilterFlags::FACE_DOWN,
+            v2::FilterFlags::FACE_UP,
+        ];
+        for flag in single_flags {
+            if (rem & flag.0) != 0 {
+                rem &= !flag.0;
+                factors.push(v2::ObjectFilter {
+                    flags: flag,
+                    ..Default::default()
+                });
+            }
+        }
+        if rem != 0 {
+            return None;
+        }
+    }
+    for bound in &ex.stat_bounds {
+        factors.push(v2::ObjectFilter {
+            stat_bounds: vec![bound.clone()],
+            ..Default::default()
+        });
+    }
+    for pred in &ex.predicates {
+        factors.push(v2::ObjectFilter {
+            predicates: vec![pred.clone()],
+            ..Default::default()
+        });
+    }
+
+    if (2..=4).contains(&factors.len()) {
+        Some(factors)
+    } else {
+        None
+    }
+}
+
+fn apply_excluded_subject_to_clause(
+    clause: &mut ObjectClause,
+    subj: &v2::SubjectRef,
+    deferred_exclude_basic_land: &mut bool,
+    deferred_flag_disjunctions: &mut Vec<(ObjectFilterFlags, ObjectFilterFlags)>,
+    deferred_color_disjunctions: &mut Vec<(ObjectColorFilter, ObjectColorFilter)>,
+    deferred_demorgan_excludes: &mut Vec<Vec<v2::ObjectFilter>>,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    match subj {
+        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
+            apply_exclude_self(clause, ctx.in_trigger)
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EnchantedPermanent
+            | v2::AnaphoraRef::EquippedCreature,
+        ) => {
+            if !matches!(
+                clause.source_relation,
+                SourceRelation::Any | SourceRelation::OtherThanAttachedHost
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:conflicting-source-relation",
+                ));
+            }
+            clause.source_relation = SourceRelation::OtherThanAttachedHost;
+            Ok(())
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatObject,
+        ) if !ctx.has_object_target && ctx.last_moved_binding.is_none() => {
+            if ctx.self_antecedent {
+                apply_exclude_self(clause, ctx.in_trigger)
+            } else if ctx.attached_host_antecedent {
+                if !matches!(
+                    clause.source_relation,
+                    SourceRelation::Any | SourceRelation::OtherThanAttachedHost
+                ) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:conflicting-source-relation",
+                    ));
+                }
+                clause.source_relation = SourceRelation::OtherThanAttachedHost;
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:filter:pred:exclude"))
+            }
+        }
+        v2::SubjectRef::Group(ex_flt)
+        | v2::SubjectRef::All(ex_flt)
+        | v2::SubjectRef::Each(ex_flt) => {
+            if is_basic_land_only_filter(ex_flt) {
+                *deferred_exclude_basic_land = true;
+                return Ok(());
+            }
+            if let Some(pair) = extract_self_pt_exclusion_flags(ex_flt) {
+                deferred_flag_disjunctions.push(pair);
+                return Ok(());
+            }
+            if let Some(pair) = extract_arity_exclusion_colors(ex_flt, clause) {
+                deferred_color_disjunctions.push(pair);
+                return Ok(());
+            }
+            match apply_excluded_group_filter(clause, ex_flt, ctx) {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    if let Some(factors) = try_split_conjunctive_exclude_factors(clause, ex_flt) {
+                        deferred_demorgan_excludes.push(factors);
+                        Ok(())
+                    } else {
+                        Err(err)
+                    }
+                }
+            }
+        }
+        v2::SubjectRef::Compound(parts) if !parts.is_empty() => {
+            for part in parts {
+                apply_excluded_subject_to_clause(
+                    clause,
+                    part,
+                    deferred_exclude_basic_land,
+                    deferred_flag_disjunctions,
+                    deferred_color_disjunctions,
+                    deferred_demorgan_excludes,
+                    ctx,
+                )?;
+            }
+            Ok(())
+        }
+        _ => Err(LoweringError::Unsupported("v2:filter:pred:exclude")),
+    }
+}
+
 fn apply_excluded_group_filter(
     clause: &mut ObjectClause,
     ex: &v2::ObjectFilter,
@@ -3558,14 +4182,9 @@ fn apply_excluded_group_filter(
         any_spell,
         is_ability,
     } = ex;
-    let no_extra = forbidden_types.is_empty()
-        && forbidden_supertypes.is_empty()
-        && forbidden_subtypes.is_empty()
-        && forbidden_colors.is_empty()
+    let no_extra = forbidden_subtypes.is_empty()
         && owner.is_none()
         && zones.is_empty()
-        && forbidden_keywords.is_empty()
-        && stat_bounds.is_empty()
         && !*any_spell
         && !*is_ability;
     if !no_extra {
@@ -3625,6 +4244,11 @@ fn apply_excluded_group_filter(
     let has_token = eff_token.is_some();
     let has_tapped = eff_tapped.is_some();
     let has_flags = !ex.flags.is_empty();
+    let has_stat_bounds = !stat_bounds.is_empty();
+    let has_forb_types = !forbidden_types.is_empty();
+    let has_forb_supertypes = !forbidden_supertypes.is_empty();
+    let has_forb_colors = !forbidden_colors.is_empty();
+    let has_forb_kws = !forbidden_keywords.is_empty();
     let active_axes = u8::from(has_types)
         + u8::from(has_supertypes)
         + u8::from(has_subs)
@@ -3636,7 +4260,12 @@ fn apply_excluded_group_filter(
         + u8::from(has_kws)
         + u8::from(has_token)
         + u8::from(has_tapped)
-        + u8::from(has_flags);
+        + u8::from(has_flags)
+        + u8::from(has_stat_bounds)
+        + u8::from(has_forb_types)
+        + u8::from(has_forb_supertypes)
+        + u8::from(has_forb_colors)
+        + u8::from(has_forb_kws);
     if active_axes == 0 {
         return Err(LoweringError::Unsupported("v2:filter:pred:empty-exclude"));
     }
@@ -3644,6 +4273,130 @@ fn apply_excluded_group_filter(
         return Err(LoweringError::Unsupported(
             "v2:filter:pred:multi-axis-exclude",
         ));
+    }
+    if has_forb_types {
+        if forbidden_types.0.count_ones() != 1 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        let mask = lower_engine_type_mask(*forbidden_types);
+        clause.required_types = clause.required_types.union(mask);
+        return Ok(());
+    }
+    if has_forb_supertypes {
+        if *forbidden_supertypes == ast::SupertypeMask::HISTORIC {
+            clause.flags = clause.flags.union(ObjectFilterFlags::HISTORIC);
+            return Ok(());
+        }
+        if forbidden_supertypes.0.count_ones() != 1 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        clause.required_supertypes = clause
+            .required_supertypes
+            .union(lower_supertype_mask(*forbidden_supertypes)?);
+        return Ok(());
+    }
+    if has_forb_colors {
+        if forbidden_colors.0.count_ones() != 1 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        let req = lower_color_mask(*forbidden_colors);
+        clause.color = match clause.color {
+            ObjectColorFilter::Any | ObjectColorFilter::Colored => ObjectColorFilter::any_of(req),
+            ObjectColorFilter::Mask { any_of, none_of } if any_of.is_empty() => {
+                ObjectColorFilter::Mask {
+                    any_of: req,
+                    none_of,
+                }
+            }
+            _ => return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude")),
+        };
+        return Ok(());
+    }
+    if has_forb_kws {
+        let [kw] = forbidden_keywords.as_slice() else {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        };
+        let atom = resolve_required_keyword_atom(*kw)?;
+        *clause = apply_required_keyword_atom(*clause, atom)?;
+        return Ok(());
+    }
+    if has_stat_bounds {
+        let [bound] = stat_bounds.as_slice() else {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        };
+        let inverted_op = match bound.op {
+            ast::CompareOp::Lt => Some(ast::CompareOp::Ge),
+            ast::CompareOp::Le => Some(ast::CompareOp::Gt),
+            ast::CompareOp::Gt => Some(ast::CompareOp::Le),
+            ast::CompareOp::Ge => Some(ast::CompareOp::Lt),
+            ast::CompareOp::Eq => None,
+        };
+        match bound.stat {
+            ast::StatKind::Power => {
+                if clause.power != PowerFilter::Any {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-power-bounds",
+                    ));
+                }
+                if let Some(op) = inverted_op {
+                    clause.power = lower_power_filter(op, bound.value.as_ref(), ctx)?;
+                    return Ok(());
+                }
+                if let Some(anchor) = lower_dynamic_stat_anchor(bound.value.as_ref(), ctx) {
+                    clause.power = PowerFilter::CompareAnchor {
+                        op: Comparison::NotEqual,
+                        anchor,
+                    };
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+            ast::StatKind::Toughness => {
+                if clause.toughness != ToughnessFilter::Any {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-toughness-bounds",
+                    ));
+                }
+                if let Some(op) = inverted_op {
+                    clause.toughness = lower_toughness_filter(op, bound.value.as_ref(), ctx)?;
+                    return Ok(());
+                }
+                if let Some(anchor) = lower_dynamic_stat_anchor(bound.value.as_ref(), ctx) {
+                    clause.toughness = ToughnessFilter::CompareAnchor {
+                        op: Comparison::NotEqual,
+                        anchor,
+                    };
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+            ast::StatKind::ManaValue => {
+                if clause.mana_value != ManaValueFilter::Any {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-mana-value-bounds",
+                    ));
+                }
+                if let Some(op) = inverted_op {
+                    clause.mana_value = lower_mana_value_filter(op, bound.value.as_ref(), ctx)?;
+                    return Ok(());
+                }
+                if lower_value_const(bound.value.as_ref()) == Some(0) {
+                    clause.mana_value = ManaValueFilter::AtLeast(1);
+                    return Ok(());
+                }
+                if let Some(anchor) = lower_dynamic_stat_anchor(bound.value.as_ref(), ctx) {
+                    clause.mana_value = ManaValueFilter::CompareAnchor {
+                        op: Comparison::NotEqual,
+                        anchor,
+                    };
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+            ast::StatKind::Loyalty => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+        }
     }
     if let Some(arity) = ex.color_arity {
         let inverted = match arity {
@@ -3746,6 +4499,25 @@ fn apply_excluded_group_filter(
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE);
+                return Ok(());
+            }
+            [
+                v2::FilterPredicate::WithActivatedAbility {
+                    non_mana_only: false,
+                },
+            ] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::NO_ACTIVATED_ABILITIES);
+                return Ok(());
+            }
+            [v2::FilterPredicate::ManaValueParity { odd }] => {
+                let flag = if *odd {
+                    ObjectFilterFlags::EVEN_MANA_VALUE
+                } else {
+                    ObjectFilterFlags::ODD_MANA_VALUE
+                };
+                clause.flags = clause.flags.union(flag);
                 return Ok(());
             }
             _ => return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude")),
@@ -3923,10 +4695,23 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
     base.flags = base.flags.union(extra.flags);
 
     if extra.subtypes != SubtypeFilter::Any {
-        if base.subtypes != SubtypeFilter::Any && base.subtypes != extra.subtypes {
+        if base.subtypes == SubtypeFilter::Any || base.subtypes == extra.subtypes {
+            base.subtypes = extra.subtypes;
+        } else if let (Some(mut a), Some(b)) = (
+            extract_conjunctive_subtypes(base.subtypes),
+            extract_conjunctive_subtypes(extra.subtypes),
+        ) {
+            for s in b {
+                if !a.contains(&s) {
+                    a.push(s);
+                }
+            }
+            base.subtypes = SubtypeList::from_slice(&a)
+                .map(SubtypeFilter::AllOfList)
+                .ok_or(LoweringError::Unsupported("v2:filter:merge-subtypes"))?;
+        } else {
             return Err(LoweringError::Unsupported("v2:filter:merge-subtypes"));
         }
-        base.subtypes = extra.subtypes;
     }
     if extra.controller != ControllerFilter::Any {
         if base.controller != ControllerFilter::Any && base.controller != extra.controller {
@@ -3941,18 +4726,45 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         base.owner = extra.owner;
     }
     if extra.source_relation != SourceRelation::Any {
-        if base.source_relation != SourceRelation::Any
-            && base.source_relation != extra.source_relation
-        {
-            return Err(LoweringError::Unsupported("v2:filter:merge-source-rel"));
-        }
-        base.source_relation = extra.source_relation;
+        base.source_relation = match (base.source_relation, extra.source_relation) {
+            (SourceRelation::Any, r) => r,
+            (a, b) if a == b => a,
+            (
+                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource,
+                SourceRelation::SharingNameWithAbilitySource,
+            )
+            | (
+                SourceRelation::SharingNameWithAbilitySource,
+                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource,
+            ) => SourceRelation::OtherThanAbilitySourceSharingName,
+            _ => return Err(LoweringError::Unsupported("v2:filter:merge-source-rel")),
+        };
     }
     if extra.color != ObjectColorFilter::Any {
-        if base.color != ObjectColorFilter::Any && base.color != extra.color {
-            return Err(LoweringError::Unsupported("v2:filter:merge-color"));
-        }
-        base.color = extra.color;
+        base.color = match (base.color, extra.color) {
+            (ObjectColorFilter::Any, c) => c,
+            (a, b) if a == b => a,
+            (
+                ObjectColorFilter::Mask {
+                    any_of: a1,
+                    none_of: n1,
+                },
+                ObjectColorFilter::Mask {
+                    any_of: a2,
+                    none_of: n2,
+                },
+            ) if a1.is_empty() || a2.is_empty() || a1 == a2 => ObjectColorFilter::Mask {
+                any_of: a1.union(a2),
+                none_of: n1.union(n2),
+            },
+            (ObjectColorFilter::Colored, ObjectColorFilter::Mask { any_of, none_of })
+            | (ObjectColorFilter::Mask { any_of, none_of }, ObjectColorFilter::Colored)
+                if !any_of.is_empty() =>
+            {
+                ObjectColorFilter::Mask { any_of, none_of }
+            }
+            _ => return Err(LoweringError::Unsupported("v2:filter:merge-color")),
+        };
     }
     if extra.combat != CombatFilter::Any {
         if base.combat != CombatFilter::Any && base.combat != extra.combat {
@@ -4025,6 +4837,20 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         base.exact_name = Some(name);
     }
     Ok(base)
+}
+
+fn extract_conjunctive_subtypes(sf: SubtypeFilter) -> Option<Vec<SingleSubtype>> {
+    match sf {
+        SubtypeFilter::Has(ct) => Some(vec![SingleSubtype::Creature(ct)]),
+        SubtypeFilter::Land(lt) => Some(vec![SingleSubtype::Land(lt)]),
+        SubtypeFilter::Artifact(at) => Some(vec![SingleSubtype::Artifact(at)]),
+        SubtypeFilter::Enchantment(et) => Some(vec![SingleSubtype::Enchantment(et)]),
+        SubtypeFilter::Planeswalker(pw) => Some(vec![SingleSubtype::Planeswalker(pw)]),
+        SubtypeFilter::Spell(sp) => Some(vec![SingleSubtype::Spell(sp)]),
+        SubtypeFilter::Aura => Some(vec![SingleSubtype::Aura]),
+        SubtypeFilter::AllOfList(list) => Some(list.as_slice().to_vec()),
+        _ => None,
+    }
 }
 
 fn extract_positive_subtypes(sf: SubtypeFilter) -> Option<Vec<SingleSubtype>> {
@@ -4486,8 +5312,74 @@ fn lower_permanent_selector_with_zone(
         | v2::SubjectRef::Group(filter) => {
             lower_filter_to_permanent_selector(filter, allow_non_battlefield, ctx)
         }
+        v2::SubjectRef::Compound(parts) if !parts.is_empty() => {
+            let mut branches = Vec::with_capacity(parts.len());
+            for part in parts {
+                branches.push(lower_permanent_selector_with_zone(
+                    part,
+                    allow_non_battlefield,
+                    ctx,
+                )?);
+            }
+            let first_scope = branches[0].zone_scope;
+            if branches.iter().any(|b| b.zone_scope != first_scope) {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:non-battlefield-zone",
+                ));
+            }
+            if branches.len() == 1 {
+                Ok(branches.remove(0))
+            } else {
+                Ok(PermanentSelector {
+                    zone_scope: first_scope,
+                    any_of: branches,
+                    ..PermanentSelector::default()
+                })
+            }
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:selector:unsupported-subject",
+        )),
+    }
+}
+
+fn apply_excluded_subject_to_selector(
+    sel: &mut PermanentSelector,
+    subj: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    match subj {
+        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
+            sel.exclude_source = true;
+            Ok(())
+        }
+        v2::SubjectRef::Group(ex) | v2::SubjectRef::All(ex) | v2::SubjectRef::Each(ex) => {
+            if is_basic_land_only_filter(ex) && sel.any_of.is_empty() {
+                sel.any_of = vec![
+                    PermanentSelector {
+                        zone_scope: sel.zone_scope,
+                        forbidden_types: BTreeSet::from([CardType::Land]),
+                        ..PermanentSelector::default()
+                    },
+                    PermanentSelector {
+                        zone_scope: sel.zone_scope,
+                        required_types: BTreeSet::from([CardType::Land]),
+                        forbidden_supertypes: BTreeSet::from([Supertype::Basic]),
+                        ..PermanentSelector::default()
+                    },
+                ];
+                return Ok(());
+            }
+            apply_excluded_group_to_selector(sel, ex, ctx)
+        }
+        v2::SubjectRef::Compound(parts) if !parts.is_empty() => {
+            for part in parts {
+                apply_excluded_subject_to_selector(sel, part, ctx)?;
+            }
+            Ok(())
+        }
+        _ => Err(LoweringError::Unsupported(
+            "v2:selector:unsupported-predicate",
         )),
     }
 }
@@ -4540,15 +5432,13 @@ fn apply_excluded_group_to_selector(
     let no_extra = forbidden_types.is_empty()
         && forbidden_supertypes.is_empty()
         && forbidden_subtypes.is_empty()
-        && any_colors.is_empty()
         && forbidden_colors.is_empty()
-        && color_arity.is_none()
         && eff_controller.is_none()
         && owner.is_none()
         && zones.is_empty()
-        && combat.is_none()
         && forbidden_keywords.is_empty()
         && stat_bounds.is_empty()
+        && !ex.flags.contains(v2::FilterFlags::BOTH_COLORS)
         && !*any_spell
         && !*is_ability;
     if !no_extra {
@@ -4587,6 +5477,9 @@ fn apply_excluded_group_to_selector(
     let has_types = !eff_all_types.is_empty() || !eff_any_types.is_empty();
     let has_supertypes = !ex.required_supertypes.is_empty();
     let has_subs = !ex.subtypes.is_empty();
+    let has_colors = !any_colors.is_empty();
+    let has_color_arity = color_arity.is_some();
+    let has_combat = combat.is_some();
     let has_preds = !ex.predicates.is_empty();
     let has_kws = !ex.required_keywords.is_empty();
     let has_token = eff_token.is_some();
@@ -4595,6 +5488,9 @@ fn apply_excluded_group_to_selector(
     let active_axes = u8::from(has_types)
         + u8::from(has_supertypes)
         + u8::from(has_subs)
+        + u8::from(has_colors)
+        + u8::from(has_color_arity)
+        + u8::from(has_combat)
         + u8::from(has_preds)
         + u8::from(has_kws)
         + u8::from(has_token)
@@ -4604,6 +5500,69 @@ fn apply_excluded_group_to_selector(
         return Err(LoweringError::Unsupported(
             "v2:selector:unsupported-predicate",
         ));
+    }
+    if has_colors {
+        let forb_set = lower_color_set(*any_colors);
+        let forb_mask = color_set_bitmask(&forb_set);
+        let merged_mask = match sel.color {
+            ColorFilter::Any => forb_mask,
+            ColorFilter::Lacks(c) => c.bit() | forb_mask,
+            ColorFilter::LacksAll(m) => m | forb_mask,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+        };
+        sel.color = if merged_mask.count_ones() == 1 {
+            let mut merged_set = forb_set;
+            if let ColorFilter::Lacks(c) = sel.color {
+                merged_set.insert(c);
+            }
+            merged_set
+                .into_iter()
+                .next()
+                .map_or(ColorFilter::Any, ColorFilter::Lacks)
+        } else {
+            ColorFilter::LacksAll(merged_mask)
+        };
+        return Ok(());
+    }
+    if let Some(arity) = *color_arity {
+        let inverted = match arity {
+            ast::ColorArity::Colorless => ColorFilter::Colored,
+            ast::ColorArity::Colored => ColorFilter::Colorless,
+            ast::ColorArity::Monocolored | ast::ColorArity::Multicolored => {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+        };
+        if sel.color != ColorFilter::Any && sel.color != inverted {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.color = inverted;
+        return Ok(());
+    }
+    if let Some(c) = *combat {
+        let inverted = match c {
+            ast::CombatState::Attacking => CombatSelector::NotAttacking,
+            ast::CombatState::AttackingOrBlocking => CombatSelector::OutsideCombat,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+        };
+        if sel.combat_role.is_some_and(|prev| prev != inverted) {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.combat_role = Some(inverted);
+        return Ok(());
     }
     if has_types {
         if eff_all_types.len() + eff_any_types.len() > 1 && !eff_all_types.is_empty() {
@@ -4876,6 +5835,7 @@ fn lower_non_battlefield_zone_scope(zones: &[v2::ZoneRef]) -> LowerResult<Select
     let owner_ctrl = match zr.owner {
         v2::ZoneOwner::You => ControllerSelector::SourceController,
         v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ControllerSelector::Opponents,
+        v2::ZoneOwner::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
         v2::ZoneOwner::Default
         | v2::ZoneOwner::Any
         | v2::ZoneOwner::All
@@ -5274,18 +6234,32 @@ fn lower_filter_to_permanent_selector(
             v2::FilterPredicate::Exclude(_) if is_no_abilities_predicate(pred) => {
                 sel.no_abilities = true;
             }
-            v2::FilterPredicate::Exclude(subj)
-                if matches!(subj.as_ref(), v2::SubjectRef::SelfObject) =>
+            v2::FilterPredicate::AttachedTo(subj)
+                if filter.flags.contains(v2::FilterFlags::ENCHANTED)
+                    && matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::Group(aura_flt)
+                            | v2::SubjectRef::All(aura_flt)
+                            | v2::SubjectRef::Each(aura_flt)
+                            if is_plain_aura_filter(aura_flt)
+                                && matches!(
+                                    aura_flt.controller,
+                                    None | Some(ast::ControllerRelation::You)
+                                )
+                    ) =>
             {
-                sel.exclude_source = true;
-            }
-            v2::FilterPredicate::Exclude(subj)
-                if matches!(subj.as_ref(), v2::SubjectRef::Group(_)) =>
-            {
-                let v2::SubjectRef::Group(ex) = subj.as_ref() else {
+                let (v2::SubjectRef::Group(aura_flt)
+                | v2::SubjectRef::All(aura_flt)
+                | v2::SubjectRef::Each(aura_flt)) = subj.as_ref()
+                else {
                     unreachable!("guarded above");
                 };
-                apply_excluded_group_to_selector(&mut sel, ex, ctx)?;
+                if aura_flt.controller == Some(ast::ControllerRelation::You) {
+                    sel.enchanted_by_controller_aura = true;
+                }
+            }
+            v2::FilterPredicate::Exclude(subj) => {
+                apply_excluded_subject_to_selector(&mut sel, subj, ctx)?;
             }
             v2::FilterPredicate::HasCounterKind(ck) => match ck {
                 v2::CounterKind::Any => sel.any_counter = true,
@@ -5326,6 +6300,14 @@ fn lower_filter_to_permanent_selector(
             }
             v2::FilterPredicate::OfChosenCreatureType => {
                 sel.matches_source_entry_type = true;
+            }
+            v2::FilterPredicate::OfChosenName => {
+                if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.name = NameFilter::MatchesSourceChosenName;
             }
             v2::FilterPredicate::HasBasicLandType
                 if sel.land_subtype.is_none() && sel.any_land_subtypes.is_empty() =>
@@ -5382,10 +6364,40 @@ fn lower_filter_to_permanent_selector(
             }
             v2::FilterPredicate::AnyOf(branches) => {
                 if !try_apply_single_axis_any_of_to_selector(&mut sel, branches, ctx)? {
-                    return Err(LoweringError::Unsupported(
-                        "v2:selector:unsupported-predicate",
-                    ));
+                    if branches.is_empty() || !sel.any_of.is_empty() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                    let mut lowered_branches = Vec::with_capacity(branches.len());
+                    for branch in branches {
+                        let mut b_sel =
+                            lower_filter_to_permanent_selector(branch, allow_non_battlefield, ctx)?;
+                        if branch.zones.is_empty() {
+                            b_sel.zone_scope = sel.zone_scope;
+                        } else if b_sel.zone_scope != sel.zone_scope {
+                            return Err(LoweringError::Unsupported(
+                                "v2:selector:non-battlefield-zone",
+                            ));
+                        }
+                        lowered_branches.push(b_sel);
+                    }
+                    sel.any_of = lowered_branches;
                 }
+            }
+            v2::FilterPredicate::AttackedOrBlockedThisTurn
+                if sel.any_of.is_empty() && sel.zone_scope == SelectorZoneScope::Battlefield =>
+            {
+                sel.any_of = vec![
+                    PermanentSelector {
+                        attacked_this_turn: Some(true),
+                        ..PermanentSelector::default()
+                    },
+                    PermanentSelector {
+                        blocked_this_turn: Some(true),
+                        ..PermanentSelector::default()
+                    },
+                ];
             }
             v2::FilterPredicate::AttackedPlayerThisTurn(v2::PlayerRef::You)
                 if sel.combat_role == Some(CombatSelector::Attacking) =>
@@ -5396,6 +6408,11 @@ fn lower_filter_to_permanent_selector(
                 if sel.combat_role == Some(CombatSelector::Attacking) =>
             {
                 sel.combat_role = Some(CombatSelector::AttackingEnchantedPlayer);
+            }
+            v2::FilterPredicate::AttackedPlayerThisTurn(v2::PlayerRef::ChosenPlayer)
+                if sel.combat_role == Some(CombatSelector::Attacking) =>
+            {
+                sel.combat_role = Some(CombatSelector::AttackingChosenPlayer);
             }
             v2::FilterPredicate::TargetsSubject(subj)
                 if sel.combat_role == Some(CombatSelector::Attacking)
@@ -5411,6 +6428,15 @@ fn lower_filter_to_permanent_selector(
                     ) =>
             {
                 sel.combat_role = Some(CombatSelector::AttackingEnchantedPlayer);
+            }
+            v2::FilterPredicate::TargetsSubject(subj)
+                if sel.combat_role == Some(CombatSelector::Attacking)
+                    && matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer)
+                    ) =>
+            {
+                sel.combat_role = Some(CombatSelector::AttackingChosenPlayer);
             }
             v2::FilterPredicate::TargetsSubject(subj)
                 if sel.combat_role == Some(CombatSelector::Attacking)
@@ -5822,6 +6848,28 @@ pub(crate) fn lower_spell_filter(
             v2::FilterPredicate::TargetsSubject(subj) => {
                 let shape = match subj.as_ref() {
                     s if is_self_combat_ref(s, ctx) => SpellTargetShape::TargetingOnlySource,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+                    ) => {
+                        let compact =
+                            spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
+                                EngineObjectFilter::Clause(ObjectClause::creature().attached_to_self()),
+                            )
+                            .ok_or(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-subject",
+                            ))?;
+                        SpellTargetShape::TargetingObject(compact)
+                    }
+                    s if is_attached_host_combat_ref(s, ctx) => {
+                        let compact =
+                            spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
+                                EngineObjectFilter::Clause(ObjectClause::any().attached_to_self()),
+                            )
+                            .ok_or(LoweringError::Unsupported(
+                                "v2:spell-filter:targets-subject",
+                            ))?;
+                        SpellTargetShape::TargetingObject(compact)
+                    }
                     v2::SubjectRef::Player(
                         v2::PlayerRef::AnyPlayer
                         | v2::PlayerRef::You

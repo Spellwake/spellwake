@@ -432,7 +432,10 @@ pub(crate) fn lower_granted_keywords(
                         .insert(KeywordAbility::HexproofFrom(q));
                 }
             }
-            (v2::KeywordKind::Banding, Some(v2::KeywordParam::Filter(flt))) => {
+            (
+                v2::KeywordKind::Banding | v2::KeywordKind::BandsWithOther,
+                Some(v2::KeywordParam::Filter(flt)),
+            ) => {
                 let quality = lower_bands_with_other_filter(flt)?;
                 out.ability_change
                     .granted_keywords
@@ -2689,27 +2692,98 @@ pub(crate) fn apply_face_keyword(
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
-        v2::KeywordKind::Reinforce => {
-            let Some(v2::KeywordParam::NumberAndCost(n, costs)) = &spec.param else {
-                return Err(LoweringError::Unsupported("v2:kw:reinforce-param"));
-            };
-            if *n == 0 {
-                return Err(LoweringError::Unsupported("v2:kw:reinforce-zero"));
+        v2::KeywordKind::Reinforce => match &spec.param {
+            Some(v2::KeywordParam::NumberAndCost(n, costs)) => {
+                if *n == 0 {
+                    return Err(LoweringError::Unsupported("v2:kw:reinforce-zero"));
+                }
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(costs, ctx, "v2:kw:reinforce-cost")?;
+                let id = ctx.alloc_activated_id();
+                if !hybrids.is_empty() {
+                    program.activation_hybrid_symbols.insert(id, hybrids);
+                }
+                if !extra_costs.is_empty() {
+                    program.extra_activation_costs.insert(id, extra_costs);
+                }
+                program
+                    .activated
+                    .push(ActivatedAbility::reinforce(id, mana, i64::from(*n).into()));
+                Ok(())
             }
-            let (mana, hybrids, extra_costs) =
-                extract_keyword_activation_cost(costs, ctx, "v2:kw:reinforce-cost")?;
-            let id = ctx.alloc_activated_id();
-            if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
-            }
-            if !extra_costs.is_empty() {
+            Some(v2::KeywordParam::Cost(costs)) => {
+                if costs.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:reinforce-cost"));
+                }
+                let mut mana = ManaCost::free();
+                let mut x_symbols: u8 = 0;
+                let mut hybrids = Vec::new();
+                let mut snow_mana: u8 = 0;
+                let mut extra_costs = vec![ExtraActivationCost::DiscardSource];
+                for atom in costs {
+                    match atom {
+                        v2::Cost::Mana(mc)
+                            if !crate::v2_lowering::cost::is_energy_only_mana_symbols(mc) =>
+                        {
+                            let (part, x, hybs, snow) = lower_v2_mana_cost(mc)
+                                .map_err(|_| LoweringError::Unsupported("v2:kw:reinforce-cost"))?;
+                            merge_mana_cost(&mut mana, &part);
+                            x_symbols = x_symbols
+                                .checked_add(x)
+                                .ok_or(LoweringError::Unsupported("v2:kw:reinforce-cost"))?;
+                            hybrids.extend(hybs);
+                            snow_mana = snow_mana
+                                .checked_add(snow)
+                                .ok_or(LoweringError::Unsupported("v2:kw:reinforce-cost"))?;
+                        }
+                        v2::Cost::PayAnyAmountLife => {
+                            return Err(LoweringError::Unsupported("v2:kw:reinforce-cost"));
+                        }
+                        other => {
+                            let lowered = lower_extra_cost_atom(other, ctx)
+                                .map_err(|_| LoweringError::Unsupported("v2:kw:reinforce-cost"))?;
+                            if is_battlefield_only_source_cost(&lowered)
+                                || extra_cost_uses_x(&lowered)
+                            {
+                                return Err(LoweringError::Unsupported("v2:kw:reinforce-cost"));
+                            }
+                            extra_costs.push(lowered);
+                        }
+                    }
+                }
+                if x_symbols == 0 {
+                    return Err(LoweringError::Unsupported("v2:kw:reinforce-param"));
+                }
+                if let Some(nz) = NonZeroU8::new(snow_mana) {
+                    extra_costs.push(ExtraActivationCost::PaySnowMana(nz));
+                }
+                let id = ctx.alloc_activated_id();
+                if !hybrids.is_empty() {
+                    program.activation_hybrid_symbols.insert(id, hybrids);
+                }
                 program.extra_activation_costs.insert(id, extra_costs);
+                program.activated.push(ActivatedAbility {
+                    id,
+                    mana_cost: mana,
+                    source_cost: SourceCost::GenericX {
+                        symbols: x_symbols,
+                        tap_source: false,
+                    },
+                    body: ExecutableBody::new(
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                            ObjectQuery::Targets,
+                            ObjectMutation::Counters(CounterOp::Add {
+                                kind: EngineCounterKind::PlusOne,
+                                amount: EngineValueExpr::chosen_x(),
+                            }),
+                        )))],
+                    ),
+                });
+                Ok(())
             }
-            program
-                .activated
-                .push(ActivatedAbility::reinforce(id, mana, i64::from(*n).into()));
-            Ok(())
-        }
+            _ => Err(LoweringError::Unsupported("v2:kw:reinforce-param")),
+        },
         v2::KeywordKind::Encore => {
             let (mana, hybrids, extra_costs) =
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:encore-cost")?;
@@ -2741,11 +2815,8 @@ pub(crate) fn apply_face_keyword(
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:embalm-param"));
             };
-            let (mana_cost, source_cost, hybrids, extra_costs) =
-                lower_activation_cost_parts(costs, false, ctx)?;
-            if source_cost != SourceCost::None {
-                return Err(LoweringError::Unsupported("v2:kw:embalm-source-cost"));
-            }
+            let (mana_cost, hybrids, extra_costs) =
+                extract_keyword_activation_cost(costs, ctx, "v2:kw:embalm-source-cost")?;
             let zombie = ctx
                 .vocab
                 .resolve_label("Zombie")
@@ -3172,7 +3243,7 @@ pub(crate) fn apply_face_keyword(
         }
 
         // Bands with other <quality>
-        v2::KeywordKind::Banding => {
+        v2::KeywordKind::Banding | v2::KeywordKind::BandsWithOther => {
             let Some(v2::KeywordParam::Filter(flt)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:banding-param"));
             };
@@ -3985,18 +4056,35 @@ fn lower_protection_filter(
             && let [bound] = flt.stat_bounds.as_slice()
             && bound.stat == StatKind::ManaValue
             && let v2::ValueExpr::Const(n) = bound.value.as_ref()
-            && let Ok(mv) = u8::try_from(*n)
         {
             match bound.op {
                 CompareOp::Le => {
-                    return Ok(vec![KeywordAbility::ProtectionFrom(
-                        ProtectionFromQuality::ManaValueAtMost(mv),
-                    )]);
+                    if let Ok(mv) = u8::try_from(*n) {
+                        return Ok(vec![KeywordAbility::ProtectionFrom(
+                            ProtectionFromQuality::ManaValueAtMost(mv),
+                        )]);
+                    }
+                }
+                CompareOp::Lt => {
+                    if let Some(mv) = n.checked_sub(1).and_then(|v| u8::try_from(v).ok()) {
+                        return Ok(vec![KeywordAbility::ProtectionFrom(
+                            ProtectionFromQuality::ManaValueAtMost(mv),
+                        )]);
+                    }
                 }
                 CompareOp::Ge => {
-                    return Ok(vec![KeywordAbility::ProtectionFrom(
-                        ProtectionFromQuality::ManaValueAtLeast(mv),
-                    )]);
+                    if let Ok(mv) = u8::try_from(*n) {
+                        return Ok(vec![KeywordAbility::ProtectionFrom(
+                            ProtectionFromQuality::ManaValueAtLeast(mv),
+                        )]);
+                    }
+                }
+                CompareOp::Gt => {
+                    if let Some(mv) = n.checked_add(1).and_then(|v| u8::try_from(v).ok()) {
+                        return Ok(vec![KeywordAbility::ProtectionFrom(
+                            ProtectionFromQuality::ManaValueAtLeast(mv),
+                        )]);
+                    }
                 }
                 _ => {}
             }
@@ -4022,7 +4110,14 @@ fn lower_protection_filter(
         if types.is_empty()
             && flt.required_supertypes.is_empty()
             && flt.stat_bounds.is_empty()
-            && flt.controller == Some(ControllerRelation::Opponents)
+            && matches!(
+                flt.controller,
+                Some(
+                    ControllerRelation::Opponents
+                        | ControllerRelation::Opponent
+                        | ControllerRelation::NotYou
+                )
+            )
         {
             return Ok(vec![KeywordAbility::ProtectionFrom(
                 ProtectionFromQuality::Opponents,
@@ -4033,7 +4128,11 @@ fn lower_protection_filter(
             && flt.stat_bounds.is_empty()
             && matches!(
                 flt.controller,
-                Some(ControllerRelation::Opponents | ControllerRelation::Opponent)
+                Some(
+                    ControllerRelation::Opponents
+                        | ControllerRelation::Opponent
+                        | ControllerRelation::NotYou
+                )
             )
         {
             return Ok(vec![KeywordAbility::ProtectionFrom(
@@ -4224,26 +4323,78 @@ pub(crate) fn lower_hexproof_from_param(
             if flt.is_ability {
                 return Ok(vec![HexproofQuality::ActivatedOrTriggeredAbility]);
             }
-            if let Some(arity) = flt.color_arity
+            let plain_extras = has_no_extra_kw_filter_fields(flt)
+                && flt.required_supertypes.is_empty()
+                && flt.forbidden_supertypes.is_empty()
+                && flt.predicates.is_empty();
+            if plain_extras
+                && !flt.any_colors.is_empty()
                 && flt.all_types.is_empty()
                 && flt.any_types.is_empty()
                 && flt.subtypes.is_empty()
+                && flt.color_arity.is_none()
+            {
+                return lower_hexproof_from_param(&v2::KeywordParam::Color(flt.any_colors), ctx);
+            }
+            if plain_extras
+                && let Some(arity) = flt.color_arity
+                && flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.any_colors.is_empty()
             {
                 return match arity {
                     ColorArity::Monocolored => Ok(vec![HexproofQuality::Monocolored]),
                     ColorArity::Multicolored => Ok(vec![HexproofQuality::Multicolored]),
+                    ColorArity::Colored => Ok(vec![
+                        HexproofQuality::Color(Color::White),
+                        HexproofQuality::Color(Color::Blue),
+                        HexproofQuality::Color(Color::Black),
+                        HexproofQuality::Color(Color::Red),
+                        HexproofQuality::Color(Color::Green),
+                    ]),
                     _ => Err(LoweringError::Unsupported("v2:kw:hexproof-color-arity")),
                 };
             }
             if let Some(ct) = single_card_type_from_filter(flt) {
                 return Ok(vec![HexproofQuality::CardType(ct)]);
             }
-            if flt.subtypes.len() == 1
+            if plain_extras
+                && flt.all_types.is_empty()
+                && !flt.any_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.any_colors.is_empty()
+                && flt.color_arity.is_none()
+            {
+                let mut out = Vec::new();
+                for (bit, ct) in card_type_mask_bits() {
+                    if (flt.any_types.0 & bit.0) != 0 {
+                        out.push(HexproofQuality::CardType(ct));
+                    }
+                }
+                if !out.is_empty() {
+                    return Ok(out);
+                }
+            }
+            if plain_extras
+                && !flt.subtypes.is_empty()
+                && (flt.subtypes.len() == 1 || flt.subtypes_match_any)
                 && flt.all_types.is_empty()
                 && flt.any_types.is_empty()
-                && let Some(st) = ctx.lookup_creature_type(&flt.subtypes[0])
+                && flt.any_colors.is_empty()
+                && flt.color_arity.is_none()
             {
-                return Ok(vec![HexproofQuality::Subtype(st)]);
+                let mut out = Vec::new();
+                for raw in &flt.subtypes {
+                    if let Some(st) = ctx.lookup_creature_type(raw) {
+                        out.push(HexproofQuality::Subtype(st));
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:kw:hexproof-filter"));
+                    }
+                }
+                if !out.is_empty() {
+                    return Ok(out);
+                }
             }
             Err(LoweringError::Unsupported("v2:kw:hexproof-filter"))
         }

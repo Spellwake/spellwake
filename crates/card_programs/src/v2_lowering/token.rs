@@ -18,9 +18,11 @@ use spellwake_engine::{
     },
     attachment::{AttachmentKind, EnchantRestriction},
     characteristics::{
-        AbilityChange, Color, ControllerSelector, KeywordAbility, NumericExpression, NumericPair,
-        PermanentSelector, PowerToughness, ResolvedDuration, StaticAbilityId,
-        StaticContinuousAbility, StaticPart, StaticParts,
+        AbilityChange, Color, ControllerSelector, DefiningPart, DefiningParts,
+        InstructionSubtypeOperand, KeywordAbility, NumericExpression, NumericPair,
+        PermanentSelector, PowerToughness, PrintedPowerToughness, PrintedStat, ResolvedDuration,
+        ResolvedPartSpec, ResolvedPartsSpec, StaticAbilityId, StaticContinuousAbility, StaticPart,
+        StaticParts, SubtypeOperation, TypeChangeSpec, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::LandType,
@@ -32,11 +34,11 @@ use spellwake_engine::{
         AffectedPlayers, ArtifactSubtype, BodyTarget, CardType, CombatTriggerKeyword, Comparison,
         CopyExceptions, DiesTriggerMode, EnchantmentSubtype, EntryCounterAbility, ExecutableBody,
         Instruction, LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter,
-        ObjectStatKind, PermanentDefinition, Program, ProgramKind, ResolutionCondition,
-        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount,
-        SearchDestination, SearchSource, StackCopyTarget, TriggerEvent, TriggerGrouping,
-        TriggerSpec, TriggeredAbility, TriggeredAbilityId, ValueExpr as EngineValueExpr,
-        ValueObjectRef,
+        ObjectStatKind, PermanentDefinition, PlayerStatExpr, Program, ProgramKind,
+        ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher,
+        SearchCount, SearchDestination, SearchSource, StackCopyTarget, TriggerEvent,
+        TriggerGrouping, TriggerSpec, TriggeredAbility, TriggeredAbilityId,
+        ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
@@ -213,6 +215,53 @@ pub(crate) fn lower_predefined_token_def(
     let (program, name) = build_predefined_token_program(kind, vocab)?;
     TokenDefinition::new(program, name, vocab)
         .map_err(|_| LoweringError::Unsupported("v2:predefined-token-validation-failed"))
+}
+
+/// Lower a static (non-dynamic-size, unattached) `v2::TokenSpec` into a validated
+/// [`TokenDefinition`] for static bonus-token replacement rules (e.g. Chatterfang, Queen Allenal).
+pub(crate) fn lower_static_token_def(
+    spec: &v2::TokenSpec,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<TokenDefinition> {
+    match spec {
+        v2::TokenSpec::Predefined(kind) => lower_predefined_token_def(*kind, ctx.vocab),
+        v2::TokenSpec::Creature {
+            power,
+            toughness,
+            colors,
+            card_types,
+            subtypes,
+            keywords,
+            abilities,
+        } => {
+            let mut dummy_acc = BodyAcc::new();
+            let (definition, base_size, is_aura) = build_custom_token_definition(
+                power.as_ref(),
+                toughness.as_ref(),
+                *colors,
+                *card_types,
+                subtypes,
+                keywords,
+                abilities,
+                None,
+                &mut dummy_acc,
+                ctx,
+            )?;
+            if base_size.is_some()
+                || is_aura
+                || dummy_acc.target_set
+                || !dummy_acc.instructions.is_empty()
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-token-bonus-spec",
+                ));
+            }
+            Ok(definition)
+        }
+        v2::TokenSpec::CopyOf { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-token-bonus-spec",
+        )),
+    }
 }
 
 /// Lower `v2::CopyException` clauses into [`CopyExceptions`] for Layer 1 permanent copy effects.
@@ -474,6 +523,59 @@ fn lower_custom_token_creation(
         return Err(LoweringError::Unsupported("v2:token-transformed"));
     }
 
+    let (definition, base_size, _is_aura) = build_custom_token_definition(
+        power,
+        toughness,
+        colors,
+        card_types_mask,
+        subtypes,
+        keywords,
+        abilities,
+        modifiers.with_counter.as_ref(),
+        acc,
+        ctx,
+    )?;
+
+    if let Some(host_subj) = &modifiers.attached_to {
+        return lower_attached_aura_token(
+            controller, count, definition, modifiers, host_subj, acc, ctx,
+        );
+    }
+
+    effect::register_value_expr_player_targets(count, acc, ctx)?;
+    let amount = value::lower_value_expr(count, ctx)?;
+    let attacking_defender = modifiers
+        .attacking
+        .then_some(AttackingDefenderScope::AnyLegal);
+
+    emit_with_token_recipients(controller, acc, ctx, |recipients| {
+        Instruction::CreateTokens {
+            creations: vec![TokenCreation {
+                enters_tapped: modifiers.tapped,
+                definition: definition.clone(),
+                amount: amount.clone(),
+                base_size: base_size.clone(),
+                recipients,
+                attacking_defender,
+            }],
+        }
+    })
+}
+
+// Parameters mirror the orthogonal fields of `v2::TokenSpec::Creature` plus optional entry counter.
+#[allow(clippy::too_many_arguments)]
+fn build_custom_token_definition(
+    power: Option<&v2::ValueExpr>,
+    toughness: Option<&v2::ValueExpr>,
+    colors: ast::ColorMask,
+    card_types_mask: ast::CardTypeMask,
+    subtypes: &[String],
+    keywords: &[v2::KeywordSpec],
+    abilities: &[v2::CompiledFaceV2],
+    with_counter: Option<&(v2::CounterKind, u16)>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(TokenDefinition, Option<TokenSize>, bool)> {
     let mut card_types = atoms::lower_card_type_set(card_types_mask);
     if card_types.is_empty() && (power.is_some() || toughness.is_some()) {
         card_types.insert(CardType::Creature);
@@ -487,40 +589,50 @@ fn lower_custom_token_creation(
     let is_artifact = card_types.contains(&CardType::Artifact);
     let is_enchantment = card_types.contains(&CardType::Enchantment);
     let is_land = card_types.contains(&CardType::Land);
+    let has_pt_artifact_subtype = is_artifact
+        && subtypes
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("vehicle") || s.eq_ignore_ascii_case("spacecraft"));
+
+    let lower_pt_pair = |p_ir: &v2::ValueExpr,
+                         t_ir: &v2::ValueExpr,
+                         acc: &mut BodyAcc,
+                         ctx: &mut LowerCtx<'_>|
+     -> LowerResult<(Option<PrintedPowerToughness>, Option<TokenSize>)> {
+        if let (Some(p_c), Some(t_c)) = (
+            value::lower_value_const(p_ir),
+            value::lower_value_const(t_ir),
+        ) {
+            Ok((
+                Some(
+                    PowerToughness {
+                        power: RulesInteger::from(i64::from(p_c)),
+                        toughness: RulesInteger::from(i64::from(t_c)),
+                    }
+                    .into(),
+                ),
+                None,
+            ))
+        } else {
+            effect::register_value_expr_player_targets(p_ir, acc, ctx)?;
+            effect::register_value_expr_player_targets(t_ir, acc, ctx)?;
+            let p_expr = value::lower_value_expr(p_ir, ctx)?;
+            let t_expr = value::lower_value_expr(t_ir, ctx)?;
+            let size = if p_expr == t_expr {
+                TokenSize::AtCreation(p_expr)
+            } else {
+                TokenSize::AtCreationPair {
+                    power: Box::new(p_expr),
+                    toughness: Box::new(t_expr),
+                }
+            };
+            Ok((Some(PowerToughness::zero().into()), Some(size)))
+        }
+    };
 
     let (printed_pt, base_size) = if is_creature {
         match (power, toughness) {
-            (Some(p_ir), Some(t_ir)) => {
-                if let (Some(p_c), Some(t_c)) = (
-                    value::lower_value_const(p_ir),
-                    value::lower_value_const(t_ir),
-                ) {
-                    (
-                        Some(
-                            PowerToughness {
-                                power: RulesInteger::from(i64::from(p_c)),
-                                toughness: RulesInteger::from(i64::from(t_c)),
-                            }
-                            .into(),
-                        ),
-                        None,
-                    )
-                } else {
-                    effect::register_value_expr_player_targets(p_ir, acc, ctx)?;
-                    effect::register_value_expr_player_targets(t_ir, acc, ctx)?;
-                    let p_expr = value::lower_value_expr(p_ir, ctx)?;
-                    let t_expr = value::lower_value_expr(t_ir, ctx)?;
-                    let size = if p_expr == t_expr {
-                        TokenSize::AtCreation(p_expr)
-                    } else {
-                        TokenSize::AtCreationPair {
-                            power: Box::new(p_expr),
-                            toughness: Box::new(t_expr),
-                        }
-                    };
-                    (Some(PowerToughness::zero().into()), Some(size))
-                }
-            }
+            (Some(p_ir), Some(t_ir)) => lower_pt_pair(p_ir, t_ir, acc, ctx)?,
             (None, None)
                 if abilities.iter().any(|face| {
                     face.statics.iter().any(|st| {
@@ -543,7 +655,13 @@ fn lower_custom_token_creation(
             }
         }
     } else if power.is_some() || toughness.is_some() {
-        return Err(LoweringError::Unsupported("v2:token-noncreature-has-pt"));
+        // CR 208.3 / 301.7: Vehicles and Spacecraft carry printed P/T boxes that stay dormant
+        // on the battlefield until the permanent becomes a creature.
+        if has_pt_artifact_subtype && let (Some(p_ir), Some(t_ir)) = (power, toughness) {
+            lower_pt_pair(p_ir, t_ir, acc, ctx)?
+        } else {
+            return Err(LoweringError::Unsupported("v2:token-noncreature-has-pt"));
+        }
     } else {
         (None, None)
     };
@@ -638,7 +756,7 @@ fn lower_custom_token_creation(
         }
     }
 
-    if let Some((counter_kind, counter_count)) = &modifiers.with_counter {
+    if let Some((counter_kind, counter_count)) = with_counter {
         attach_entry_counter(&mut program, counter_kind, *counter_count)?;
     }
 
@@ -646,30 +764,7 @@ fn lower_custom_token_creation(
         TokenDefinition::new(program, TokenName::Default { ordered_subtypes }, ctx.vocab)
             .map_err(|_| LoweringError::Unsupported("v2:custom-token-validation-failed"))?;
 
-    if let Some(host_subj) = &modifiers.attached_to {
-        return lower_attached_aura_token(
-            controller, count, definition, modifiers, host_subj, acc, ctx,
-        );
-    }
-
-    effect::register_value_expr_player_targets(count, acc, ctx)?;
-    let amount = value::lower_value_expr(count, ctx)?;
-    let attacking_defender = modifiers
-        .attacking
-        .then_some(AttackingDefenderScope::AnyLegal);
-
-    emit_with_token_recipients(controller, acc, ctx, |recipients| {
-        Instruction::CreateTokens {
-            creations: vec![TokenCreation {
-                enters_tapped: modifiers.tapped,
-                definition: definition.clone(),
-                amount: amount.clone(),
-                base_size: base_size.clone(),
-                recipients,
-                attacking_defender,
-            }],
-        }
-    })
+    Ok((definition, base_size, is_aura))
 }
 
 fn lower_attached_aura_token(
@@ -1552,7 +1647,46 @@ fn build_predefined_token_program(
             "v2:predefined-token-generic-role",
         )),
         v2::PredefinedToken::Tarmogoyf => {
-            Err(LoweringError::Unsupported("v2:predefined-token-tarmogoyf"))
+            let lhurgoyf = vocab
+                .resolve_label("Lhurgoyf")
+                .ok_or(LoweringError::Unsupported(
+                    "v2:predefined-token-missing-lhurgoyf",
+                ))?;
+            let cost = ManaCost {
+                generic: 1.into(),
+                required: BTreeMap::from([(ManaType::Green, 1.into())]),
+            };
+            let mut p =
+                Program::creature(Some(cost), 0.into(), 1.into(), BTreeSet::from([lhurgoyf]));
+            if let ProgramKind::Permanent(def) = &mut p.kind {
+                def.printed_pt = Some(PrintedPowerToughness {
+                    power: PrintedStat::Star {
+                        multiplier: 1.into(),
+                        offset: 0.into(),
+                    },
+                    toughness: PrintedStat::Star {
+                        multiplier: 1.into(),
+                        offset: 1.into(),
+                    },
+                });
+            }
+            let types_count =
+                EngineValueExpr::PlayerStat(PlayerStatExpr::AllGraveyardsDistinctCardTypes);
+            let power_expr = NumericExpression::Eval(Box::new(types_count.clone()));
+            let toughness_expr = NumericExpression::Add(
+                Box::new(NumericExpression::Eval(Box::new(types_count))),
+                Box::new(NumericExpression::Literal(1.into())),
+            );
+            p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+                id: StaticAbilityId(1),
+                parts: DefiningParts(vec![DefiningPart::PowerToughness {
+                    power: Some(Box::new(power_expr)),
+                    toughness: Some(Box::new(toughness_expr)),
+                }]),
+            });
+            let name = EnglishCardName::new("Tarmogoyf".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
         }
         v2::PredefinedToken::Heartwood => {
             Err(LoweringError::Unsupported("v2:predefined-token-heartwood"))
@@ -1561,7 +1695,53 @@ fn build_predefined_token_program(
             Err(LoweringError::Unsupported("v2:predefined-token-vibranium"))
         }
         v2::PredefinedToken::Mutavault => {
-            Err(LoweringError::Unsupported("v2:predefined-token-mutavault"))
+            let all_creature_types: BTreeSet<CreatureTypeId> = vocab
+                .members()
+                .iter()
+                .filter_map(|m| vocab.resolve_label(m))
+                .collect();
+            if all_creature_types.is_empty() {
+                return Err(LoweringError::Unsupported("v2:predefined-token-mutavault"));
+            }
+            let mut p = Program::land(
+                BTreeSet::new(),
+                vec![ManaAbility {
+                    id: ManaAbilityId(1),
+                    output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Colourless, 1.into())])),
+                }],
+            );
+            p.effect_defined_colors = Some(BTreeSet::new());
+            p.activated.push(ActivatedAbility {
+                id: ActivatedAbilityId(1),
+                mana_cost: ManaCost::generic(1.into()),
+                source_cost: SourceCost::None,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            ObjectQuery::Source,
+                            ResolvedPartsSpec(vec![
+                                ResolvedPartSpec::Type(TypeChangeSpec {
+                                    land_subtypes: SubtypeOperation::Keep,
+                                    supertypes: TypeOperation::Keep,
+                                    types: TypeOperation::Add(BTreeSet::from([CardType::Creature])),
+                                    subtypes: SubtypeOperation::Add(
+                                        InstructionSubtypeOperand::Literal(all_creature_types),
+                                    ),
+                                }),
+                                ResolvedPartSpec::SetPT(PowerToughness {
+                                    power: 2.into(),
+                                    toughness: 2.into(),
+                                }),
+                            ]),
+                            ResolvedDuration::UntilEndOfTurn,
+                        ),
+                    ))],
+                ),
+            });
+            let name = EnglishCardName::new("Mutavault".to_string())
+                .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
+            Ok((p, TokenName::Specified(name)))
         }
         v2::PredefinedToken::Gingerbrute => {
             let golem = vocab

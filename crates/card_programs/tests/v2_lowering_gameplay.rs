@@ -54,6 +54,10 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Frog".to_string(),
         "Giant".to_string(),
         "Goblin".to_string(),
+        "Golem".to_string(),
+        "Lhurgoyf".to_string(),
+        "Noble".to_string(),
+        "Scout".to_string(),
         "Human".to_string(),
         "Knight".to_string(),
         "Kobold".to_string(),
@@ -16725,4 +16729,558 @@ fn gate4b_remediation_chained_one_of_them_and_objectless_trigger_anaphora() {
         4.into()
     );
     assert!(token_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying));
+}
+
+#[test]
+fn stage4c_mega_wave_c1_lowering_live_gameplay() {
+    let vocab = test_vocab();
+
+    // (a) Skizzik: trigger intervening_if self-antecedent anaphora ("if this creature wasn't kicked").
+    let skizzik = compile_card(
+        &vocab,
+        "Skizzik",
+        "Creature \u{2014} Elemental",
+        Some("{3}{R}"),
+        Some(("5", "3")),
+        "Kicker {R} (You may pay an additional {R} as you cast this spell.)\nTrample, haste\nAt the beginning of the end step, if this creature wasn't kicked, sacrifice it.",
+    );
+
+    // (b) Fractured Identity: for-each-players-matching PlayerOtherThanController.
+    let fractured_identity = compile_card(
+        &vocab,
+        "Fractured Identity",
+        "Sorcery",
+        Some("{3}{W}{U}"),
+        None,
+        "Exile target nonland permanent. Each player other than its controller creates a token that's a copy of it.",
+    );
+    let wind_drake = compile_card(
+        &vocab,
+        "Storm Crow Test",
+        "Creature \u{2014} Bird",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+
+    // (c) Gilt-Leaf Winnower: De Morgan self-relative P != T exclusion + non-Elf filter.
+    let gilt_leaf_winnower = compile_card(
+        &vocab,
+        "Gilt-Leaf Winnower",
+        "Creature \u{2014} Elf Warrior",
+        Some("{3}{B}{B}"),
+        Some(("4", "3")),
+        "Menace (This creature can't be blocked except by two or more creatures.)\nWhen this creature enters, you may destroy target non-Elf creature whose power and toughness aren't equal.",
+    );
+    let bob_goblin_2_1 = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature \u{2014} Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+    let bob_bear_2_2 = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bob_elf_2_1 = compile_card(
+        &vocab,
+        "Elvish Blade Test",
+        "Creature \u{2014} Elf Warrior",
+        Some("{1}{G}"),
+        Some(("2", "1")),
+        "",
+    );
+
+    // (d) Predefined tokens: Ginger, Queen of Sweets (Gingerbrute), Ral and the Implicit Maze (SpellgorgerWeird), Tarmogoyf Nest (Tarmogoyf).
+    let ginger = compile_card(
+        &vocab,
+        "Ginger, Queen of Sweets",
+        "Legendary Artifact Creature \u{2014} Food Noble",
+        Some("{6}"),
+        Some(("6", "4")),
+        "When Ginger enters, you become the monarch.\n{2}, {T}, Sacrifice Ginger: You gain 6 life.\nAt the beginning of each upkeep, if you're the monarch, create a Gingerbrute token. (It's a {1} 1/1 Food Golem artifact creature with haste, \"{1}: This token can't be blocked this turn except by creatures with haste,\" and \"{2}, {T}, Sacrifice this token: You gain 3 life.\")",
+    );
+    let _ral_maze = compile_card(
+        &vocab,
+        "Ral and the Implicit Maze",
+        "Enchantment \u{2014} Saga",
+        Some("{3}{R}{R}"),
+        None,
+        "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI \u{2014} This Saga deals 2 damage to each creature and planeswalker your opponents control.\nII \u{2014} You may discard a card. If you do, exile the top two cards of your library. You may play them until the end of your next turn.\nIII \u{2014} Create a Spellgorger Weird token. (It's a {2}{R} 2/2 Weird creature with \"Whenever you cast a noncreature spell, put a +1/+1 counter on Spellgorger Weird.\")",
+    );
+    let _tarmogoyf_nest = compile_card(
+        &vocab,
+        "Tarmogoyf Nest",
+        "Kindred Enchantment \u{2014} Lhurgoyf Aura",
+        Some("{2}{G}"),
+        None,
+        "Enchant land\nEnchanted land has \"{1}{G}, {T}: Create a Tarmogoyf token.\" (It's a {1}{G} Lhurgoyf creature with \"Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.\")",
+    );
+
+    // (e) Honest fail-closed negative guards:
+    //     1. Drown in the Loch must remain fail-closed (never conflating ItsOwner with ItsController).
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Drown in the Loch",
+            "Instant",
+            Some("{U}{B}"),
+            None,
+            "Choose one \u{2014}\n\u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+        )
+        .is_err(),
+        "Mega-Wave C1 fail-closed: Drown in the Loch must remain rejected rather than conflating ItsOwner with ItsController"
+    );
+    //     2. Unemitted trigger / unsupported Stage 4C variant must remain fail-closed.
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Unsupported Stage 4C Trigger Test",
+            "Creature \u{2014} Wizard",
+            Some("{2}{U}"),
+            Some(("2", "2")),
+            "Whenever you cast a spell with mana value equal to the number of cards in its owner's graveyard, create a Role token attached to it.",
+        )
+        .is_err(),
+        "Mega-Wave C1 fail-closed: unsupported generic Role token / unlowered owner-graveyard comparison must fail closed"
+    );
+
+    // --- Live Gameplay Scenario A: Skizzik (unkicked sacrificed vs kicked survives end step) ---
+    let mut g_skizzik = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: skizzik.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: skizzik,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3), (ALICE, ManaType::Colourless, 6)],
+    );
+    // Cast CardId(1) unkicked ({3}{R}).
+    g_skizzik = advance(
+        &g_skizzik,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_skizzik, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_skizzik = resolve_top(&g_skizzik);
+    assert_eq!(object(&g_skizzik, 1).zone(), ObjectZone::Battlefield);
+
+    // Cast CardId(2) kicked ({3}{R} + kicker {R}).
+    g_skizzik = advance(
+        &g_skizzik,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_skizzik, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 3)]),
+                additional: [(0, 1.into())].into_iter().collect(),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_skizzik = resolve_top(&g_skizzik);
+    assert_eq!(object(&g_skizzik, 2).zone(), ObjectZone::Battlefield);
+
+    // Advance to Alice's End step.
+    for _ in 0..40 {
+        if g_skizzik
+            .turn()
+            .is_some_and(|t| t.position().step == Step::End)
+            && (!g_skizzik.execution().window().entries().is_empty()
+                || g_skizzik.pending_decision().is_some())
+        {
+            break;
+        }
+        if matches!(
+            g_skizzik.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_skizzik = reply(&g_skizzik, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_skizzik = pass(&g_skizzik);
+        }
+    }
+    assert_eq!(
+        g_skizzik.execution().window().entries().len(),
+        1,
+        "Skizzik intervening-if: only the unkicked Skizzik must trigger at end step"
+    );
+    g_skizzik = resolve_top(&g_skizzik);
+    assert_eq!(
+        object(&g_skizzik, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Skizzik positive: unkicked Skizzik must be sacrificed at end step"
+    );
+    assert_eq!(
+        object(&g_skizzik, 2).zone(),
+        ObjectZone::Battlefield,
+        "Skizzik negative: kicked Skizzik must NOT be sacrificed at end step"
+    );
+
+    // --- Live Gameplay Scenario B: Fractured Identity (PlayerOtherThanController) ---
+    let mut g_frac = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fractured_identity,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wind_drake,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    let bob_drake_id = object(&g_frac, 11).id();
+    g_frac = advance(
+        &g_frac,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_frac, 10).id(),
+            target: Some(TargetRef::Object(bob_drake_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Colourless, 3),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_frac = resolve_top(&g_frac);
+    assert_eq!(
+        object(&g_frac, 11).zone(),
+        ObjectZone::Exile,
+        "Fractured Identity: targeted opponent creature must be exiled"
+    );
+    let alice_tokens: Vec<_> = g_frac
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| {
+            c.zone() == ObjectZone::Battlefield && c.is_token() && c.controller() == Some(ALICE)
+        })
+        .collect();
+    let bob_tokens: Vec<_> = g_frac
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| {
+            c.zone() == ObjectZone::Battlefield && c.is_token() && c.controller() == Some(BOB)
+        })
+        .collect();
+    assert_eq!(
+        alice_tokens.len(),
+        1,
+        "Fractured Identity positive: Alice (player other than its controller) must create 1 token copy"
+    );
+    assert_eq!(
+        bob_tokens.len(),
+        0,
+        "Fractured Identity negative: Bob (its controller) must NOT create a token copy"
+    );
+    let copy_chars = g_frac
+        .execution()
+        .current_characteristics(alice_tokens[0].id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        copy_chars.power_toughness.as_ref().unwrap().derived.power,
+        2.into()
+    );
+    assert_eq!(
+        copy_chars
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        2.into()
+    );
+    assert!(
+        copy_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Fractured Identity: copied token must retain printed Flying"
+    );
+
+    // --- Live Gameplay Scenario C: Gilt-Leaf Winnower (De Morgan P != T + non-Elf) ---
+    let mut g_winnower = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gilt_leaf_winnower,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_goblin_2_1,
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_bear_2_2,
+            },
+            SeedCard {
+                card: CardId(23),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_elf_2_1,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    let goblin_id = object(&g_winnower, 21).id();
+    let bear_id = object(&g_winnower, 22).id();
+    let elf_id = object(&g_winnower, 23).id();
+
+    g_winnower = advance(
+        &g_winnower,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_winnower, 20).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_winnower = resolve_top(&g_winnower);
+
+    let pending = g_winnower
+        .pending_decision()
+        .expect("Gilt-Leaf Winnower ETB must prompt for target");
+    assert!(
+        matches!(pending.frame(), RuleFrame::TriggerTarget(_)),
+        "Gilt-Leaf Winnower ETB expected TriggerTarget frame, got {:?}",
+        pending.frame()
+    );
+
+    // Negative 1: cannot target 2/2 non-Elf creature (P == T).
+    assert!(
+        g_winnower
+            .advance(GameInput {
+                basis: g_winnower.basis().clone(),
+                actor: pending.chooser(),
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+                },
+            })
+            .is_err(),
+        "Gilt-Leaf Winnower negative: must reject 2/2 non-Elf (power == toughness)"
+    );
+
+    // Negative 2: cannot target 2/1 Elf creature (is an Elf).
+    assert!(
+        g_winnower
+            .advance(GameInput {
+                basis: g_winnower.basis().clone(),
+                actor: pending.chooser(),
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::TriggerTarget(TargetRef::Object(elf_id)),
+                },
+            })
+            .is_err(),
+        "Gilt-Leaf Winnower negative: must reject 2/1 Elf creature"
+    );
+
+    // Positive: CAN target 2/1 non-Elf creature and destroy it!
+    g_winnower = reply(
+        &g_winnower,
+        DecisionReply::TriggerTarget(TargetRef::Object(goblin_id)),
+    );
+    g_winnower = resolve_top(&g_winnower);
+    if let Some(opt) = g_winnower.pending_decision() {
+        assert!(matches!(opt.frame(), RuleFrame::OptionalEffect(_)));
+        g_winnower = reply(
+            &g_winnower,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(
+        object(&g_winnower, 21).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Gilt-Leaf Winnower positive: 2/1 non-Elf must be destroyed"
+    );
+    assert_eq!(
+        object(&g_winnower, 22).zone(),
+        ObjectZone::Battlefield,
+        "Gilt-Leaf Winnower negative: 2/2 non-Elf must survive"
+    );
+    assert_eq!(
+        object(&g_winnower, 23).zone(),
+        ObjectZone::Battlefield,
+        "Gilt-Leaf Winnower negative: 2/1 Elf must survive"
+    );
+
+    // --- Live Gameplay Scenario D: Ginger, Queen of Sweets -> live Gingerbrute token ---
+    let mut g_ginger = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(30),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: ginger,
+        }],
+        &[(ALICE, ManaType::Colourless, 6)],
+    );
+    g_ginger = advance(
+        &g_ginger,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_ginger, 30).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Ginger -> ETB monarch trigger fires.
+    g_ginger = resolve_top(&g_ginger);
+    assert_eq!(
+        g_ginger.execution().window().entries().len(),
+        1,
+        "Ginger ETB must trigger to make Alice the monarch"
+    );
+    g_ginger = resolve_top(&g_ginger);
+
+    // Advance to next upkeep (Bob's upkeep) -> Ginger creates a live Gingerbrute token!
+    for _ in 0..80 {
+        let on_bob_upkeep = g_ginger
+            .turn()
+            .is_some_and(|t| t.position().number >= 2 && t.position().step == Step::Upkeep);
+        if on_bob_upkeep && !g_ginger.execution().window().entries().is_empty() {
+            break;
+        }
+        if matches!(
+            g_ginger.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_ginger = reply(&g_ginger, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_ginger = pass(&g_ginger);
+        }
+    }
+    assert_eq!(
+        g_ginger.execution().window().entries().len(),
+        1,
+        "Ginger upkeep trigger must fire while Alice is the monarch"
+    );
+    g_ginger = resolve_top(&g_ginger);
+
+    let gingerbrute_tokens: Vec<_> = g_ginger
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| {
+            c.zone() == ObjectZone::Battlefield && c.is_token() && c.controller() == Some(ALICE)
+        })
+        .collect();
+    assert_eq!(
+        gingerbrute_tokens.len(),
+        1,
+        "Ginger, Queen of Sweets must create 1 live Gingerbrute token"
+    );
+    let gb_id = gingerbrute_tokens[0].id();
+    let gb_chars = g_ginger
+        .execution()
+        .current_characteristics(gb_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        gb_chars
+            .current_types
+            .contains(&spellwake_engine::program::CardType::Artifact),
+        "Gingerbrute token must be an Artifact"
+    );
+    assert!(
+        gb_chars
+            .current_types
+            .contains(&spellwake_engine::program::CardType::Creature),
+        "Gingerbrute token must be a Creature"
+    );
+    assert!(
+        gb_chars
+            .current_artifact_subtypes
+            .contains(&spellwake_engine::program::ArtifactSubtype::Food),
+        "Gingerbrute token must have Food subtype"
+    );
+    let golem_id = vocab.resolve_label("Golem").expect("Golem in vocab");
+    assert!(
+        gb_chars.current_creature_subtypes.contains(&golem_id),
+        "Gingerbrute token must have Golem creature type"
+    );
+    assert_eq!(
+        gb_chars.power_toughness.as_ref().unwrap().derived.power,
+        1.into(),
+        "Gingerbrute token must be 1/1 (power)"
+    );
+    assert_eq!(
+        gb_chars.power_toughness.as_ref().unwrap().derived.toughness,
+        1.into(),
+        "Gingerbrute token must be 1/1 (toughness)"
+    );
+    assert!(
+        gb_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Gingerbrute token must have Haste"
+    );
+    assert_eq!(
+        gb_chars.printed_text.activated.len(),
+        2,
+        "Gingerbrute token must have both printed activated abilities (haste evasion + Food lifegain)"
+    );
 }
