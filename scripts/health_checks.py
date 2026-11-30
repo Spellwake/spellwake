@@ -499,7 +499,7 @@ def main() -> int:
         for spec in selected
     ]
     benchmark_report = (
-        None if args.skip_benchmarks else rules_benchmarks.evaluate_benchmarks()
+        None if args.skip_benchmarks else rules_benchmarks.evaluate_benchmarks(run_card_cases=True)
     )
 
     report: dict[str, Any] = {

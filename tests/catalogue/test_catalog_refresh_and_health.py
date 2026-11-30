@@ -17,6 +17,7 @@ import badge_svg  # noqa: E402
 import catalog_refresh  # noqa: E402
 import health_checks  # noqa: E402
 import rules_benchmarks  # noqa: E402
+import reported_card_benchmarks  # noqa: E402
 
 
 def _make_card(
@@ -376,8 +377,10 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual(report["status"], "pending-engine")
         self.assertEqual(report["badge"]["color"], "lightgrey")
         self.assertFalse(report["badge"]["isError"])
-        self.assertIn("0/312 pass", report["badge"]["message"])
-        self.assertIn("312 pending", report["badge"]["message"])
+        registered = reported_card_benchmarks.read_cases(rules_benchmarks.BENCHMARKS_ROOT / "reported-cards")
+        total_cases = 312 + len(registered)
+        self.assertIn(f"0/{total_cases} pass", report["badge"]["message"])
+        self.assertIn(f"{total_cases} pending", report["badge"]["message"])
         ids = [b["id"] for b in report["benchmarks"]]
         for expected_id in (
             "casting-and-costs/affinity-x-converge-storm-stolen-miracle-and-mayhem-adventures",
@@ -468,13 +471,31 @@ class HealthChecksTests(unittest.TestCase):
             "zones-and-special-actions/zone-transitions-and-instant-suspend",
         ):
             self.assertIn(expected_id, ids)
-        self.assertEqual(len(ids), 86)
+        self.assertEqual(len(ids), 86 + len(registered))
+        self.assertGreaterEqual(len({case["oracle_id"] for case in registered}), 63)
+        self.assertEqual(report["summary"]["readyBenchmarks"], len(registered))
         with tempfile.TemporaryDirectory() as tmp:
             badges_dir = Path(tmp)
             ep = rules_benchmarks.write_benchmark_badge(report, badges_dir)
             self.assertEqual(ep["color"], "lightgrey")
             self.assertTrue((badges_dir / "rules-engine-benchmarks.svg").is_file())
             self.assertTrue((badges_dir / "rules-engine-benchmarks.json").is_file())
+
+    def test_native_benchmark_scores_only_complete_runs(self) -> None:
+        output = ("test reported_cards::alpha ... ok\n"
+                  "test reported_cards::beta ... FAILED\n"
+                  "---- reported_cards::beta stdout ----\nwrong life total\n\n"
+                  "failures:\n    reported_cards::beta\n"
+                  "test result: FAILED. 1 passed; 1 failed; 0 ignored\n")
+        expected = {"alpha", "beta"}
+        result = reported_card_benchmarks.parse_results(output, 101, expected)
+        self.assertEqual(result["alpha"]["executionStatus"], "passing")
+        self.assertEqual(result["beta"]["executionStatus"], "failing")
+        self.assertIn("wrong life total", result["beta"]["failure"])
+        for bad_output, code in [(output, 1), (output, 0), (output.split("test result:")[0], 101),
+                                 (output.replace("::beta ...", "::alpha ..."), 101)]:
+            with self.subTest(output=bad_output, code=code), self.assertRaises(ValueError):
+                reported_card_benchmarks.parse_results(bad_output, code, expected)
 
     def test_rules_benchmarks_reject_passing_without_execution_receipt(self) -> None:
         spec_path = (
