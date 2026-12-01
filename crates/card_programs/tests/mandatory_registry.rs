@@ -183,7 +183,7 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
         prepare_spell: None,
         enters_prepared: false,
         entry_tap_unless: None,
-        opening_hand_battlefield: false,
+        opening_hand_action: spellwake_engine::program::OpeningHandAction::None,
         entry_copy: None,
         splice: None,
         nightbound_back: None,

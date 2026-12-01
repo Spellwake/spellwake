@@ -4914,7 +4914,8 @@ fn lower_replacement_rule_kind(
                     "v2:replacement-opening-hand-nonpermanent",
                 ));
             }
-            program.opening_hand_battlefield = true;
+            program.opening_hand_action =
+                spellwake_engine::program::OpeningHandAction::PutOntoBattlefield;
             Ok(())
         }
         v2::ReplacementRuleKind::BecomesDayOnEnter => {

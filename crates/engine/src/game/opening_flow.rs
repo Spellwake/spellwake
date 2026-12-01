@@ -61,9 +61,12 @@ impl GameState {
         self.opening_hand(player)
             .into_iter()
             .filter(|&id| {
-                self.execution
-                    .copiable_program(id)
-                    .is_some_and(|p| p.opening_hand_battlefield)
+                self.execution.copiable_program(id).is_some_and(|p| {
+                    !matches!(
+                        p.opening_hand_action,
+                        crate::program::OpeningHandAction::None
+                    )
+                })
             })
             .collect()
     }
@@ -305,12 +308,41 @@ impl GameState {
                 OpeningStage::PregameBattlefield { cursor, pending } => {
                     if let Some((player, selected)) = pending {
                         if !selected.is_empty() {
-                            let transition = self.execution.opening_enter_battlefield(
-                                self.execution.revision(),
-                                player,
-                                &selected,
-                            )?;
-                            self.accept_execution(transition, facts);
+                            let mut to_battlefield = Vec::new();
+                            let mut to_reveal = Vec::new();
+                            for id in selected {
+                                match self
+                                    .execution
+                                    .copiable_program(id)
+                                    .map(|p| &p.opening_hand_action)
+                                {
+                                    Some(crate::program::OpeningHandAction::PutOntoBattlefield) => {
+                                        to_battlefield.push(id);
+                                    }
+                                    Some(crate::program::OpeningHandAction::RevealAndExecute(
+                                        _,
+                                    )) => {
+                                        to_reveal.push(id);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if !to_battlefield.is_empty() {
+                                let transition = self.execution.opening_enter_battlefield(
+                                    self.execution.revision(),
+                                    player,
+                                    &to_battlefield,
+                                )?;
+                                self.accept_execution(transition, facts);
+                            }
+                            if !to_reveal.is_empty() {
+                                let transition = self.execution.opening_reveal_schedule(
+                                    self.execution.revision(),
+                                    player,
+                                    &to_reveal,
+                                )?;
+                                self.accept_execution(transition, facts);
+                            }
                         }
                         self.opening.as_mut().ok_or(OpeningError::NotOpening)?.stage =
                             OpeningStage::PregameBattlefield {

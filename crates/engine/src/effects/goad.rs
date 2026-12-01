@@ -117,6 +117,7 @@ impl EffectWindow {
     pub(super) fn attacker_declaration_cost(
         &self,
         attacker_id: ObjectId,
+        target: TargetRef,
         current: &EvaluatedCharacteristics,
     ) -> Result<crate::combat::AttackCost, EffectError> {
         let mut cost = crate::combat::AttackCost::default();
@@ -124,7 +125,25 @@ impl EffectWindow {
             return Ok(cost);
         };
         for tax in &attacker.combat_declaration_taxes {
-            if tax.applies_to_attack && !tax.taxes_blockers_of_self {
+            if !tax.applies_to_attack || tax.taxes_blockers_of_self {
+                continue;
+            }
+            let target_matches = match tax.defender_scope {
+                crate::characteristics::CombatTaxDefenderScope::Any => true,
+                crate::characteristics::CombatTaxDefenderScope::TaxControllerOnly => tax
+                    .tax_controller
+                    .is_some_and(|c| target == TargetRef::Player(c)),
+                crate::characteristics::CombatTaxDefenderScope::TaxControllerOrPlaneswalkers => {
+                    tax.tax_controller.is_some_and(|c| match target {
+                        TargetRef::Player(p) => p == c,
+                        TargetRef::Object(id) => current.get(id).is_some_and(|o| {
+                            o.has_type(CardType::Planeswalker) && o.controller == Some(c)
+                        }),
+                        TargetRef::Stack(_) => false,
+                    })
+                }
+            };
+            if target_matches {
                 cost.add(&self.evaluate_combat_declaration_tax(tax, attacker_id, current)?);
             }
         }
@@ -477,29 +496,19 @@ impl EffectWindow {
             frame.scores_with_caps = scores;
             return Ok(());
         }
-        let mut taxed_attackers = BTreeSet::new();
-        for &id in scores.keys() {
-            if self.attacker_declaration_cost(id, current)? != crate::combat::AttackCost::default()
-            {
-                taxed_attackers.insert(id);
+        let mut free_scores = BTreeMap::new();
+        for (&id, options) in &scores {
+            let mut best = 0;
+            for (target, score) in options {
+                if !frame.defender_costs.contains_key(target)
+                    && self.attacker_declaration_cost(id, *target, current)?
+                        == crate::combat::AttackCost::default()
+                {
+                    best = best.max(*score);
+                }
             }
+            free_scores.insert(id, best);
         }
-        let free_scores = scores
-            .iter()
-            .map(|(&id, options)| {
-                let best = if taxed_attackers.contains(&id) {
-                    0
-                } else {
-                    options
-                        .iter()
-                        .filter(|(target, _)| !frame.defender_costs.contains_key(target))
-                        .map(|(_, score)| *score)
-                        .max()
-                        .unwrap_or(0)
-                };
-                (id, best)
-            })
-            .collect::<BTreeMap<_, _>>();
         let table_best = free_scores.values().copied().max().unwrap_or(0);
         let mut single_candidates = BTreeSet::new();
         for (attacker, destinations) in scores {

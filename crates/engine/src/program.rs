@@ -5427,7 +5427,13 @@ impl ExecutableBody {
                             )?
                         }
                     };
-                    let rec_fam = match &spec.recipients {
+                    let effective_recipients = match &spec.recipients {
+                        crate::toolbox::DamageTargetQuery::ExcessToController { inner, .. } => {
+                            inner.as_ref()
+                        }
+                        other => other,
+                    };
+                    let rec_fam = match effective_recipients {
                         crate::toolbox::DamageTargetQuery::BoundTargets(_) => None,
                         crate::toolbox::DamageTargetQuery::Targets => Some(match &self.target {
                             BodyTarget::Player { .. } => OperandFamily::Player,
@@ -5743,6 +5749,7 @@ impl ExecutableBody {
                             },
                             _ => None,
                         },
+                        crate::toolbox::DamageTargetQuery::ExcessToController { .. } => None,
                     };
                     fam = toolbox_merge_family(fam, rec_fam)?;
                     if let DamageAmountSpec::Expr(e) = &spec.amount {
@@ -10573,6 +10580,18 @@ pub struct ActivationTables {
     pub variable_loyalty_costs: BTreeSet<crate::activated::ActivatedAbilityId>,
 }
 
+/// Pregame opening-hand action (CR 103.6).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum OpeningHandAction {
+    #[default]
+    None,
+    /// Begin the game with this card on the battlefield (e.g. Leylines).
+    PutOntoBattlefield,
+    /// Reveal this card from your opening hand to schedule pregame delayed triggers
+    /// (e.g. Chancellors, Providence, Sphinx of Foresight, Devourer of Destiny).
+    RevealAndExecute(Vec<Instruction>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub splice: Option<SpliceAbility>,
@@ -10594,8 +10613,8 @@ pub struct Program {
     pub entry_copy: Option<EntryCopyRule>,
     /// Optional world condition under which this permanent enters untapped; enters tapped when false (CR 614.1c).
     pub entry_tap_unless: Option<Box<ResolutionCondition>>,
-    /// Pregame action allowing this permanent to begin the game on the battlefield from an opening hand (CR 103.6).
-    pub opening_hand_battlefield: bool,
+    /// CR 103.6: Pregame opening-hand action (Leylines onto the battlefield, or Chancellors/Providence reveal triggers).
+    pub opening_hand_action: OpeningHandAction,
     /// Limits contributed while these printed abilities are active.
     pub combat_limits: CombatDeclarationLimits,
     /// This spell can be cast only during combat on its controller’s turn.
@@ -10950,7 +10969,7 @@ impl Program {
             additional_attack_requirements: Vec::new(),
             entry_copy: None,
             entry_tap_unless: None,
-            opening_hand_battlefield: false,
+            opening_hand_action: OpeningHandAction::None,
             combat_limits: Default::default(),
             cast_during_own_combat: false,
             cast_timing: None,
@@ -12190,8 +12209,28 @@ impl Program {
         if self.entry_copy.is_some() && self.permanent().is_none() {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if self.opening_hand_battlefield && self.permanent().is_none() {
-            return Err(DefinitionError::InvalidInstruction);
+        match &self.opening_hand_action {
+            OpeningHandAction::None => {}
+            OpeningHandAction::PutOntoBattlefield => {
+                if self.permanent().is_none() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+            }
+            OpeningHandAction::RevealAndExecute(insns) => {
+                if insns.is_empty()
+                    || !insns.iter().all(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::ScheduleDelayedStepTrigger { .. }
+                                | Instruction::ScheduleDelayedEventTrigger { .. }
+                        )
+                    })
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                let body = ExecutableBody::new(BodyTarget::None, insns.clone());
+                body.validate_in(vocabulary, BodyContext::Unbound)?;
+            }
         }
         if let Some(cond) = &self.entry_tap_unless {
             if self.permanent().is_none() || !cond.is_world_evaluable() {

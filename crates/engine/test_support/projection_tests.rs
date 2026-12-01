@@ -174,7 +174,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         attraction_lights: 0,
         compleated: false,
         draft_metadata: None,
-        opening_hand_battlefield: false,
+        opening_hand_action: spellwake_engine::program::OpeningHandAction::None,
         nightbound_back: None,
         transform_back: None,
         modal_back: None,

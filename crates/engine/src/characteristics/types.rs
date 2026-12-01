@@ -1623,6 +1623,18 @@ pub struct NumericPair {
 }
 // `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
 #[allow(clippy::large_enum_variant)]
+/// Which defender(s) an attack-declaration tax applies to (CR 508.1d).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CombatTaxDefenderScope {
+    /// Applies regardless of who or what the creature is attacking (e.g. War Tax).
+    #[default]
+    Any,
+    /// Applies only when attacking the tax's controller (e.g. Summon: Yojimbo).
+    TaxControllerOnly,
+    /// Applies when attacking the tax's controller or a planeswalker they control (e.g. Forbidding Spirit, Sivitri).
+    TaxControllerOrPlaneswalkers,
+}
+
 /// Per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CombatDeclarationTax {
@@ -1632,6 +1644,8 @@ pub struct CombatDeclarationTax {
     pub opposing_filter: Option<Box<crate::program::ObjectFilter>>,
     /// When `true`, taxes each creature *blocking* the permanent carrying this tax (e.g. Awesome Presence).
     pub taxes_blockers_of_self: bool,
+    /// Defender scope for attack taxes.
+    pub defender_scope: CombatTaxDefenderScope,
     /// Generic mana added per taxed declaration.
     pub generic_mana: Option<crate::program::ValueExpr>,
     /// Life cost added per taxed declaration.
@@ -2455,6 +2469,17 @@ impl ResolvedPartsSpec {
                         let mut resolved = (**tax).clone();
                         resolved.tax_controller = Some(resolving_controller);
                         resolved.tax_source = source_object;
+                        if let Some(expr) = resolved.generic_mana.as_ref()
+                            && expr.is_chosen_x()
+                        {
+                            resolved.generic_mana =
+                                Some(crate::program::ValueExpr::Literal(eval(expr)?));
+                        }
+                        if let Some(expr) = resolved.life.as_ref()
+                            && expr.is_chosen_x()
+                        {
+                            resolved.life = Some(crate::program::ValueExpr::Literal(eval(expr)?));
+                        }
                         ResolvedPart::CombatDeclarationTax(Box::new(resolved))
                     }
                     ResolvedPartSpec::ModifyPT(pair) => ResolvedPart::ModifyPT(pair.clone()),

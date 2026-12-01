@@ -1347,7 +1347,11 @@ impl EffectWindow {
                         .defending_planeswalker
                         .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
                     cost.add(&next.defender_attack_cost(target, &evaluated)?);
-                    cost.add(&next.attacker_declaration_cost(attack.attacker, &evaluated)?);
+                    cost.add(&next.attacker_declaration_cost(
+                        attack.attacker,
+                        target,
+                        &evaluated,
+                    )?);
                 }
                 if cost != crate::combat::AttackCost::default() {
                     let mut offered = bound.at_revision(revision);
@@ -1826,6 +1830,7 @@ mod tests {
                     applies_to_block: false,
                     opposing_filter: None,
                     taxes_blockers_of_self: false,
+                    defender_scope: crate::characteristics::CombatTaxDefenderScope::Any,
                     generic_mana: Some(ValueExpr::Literal(2.into())),
                     life: None,
                     tax_controller: None,
@@ -1846,6 +1851,7 @@ mod tests {
                     applies_to_block: true,
                     opposing_filter: None,
                     taxes_blockers_of_self: false,
+                    defender_scope: crate::characteristics::CombatTaxDefenderScope::Any,
                     generic_mana: None,
                     life: Some(ValueExpr::Literal(1.into())),
                     tax_controller: None,

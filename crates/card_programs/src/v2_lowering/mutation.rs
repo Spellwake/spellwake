@@ -3461,6 +3461,8 @@ fn lower_apply_rule_mutation(
                             applies_to_block,
                             opposing_filter: None,
                             taxes_blockers_of_self: false,
+                            defender_scope:
+                                spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                             generic_mana,
                             life,
                             tax_controller: None,

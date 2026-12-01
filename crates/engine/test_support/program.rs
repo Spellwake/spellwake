@@ -8349,7 +8349,7 @@ pub fn decode_for_owner(
         attraction_lights: 0,
         compleated: false,
         draft_metadata: None,
-        opening_hand_battlefield: false,
+        opening_hand_action: spellwake_engine::program::OpeningHandAction::None,
         entry_counter_abilities: raw
             .entry_counter_abilities
             .into_iter()
