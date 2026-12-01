@@ -4176,9 +4176,8 @@ fn lower_target_object_filter(
                                 obj.with_owner(ControllerFilter::TargetPlayer),
                                 false,
                             ))
-                        } else if ctx.in_trigger
-                            && ctx.trigger_has_participant
-                            && !ctx.in_loop_player
+                        } else if ctx.in_loop_player
+                            || (ctx.in_trigger && ctx.trigger_has_participant)
                         {
                             Ok(BodyTarget::filtered_any_graveyard(
                                 obj.with_owner(ControllerFilter::RelatedPlayer),
@@ -4247,6 +4246,23 @@ fn lower_target_object_filter(
             || filter.flags.contains(v2::FilterFlags::SUSPENDED)
         {
             let obj = lower_object_filter(filter, ctx)?;
+            return Ok(BodyTarget::filtered_exiled(obj));
+        }
+        let has_exiled_pred = filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        });
+        if has_exiled_pred {
+            let mut cleaned = filter.clone();
+            cleaned.predicates.retain(|p| {
+                !matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+                )
+            });
+            let obj = lower_object_filter(&cleaned, ctx)?;
             return Ok(BodyTarget::filtered_exiled(obj));
         }
         return Err(LoweringError::Unsupported("v2:target:zoneless-card"));
@@ -4441,6 +4457,20 @@ pub(crate) fn lower_subject_to_query(
     ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
+            if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
+                Ok(ObjectQuery::Bound(chosen))
+            } else if ctx.bindings.last_partition.is_some() {
+                let (chosen, _) = crate::v2_lowering::zone_op::emit_choose_pile(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    acc,
+                    ctx,
+                )?;
+                Ok(ObjectQuery::Bound(chosen))
+            } else {
+                Err(LoweringError::Unsupported("v2:subject:one-pile"))
+            }
+        }
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),
         v2::SubjectRef::AnyTarget => {
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
@@ -4956,7 +4986,11 @@ pub(crate) fn lower_anaphora_to_query(
         | v2::AnaphoraRef::EnchantedCreature
         | v2::AnaphoraRef::EnchantedPermanent => Ok(ObjectQuery::AttachedHost),
         v2::AnaphoraRef::ThatSource => Ok(ObjectQuery::Source),
-        v2::AnaphoraRef::OnePile => Err(LoweringError::Unsupported("v2:subject:one-pile")),
+        v2::AnaphoraRef::OnePile => ctx
+            .bindings
+            .last_chosen_pile
+            .map(|(chosen, _)| ObjectQuery::Bound(chosen))
+            .ok_or(LoweringError::Unsupported("v2:subject:one-pile")),
         v2::AnaphoraRef::BlightedCreature => {
             Err(LoweringError::Unsupported("v2:subject:blighted-creature"))
         }
@@ -5236,6 +5270,11 @@ fn lower_group_filter_to_query(
             return Ok(ObjectQuery::zone(QueryZone::Stack, obj_filter));
         }
         if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
+            if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                || filter.flags.contains(v2::FilterFlags::SUSPENDED)
+            {
+                return Ok(ObjectQuery::zone(QueryZone::Exile, obj_filter));
+            }
             if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
                 return Ok(ObjectQuery::BoundFiltered {
                     binding,

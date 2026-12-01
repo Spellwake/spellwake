@@ -3956,6 +3956,11 @@ fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
             ..
         }
         | BodyTarget::StackEntry(_) => Some(OperandFamily::StackEntry),
+        BodyTarget::Object {
+            zone: TargetZone::Exile { .. },
+            ..
+        } => Some(OperandFamily::ExiledCard),
+        BodyTarget::MultiTarget(_) | BodyTarget::None => None,
         _ => Some(OperandFamily::GraveyardCard),
     }
 }

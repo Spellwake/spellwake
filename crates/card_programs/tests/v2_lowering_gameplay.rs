@@ -21296,5 +21296,180 @@ fn wave39_non_prevention_damage_replacement_crumbling_sanctuary_and_next_time_ca
     assert_eq!(exiled_count, 3);
 }
 
+#[test]
+fn lane_c_wave1_pull_from_eternity_returns_exiled_card_to_graveyard() {
+    let vocab = test_vocab();
+    let pull = compile_card(
+        &vocab,
+        "Pull from Eternity",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Put target face-up exiled card into its owner's graveyard.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pull,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Exile,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        10,
+    );
+    let pull_id = object(&game, 10).id();
+    let bear_id = object(&game, 11).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: pull_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 11).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Pull from Eternity should move the targeted face-up exiled card into its owner's graveyard"
+    );
+}
+
+#[test]
+fn lane_c_wave1_death_or_glory_pile_split_and_choose_pile() {
+    let vocab = test_vocab();
+    let death_or_glory = compile_card(
+        &vocab,
+        "Death or Glory",
+        "Sorcery",
+        Some("{4}{W}"),
+        None,
+        "Separate all creature cards in your graveyard into two piles. Exile the pile of an opponent's choice and return the other to the battlefield.",
+    );
+    let mut seeds = vec![SeedCard {
+        card: CardId(20),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: death_or_glory,
+    }];
+    for i in 0..3u64 {
+        seeds.push(SeedCard {
+            card: CardId(21 + i),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: compile_card(
+                &vocab,
+                "Grizzly Bears",
+                "Creature \u{2014} Bear",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "",
+            ),
+        });
+    }
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        seeds,
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        10,
+    );
+    let spell_id = object(&game, 20).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // 1. Alice partitions the 3 graveyard creatures into Pile 0 (2 bears) and Pile 1 (1 bear).
+    let partition_candidates = match game.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::PromptChoice(frame)) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Partition { candidates, .. } => {
+                assert_eq!(candidates.len(), 3);
+                candidates.clone()
+            }
+            other => panic!("expected Partition prompt, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice Partition, got {other:?}"),
+    };
+    let pile0 = partition_candidates[..2].to_vec();
+    let pile1 = partition_candidates[2..].to_vec();
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![
+            pile0.clone(),
+            pile1.clone(),
+        ])),
+    );
+
+    // 2. Opponent (Bob) chooses Pile 0 (index 0, 2 bears) to exile; Pile 1 (1 bear) returns to battlefield.
+    match game.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::PromptChoice(frame)) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => {
+                assert_eq!(labels.len(), 2);
+            }
+            other => panic!("expected Options prompt for pile choice, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice Options, got {other:?}"),
+    }
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    let exiled_bears = (21..24u64)
+        .filter(|&c| object(&game, c).zone() == ObjectZone::Exile)
+        .count();
+    let bf_bears = (21..24u64)
+        .filter(|&c| object(&game, c).zone() == ObjectZone::Battlefield)
+        .count();
+    assert_eq!(
+        exiled_bears, 2,
+        "chosen pile of 2 creatures should be exiled"
+    );
+    assert_eq!(
+        bf_bears, 1,
+        "other pile of 1 creature should return to the battlefield"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

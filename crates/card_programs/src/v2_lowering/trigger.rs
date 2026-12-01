@@ -465,10 +465,16 @@ fn lower_triggered_ability_with_engine_guards(
             .intervening_if
             .as_ref()
             .is_some_and(cond_requires_self_in_graveyard);
+    let self_in_exile = effective_spec
+        .intervening_if
+        .as_ref()
+        .is_some_and(cond_requires_self_in_exile);
     let mut out = Vec::with_capacity(specs.len());
     for mut cond_spec in specs {
         if self_in_graveyard && cond_spec.zone == TriggerZone::Battlefield {
             cond_spec.zone = TriggerZone::Graveyard;
+        } else if self_in_exile && cond_spec.zone == TriggerZone::Battlefield {
+            cond_spec.zone = TriggerZone::Exile;
         }
         for rc in &extra_engine_conds {
             let gate = EngineConditionExpr::from_resolution(rc.clone());
@@ -1336,6 +1342,32 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         | v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
         | v2::ConditionExpr::ChosenModeLabel(_) => CondAntecedent::None,
+    }
+}
+
+fn cond_requires_self_in_exile(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::InZone { subject, zone } => {
+            matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                && zone.zone == v2::ZoneKind::Exile
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                && (filter.flags.contains(v2::FilterFlags::SUSPENDED)
+                    || filter.zones.iter().any(|z| z.zone == v2::ZoneKind::Exile)
+                    || filter.predicates.iter().any(|p| {
+                        matches!(
+                            p,
+                            v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ExiledThisWay
+                            )
+                        )
+                    }))
+        }
+        v2::ConditionExpr::And(a, b) => {
+            cond_requires_self_in_exile(a) || cond_requires_self_in_exile(b)
+        }
+        _ => false,
     }
 }
 

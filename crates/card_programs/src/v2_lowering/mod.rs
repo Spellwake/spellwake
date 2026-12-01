@@ -1496,6 +1496,254 @@ mod tests {
     }
 
     #[test]
+    fn lane_c_wave1_anaphora_bindings_and_validator_alignment() {
+        let mut members = vec![
+            "Advisor".to_string(),
+            "Angel".to_string(),
+            "Avatar".to_string(),
+            "Beast".to_string(),
+            "Bird".to_string(),
+            "Cleric".to_string(),
+            "Construct".to_string(),
+            "Demon".to_string(),
+            "Dragon".to_string(),
+            "Efreet".to_string(),
+            "Elf".to_string(),
+            "Hero".to_string(),
+            "Human".to_string(),
+            "Insect".to_string(),
+            "Mount".to_string(),
+            "Ninja".to_string(),
+            "Noble".to_string(),
+            "Pirate".to_string(),
+            "Rogue".to_string(),
+            "Shaman".to_string(),
+            "Slith".to_string(),
+            "Soldier".to_string(),
+            "Sphinx".to_string(),
+            "Vehicle".to_string(),
+            "Warrior".to_string(),
+            "Wizard".to_string(),
+            "Zombie".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-c-w1-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane c w1 vocab");
+
+        let cases = [
+            // Exiled targets and suspended groups
+            (
+                "Pull from Eternity",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Put target face-up exiled card into its owner's graveyard.",
+            ),
+            (
+                "Riftsweeper",
+                "Creature \u{2014} Elf Shaman",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "When this creature enters, choose target face-up exiled card. Its owner shuffles it into their library.",
+            ),
+            (
+                "Runic Repetition",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "Return target exiled card with flashback you own to your hand.",
+            ),
+            (
+                "Dust of Moments",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Choose one \u{2014}\n\u{2022} Remove two time counters from each permanent and each suspended card.\n\u{2022} Put two time counters on each permanent with a time counter on it and each suspended card.",
+            ),
+            // Pile split + ChoosePile / OnePile BindingEnv
+            (
+                "Sphinx of Clear Skies",
+                "Creature \u{2014} Sphinx",
+                Some("{3}{U}{U}"),
+                Some(("5", "5")),
+                "Flying, ward {2}\nDomain \u{2014} Whenever this creature deals combat damage to a player, reveal the top X cards of your library, where X is the number of basic land types among lands you control. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard.",
+            ),
+            (
+                "Atris, Oracle of Half-Truths",
+                "Legendary Creature \u{2014} Human Advisor",
+                Some("{2}{U}{B}"),
+                Some(("3", "2")),
+                "Menace\nWhen Atris enters, target opponent looks at the top three cards of your library and separates them into a face-down pile and a face-up pile. Put one pile into your hand and the other into your graveyard.",
+            ),
+            (
+                "Fortune's Favor",
+                "Instant",
+                Some("{3}{U}"),
+                None,
+                "Target opponent looks at the top four cards of your library and separates them into a face-down pile and a face-up pile. Put one pile into your hand and the other into your graveyard.",
+            ),
+            (
+                "Boneyard Parley",
+                "Sorcery",
+                Some("{5}{B}{B}"),
+                None,
+                "Exile up to five target creature cards from graveyards. An opponent separates those cards into two piles. Put all cards from the pile of your choice onto the battlefield under your control and the rest into their owners' graveyards.",
+            ),
+            (
+                "Death or Glory",
+                "Sorcery",
+                Some("{4}{W}"),
+                None,
+                "Separate all creature cards in your graveyard into two piles. Exile the pile of an opponent's choice and return the other to the battlefield.",
+            ),
+            (
+                "Sauron's Ransom",
+                "Instant",
+                Some("{1}{U}{B}"),
+                None,
+                "Choose an opponent. They look at the top four cards of your library and separate them into a face-down pile and a face-up pile. Put one pile into your hand and the other into your graveyard. The Ring tempts you.",
+            ),
+            // Per-player scoped graveyard & battlefield target loops
+            (
+                "Afterlife from the Loam",
+                "Sorcery",
+                Some("{5}{B}{B}{B}"),
+                None,
+                "Delve\nFor each player, choose up to one target creature card in that player's graveyard. Put those cards onto the battlefield under your control. They're Zombies in addition to their other types.",
+            ),
+            (
+                "Sepulchral Primordial",
+                "Creature \u{2014} Avatar",
+                Some("{5}{B}{B}"),
+                Some(("5", "4")),
+                "Intimidate\nWhen this creature enters, for each opponent, you may put up to one target creature card from that player's graveyard onto the battlefield under your control.",
+            ),
+            (
+                "Diluvian Primordial",
+                "Creature \u{2014} Avatar",
+                Some("{5}{U}{U}"),
+                Some(("5", "5")),
+                "Flying\nWhen this creature enters, for each opponent, you may cast up to one target instant or sorcery card from that player's graveyard without paying its mana cost. If a spell cast this way would be put into a graveyard, exile it instead.",
+            ),
+            (
+                "Mass Mutiny",
+                "Sorcery",
+                Some("{3}{R}{R}"),
+                None,
+                "For each opponent, gain control of up to one target creature that player controls until end of turn. Untap those creatures. They gain haste until end of turn.",
+            ),
+            (
+                "Mega Flare",
+                "Sorcery",
+                Some("{3}{R}{R}"),
+                None,
+                "Kicker {3}{R}{R}\nIf this spell was kicked, create a 6/6 red Dragon creature token with flying.\nFor each opponent, choose up to one target creature that player controls. Mega Flare deals damage equal to the greatest power among creatures you control to each of the chosen creatures.",
+            ),
+            (
+                "Kitesail Larcenist",
+                "Creature \u{2014} Human Pirate",
+                Some("{2}{U}"),
+                Some(("2", "3")),
+                "Flying, ward {1}\nWhen this creature enters, for each player, choose up to one other target artifact or creature that player controls. For as long as this creature remains on the battlefield, the chosen permanents become Treasure artifacts with \"{T}, Sacrifice this artifact: Add one mana of any color\" and lose all other abilities.",
+            ),
+            // ReplacePrevious target propagation & SourceOwner player binding
+            (
+                "Sorcerer's Wand",
+                "Artifact \u{2014} Equipment",
+                Some("{1}"),
+                None,
+                "Equipped creature has \"{T}: This creature deals 1 damage to target player or planeswalker. If this creature is a Wizard, it deals 2 damage instead.\"\nEquip {3}",
+            ),
+            (
+                "Scepter of Empires",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "{T}: This artifact deals 1 damage to target player or planeswalker. It deals 3 damage instead if you control artifacts named Crown of Empires and Throne of Empires.",
+            ),
+            (
+                "Pendant of Prosperity",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "This artifact enters under the control of an opponent of your choice.\n{2}, {T}: Draw a card, then you may put a land card from your hand onto the battlefield. This artifact's owner draws a card, then that player may put a land card from their hand onto the battlefield.",
+            ),
+            // TriggerZone::Exile for suspended/exiled self-triggers
+            (
+                "Curse of the Cabal",
+                "Sorcery",
+                Some("{9}{B}"),
+                None,
+                "Target player sacrifices half the permanents they control of their choice, rounded down.\nSuspend 2\u{2014}{2}{B}{B}\nAt the beginning of each player's upkeep, if this card is suspended, that player may sacrifice a permanent of their choice. If the player does, put two time counters on this card.",
+            ),
+            (
+                "All Hallow's Eve",
+                "Sorcery",
+                Some("{2}{B}{B}"),
+                None,
+                "Exile All Hallow's Eve with two scream counters on it.\nAt the beginning of your upkeep, if this card is exiled with a scream counter on it, remove a scream counter from it. If there are no more scream counters on it, put it into your graveyard and each player returns all creature cards from their graveyard to the battlefield.",
+            ),
+            // Validator alignment (PhantomTarget, OperandFamily, MultiTarget)
+            (
+                "Ram Through",
+                "Instant",
+                Some("{1}{G}"),
+                None,
+                "Target creature you control deals damage equal to its power to target creature you don't control. If the creature you control has trample, excess damage is dealt to that creature's controller instead.",
+            ),
+            (
+                "Superior Numbers",
+                "Sorcery",
+                Some("{G}{G}"),
+                None,
+                "Superior Numbers deals damage to target creature equal to the number of creatures you control in excess of the number of creatures target opponent controls.",
+            ),
+            (
+                "Consumed by Greed",
+                "Instant",
+                Some("{1}{B}{B}"),
+                None,
+                "Gift a card\nTarget opponent sacrifices a creature with the greatest power among creatures they control. If the gift was promised, return target creature card from your graveyard to your hand.",
+            ),
+            (
+                "Reap",
+                "Instant",
+                Some("{1}{G}"),
+                None,
+                "Return up to X target cards from your graveyard to your hand, where X is the number of black permanents target opponent controls as you cast this spell.",
+            ),
+            (
+                "Etched Slith",
+                "Artifact Creature \u{2014} Slith",
+                Some("{1}{B}"),
+                Some(("1", "1")),
+                "Menace\nWhenever this creature deals combat damage to a player, put a +1/+1 counter on it. When you do, you may remove a counter from another target permanent or opponent.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in cases {
+            let card = test_card(name, ty, cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 1 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

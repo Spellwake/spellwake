@@ -58,11 +58,16 @@ pub(crate) fn lower_zone_op(
         v2::PlayerRef::ItsOwner | v2::PlayerRef::ItsController
     ) && !ctx.is_spell_body
         && !acc.target_set
-        && ctx.last_moved_binding.is_none()
+        && (ctx.last_moved_binding.is_none()
+            || (matches!(op, v2::ZoneOpKind::Draw)
+                && matches!(subject, v2::SubjectRef::Player(p) if *p == actor)))
         && ctx.in_loop_object.is_none()
-        && !ctx.trigger_has_object_subject
+        && !(ctx.in_trigger && ctx.trigger_has_object_subject)
     {
         ctx.self_antecedent = true;
+        if actor == v2::PlayerRef::ItsOwner {
+            ctx.last_player_target = Some(ResolvingPlayer::SourceOwner);
+        }
     }
     if matches!(actor, v2::PlayerRef::EnchantedPlayer) {
         ctx.attached_host_antecedent = true;
@@ -220,6 +225,22 @@ pub(crate) fn lower_zone_op(
             }
         }
         rewritten_subject_storage = Some(v2::SubjectRef::Compound(patched_parts));
+    } else if rewritten_subject_storage.is_none()
+        && !from.is_empty()
+        && let v2::SubjectRef::TargetObject {
+            filter,
+            count: t_count,
+            another,
+        } = subject
+        && filter.zones.is_empty()
+    {
+        let mut patched = filter.clone();
+        patched.zones = from.to_vec();
+        rewritten_subject_storage = Some(v2::SubjectRef::TargetObject {
+            filter: patched,
+            count: *t_count,
+            another: *another,
+        });
     }
     let subject = rewritten_subject_storage.as_ref().unwrap_or(subject);
     let from = rewritten_from_storage.as_deref().unwrap_or(from);
@@ -2118,13 +2139,86 @@ fn lower_counter_spell(
     Ok(())
 }
 
+/// Emit an interactive 2-pile selection prompt against the most recent `SeparateIntoPiles`
+/// partition in `ctx.bindings.last_partition`, binding `(chosen_pile, other_pile)`.
+pub(crate) fn emit_choose_pile(
+    chooser: PlayerSelector,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(BindingId, BindingId)> {
+    let Some((tag_key, pile_count)) = ctx.bindings.last_partition.clone() else {
+        return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
+    };
+    if pile_count != 2 {
+        return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
+    }
+    let choice_slot = ctx.alloc_binding()?;
+    let chosen_slot = ctx.alloc_binding()?;
+    let other_slot = ctx.alloc_binding()?;
+
+    let make_bind_branch = |first_pile: i64, second_pile: i64| -> ExecutableBody {
+        let mut s1 = ZoneOpSpec::move_all(
+            ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(first_pile.into())),
+                zone: None,
+                filter: None,
+            },
+            EngineZoneDest::None,
+        );
+        s1.bind_moved = Some(chosen_slot);
+        let mut s2 = ZoneOpSpec::move_all(
+            ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(second_pile.into())),
+                zone: None,
+                filter: None,
+            },
+            EngineZoneDest::None,
+        );
+        s2.bind_moved = Some(other_slot);
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::ZoneOp(Box::new(s1)),
+                Instruction::ZoneOp(Box::new(s2)),
+            ],
+        )
+    };
+
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Options {
+            labels: vec!["Pile 1".to_string(), "Pile 2".to_string()],
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::PileSplit,
+        bind_to: choice_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: vec![make_bind_branch(0, 1), make_bind_branch(1, 0)],
+    })));
+    ctx.last_moved_binding = Some(chosen_slot);
+    ctx.last_unchosen_binding = Some(other_slot);
+    ctx.bindings.last_chosen_pile = Some((chosen_slot, other_slot));
+    Ok((chosen_slot, other_slot))
+}
+
 fn lower_choose_pile(
-    _actor: v2::PlayerRef,
+    actor: v2::PlayerRef,
     _subject: &v2::SubjectRef,
-    _acc: &mut BodyAcc,
-    _ctx: &mut LowerCtx<'_>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    Err(LoweringError::Unsupported("v2:zone-op:choose-pile"))
+    let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+    emit_choose_pile(chooser, acc, ctx)?;
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -2170,6 +2264,8 @@ fn lower_separate_into_piles(
         option_branches: Vec::new(),
     })));
     ctx.last_moved_binding = Some(bind_to);
+    ctx.bindings.last_partition = Some((TagKey::Partition(bind_to.0), pile_count));
+    ctx.bindings.last_chosen_pile = None;
     Ok(())
 }
 
@@ -2450,7 +2546,7 @@ fn build_source_and_selection(
             if qs.len() >= 2
                 && ctx
                     .last_moved_binding
-                    .is_some_and(|b| spec.slots.iter().any(|s| s.bind_to == b))
+                    .is_none_or(|b| spec.slots.iter().any(|s| s.bind_to == b))
             {
                 Some(ObjectQuery::Union(qs))
             } else {
