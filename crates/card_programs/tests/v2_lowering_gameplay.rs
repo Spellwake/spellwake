@@ -19889,5 +19889,248 @@ Equip {1}",
     );
 }
 
+#[test]
+fn wave33_fight_with_fire_and_razia_multi_target_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Fight with Fire unkicked (5 damage to target creature without explicit target_division)
+    //    and kicked (10 damage divided 6 to creature + 4 to opponent).
+    let mut game = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Fight with Fire",
+                    "Sorcery",
+                    Some("{2}{R}"),
+                    None,
+                    "Kicker {5}{R}\nFight with Fire deals 5 damage to target creature. If this spell was kicked, it deals 10 damage divided as you choose among any number of targets instead.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Fight with Fire",
+                    "Sorcery",
+                    Some("{2}{R}"),
+                    None,
+                    "Kicker {5}{R}\nFight with Fire deals 5 damage to target creature. If this spell was kicked, it deals 10 damage divided as you choose among any number of targets instead.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Hill Giant",
+                    "Creature \u{2014} Giant",
+                    Some("{3}{R}"),
+                    Some(("3", "5")),
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Colossal Dreadmaw",
+                    "Creature \u{2014} Beast",
+                    Some("{4}{G}{G}"),
+                    Some(("6", "6")),
+                    "",
+                ),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3), (ALICE, ManaType::Colourless, 9)],
+    );
+
+    // Cast unkicked Fight with Fire targeting Hill Giant (3/5) — must kill it without requiring target_division.
+    let giant_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![vec![TargetRef::Object(giant_id)]],
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Unkicked Fight with Fire must deal 5 damage and kill Bob's 3/5"
+    );
+
+    // Cast kicked Fight with Fire dividing 6 damage to Colossal Dreadmaw (6/6) and 4 damage to Bob.
+    let dreadmaw_id = object(&game, 4).id();
+    let bob_life_before = life(&game, BOB);
+    let mut additional = BTreeMap::new();
+    additional.insert(0usize, 1.into());
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![vec![TargetRef::Object(dreadmaw_id), TargetRef::Player(BOB)]],
+                target_division: vec![6, 4],
+                additional,
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Kicked Fight with Fire must deal 6 damage and kill Bob's 6/6"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before.minus(&4.into()),
+        "Kicked Fight with Fire must deal the remaining 4 divided damage to Bob"
+    );
+
+    // 2. Magma Opus: 4 divided damage (2 to creature + 2 to opponent) + tap 2 target permanents + 4/4 Elemental + draw 2.
+    let mut game_opus = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Magma Opus",
+                    "Instant",
+                    Some("{6}{U}{R}"),
+                    None,
+                    "Magma Opus deals 4 damage divided as you choose among any number of targets. Tap two target permanents. Create a 4/4 blue and red Elemental creature token. Draw two cards.\n{U/R}{U/R}, Discard this card: Create a Treasure token.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Grizzly Beasts",
+                    "Creature \u{2014} Beast",
+                    Some("{1}{G}"),
+                    Some(("2", "2")),
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Forest",
+                    "Basic Land \u{2014} Forest",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Island",
+                    "Basic Land \u{2014} Island",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: compile_card(
+                    &vocab,
+                    "Mountain",
+                    "Basic Land \u{2014} Mountain",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: compile_card(
+                    &vocab,
+                    "Mountain",
+                    "Basic Land \u{2014} Mountain",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+    let bear_id = object(&game_opus, 2).id();
+    let forest_id = object(&game_opus, 3).id();
+    let island_id = object(&game_opus, 4).id();
+    let bob_life_opus = life(&game_opus, BOB);
+    game_opus = advance(
+        &game_opus,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_opus, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![
+                    vec![TargetRef::Object(bear_id), TargetRef::Player(BOB)],
+                    vec![TargetRef::Object(forest_id), TargetRef::Object(island_id)],
+                ],
+                target_division: vec![2, 2],
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 6),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_opus = resolve_top(&game_opus);
+    assert_eq!(object(&game_opus, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(life(&game_opus, BOB), bob_life_opus.minus(&2.into()));
+    assert!(object(&game_opus, 3).tapped() == Some(true));
+    assert!(object(&game_opus, 4).tapped() == Some(true));
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

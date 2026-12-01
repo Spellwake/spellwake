@@ -5144,7 +5144,16 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
 fn is_kicker_or_gift_cond(cond: &v2::ConditionExpr) -> bool {
     matches!(
         cond,
-        v2::ConditionExpr::Flag(v2::ConditionFlag::WasKicked | v2::ConditionFlag::GiftWasPromised)
+        v2::ConditionExpr::Flag(
+            v2::ConditionFlag::WasKicked
+                | v2::ConditionFlag::GiftWasPromised
+                | v2::ConditionFlag::CastUsingTeamwork
+        ) | v2::ConditionExpr::EventCheck(v2::EventCheckKind::KeywordCostPaid(
+            v2::KeywordKind::Kicker
+                | v2::KeywordKind::Multikicker
+                | v2::KeywordKind::Gift
+                | v2::KeywordKind::Teamwork
+        ))
     )
 }
 
@@ -5190,8 +5199,9 @@ fn try_lower_multi_target_spell_fallback(
     effects: &[v2::Effect],
     ctx: &mut LowerCtx<'_>,
 ) -> Option<ExecutableBody> {
-    // Pattern A: Gift/Kicker target-kind widening or Fight-with-Fire / Chocobo-Kick damage upgrade
-    let kicker_pair: Option<(&[v2::Effect], &[v2::Effect])> = match effects {
+    // Pattern A: Gift/Kicker/Teamwork target-kind widening or Fight-with-Fire / Chocobo-Kick damage upgrade
+    let kicker_pair: Option<(&v2::ConditionExpr, Vec<v2::Effect>, Vec<v2::Effect>)> = match effects
+    {
         [
             base_eff,
             v2::Effect::BranchCondition {
@@ -5199,8 +5209,21 @@ fn try_lower_multi_target_spell_fallback(
                 then_body,
                 else_body,
             },
+            trailing @ ..,
         ] if is_kicker_or_gift_cond(condition) && else_body.is_empty() && !then_body.is_empty() => {
-            Some((std::slice::from_ref(base_eff), then_body.as_slice()))
+            let mut base_vec = Vec::with_capacity(1 + trailing.len());
+            base_vec.push(base_eff.clone());
+            base_vec.extend_from_slice(trailing);
+            let mut kicked_vec = Vec::with_capacity(then_body.len() + trailing.len());
+            for eff in then_body {
+                if let v2::Effect::ReplacePrevious(inner) = eff {
+                    kicked_vec.extend_from_slice(inner);
+                } else {
+                    kicked_vec.push(eff.clone());
+                }
+            }
+            kicked_vec.extend_from_slice(trailing);
+            Some((condition, base_vec, kicked_vec))
         }
         [
             v2::Effect::BranchCondition {
@@ -5208,57 +5231,76 @@ fn try_lower_multi_target_spell_fallback(
                 then_body,
                 else_body,
             },
+            trailing @ ..,
         ] if is_kicker_or_gift_cond(condition)
             && !then_body.is_empty()
             && !else_body.is_empty() =>
         {
-            Some((else_body.as_slice(), then_body.as_slice()))
+            let mut base_vec = Vec::with_capacity(else_body.len() + trailing.len());
+            base_vec.extend_from_slice(else_body);
+            base_vec.extend_from_slice(trailing);
+            let mut kicked_vec = Vec::with_capacity(then_body.len() + trailing.len());
+            for eff in then_body {
+                if let v2::Effect::ReplacePrevious(inner) = eff {
+                    kicked_vec.extend_from_slice(inner);
+                } else {
+                    kicked_vec.push(eff.clone());
+                }
+            }
+            kicked_vec.extend_from_slice(trailing);
+            Some((condition, base_vec, kicked_vec))
         }
         _ => None,
     };
-    if let Some((base_effs, kicked_effs)) = kicker_pair
-        && let (Ok(base_body), Ok(kicked_body)) = (
-            lower_effect_body(base_effs, ctx),
-            lower_effect_body(kicked_effs, ctx),
-        )
-    {
-        if let Some(widened) = crate::v2_lowering::ctx::build_kicker_widened_body(
-            base_body.clone(),
-            kicked_body.clone(),
-        ) {
-            return Some(widened);
-        }
-        if let Some(fwf) = crate::v2_lowering::ctx::build_kicker_widened_divided_damage_body(
-            base_body.clone(),
-            kicked_body.clone(),
-        ) {
-            return Some(fwf);
-        }
-        // Chocobo Kick: same multi-target shape, kicked replaces damage amount with doubled expr.
-        if base_body.target == kicked_body.target
-            && let [Instruction::DealDamage(base_dmg)] = base_body.instructions.as_slice()
-            && let [Instruction::DealDamage(kicked_dmg)] = kicked_body.instructions.as_slice()
-            && base_dmg.source == kicked_dmg.source
-            && base_dmg.recipients == kicked_dmg.recipients
-            && let (
-                spellwake_engine::program::DamageAmountSpec::Expr(base_amt),
-                spellwake_engine::program::DamageAmountSpec::Expr(kicked_amt),
-            ) = (&base_dmg.amount, &kicked_dmg.amount)
-        {
-            let mut upgraded = base_dmg.clone();
-            upgraded.amount =
-                spellwake_engine::program::DamageAmountSpec::Expr(EngineValueExpr::Conditional {
-                    left: Box::new(EngineValueExpr::EventValue(
-                        spellwake_engine::program::EventValueKind::KickerCount(0),
-                    )),
-                    comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
-                    right: Box::new(EngineValueExpr::literal(1)),
-                    then_value: Box::new(kicked_amt.clone()),
-                    else_value: Box::new(base_amt.clone()),
-                });
-            let mut result = base_body;
-            result.instructions = vec![Instruction::DealDamage(upgraded)];
-            return Some(result);
+    if let Some((cond, base_effs, kicked_effs)) = kicker_pair {
+        let saved_base = crate::v2_lowering::effect::CtxFlowSnapshot::capture(ctx);
+        let base_res = lower_effect_body(&base_effs, ctx);
+        let base_self_ant = ctx.self_antecedent;
+        saved_base.restore(ctx);
+        ctx.self_antecedent |= base_self_ant;
+        let kicked_res = lower_effect_body(&kicked_effs, ctx);
+        let cond_expr = crate::v2_lowering::condition::lower_condition_expr(cond, ctx).ok();
+        if let (Ok(base_body), Ok(kicked_body)) = (base_res, kicked_res) {
+            if let Some(widened) = crate::v2_lowering::ctx::build_kicker_widened_body(
+                base_body.clone(),
+                kicked_body.clone(),
+                cond_expr,
+            ) {
+                return Some(widened);
+            }
+            if let Some(fwf) = crate::v2_lowering::ctx::build_kicker_widened_divided_damage_body(
+                base_body.clone(),
+                kicked_body.clone(),
+            ) {
+                return Some(fwf);
+            }
+            // Chocobo Kick: same multi-target shape, kicked replaces damage amount with doubled expr.
+            if base_body.target == kicked_body.target
+                && let [Instruction::DealDamage(base_dmg)] = base_body.instructions.as_slice()
+                && let [Instruction::DealDamage(kicked_dmg)] = kicked_body.instructions.as_slice()
+                && base_dmg.source == kicked_dmg.source
+                && base_dmg.recipients == kicked_dmg.recipients
+                && let (
+                    spellwake_engine::program::DamageAmountSpec::Expr(base_amt),
+                    spellwake_engine::program::DamageAmountSpec::Expr(kicked_amt),
+                ) = (&base_dmg.amount, &kicked_dmg.amount)
+            {
+                let mut upgraded = base_dmg.clone();
+                upgraded.amount = spellwake_engine::program::DamageAmountSpec::Expr(
+                    EngineValueExpr::Conditional {
+                        left: Box::new(EngineValueExpr::EventValue(
+                            spellwake_engine::program::EventValueKind::KickerCount(0),
+                        )),
+                        comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+                        right: Box::new(EngineValueExpr::literal(1)),
+                        then_value: Box::new(kicked_amt.clone()),
+                        else_value: Box::new(base_amt.clone()),
+                    },
+                );
+                let mut result = base_body;
+                result.instructions = vec![Instruction::DealDamage(upgraded)];
+                return Some(result);
+            }
         }
     }
 

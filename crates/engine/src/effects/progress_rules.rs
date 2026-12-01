@@ -2600,17 +2600,8 @@ impl EffectWindow {
                         **expr = ValueExpr::Literal(resolved);
                     }
                     let cursor = self.resolution_cursor().cloned();
-                    let bound_target = match &other {
-                        TemporaryRuleKind::PreventDamageShield {
-                            recipient:
-                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
-                            ..
-                        }
-                        | TemporaryRuleKind::RedirectNextDamage {
-                            from:
-                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
-                            ..
-                        } => cursor.as_ref().and_then(|c| match c.env.get(*binding) {
+                    let resolve_bound = |binding: crate::toolbox::BindingId| {
+                        cursor.as_ref().and_then(|c| match c.env.get(binding) {
                             Some(crate::toolbox::ExecValue::Objects(ids)) => {
                                 ids.first().copied().map(TargetRef::Object)
                             }
@@ -2621,8 +2612,27 @@ impl EffectWindow {
                                 targets.first().copied()
                             }
                             _ => None,
-                        }),
+                        })
+                    };
+                    let bound_target = match &other {
+                        TemporaryRuleKind::PreventDamageShield {
+                            recipient:
+                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
+                            ..
+                        }
+                        | TemporaryRuleKind::RedirectNextDamage {
+                            from:
+                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
+                            ..
+                        } => resolve_bound(*binding),
                         _ => bound_target,
+                    };
+                    let second_bound_target = match &other {
+                        TemporaryRuleKind::RedirectNextDamage {
+                            to: crate::characteristics::DamageRedirectTarget::BoundTarget(binding),
+                            ..
+                        } => resolve_bound(*binding),
+                        _ => second_bound_target,
                     };
                     let resolved_players: BTreeSet<SeatId> = match &other {
                         TemporaryRuleKind::PlayerCantGainLife { players }

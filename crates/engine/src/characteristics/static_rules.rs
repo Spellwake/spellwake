@@ -474,6 +474,8 @@ pub enum DamageRedirectTarget {
     TargetAny,
     /// Second targeted permanent or player in a multi-target spell or ability.
     SecondTargetObject,
+    /// Permanent or player bound to a multi-target / prompt `BindingId` captured at creation.
+    BoundTarget(crate::toolbox::BindingId),
     DamageSourceController,
 }
 

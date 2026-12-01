@@ -2093,10 +2093,21 @@ fn rebind_instructions_slot_id(instructions: &mut [Instruction], from: BindingId
 pub(crate) fn build_kicker_widened_body(
     base: ExecutableBody,
     widened: ExecutableBody,
+    extra_cond: Option<spellwake_engine::toolbox::ConditionExpr>,
 ) -> Option<ExecutableBody> {
-    if base.instructions != widened.instructions {
+    let extra_suffix: &[Instruction] = if base.instructions == widened.instructions {
+        &[]
+    } else if widened.instructions.len() > base.instructions.len()
+        && widened.instructions[..base.instructions.len()] == base.instructions
+        && extra_cond.is_some()
+        && !widened.instructions[base.instructions.len()..]
+            .iter()
+            .any(Instruction::uses_mode_target)
+    {
+        &widened.instructions[base.instructions.len()..]
+    } else {
         return None;
-    }
+    };
     let base_kind = body_target_to_single_kind(&base.target)?;
     let widened_kind = body_target_to_single_kind(&widened.target)?;
     if base_kind == widened_kind {
@@ -2113,6 +2124,19 @@ pub(crate) fn build_kicker_widened_body(
     };
     if !rewrote {
         return None;
+    }
+    if !extra_suffix.is_empty()
+        && let Some(cond_expr) = extra_cond
+    {
+        let end_idx = instructions.len() + 1 + extra_suffix.len();
+        instructions.push(Instruction::BranchCondition {
+            condition: Box::new(cond_expr),
+            destination: end_idx,
+        });
+        for mut op in extra_suffix.iter().cloned() {
+            op.shift_jumps(1, 0);
+            instructions.push(op);
+        }
     }
     Some(ExecutableBody::new(
         BodyTarget::multi(MultiTargetSpec::new(vec![slot])),
@@ -2157,31 +2181,64 @@ pub(crate) fn build_kicker_widened_divided_damage_body(
     let DamageAmountSpec::Expr(base_amt) = &base_dmg.amount else {
         return None;
     };
-    let BodyTarget::MultiTarget(kicked_spec) = &kicked.target else {
-        return None;
-    };
-    if kicked_spec.slots.len() != 1 {
-        return None;
-    }
-    let (0, kicked_total) = kicked_spec.division_slot.as_ref()? else {
-        return None;
-    };
-    let kicked_slot = &kicked_spec.slots[0];
     let (min_b, max_b) = body_bounds_to_target_bounds(&base);
-    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, kicked_slot.bind_to)
-        .with_kicker_widened_kind(kicked_slot.kind)
-        .with_kicker_widened_max(kicked_slot.max.clone());
+    if let BodyTarget::MultiTarget(kicked_spec) = &kicked.target {
+        if kicked_spec.slots.len() != 1 {
+            return None;
+        }
+        let (0, kicked_total) = kicked_spec.division_slot.as_ref()? else {
+            return None;
+        };
+        let kicked_slot = &kicked_spec.slots[0];
+        let slot = TargetSlotSpec::new(base_kind, min_b, max_b, kicked_slot.bind_to)
+            .with_kicker_widened_kind(kicked_slot.kind)
+            .with_kicker_widened_max(kicked_slot.max.clone());
+        let total_expr = EngineValueExpr::Conditional {
+            left: Box::new(EngineValueExpr::EventValue(EventValueKind::KickerCount(0))),
+            comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+            then_value: Box::new(kicked_total.clone()),
+            else_value: Box::new(base_amt.clone()),
+        };
+        let spec = MultiTargetSpec::new(vec![slot]).with_division_slot(0, total_expr);
+        return Some(ExecutableBody::new(
+            BodyTarget::multi(spec),
+            kicked.instructions,
+        ));
+    }
+    let kicked_kind = body_target_to_single_kind(&kicked.target)?;
+    let [Instruction::DealDamage(kicked_dmg)] = kicked.instructions.as_slice() else {
+        return None;
+    };
+    let DamageTargetQuery::Divided {
+        total: kicked_total,
+        max_targets,
+    } = &kicked_dmg.recipients
+    else {
+        return None;
+    };
+    let kicked_max = max_targets
+        .map(TargetBound::Fixed)
+        .unwrap_or(TargetBound::AnyNumber);
+    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, PROMOTED_SLOT_BINDING)
+        .with_kicker_widened_kind(kicked_kind)
+        .with_kicker_widened_max(kicked_max);
     let total_expr = EngineValueExpr::Conditional {
         left: Box::new(EngineValueExpr::EventValue(EventValueKind::KickerCount(0))),
         comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
         right: Box::new(EngineValueExpr::literal(1)),
-        then_value: Box::new(kicked_total.clone()),
+        then_value: Box::new(kicked_total.as_ref().clone()),
         else_value: Box::new(base_amt.clone()),
+    };
+    let mut updated_dmg = kicked_dmg.clone();
+    updated_dmg.recipients = DamageTargetQuery::Divided {
+        total: Box::new(total_expr.clone()),
+        max_targets: *max_targets,
     };
     let spec = MultiTargetSpec::new(vec![slot]).with_division_slot(0, total_expr);
     Some(ExecutableBody::new(
         BodyTarget::multi(spec),
-        kicked.instructions,
+        vec![Instruction::DealDamage(updated_dmg)],
     ))
 }
 
@@ -2234,16 +2291,39 @@ pub(crate) fn merge_independent_bodies_into_multi(
                 let (min_b, max_b) = legacy_bounds;
                 let new_id = BindingId(next_bind_raw);
                 next_bind_raw = next_bind_raw.checked_add(1)?;
-                let slot = TargetSlotSpec::new(kind, min_b, max_b, new_id);
-                let rewrote = if is_player_single_kind(&slot.kind) {
-                    rewrite_instructions_legacy_player_target(&mut ins, new_id)
+                let divided_info = ins.iter().find_map(|op| match op {
+                    Instruction::DealDamage(spec) => match &spec.recipients {
+                        DamageTargetQuery::Divided { total, max_targets } => {
+                            Some((total.as_ref().clone(), *max_targets))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if let Some((total_expr, max_targets)) = divided_info {
+                    if division_slot.is_some() {
+                        return None;
+                    }
+                    let slot_idx = u8::try_from(all_slots.len()).ok()?;
+                    let div_min = min_b;
+                    let div_max = max_targets
+                        .map(TargetBound::Fixed)
+                        .unwrap_or(TargetBound::AnyNumber);
+                    let slot = TargetSlotSpec::new(kind, div_min, div_max, new_id);
+                    division_slot = Some((slot_idx, total_expr));
+                    all_slots.push(slot);
                 } else {
-                    rewrite_instructions_legacy_object_target(&mut ins, new_id)
-                };
-                if !rewrote {
-                    return None;
+                    let slot = TargetSlotSpec::new(kind, min_b, max_b, new_id);
+                    let rewrote = if is_player_single_kind(&slot.kind) {
+                        rewrite_instructions_legacy_player_target(&mut ins, new_id)
+                    } else {
+                        rewrite_instructions_legacy_object_target(&mut ins, new_id)
+                    };
+                    if !rewrote {
+                        return None;
+                    }
+                    all_slots.push(slot);
                 }
-                all_slots.push(slot);
             }
         }
         for op in &mut ins {
