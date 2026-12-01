@@ -23842,5 +23842,257 @@ fn wave_c5_the_moment_phases_out_until_source_leaves() {
     );
 }
 
+#[test]
+fn lane_a_wave5_world_subject_player_conditions_lower_and_execute() {
+    let vocab = test_vocab();
+
+    // 1. Representative Wave A5 (A7) cards compile & validate cleanly through v2_lowering.
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "Crown-Hunter Hireling",
+            "{4}{R}",
+            "Creature — Human Warrior",
+            "When this creature enters, you become the monarch.\nThis creature can't attack unless defending player is the monarch.",
+        ),
+        (
+            "Gandalf, Friend of the Shire",
+            "{3}{U}",
+            "Legendary Creature — Human Wizard",
+            "Flash\nYou may cast sorcery spells as though they had flash.\nWhenever the Ring tempts you, if you chose a creature other than Gandalf as your Ring-bearer, draw a card.",
+        ),
+        (
+            "Celes, Rune Knight",
+            "{1}{R}{W}{B}",
+            "Legendary Creature — Human Wizard Knight",
+            "When Celes enters, discard any number of cards, then draw that many cards plus one.\nWhenever one or more other creatures you control enter, if one or more of them entered from a graveyard or was cast from a graveyard, put a +1/+1 counter on each creature you control.",
+        ),
+        (
+            "Spiny Starfish",
+            "{2}{U}",
+            "Creature — Beast",
+            "{U}: Regenerate this creature.\nAt the beginning of each end step, if this creature regenerated this turn, create a 0/1 blue Beast creature token for each time it regenerated this turn.",
+        ),
+        (
+            "Adrestia",
+            "{2}{U}",
+            "Legendary Artifact — Vehicle",
+            "Islandwalk\nWhenever Adrestia attacks, if an Assassin crewed it this turn, draw a card. Adrestia becomes an Assassin in addition to its other types until end of turn.\nCrew 1",
+        ),
+        (
+            "Ramses, Assassin Lord",
+            "{2}{U}{B}",
+            "Legendary Creature — Human Assassin",
+            "Deathtouch\nOther Assassins you control get +1/+1.\nWhenever a player loses the game, if they were attacked this turn by an Assassin you controlled, you win the game.",
+        ),
+        (
+            "Suppressor Skyguard",
+            "{2}{W}{U}",
+            "Creature — Human Knight",
+            "Flying\nWhenever a player attacks you, if that player has another opponent who isn't being attacked, prevent all combat damage that would be dealt to you this combat.",
+        ),
+        (
+            "Two-Headed Giant",
+            "{2}{R}{R}",
+            "Creature — Giant Warrior",
+            "Whenever this creature attacks, flip two coins. If both coins come up heads, this creature gains double strike until end of turn. If both coins come up tails, this creature gains menace until end of turn.",
+        ),
+        (
+            "The Ghoul, Gunslinger",
+            "{3}{B}",
+            "Legendary Creature — Zombie",
+            "First strike\nWhenever The Ghoul or another nontoken Zombie or Warrior you control dies, target player gets two rad counters. If that player is you, create a Treasure token.",
+        ),
+        (
+            "Grindstone",
+            "{1}",
+            "Artifact",
+            "{3}, {T}: Target player mills two cards. If two cards that share a color were milled this way, repeat this process.",
+        ),
+        (
+            "Sphinx's Tutelage",
+            "{2}{U}",
+            "Enchantment",
+            "Whenever you draw a card, target opponent mills two cards. If two nonland cards that share a color were milled this way, repeat this process.\n{5}{U}: Draw a card, then discard a card.",
+        ),
+        (
+            "Scalpelexis",
+            "{4}{U}",
+            "Creature — Beast",
+            "Flying\nWhenever this creature deals combat damage to a player, that player exiles the top four cards of their library. If two or more of those cards have the same name, repeat this process.",
+        ),
+        (
+            "Drop of Honey",
+            "{G}",
+            "Enchantment",
+            "At the beginning of your upkeep, destroy the creature with the least power. It can't be regenerated. If two or more creatures are tied for least power, you choose one of them.\nWhen there are no creatures on the battlefield, sacrifice this enchantment.",
+        ),
+        (
+            "Minion of Leshrac",
+            "{4}{B}{B}{B}",
+            "Creature — Demon",
+            "Protection from black\nAt the beginning of your upkeep, this creature deals 5 damage to you unless you sacrifice a creature other than this creature. If this creature deals damage to you this way, tap it.\n{T}: Destroy target creature or land.",
+        ),
+        (
+            "Winnow",
+            "{1}{W}",
+            "Instant",
+            "Destroy target nonland permanent if another permanent with the same name is on the battlefield.\nDraw a card.",
+        ),
+        (
+            "Cobra Trap",
+            "{4}{G}{G}",
+            "Instant — Trap",
+            "If a noncreature permanent under your control was destroyed this turn by a spell or ability an opponent controlled, you may pay {G} rather than pay this spell's mana cost.\nCreate four 1/1 green Snake creature tokens.",
+        ),
+    ];
+
+    for &(name, mana, type_line, oracle) in cases {
+        let pt = if type_line.contains("Creature") || type_line.contains("Vehicle") {
+            Some(("2", "2"))
+        } else {
+            None
+        };
+        let _prog = compile_card(&vocab, name, type_line, Some(mana), pt, oracle);
+    }
+
+    // 2. Live gameplay: Winnow destroys target nonland permanent iff another permanent with the same name is on the battlefield.
+    let winnow_prog = compile_card(
+        &vocab,
+        "Winnow",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target nonland permanent if another permanent with the same name is on the battlefield.\nDraw a card.",
+    );
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let elf_prog = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // Case A: Two Grizzly Bears on the battlefield -> Winnow destroys target Grizzly Bears and draws a card.
+    let seeds_dup = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: winnow_prog.clone(),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear_prog.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear_prog.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: elf_prog.clone(),
+        },
+    ];
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        seeds_dup,
+        &[(ALICE, ManaType::White, 2)],
+    );
+    let winnow_id = object(&game, 1).id();
+    let bear1_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: winnow_id,
+            target: Some(TargetRef::Object(bear1_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        object(&game, 2).zone() != ObjectZone::Battlefield,
+        "Winnow should destroy target Grizzly Bears when another Grizzly Bears is on the battlefield"
+    );
+    assert_eq!(hand_count(&game, ALICE), 1, "Winnow should draw a card");
+
+    // Case B: Only one Grizzly Bears on the battlefield -> Winnow does NOT destroy it, still draws a card.
+    let seeds_unique = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: winnow_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear_prog,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: elf_prog.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: elf_prog,
+        },
+    ];
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        seeds_unique,
+        &[(ALICE, ManaType::White, 2)],
+    );
+    let winnow_id = object(&game, 1).id();
+    let bear1_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: winnow_id,
+            target: Some(TargetRef::Object(bear1_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        object(&game, 2).zone() == ObjectZone::Battlefield,
+        "Winnow must not destroy target Grizzly Bears when no other permanent shares its name"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        1,
+        "Winnow should still draw a card"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

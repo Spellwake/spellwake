@@ -107,6 +107,10 @@ pub enum ObjectStatKind {
     TimesAttackedThisTurn,
     /// Number chosen for this permanent as it entered or via its stored entry-number choice.
     EntryChosenNumber,
+    /// Number of colored mana symbols in the object's mana cost (CR 202.2).
+    ColoredManaSymbols,
+    /// Number of times this permanent regenerated during the current turn.
+    TimesRegeneratedThisTurn,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -819,6 +823,46 @@ pub enum TurnEventMetric {
         subject: MatchObjectRef,
         kind: EntryProvenanceKind,
     },
+    /// `1` if the player currently holds the monarch designation (CR 724), else `0`.
+    IsMonarch,
+    /// `1` if the player equals `other`, else `0`.
+    SamePlayer { other: ResolvingPlayer },
+    /// `1` if the player controls at least one battlefield permanent matching `filter`, else `0`.
+    ControlsMatching { filter: Box<ObjectFilter> },
+    /// Number of objects matching `filter` that attacked the player this turn.
+    AttackedByFilter { filter: Box<ObjectFilter> },
+    /// Number of creatures matching `filter` (or all creatures when `None`) that crewed `subject` this turn.
+    ObjectCrewedBy {
+        subject: MatchObjectRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// `1` if `subject` is currently in `zone`, else `0`.
+    ObjectInZone {
+        subject: MatchObjectRef,
+        zone: SourceZoneKind,
+    },
+    /// `1` if stack spell/ability `subject` targets an object matching `filter` (or any player when `None`), else `0`.
+    ObjectTargets {
+        subject: MatchObjectRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// `1` if the most recent coin-flip batch has at least `min_count` flips and every flip matches `heads`, else `0`.
+    LastCoinFlipsMatch { heads: bool, min_count: u8 },
+    /// Number of permanents destroyed by spells or abilities the player controlled this turn.
+    DestroyedByControllerThisTurn,
+    /// `1` if the player has at least one active opponent not currently being attacked in combat, else `0`.
+    HasAnotherUnattackedOpponent,
+    /// Number of battlefield objects matching `filter` tied for the minimum value of `stat`.
+    LeastStatTieCount {
+        filter: Box<ObjectFilter>,
+        stat: ObjectStatKind,
+    },
+    /// `1` if any two distinct objects affected by the immediately preceding action share `property`
+    /// (excluding lands when `nonland_only`), else `0`.
+    LastActionPairShares {
+        property: crate::program::SharedObjectProperty,
+        nonland_only: bool,
+    },
 }
 
 /// Compositional query over per-turn or cast/entry event history.
@@ -868,7 +912,16 @@ impl TurnEventQuery {
             }
             | TurnEventMetric::TokensCreated { filter: Some(flt) }
             | TurnEventMetric::PermanentsSacrificed { filter: Some(flt) }
-            | TurnEventMetric::AttackedWith { filter: Some(flt) } => f(flt),
+            | TurnEventMetric::AttackedWith { filter: Some(flt) }
+            | TurnEventMetric::ControlsMatching { filter: flt }
+            | TurnEventMetric::AttackedByFilter { filter: flt }
+            | TurnEventMetric::ObjectCrewedBy {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::ObjectTargets {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::LeastStatTieCount { filter: flt, .. } => f(flt),
             _ => {}
         }
     }
@@ -884,7 +937,12 @@ impl TurnEventQuery {
             | TurnEventMetric::CountersPlaced { filter, .. }
             | TurnEventMetric::TokensCreated { filter }
             | TurnEventMetric::PermanentsSacrificed { filter }
-            | TurnEventMetric::AttackedWith { filter } => filter.as_deref(),
+            | TurnEventMetric::AttackedWith { filter }
+            | TurnEventMetric::ObjectCrewedBy { filter, .. }
+            | TurnEventMetric::ObjectTargets { filter, .. } => filter.as_deref(),
+            TurnEventMetric::ControlsMatching { filter }
+            | TurnEventMetric::AttackedByFilter { filter }
+            | TurnEventMetric::LeastStatTieCount { filter, .. } => Some(filter.as_ref()),
             _ => None,
         }
     }
@@ -913,9 +971,19 @@ impl TurnEventQuery {
             TurnEventMetric::DamageDealtToObject { subject, .. } => {
                 matches!(subject, ValueObjectRef::TargetObject)
             }
-            TurnEventMetric::ObjectEntryProvenance { subject, .. } => {
+            TurnEventMetric::ObjectEntryProvenance { subject, .. }
+            | TurnEventMetric::ObjectCrewedBy { subject, .. }
+            | TurnEventMetric::ObjectInZone { subject, .. }
+            | TurnEventMetric::ObjectTargets { subject, .. } => {
                 matches!(subject, MatchObjectRef::TargetObject)
             }
+            TurnEventMetric::SamePlayer { other } => matches!(
+                other,
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ),
             _ => false,
         };
         let filter_target = self.filter_ref().is_some_and(|f| f.has_target_player());
@@ -1351,10 +1419,15 @@ impl ValueExpr {
                         subject,
                         ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
                     ),
-                    TurnEventMetric::ObjectEntryProvenance { subject, .. } => matches!(
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. }
+                    | TurnEventMetric::ObjectCrewedBy { subject, .. }
+                    | TurnEventMetric::ObjectInZone { subject, .. } => matches!(
                         subject,
                         MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost
                     ),
+                    TurnEventMetric::ObjectTargets { .. }
+                    | TurnEventMetric::LastActionPairShares { .. } => false,
+                    TurnEventMetric::SamePlayer { other } => world_player(*other),
                     _ => true,
                 };
                 players_ok && filter_ok && subject_ok
@@ -1659,12 +1732,17 @@ impl ValueExpr {
                             | ValueObjectRef::AttachedHost
                             | ValueObjectRef::TriggerSubject
                     ),
-                    TurnEventMetric::ObjectEntryProvenance { subject, .. } => matches!(
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. }
+                    | TurnEventMetric::ObjectCrewedBy { subject, .. }
+                    | TurnEventMetric::ObjectInZone { subject, .. } => matches!(
                         subject,
                         MatchObjectRef::AbilitySource
                             | MatchObjectRef::AttachedHost
                             | MatchObjectRef::TriggerSubject
                     ),
+                    TurnEventMetric::ObjectTargets { .. }
+                    | TurnEventMetric::LastActionPairShares { .. } => false,
+                    TurnEventMetric::SamePlayer { other } => trig_player(*other),
                     _ => true,
                 };
                 players_ok && filter_ok && subject_ok
@@ -2481,6 +2559,18 @@ impl ValueExpr {
                     | TurnEventMetric::ObjectEntryProvenance {
                         subject: MatchObjectRef::TargetObject,
                         ..
+                    }
+                    | TurnEventMetric::ObjectCrewedBy {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectInZone {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectTargets {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
                     } => {
                         let fam = match target {
                             BodyTarget::Object {
@@ -2494,6 +2584,9 @@ impl ValueExpr {
                             _ => OperandFamily::Permanent,
                         };
                         merge(&mut out, Some(fam))?;
+                    }
+                    TurnEventMetric::SamePlayer { other } => {
+                        merge(&mut out, role_family(*other)?)?;
                     }
                     _ => {}
                 }
@@ -2998,7 +3091,9 @@ impl ValueExpr {
                     | ObjectStatKind::ColorCount
                     | ObjectStatKind::MutatedCount
                     | ObjectStatKind::TimesAttackedThisTurn
-                    | ObjectStatKind::EntryChosenNumber => {
+                    | ObjectStatKind::EntryChosenNumber
+                    | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::TimesRegeneratedThisTurn => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {

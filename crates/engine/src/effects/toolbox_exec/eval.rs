@@ -47,7 +47,9 @@ pub(in crate::effects) fn snapshot_stat(
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
         ObjectStatKind::MutatedCount
         | ObjectStatKind::TimesAttackedThisTurn
-        | ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(0)),
+        | ObjectStatKind::EntryChosenNumber
+        | ObjectStatKind::ColoredManaSymbols
+        | ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(0)),
     }
 }
 
@@ -93,9 +95,16 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
+        ObjectStatKind::ColoredManaSymbols => Some(
+            card.defined
+                .colored_mana_symbols
+                .values()
+                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+        ),
         ObjectStatKind::MutatedCount
         | ObjectStatKind::TimesAttackedThisTurn
-        | ObjectStatKind::EntryChosenNumber => None,
+        | ObjectStatKind::EntryChosenNumber
+        | ObjectStatKind::TimesRegeneratedThisTurn => None,
     }
 }
 

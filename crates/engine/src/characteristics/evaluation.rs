@@ -2305,7 +2305,11 @@ fn numeric(
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
-                            | crate::program::ObjectStatKind::EntryChosenNumber => return acc,
+                            | crate::program::ObjectStatKind::EntryChosenNumber
+                            | crate::program::ObjectStatKind::ColoredManaSymbols
+                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn => {
+                                return acc;
+                            }
                         };
                         acc.plus(val)
                     })
@@ -2328,7 +2332,9 @@ fn numeric(
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
-                            | crate::program::ObjectStatKind::EntryChosenNumber => 0.into(),
+                            | crate::program::ObjectStatKind::EntryChosenNumber
+                            | crate::program::ObjectStatKind::ColoredManaSymbols
+                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn => 0.into(),
                         },
                     )
             }
