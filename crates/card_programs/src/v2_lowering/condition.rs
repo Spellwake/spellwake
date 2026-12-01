@@ -1197,16 +1197,16 @@ fn lower_object_state_filter(state: v2::ObjectStateKind) -> LowerResult<EngineOb
         v2::ObjectStateKind::AttackedOrBlockedThisTurn => Err(LoweringError::Unsupported(
             "v2:cond:state-attacked-or-blocked-non-self",
         )),
-        v2::ObjectStateKind::AttackingAlone => Err(LoweringError::Unsupported(
-            "v2:cond:state-attacking-alone-non-self",
-        )),
+        v2::ObjectStateKind::AttackingAlone => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::ATTACKING_ALONE))
+        }
         // --- Stage 4B Pillar 5 ---
         v2::ObjectStateKind::Prepared => {
             Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::PREPARED))
         }
-        v2::ObjectStateKind::RingBearer => Err(LoweringError::Unsupported(
-            "v2:cond:state-ring-bearer-non-self",
-        )),
+        v2::ObjectStateKind::RingBearer => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::IS_RING_BEARER))
+        }
         v2::ObjectStateKind::Legendary => {
             let mut clause = ObjectClause::any();
             clause.required_supertypes = EngineSupertypeMask::LEGENDARY;
@@ -2621,6 +2621,18 @@ pub(crate) fn lower_resolution_condition(
                     MatchObjectRef::TargetObject,
                     obj_filter,
                 )))
+            } else if let Ok(subj) = lower_match_object_ref(subject, ctx) {
+                let obj_filter = lower_object_filter(filter, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::ObjectTargets {
+                            subject: subj,
+                            filter: Some(Box::new(obj_filter)),
+                        },
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
             } else {
                 Err(LoweringError::Unsupported("v2:cond:targets-filter"))
             }
@@ -2649,10 +2661,12 @@ pub(crate) fn lower_resolution_condition(
                 if !flt.zones.is_empty() {
                     return Err(LoweringError::Unsupported("v2:cond:in-zone-non-self"));
                 }
-                if ctx.is_spell_body && flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF) {
-                    return Err(LoweringError::Unsupported("v2:cond:in-zone-non-self"));
-                }
                 let mut cleaned = flt.clone();
+                let mut exclude_target = false;
+                if ctx.is_spell_body && cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF) {
+                    cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+                    exclude_target = true;
+                }
                 if zone.zone == v2::ZoneKind::Battlefield {
                     match zone.owner {
                         v2::ZoneOwner::Default
@@ -2684,7 +2698,16 @@ pub(crate) fn lower_resolution_condition(
                             }
                         }
                     }
-                    let obj_filter = lower_object_filter(&cleaned, ctx)?;
+                    let prev_has_obj_target = ctx.has_object_target;
+                    if exclude_target {
+                        ctx.has_object_target = true;
+                    }
+                    let obj_filter_res = lower_object_filter(&cleaned, ctx);
+                    ctx.has_object_target = prev_has_obj_target;
+                    let mut obj_filter = obj_filter_res?;
+                    if exclude_target {
+                        obj_filter = obj_filter.with_flags(ObjectFilterFlags::OTHER_THAN_TARGET);
+                    }
                     return Ok(rc_ge_u16(
                         EngineValueExpr::Count {
                             zone: ValueZone::Battlefield,
@@ -2729,9 +2752,6 @@ pub(crate) fn lower_resolution_condition(
                     min_count,
                 ));
             }
-            if !is_resolved_self_subject(subject, ctx) {
-                return Err(LoweringError::Unsupported("v2:cond:in-zone-non-self"));
-            }
             if !matches!(
                 zone.owner,
                 v2::ZoneOwner::Default
@@ -2743,48 +2763,90 @@ pub(crate) fn lower_resolution_condition(
                 return Err(LoweringError::Unsupported("v2:cond:in-zone-owner"));
             }
             let sz = lower_zone_kind_to_source_zone_kind(zone.zone)?;
-            Ok(rc_ge_one(EngineValueExpr::SourceState(
-                SourceStateExpr::InZone(sz),
-            )))
+            if is_resolved_self_subject(subject, ctx) {
+                return Ok(rc_ge_one(EngineValueExpr::SourceState(
+                    SourceStateExpr::InZone(sz),
+                )));
+            }
+            let subj = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::Them,
+                ) if ctx.last_moved_binding.is_some() => MatchObjectRef::LastAffected,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::Them,
+                ) if ctx.has_object_target => MatchObjectRef::TargetObject,
+                _ => lower_match_object_ref(subject, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:cond:in-zone-non-self"))?,
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectInZone {
+                        subject: subj,
+                        zone: sz,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
         }
         v2::ConditionExpr::CastFromZone { subject, zone } => {
-            if !matches!(
-                subject.as_ref(),
-                v2::SubjectRef::SelfObject
-                    | v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::It
-                            | v2::AnaphoraRef::ThatSpell
-                            | v2::AnaphoraRef::ThatPermanent
-                            | v2::AnaphoraRef::ThatCard
-                    )
-            ) {
-                return Err(LoweringError::Unsupported("v2:cond:cast-from-zone-subject"));
+            if is_resolved_self_subject(subject, ctx) {
+                let state = match zone.zone {
+                    v2::ZoneKind::Graveyard => SourceStateExpr::CastFromGraveyard,
+                    v2::ZoneKind::Exile => SourceStateExpr::CastFromExile,
+                    v2::ZoneKind::Hand => SourceStateExpr::WasCast {
+                        by_controller: false,
+                        from_hand: true,
+                    },
+                    v2::ZoneKind::Library => {
+                        return Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                            TurnEventQuery::new(
+                                TurnEventMetric::ObjectEntryProvenance {
+                                    subject: MatchObjectRef::AbilitySource,
+                                    kind: EntryProvenanceKind::EnteredOrCastFrom(
+                                        SourceZoneKind::Library,
+                                    ),
+                                },
+                                AffectedPlayers::One(ResolvingPlayer::Controller),
+                                TurnEventAggregate::Sum,
+                            ),
+                        ))));
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:cond:cast-from-zone")),
+                };
+                return Ok(rc_ge_one(EngineValueExpr::SourceState(state)));
             }
-            let state = match zone.zone {
-                v2::ZoneKind::Graveyard => SourceStateExpr::CastFromGraveyard,
-                v2::ZoneKind::Exile => SourceStateExpr::CastFromExile,
-                v2::ZoneKind::Hand => SourceStateExpr::WasCast {
-                    by_controller: false,
-                    from_hand: true,
-                },
-                v2::ZoneKind::Library => {
-                    let subj = lower_match_object_ref(subject, ctx)?;
-                    return Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
-                        TurnEventQuery::new(
-                            TurnEventMetric::ObjectEntryProvenance {
-                                subject: subj,
-                                kind: EntryProvenanceKind::EnteredOrCastFrom(
-                                    SourceZoneKind::Library,
-                                ),
-                            },
-                            AffectedPlayers::One(ResolvingPlayer::Controller),
-                            TurnEventAggregate::Sum,
-                        ),
-                    ))));
+            let sz = lower_zone_kind_to_source_zone_kind(zone.zone)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:cast-from-zone"))?;
+            let subj = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::ThoseTokens,
+                ) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+                    MatchObjectRef::TriggerSubject
                 }
-                _ => return Err(LoweringError::Unsupported("v2:cond:cast-from-zone")),
+                _ => lower_match_object_ref(subject, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:cond:cast-from-zone-subject"))?,
             };
-            Ok(rc_ge_one(EngineValueExpr::SourceState(state)))
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectEntryProvenance {
+                        subject: subj,
+                        kind: EntryProvenanceKind::EnteredOrCastFrom(sz),
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
         }
         v2::ConditionExpr::ZoneHasCount {
             filter,
@@ -4028,10 +4090,45 @@ pub(crate) fn lower_resolution_condition(
                 2,
             ))
         }
+        v2::ConditionExpr::TwoCardsSharedPropertyMilled {
+            property,
+            nonland_only,
+        } => {
+            let prop = match property {
+                v2::SharedProperty::Color => spellwake_engine::program::SharedObjectProperty::Color,
+                v2::SharedProperty::CardType => {
+                    spellwake_engine::program::SharedObjectProperty::CardType
+                }
+                v2::SharedProperty::PermanentType => {
+                    spellwake_engine::program::SharedObjectProperty::PermanentType
+                }
+                v2::SharedProperty::CreatureType => {
+                    spellwake_engine::program::SharedObjectProperty::CreatureType
+                }
+                v2::SharedProperty::LandType => {
+                    spellwake_engine::program::SharedObjectProperty::LandType
+                }
+                v2::SharedProperty::Name => spellwake_engine::program::SharedObjectProperty::Name,
+                v2::SharedProperty::ManaValue => {
+                    spellwake_engine::program::SharedObjectProperty::ManaValue
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"));
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::LastActionPairShares {
+                        property: prop,
+                        nonland_only: *nonland_only,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
         v2::ConditionExpr::PlayerPaysCost { .. }
-        | v2::ConditionExpr::TwoCardsSharedPropertyMilled { .. }
         | v2::ConditionExpr::CompletedNamedDungeon(_)
-        | v2::ConditionExpr::DealtDamageByAnyOf { .. }
         | v2::ConditionExpr::EitherColorOtherIsnt
         | v2::ConditionExpr::CounterRemovedThisTurn { .. }
         | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
@@ -4054,15 +4151,75 @@ pub(crate) fn lower_resolution_condition(
                 ),
             )))
         }
+        v2::ConditionExpr::DealtDamageByAnyOf {
+            target,
+            source,
+            combat_only,
+        } => {
+            let sf = lower_object_filter(source, ctx)?;
+            match target.as_ref() {
+                v2::SubjectRef::Player(p) => {
+                    let players = match p {
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            AffectedPlayers::EachOpponent
+                        }
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                            AffectedPlayers::EachPlayer
+                        }
+                        other => AffectedPlayers::One(
+                            lower_world_resolving_player(*other, ctx).map_err(|_| {
+                                LoweringError::Unsupported("v2:cond:unsupported-pillar5")
+                            })?,
+                        ),
+                    };
+                    Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                        TurnEventQuery::new(
+                            TurnEventMetric::DamageDealtToPlayer {
+                                combat_only: *combat_only,
+                                noncombat_only: false,
+                                source_filter: Some(Box::new(sf)),
+                            },
+                            players,
+                            TurnEventAggregate::Sum,
+                        ),
+                    ))))
+                }
+                other => {
+                    let vr = lower_value_object_ref(other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?;
+                    Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                        TurnEventQuery::new(
+                            TurnEventMetric::DamageDealtToObject {
+                                subject: vr,
+                                combat_only: *combat_only,
+                                noncombat_only: false,
+                                source_filter: Some(Box::new(sf)),
+                            },
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            TurnEventAggregate::Sum,
+                        ),
+                    ))))
+                }
+            }
+        }
         v2::ConditionExpr::PermanentDestroyedByControllerThisTurn { by, .. } => {
-            let rp = lower_world_resolving_player(*by, ctx)
-                .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?;
-            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::TrackedStat(
-                    rp,
-                    spellwake_engine::program::TrackedPlayerStat::DestroyedByControllerThisTurn,
+            let players = match by {
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    AffectedPlayers::EachOpponent
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AffectedPlayers::EachPlayer,
+                other => AffectedPlayers::One(
+                    lower_world_resolving_player(*other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?,
                 ),
-            )))
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::DestroyedByControllerThisTurn,
+                    players,
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
         }
         v2::ConditionExpr::ReturnedToHandFromBattlefieldThisTurn { hand_owner, .. } => {
             let rp = match hand_owner {
@@ -4090,13 +4247,89 @@ pub(crate) fn lower_resolution_condition(
         } => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::OpponentsDealtCombatDamageThisTurn,
         ))),
+        v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn { player, min_damage } => {
+            let players = match player {
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AffectedPlayers::EachPlayer,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    AffectedPlayers::EachOpponent
+                }
+                other => AffectedPlayers::One(
+                    lower_world_resolving_player(*other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?,
+                ),
+            };
+            Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToPlayer {
+                        combat_only: true,
+                        noncombat_only: false,
+                        source_filter: None,
+                    },
+                    players,
+                    TurnEventAggregate::Max,
+                ))),
+                *min_damage,
+            ))
+        }
+        v2::ConditionExpr::SubjectRegeneratedThisTurn(subj) => {
+            let obj = lower_match_object_ref(subj, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                obj,
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::RegeneratedThisTurn,
+                ),
+            )))
+        }
+        v2::ConditionExpr::SubjectHasMinColoredManaSymbols { subject, min_count } => {
+            let vr = lower_value_object_ref(subject, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(rc_ge_u16(
+                EngineValueExpr::ObjectStat {
+                    subject: vr,
+                    stat: ObjectStatKind::ColoredManaSymbols,
+                },
+                u16::from(*min_count),
+            ))
+        }
+        v2::ConditionExpr::SubjectAndOthersAttackedThisCombat {
+            subject,
+            min_others,
+        } => {
+            let subj = lower_match_object_ref(subject, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let attacked_self = rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_flags(ObjectFilterFlags::ATTACKED_THIS_COMBAT),
+            ));
+            let others = EngineObjectFilter::creature()
+                .with_flags(ObjectFilterFlags::ATTACKED_THIS_COMBAT)
+                .other_than_ability_source();
+            Ok(rc_and(
+                attacked_self,
+                rc_ge_u16(
+                    EngineValueExpr::count_battlefield(others),
+                    u16::from(*min_others),
+                ),
+            ))
+        }
         v2::ConditionExpr::AnySubjectStatEqualsChosenNumber {
             subjects,
             power,
             toughness,
         } => {
-            let Ok(vr) = lower_value_object_ref(subjects, ctx) else {
-                return Err(LoweringError::Unsupported("v2:stage4c:cond"));
+            let vr = match subjects.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::Them,
+                ) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+                    ValueObjectRef::TriggerSubject
+                }
+                _ => match lower_value_object_ref(subjects, ctx) {
+                    Ok(v) => v,
+                    Err(_) => return Err(LoweringError::Unsupported("v2:stage4c:cond")),
+                },
             };
             let chosen = EngineValueExpr::EventValue(EventValueKind::ChosenNumber);
             match (*power, *toughness) {
@@ -4142,15 +4375,11 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
-        | v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::EachOpponentChoseOption(_)
         | v2::ConditionExpr::EntersAsFilter(_)
         | v2::ConditionExpr::SubjectExploited(_, _)
-        | v2::ConditionExpr::SubjectRegeneratedThisTurn(_)
-        | v2::ConditionExpr::SubjectHasMinColoredManaSymbols { .. }
-        | v2::ConditionExpr::SubjectAndOthersAttackedThisCombat { .. }
         | v2::ConditionExpr::LibraryContainsExactChosenCount { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectUnattachedFrom(_)
@@ -5925,10 +6154,32 @@ fn lower_condition_flag(
         v2::ConditionFlag::IsDefendingPlayer => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::ControllerIsDefending,
         ))),
+        v2::ConditionFlag::WonAllCoinFlips => Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+            TurnEventQuery::new(
+                TurnEventMetric::LastCoinFlipsMatch {
+                    heads: true,
+                    min_count: 1,
+                },
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                TurnEventAggregate::Sum,
+            ),
+        )))),
+        v2::ConditionFlag::HasAnotherUnattackedOpponent => {
+            let attacker = if ctx.in_trigger && ctx.trigger_has_participant {
+                ResolvingPlayer::UniqueRelatedPlayer
+            } else {
+                ResolvingPlayer::ActivePlayer
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::HasAnotherUnattackedOpponent,
+                    AffectedPlayers::One(attacker),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
         v2::ConditionFlag::LifePaidToActivate
         | v2::ConditionFlag::SnowManaOfSpellColorSpent
-        | v2::ConditionFlag::WonAllCoinFlips
-        | v2::ConditionFlag::HasAnotherUnattackedOpponent
         | v2::ConditionFlag::YouControlAllListed
         | v2::ConditionFlag::NotStartingPlayer
         | v2::ConditionFlag::AllExiledCardsChosen
@@ -6024,9 +6275,50 @@ fn lower_condition_flag(
                 player: Some(ResolvingPlayer::Controller),
             },
         ))),
-        v2::ConditionFlag::BothCoinsHeads
-        | v2::ConditionFlag::BothCoinsTails
-        | v2::ConditionFlag::WonBidding
+        v2::ConditionFlag::BothCoinsHeads => Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+            TurnEventQuery::new(
+                TurnEventMetric::LastCoinFlipsMatch {
+                    heads: true,
+                    min_count: 2,
+                },
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                TurnEventAggregate::Sum,
+            ),
+        )))),
+        v2::ConditionFlag::BothCoinsTails => Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+            TurnEventQuery::new(
+                TurnEventMetric::LastCoinFlipsMatch {
+                    heads: false,
+                    min_count: 2,
+                },
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                TurnEventAggregate::Sum,
+            ),
+        )))),
+        v2::ConditionFlag::TwoOrMoreExiledSameName => Ok(rc_ge_one(EngineValueExpr::TurnEvent(
+            Box::new(TurnEventQuery::new(
+                TurnEventMetric::LastActionPairShares {
+                    property: spellwake_engine::program::SharedObjectProperty::Name,
+                    nonland_only: false,
+                },
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                TurnEventAggregate::Sum,
+            )),
+        ))),
+        v2::ConditionFlag::ThatPlayerIsYou => {
+            let rp = lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond-flag"))?;
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::SamePlayer {
+                        other: ResolvingPlayer::Controller,
+                    },
+                    AffectedPlayers::One(rp),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
+        v2::ConditionFlag::WonBidding
         | v2::ConditionFlag::ChoicesMatch
         | v2::ConditionFlag::NoCreatureGotVotes
         | v2::ConditionFlag::IsFirstEndStepOfTurn
@@ -6035,11 +6327,9 @@ fn lower_condition_flag(
         | v2::ConditionFlag::FaceUpDuringDraft
         | v2::ConditionFlag::WasEmbalmed
         | v2::ConditionFlag::YouAreOneOfThosePlayers
-        | v2::ConditionFlag::ThatPlayerIsYou
         | v2::ConditionFlag::PlayersTiedForFewest
         | v2::ConditionFlag::CardsTiedForGreatest
         | v2::ConditionFlag::SpellOrAbilityHasXInCost
-        | v2::ConditionFlag::TwoOrMoreExiledSameName
         | v2::ConditionFlag::TwoOrMorePlayersTiedForGreatest => {
             Err(LoweringError::Unsupported("v2:stage4c:cond-flag"))
         }
@@ -6091,7 +6381,17 @@ fn lower_player_check_condition(
             v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Ok(rc_eq_zero(
                 EngineValueExpr::PlayerStat(PlayerStatExpr::NoMonarch),
             )),
-            _ => Err(LoweringError::Unsupported("v2:cond:player:monarch")),
+            other => {
+                let rp = lower_world_resolving_player(other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:cond:player:monarch"))?;
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::IsMonarch,
+                        AffectedPlayers::One(rp),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
+            }
         },
         v2::PlayerConditionKind::HasFullParty => {
             if player != v2::PlayerRef::You {
@@ -7172,12 +7472,83 @@ fn lower_subject_check_condition(
                 ),
             )))
         }
-        v2::SubjectConditionKind::WasCrewedByCount { .. }
-        | v2::SubjectConditionKind::CrewedByFilter(_)
-        | v2::SubjectConditionKind::EnlistedThisCombat
+        v2::SubjectConditionKind::WasCrewedByCount { op, count } => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            let cmp = match op {
+                ast::CompareOp::Eq => Comparison::Equal,
+                ast::CompareOp::Lt => Comparison::Less,
+                ast::CompareOp::Le => Comparison::LessOrEqual,
+                ast::CompareOp::Gt => Comparison::Greater,
+                ast::CompareOp::Ge => Comparison::GreaterOrEqual,
+            };
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::ObjectCrewedBy {
+                        subject: subj,
+                        filter: None,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ))),
+                comparison: cmp,
+                right: EngineValueExpr::literal(RulesInteger::from(i64::from(*count))),
+            })
+        }
+        v2::SubjectConditionKind::CrewedByFilter(flt) => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            let ef = lower_object_filter(flt, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectCrewedBy {
+                        subject: subj,
+                        filter: Some(Box::new(ef)),
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
+        v2::SubjectConditionKind::WasAttackedByFilterThisTurn(flt) => {
+            let players = match subject {
+                v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) => {
+                    AffectedPlayers::EachPlayer
+                }
+                v2::SubjectRef::Player(
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
+                ) => AffectedPlayers::EachOpponent,
+                v2::SubjectRef::Player(p) => {
+                    AffectedPlayers::One(lower_world_resolving_player(*p, ctx).map_err(|_| {
+                        LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5")
+                    })?)
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:subject:unsupported-pillar5",
+                    ));
+                }
+            };
+            let ef = lower_object_filter(flt, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::AttackedByFilter {
+                        filter: Box::new(ef),
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
+        v2::SubjectConditionKind::DealtDamageToPlayerThisWay {
+            player: v2::PlayerRef::You,
+            combat_only,
+        } if is_resolved_self_subject(subject, ctx) => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            EventValueKind::DealtDamageThisWay {
+                combat_only: *combat_only,
+            },
+        ))),
+        v2::SubjectConditionKind::EnlistedThisCombat
         | v2::SubjectConditionKind::WasCastSpellCountered { .. }
         | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
-        | v2::SubjectConditionKind::WasAttackedByFilterThisTurn(_)
         | v2::SubjectConditionKind::WouldDestroy(_)
         | v2::SubjectConditionKind::HasCounterOfThatKind
         | v2::SubjectConditionKind::HadToAttack { .. }
@@ -7428,9 +7799,11 @@ fn lower_event_check_condition(
             | v2::PriorActionKind::CountersRemovedThisWay
             | v2::PriorActionKind::ThatMany
             | v2::PriorActionKind::ShuffledThisWay
-            | v2::PriorActionKind::PutIntoHandThisWay => Ok(rc_ge_one(
-                EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
-            )),
+            | v2::PriorActionKind::PutIntoHandThisWay
+            | v2::PriorActionKind::LifeLostThisWay
+            | v2::PriorActionKind::LifeGainedThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
+                EventValueKind::LastActionSucceeded,
+            ))),
             v2::PriorActionKind::DamagePreventedThisWay => Ok(rc_ge_one(
                 EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay),
             )),
@@ -7478,7 +7851,17 @@ fn lower_event_check_condition(
                     },
                 )))
             } else {
-                Err(LoweringError::Unsupported("v2:cond:event:least-stat"))
+                Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LeastStatTieCount {
+                            filter: Box::new(EngineObjectFilter::creature()),
+                            stat: lower_stat_kind(*stat),
+                        },
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        TurnEventAggregate::Sum,
+                    ))),
+                    2,
+                ))
             }
         }
         v2::EventCheckKind::ManaCostSpent(mc) => {

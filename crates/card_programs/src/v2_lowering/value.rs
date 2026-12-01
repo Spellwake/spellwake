@@ -494,7 +494,11 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::ColorCount
                     | ObjectStatKind::MutatedCount
                     | ObjectStatKind::TimesAttackedThisTurn
-                    | ObjectStatKind::EntryChosenNumber => ValueObjectRef::SacrificedPermanent,
+                    | ObjectStatKind::EntryChosenNumber
+                    | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::TimesRegeneratedThisTurn => {
+                        ValueObjectRef::SacrificedPermanent
+                    }
                     ObjectStatKind::Power
                     | ObjectStatKind::Toughness
                     | ObjectStatKind::BasePower
@@ -809,7 +813,7 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::CountPlayersWithCondition {
             opponents_only,
             condition,
-        } => lower_count_players_with_condition(*opponents_only, condition),
+        } => lower_count_players_with_condition(*opponents_only, condition, ctx),
         v2::ValueExpr::Add(a, b) => Ok(EngineValueExpr::Add(
             Box::new(lower_value_expr(a, ctx)?),
             Box::new(lower_value_expr(b, ctx)?),
@@ -1736,12 +1740,18 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::AdditionalCostPaidCount(_)
-        | v2::ValueExpr::TimesRegeneratedThisTurn(_)
         | v2::ValueExpr::ThoseCardTypesCount
         | v2::ValueExpr::NotedTypesCount { .. }
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
+        }
+        v2::ValueExpr::TimesRegeneratedThisTurn(subj) => {
+            let obj_ref = lower_value_object_ref(subj, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::TimesRegeneratedThisTurn,
+            })
         }
     }
 }
@@ -2269,6 +2279,7 @@ fn is_plain_land_filter_for_ctrl(f: &v2::ObjectFilter, expected: ast::Controller
 fn lower_count_players_with_condition(
     opponents_only: bool,
     condition: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
     match (opponents_only, condition) {
         (
@@ -2588,6 +2599,29 @@ fn lower_count_players_with_condition(
                     threshold,
                 },
             )))
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::Controls {
+                player: v2::PlayerRef::ThatPlayer,
+                filter,
+                min_count: 1,
+            },
+        ) => {
+            let ef = lower_object_filter(filter, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let players = if opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::ControlsMatching {
+                    filter: Box::new(ef),
+                },
+                players,
+                TurnEventAggregate::Sum,
+            ))))
         }
         _ => Err(LoweringError::Unsupported(
             "v2:value:count-players-with-condition",

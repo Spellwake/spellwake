@@ -3762,6 +3762,15 @@ fn eval_world_object_stat(
         ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
             ctx.state.entry_chosen_number(o.object).unwrap_or(0),
         ))),
+        ObjectStatKind::ColoredManaSymbols => Some(
+            o.defined
+                .colored_mana_symbols
+                .values()
+                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+        ),
+        ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
+            ctx.state.regenerated_this_turn(o.object),
+        ))),
     }
 }
 
@@ -8973,6 +8982,139 @@ fn eval_world_turn_event_query(
                     id.is_some_and(|oid| object_satisfies_entry_provenance(ctx.state, oid, *kind));
                 i64::from(ok).into()
             }
+            TurnEventMetric::IsMonarch => i64::from(ctx.state.monarch == Some(seat)).into(),
+            TurnEventMetric::SamePlayer { other } => {
+                let target_seat = resolve_world_player(ctx, *other);
+                i64::from(target_seat == Some(seat)).into()
+            }
+            TurnEventMetric::ControlsMatching { filter } => {
+                let matched = ctx.objects.values().any(|obj| {
+                    obj.zone == ObjectZone::Battlefield
+                        && obj.controller == Some(seat)
+                        && matches_world_object_filter(ctx, **filter, obj)
+                });
+                i64::from(matched).into()
+            }
+            TurnEventMetric::AttackedByFilter { filter } => {
+                let Some(attackers) = ctx.state.attacked_by_objects_this_turn.get(&seat) else {
+                    return 0.into();
+                };
+                let count = attackers
+                    .iter()
+                    .filter(|&&oid| {
+                        ctx.objects
+                            .get(&oid)
+                            .is_some_and(|obj| matches_world_object_filter(ctx, **filter, obj))
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::ObjectCrewedBy { subject, filter } => {
+                let id = match subject {
+                    MatchObjectRef::AbilitySource => Some(ctx.source),
+                    MatchObjectRef::AttachedHost => {
+                        ctx.objects
+                            .get(&ctx.source)
+                            .and_then(|o| match o.attached_to {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                    }
+                    MatchObjectRef::TriggerSubject => ctx.trigger_subject,
+                    _ => None,
+                };
+                let count = id
+                    .and_then(|oid| ctx.state.crewed_by_this_turn.get(&oid))
+                    .map_or(0, |crewers| {
+                        crewers
+                            .iter()
+                            .filter(|&&cid| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    ctx.objects.get(&cid).is_some_and(|obj| {
+                                        matches_world_object_filter(ctx, *flt, obj)
+                                    })
+                                })
+                            })
+                            .count()
+                    });
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::ObjectInZone { subject, zone } => {
+                use crate::program::SourceZoneKind;
+                let id = match subject {
+                    MatchObjectRef::AbilitySource => Some(ctx.source),
+                    MatchObjectRef::AttachedHost => {
+                        ctx.objects
+                            .get(&ctx.source)
+                            .and_then(|o| match o.attached_to {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                    }
+                    MatchObjectRef::TriggerSubject => ctx.trigger_subject,
+                    _ => None,
+                };
+                let ok = id.and_then(|oid| ctx.objects.get(&oid)).is_some_and(|o| {
+                    matches!(
+                        (o.zone, zone),
+                        (ObjectZone::Battlefield, SourceZoneKind::Battlefield)
+                            | (ObjectZone::Graveyard(_), SourceZoneKind::Graveyard)
+                            | (ObjectZone::Hand(_), SourceZoneKind::Hand)
+                            | (ObjectZone::Exile, SourceZoneKind::Exile)
+                            | (ObjectZone::Command, SourceZoneKind::Command)
+                            | (ObjectZone::Stack, SourceZoneKind::Stack)
+                            | (ObjectZone::Library(_), SourceZoneKind::Library)
+                    )
+                });
+                i64::from(ok).into()
+            }
+            TurnEventMetric::ObjectTargets { .. } => 0.into(),
+            TurnEventMetric::LastCoinFlipsMatch { heads, min_count } => {
+                let flips = &ctx.state.last_coin_flip_results;
+                let ok = flips.len() >= usize::from(*min_count)
+                    && flips.iter().all(|&won| won == *heads);
+                i64::from(ok).into()
+            }
+            TurnEventMetric::DestroyedByControllerThisTurn => i64::from(
+                ctx.state
+                    .destroyed_by_controller_this_turn
+                    .get(&seat)
+                    .copied()
+                    .unwrap_or(0),
+            )
+            .into(),
+            TurnEventMetric::HasAnotherUnattackedOpponent => {
+                let attacked: BTreeSet<SeatId> = ctx
+                    .combat
+                    .map(|c| {
+                        c.attackers()
+                            .map(crate::combat::AttackingCreature::defender)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let has_unattacked = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .any(|p| p != seat && !attacked.contains(&p));
+                i64::from(has_unattacked).into()
+            }
+            TurnEventMetric::LeastStatTieCount { filter, stat } => {
+                let vals: Vec<RulesInteger> = ctx
+                    .objects
+                    .values()
+                    .filter(|obj| {
+                        obj.zone == ObjectZone::Battlefield
+                            && matches_world_object_filter(ctx, **filter, obj)
+                    })
+                    .filter_map(|obj| eval_world_object_stat(ctx, obj, *stat))
+                    .collect();
+                let Some(min_val) = vals.iter().min() else {
+                    return 0.into();
+                };
+                RulesInteger::from_usize(vals.iter().filter(|&v| v == min_val).count())
+            }
+            TurnEventMetric::LastActionPairShares { .. } => 0.into(),
         }
     };
     aggregate_turn_event_values(seats.into_iter().map(per_seat), query.aggregate)
