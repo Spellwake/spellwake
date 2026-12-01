@@ -1301,6 +1301,18 @@ impl ObjectFilterFlags {
     pub const HAS_MANA_ABILITY: Self = Self::hi_bit(100);
     pub const SAME_NAME_AS_ANOTHER_BATTLEFIELD: Self = Self::hi_bit(101);
     pub const POWER_GREATER_THAN_BASE: Self = Self::hi_bit(102);
+    pub const DEALT_COMBAT_DAMAGE_TO_CONTROLLER_THIS_TURN: Self = Self::hi_bit(103);
+    pub const BLOCKED_OR_BLOCKED_BY_TARGET_THIS_TURN: Self = Self::hi_bit(104);
+    pub const WITHOUT_MANA_ABILITY: Self = Self::hi_bit(105);
+    pub const DRAWN_THIS_TURN: Self = Self::hi_bit(106);
+    pub const CAST_FROM_OUTSIDE_HAND: Self = Self::hi_bit(107);
+    pub const ATTACHED_TO_CONTROLLED_PERMANENT: Self = Self::hi_bit(108);
+    pub const HAS_AT_LEAST_ONE_TARGET: Self = Self::hi_bit(109);
+    pub const TARGETS_COMMANDER: Self = Self::hi_bit(110);
+    pub const ALL_FIVE_COLORS: Self = Self::hi_bit(111);
+    pub const HAS_NO_NAME: Self = Self::hi_bit(112);
+    pub const CONTROLLED_BY_CHOSEN_PLAYER: Self = Self::hi_bit(113);
+    pub const COULD_BE_TARGETED_BY_TRIGGERING_SPELL: Self = Self::hi_bit(114);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1426,6 +1438,40 @@ pub enum KeywordTag {
     Teamwork,
 }
 
+/// Orthogonal relational comparison between a candidate object and an object bound in [`crate::toolbox::ExecEnv`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ObjectRelation {
+    /// Shares at least one color with any bound reference object.
+    SharesColor,
+    /// Shares at least one card type with any bound reference object.
+    SharesCardType,
+    /// Shares at least one creature subtype with any bound reference object.
+    SharesCreatureType,
+    /// Has the exact same name as any bound reference object.
+    SameName,
+    /// Does not share a name with any bound reference object.
+    DifferentName,
+    /// Has the same controller as any bound reference object.
+    SameController,
+    /// Is not the same object ID as any bound reference object.
+    NotSameObject,
+    /// Is currently attached to any bound reference object.
+    AttachedTo,
+    /// Candidate's power satisfies `Comparison` against any bound reference object's power.
+    PowerCompare(super::Comparison),
+    /// Candidate's toughness satisfies `Comparison` against any bound reference object's toughness.
+    ToughnessCompare(super::Comparison),
+    /// Candidate's mana value satisfies `Comparison` against any bound reference object's mana value.
+    ManaValueCompare(super::Comparison),
+}
+
+/// Relational predicate comparing a candidate object against objects stored at `binding`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BoundObjectRelation {
+    pub binding: crate::toolbox::BindingId,
+    pub relation: ObjectRelation,
+}
+
 /// One conjunctive clause of orthogonal object predicates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectClause {
@@ -1445,6 +1491,7 @@ pub struct ObjectClause {
     pub mana_value: ManaValueFilter,
     pub keyword: Option<KeywordAbility>,
     pub forbidden_keyword: Option<KeywordAbility>,
+    pub forbidden_keyword_extra: Option<KeywordAbility>,
     pub tapped: Option<bool>,
     pub token: Option<bool>,
     pub flags: ObjectFilterFlags,
@@ -1470,6 +1517,7 @@ pub struct ObjectClause {
     pub all_colors_required: ColorMask,
     /// Require the object to be of the color currently bound in `ExecEnv` at this binding slot (e.g. `ForEachColor`).
     pub bound_color_filter: Option<crate::toolbox::BindingId>,
+    pub bound_relation: Option<BoundObjectRelation>,
     /// Require the object's controller to control at least one land with this land subtype.
     pub controller_controls_land_type: Option<crate::land::LandType>,
 }
@@ -1494,6 +1542,7 @@ impl ObjectClause {
             mana_value: ManaValueFilter::Any,
             keyword: None,
             forbidden_keyword: None,
+            forbidden_keyword_extra: None,
             tapped: None,
             token: None,
             flags: ObjectFilterFlags::EMPTY,
@@ -1508,6 +1557,7 @@ impl ObjectClause {
             exact_colors: None,
             all_colors_required: ColorMask::EMPTY,
             bound_color_filter: None,
+            bound_relation: None,
             controller_controls_land_type: None,
         }
     }
@@ -1778,7 +1828,21 @@ impl ObjectClause {
 
     #[must_use]
     pub const fn without_keyword(mut self, keyword: KeywordAbility) -> Self {
-        self.forbidden_keyword = Some(keyword);
+        if self.forbidden_keyword.is_none() {
+            self.forbidden_keyword = Some(keyword);
+        } else {
+            self.forbidden_keyword_extra = Some(keyword);
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn with_bound_relation(
+        mut self,
+        binding: crate::toolbox::BindingId,
+        relation: ObjectRelation,
+    ) -> Self {
+        self.bound_relation = Some(BoundObjectRelation { binding, relation });
         self
     }
 
@@ -2048,6 +2112,11 @@ impl ObjectClause {
         {
             return false;
         }
+        if let Some(keyword) = self.forbidden_keyword_extra
+            && keywords_match_ability(&p.keywords, keyword)
+        {
+            return false;
+        }
         if !self.matches_enchantment_exclusions(p.attachment_kind, &p.current_enchantment_subtypes)
         {
             return false;
@@ -2106,17 +2175,42 @@ impl ObjectClause {
         if !p.printed_text.matches_non_static_keyword_flags(self.flags) {
             return false;
         }
-        if self.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
-            && !matches!(
-                p.attachment_kind,
+        if self.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE) {
+            let is_enchant_creature = match p.attachment_kind {
                 Some(crate::attachment::AttachmentKind::Aura(
                     crate::attachment::EnchantRestriction::Creature
-                        | crate::attachment::EnchantRestriction::NonblackCreature
-                        | crate::attachment::EnchantRestriction::CreatureYouControl
-                        | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
-                ))
-            )
+                    | crate::attachment::EnchantRestriction::NonblackCreature
+                    | crate::attachment::EnchantRestriction::CreatureYouControl
+                    | crate::attachment::EnchantRestriction::CreatureAnOpponentControls,
+                )) => true,
+                Some(crate::attachment::AttachmentKind::Aura(
+                    crate::attachment::EnchantRestriction::Matching(f),
+                )) => f.guarantees_creature(),
+                _ => false,
+            };
+            if !is_enchant_creature {
+                return false;
+            }
+        }
+        if self.flags.contains(ObjectFilterFlags::WITHOUT_MANA_ABILITY)
+            && (!p.mana_abilities().is_empty() || !p.abilities.mana.is_empty())
         {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::ALL_FIVE_COLORS)
+            && ![
+                Color::White,
+                Color::Blue,
+                Color::Black,
+                Color::Red,
+                Color::Green,
+            ]
+            .iter()
+            .all(|c| p.current_colors.contains(c))
+        {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::HAS_NO_NAME) && !p.current_names.is_empty() {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
@@ -3594,6 +3688,7 @@ impl ObjectFilter {
                 || c.exact_name.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
+                || c.bound_relation.is_some()
                 || c.controller_controls_land_type.is_some()
             {
                 return false;
@@ -4140,7 +4235,35 @@ pub(crate) fn keywords_match_ability(
     keywords: &std::collections::BTreeSet<KeywordAbility>,
     kw: KeywordAbility,
 ) -> bool {
-    keywords.contains(&kw)
+    match kw {
+        KeywordAbility::AnyProtection => keywords.iter().any(|k| {
+            matches!(
+                k,
+                KeywordAbility::ProtectionFromWhite
+                    | KeywordAbility::ProtectionFromBlue
+                    | KeywordAbility::ProtectionFromBlack
+                    | KeywordAbility::ProtectionFromRed
+                    | KeywordAbility::ProtectionFromGreen
+                    | KeywordAbility::ProtectionFromMulticolored
+                    | KeywordAbility::ProtectionFromSubtype(_)
+                    | KeywordAbility::ProtectionFrom(_)
+                    | KeywordAbility::AnyProtection
+            )
+        }),
+        KeywordAbility::AnyLandwalk => keywords.iter().any(|k| {
+            matches!(
+                k,
+                KeywordAbility::Plainswalk
+                    | KeywordAbility::Islandwalk
+                    | KeywordAbility::Swampwalk
+                    | KeywordAbility::Mountainwalk
+                    | KeywordAbility::Forestwalk
+                    | KeywordAbility::NonbasicLandwalk
+                    | KeywordAbility::AnyLandwalk
+            )
+        }),
+        _ => keywords.contains(&kw),
+    }
 }
 
 #[cfg(test)]

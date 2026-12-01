@@ -615,7 +615,12 @@ fn is_static_mana_keyword(keyword: PlayerKeyword) -> bool {
         | PlayerKeyword::Bushido
         | PlayerKeyword::Flanking
         | PlayerKeyword::Frenzy
-        | PlayerKeyword::Rampage => false,
+        | PlayerKeyword::Rampage
+        | PlayerKeyword::Undaunted
+        | PlayerKeyword::Sunburst
+        | PlayerKeyword::Bloodthirst
+        | PlayerKeyword::AnyProtection
+        | PlayerKeyword::AnyLandwalk => false,
     }
 }
 impl PlayerManaKeyword {

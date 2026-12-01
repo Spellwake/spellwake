@@ -18125,9 +18125,7 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
          • Khans — At the beginning of each of your main phases, add {G}{G}.\n\
          • Dragons — Whenever a creature you control with flying enters, you may have it fight target creature you don't control.",
     );
-    // Monastery Siege's Dragons spell-filter ("that target you or a permanent you control")
-    // remains fail-closed on `v2:spell-filter:targets-subject`.
-    let monastery_err = try_compile_card(
+    let _monastery_siege = compile_card(
         &vocab,
         "Monastery Siege",
         "Enchantment",
@@ -18136,11 +18134,6 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
         "As this enchantment enters, choose Khans or Dragons.\n\
          • Khans — At the beginning of your draw step, draw an additional card, then discard a card.\n\
          • Dragons — Spells your opponents cast that target you or a permanent you control cost {2} more to cast.",
-    )
-    .expect_err("Monastery Siege Dragons target-filter currently fails closed");
-    assert_eq!(
-        monastery_err.reason_code(),
-        "v2:spell-filter:targets-subject"
     );
     let _patron_of_the_nezumi = compile_card(
         &vocab,

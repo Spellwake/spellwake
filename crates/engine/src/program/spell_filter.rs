@@ -112,6 +112,9 @@ impl SpellTargetObjectFilter {
             || c.required_counter_kind.is_some()
             || c.forbidden_counter_kind.is_some()
             || c.exact_name.is_some()
+            || c.bound_color_filter.is_some()
+            || c.bound_relation.is_some()
+            || c.controller_controls_land_type.is_some()
         {
             return None;
         }
@@ -174,6 +177,14 @@ pub enum SpellTargetShape {
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].
     TargetingObject(SpellTargetObjectFilter),
+    /// Targets only objects matching [`SpellTargetObjectFilter`] (and at least one target).
+    TargetingOnlyObject(SpellTargetObjectFilter),
+    /// Targets a player matching `player` or an object matching `object` (optionally requiring a single target).
+    TargetingPlayerOrObject {
+        player: super::PlayerRelation,
+        object: SpellTargetObjectFilter,
+        single_target_only: bool,
+    },
 }
 
 /// Specialized stack or cast predicate not expressed by static object characteristics.
@@ -423,7 +434,12 @@ impl SpellFilter {
     /// Rewrite printed creature-type words when a text-changing effect applies.
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         self.object.rewrite_creature_type(from, to);
-        if let SpellTargetShape::TargetingObject(ref mut target_filter) = self.target_shape
+        if let SpellTargetShape::TargetingObject(ref mut target_filter)
+        | SpellTargetShape::TargetingOnlyObject(ref mut target_filter)
+        | SpellTargetShape::TargetingPlayerOrObject {
+            object: ref mut target_filter,
+            ..
+        } = self.target_shape
             && target_filter.subtype == Some(from)
         {
             target_filter.subtype = Some(to);
@@ -436,7 +452,12 @@ impl SpellFilter {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.object.validate_vocabulary(vocabulary)?;
-        if let SpellTargetShape::TargetingObject(target_filter) = self.target_shape
+        if let SpellTargetShape::TargetingObject(target_filter)
+        | SpellTargetShape::TargetingOnlyObject(target_filter)
+        | SpellTargetShape::TargetingPlayerOrObject {
+            object: target_filter,
+            ..
+        } = self.target_shape
             && let Some(id) = target_filter.subtype
             && vocabulary.label(id).is_none()
         {

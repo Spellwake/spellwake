@@ -356,6 +356,11 @@ pub enum PlayerKeyword {
     Flanking,
     Frenzy,
     Rampage,
+    Undaunted,
+    Sunburst,
+    Bloodthirst,
+    AnyProtection,
+    AnyLandwalk,
 }
 impl TryFrom<String> for PlayerKeyword {
     type Error = InvalidPlayerWire;
@@ -466,6 +471,11 @@ impl TryFrom<String> for PlayerKeyword {
             "flanking" => Ok(Self::Flanking),
             "frenzy" => Ok(Self::Frenzy),
             "rampage" => Ok(Self::Rampage),
+            "undaunted" => Ok(Self::Undaunted),
+            "sunburst" => Ok(Self::Sunburst),
+            "bloodthirst" => Ok(Self::Bloodthirst),
+            "any-protection" => Ok(Self::AnyProtection),
+            "any-landwalk" => Ok(Self::AnyLandwalk),
             _ => Err(InvalidPlayerWire),
         }
     }

@@ -970,6 +970,68 @@ fn lower_match_object_ref(
     }
 }
 
+fn try_lower_subject_to_query_for_cond(
+    subject: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> Option<ObjectQuery> {
+    match subject {
+        v2::SubjectRef::SelfObject => Some(ObjectQuery::Source),
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => Some(ObjectQuery::Targets),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens
+            | v2::AnaphoraRef::ChosenObject,
+        ) => {
+            if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
+                Some(ObjectQuery::Bound(binding))
+            } else if ctx.has_object_target {
+                Some(ObjectQuery::Targets)
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                Some(ObjectQuery::TriggerSubject)
+            } else {
+                None
+            }
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature
+            | v2::AnaphoraRef::EnchantedPermanent,
+        ) => Some(ObjectQuery::AttachedHost),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::RevealedCard) => Some(ObjectQuery::Revealed),
+        _ => None,
+    }
+}
+
+fn lower_subject_matches_filter_rc(
+    subject: &v2::SubjectRef,
+    filter: EngineObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<ResolutionCondition> {
+    if let Ok(subj) = lower_match_object_ref(subject, ctx) {
+        return Ok(rc_ge_one(EngineValueExpr::object_matches(subj, filter)));
+    }
+    if let Some(query) = try_lower_subject_to_query_for_cond(subject, ctx) {
+        return Ok(rc_ge_one(EngineValueExpr::QueryCount(Box::new(
+            ObjectQuery::Filtered {
+                source: Box::new(query),
+                filter: Box::new(filter),
+            },
+        ))));
+    }
+    Err(LoweringError::Unsupported("v2:cond:match-subject"))
+}
+
 fn lower_counter_subject_ref(
     subject: &v2::SubjectRef,
     ctx: &LowerCtx<'_>,
@@ -2172,14 +2234,13 @@ pub(crate) fn lower_resolution_condition(
                     min_count,
                 ));
             }
-            let subj = lower_match_object_ref(subject, ctx)?;
             let filter = if let Some(flag) = lower_keyword_kind_to_filter_flag(*keyword) {
                 EngineObjectFilter::any().with_flags(flag)
             } else {
                 let ab = lower_keyword_kind_plain(*keyword)?;
                 EngineObjectFilter::any().with_keyword(ab)
             };
-            Ok(rc_ge_one(EngineValueExpr::object_matches(subj, filter)))
+            lower_subject_matches_filter_rc(subject, filter, ctx)
         }
         v2::ConditionExpr::SubjectState { subject, state } => {
             lower_subject_state_condition(subject, *state, ctx)
@@ -2232,10 +2293,9 @@ pub(crate) fn lower_resolution_condition(
                     ctx,
                 )?));
             }
-            let subj = lower_match_object_ref(subject, ctx)?;
             let simplified = simplify_any_of_predicates(filter);
             let obj_filter = lower_object_filter(&simplified, ctx)?;
-            Ok(rc_ge_one(EngineValueExpr::object_matches(subj, obj_filter)))
+            lower_subject_matches_filter_rc(subject, obj_filter, ctx)
         }
         v2::ConditionExpr::SubjectAttachedTo { subject, target } => {
             if is_resolved_self_subject(subject, ctx) {
@@ -2258,11 +2318,11 @@ pub(crate) fn lower_resolution_condition(
                     min_count,
                 ));
             }
-            let subj = lower_match_object_ref(subject, ctx)?;
-            Ok(rc_ge_one(EngineValueExpr::object_matches(
-                subj,
+            lower_subject_matches_filter_rc(
+                subject,
                 EngineObjectFilter::any().with_flags(host_flag),
-            )))
+                ctx,
+            )
         }
         v2::ConditionExpr::AttachedCount {
             subject,

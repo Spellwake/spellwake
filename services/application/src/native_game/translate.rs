@@ -543,7 +543,12 @@ fn translate_mana_keyword(
             | PlayerKeyword::Bushido
             | PlayerKeyword::Flanking
             | PlayerKeyword::Frenzy
-            | PlayerKeyword::Rampage => Err(NativeBridgeError::InvalidIntent),
+            | PlayerKeyword::Rampage
+            | PlayerKeyword::Undaunted
+            | PlayerKeyword::Sunburst
+            | PlayerKeyword::Bloodthirst
+            | PlayerKeyword::AnyProtection
+            | PlayerKeyword::AnyLandwalk => Err(NativeBridgeError::InvalidIntent),
         },
         PlayerManaKeyword::ProtectionFromSubtype {
             subtype,

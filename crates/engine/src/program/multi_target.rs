@@ -748,30 +748,84 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 _ => {}
             }
         }
-        Instruction::SearchLibrary { .. }
-        | Instruction::Jump { .. }
+        Instruction::SearchLibrary { filter } => {
+            if let super::SearchCount::UpToExpr(v) = &filter.count {
+                collect_value_expr_bindings(v, out);
+            }
+            let mut visit_matcher = |matcher: &super::SearchCardMatcher| match matcher {
+                super::SearchCardMatcher::Filtered(f) => collect_object_filter_bindings(f, out),
+                super::SearchCardMatcher::SameNameAs { extra: Some(f), .. } => {
+                    collect_object_filter_bindings(f, out);
+                }
+                _ => {}
+            };
+            visit_matcher(&filter.matcher);
+            for slot in &filter.conjunctive_slots {
+                visit_matcher(slot);
+            }
+        }
+        Instruction::BindEnv { binding, .. } => {
+            out.insert(*binding);
+        }
+        Instruction::Jump { .. }
         | Instruction::OptionalSequence { .. }
-        | Instruction::BindEnv { .. }
         | Instruction::SideDeckOp(_) => {}
+    }
+}
+
+fn collect_object_clause_bindings(clause: &super::ObjectClause, out: &mut BTreeSet<BindingId>) {
+    if let Some(id) = clause.bound_color_filter {
+        out.insert(id);
+    }
+    if let Some(rel) = clause.bound_relation {
+        out.insert(rel.binding);
+    }
+}
+
+fn collect_object_filter_bindings(filter: &super::ObjectFilter, out: &mut BTreeSet<BindingId>) {
+    match filter {
+        super::ObjectFilter::Clause(c) => collect_object_clause_bindings(c, out),
+        super::ObjectFilter::Either(a, b) => {
+            collect_object_clause_bindings(a, out);
+            collect_object_clause_bindings(b, out);
+        }
+        super::ObjectFilter::AnyOf { clauses, len } => {
+            for clause in clauses.iter().take(usize::from(*len)) {
+                collect_object_clause_bindings(clause, out);
+            }
+        }
     }
 }
 
 fn collect_object_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<BindingId>) {
     match query {
-        ObjectQuery::Bound(id) | ObjectQuery::BoundFiltered { binding: id, .. } => {
+        ObjectQuery::Bound(id) => {
             out.insert(*id);
         }
-        ObjectQuery::ZoneScan { zone, slice, .. } => {
+        ObjectQuery::BoundFiltered { binding, filter } => {
+            out.insert(*binding);
+            collect_object_filter_bindings(filter, out);
+        }
+        ObjectQuery::ZoneScan {
+            zone,
+            filter,
+            slice,
+        } => {
             collect_query_zone_bindings(zone, out);
+            collect_object_filter_bindings(filter, out);
             match slice {
                 QuerySlice::Top(v) | QuerySlice::Bottom(v) => collect_value_expr_bindings(v, out),
-                QuerySlice::UntilMatch { count, .. } => {
+                QuerySlice::UntilMatch { filter, count, .. } => {
+                    collect_object_filter_bindings(filter, out);
                     collect_value_expr_bindings(count, out);
                 }
                 QuerySlice::All => {}
             }
         }
-        ObjectQuery::Filtered { source, .. } => collect_object_query_bindings(source, out),
+        ObjectQuery::Filtered { source, filter } => {
+            collect_object_query_bindings(source, out);
+            collect_object_filter_bindings(filter, out);
+        }
         ObjectQuery::Take { source, count, .. } => {
             collect_object_query_bindings(source, out);
             collect_value_expr_bindings(count, out);

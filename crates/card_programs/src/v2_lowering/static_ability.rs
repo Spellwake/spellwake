@@ -1816,9 +1816,19 @@ pub(crate) fn lower_static_into_program(
                     cond,
                 );
             }
+            let flat = flatten_compound_static_parts(parts);
+            let parts = flat.as_slice();
             let mut last_added_ids: Vec<StaticAbilityId> = Vec::new();
             let mut idx = 0usize;
             while idx < parts.len() {
+                if let v2::StaticAbility::SameIsTrueFor { keywords } = &parts[idx]
+                    && idx > 0
+                {
+                    lower_same_is_true_for_from_preceding(&parts[idx - 1], keywords, program, ctx)?;
+                    last_added_ids.clear();
+                    idx += 1;
+                    continue;
+                }
                 if let Some(consumed) =
                     try_lower_keyword_cost_formula_slice(&parts[idx..], program, ctx)?
                 {
@@ -2270,9 +2280,27 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::PlayerMustAttackWithAtLeastOne { .. } => Err(
             LoweringError::Unsupported("v2:static-player-must-attack-with-at-least-one"),
         ),
-        v2::StaticAbility::DraftPhaseRule { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-draft-phase-rule",
-        )),
+        v2::StaticAbility::DraftPhaseRule { timing, body: _ } => {
+            let meta = program.draft_metadata.get_or_insert_default();
+            let tag = match timing {
+                v2::DraftTiming::RevealAsDraft => {
+                    meta.reveal_on_draft = true;
+                    "reveal_as_draft".to_string()
+                }
+                v2::DraftTiming::AsYouDraft(_) => "as_you_draft".to_string(),
+                v2::DraftTiming::DuringDraft => "during_draft".to_string(),
+                v2::DraftTiming::AfterDraftingCount(n) => format!("after_drafting_{n}"),
+                v2::DraftTiming::BeforeShuffleToStart => "before_shuffle_to_start".to_string(),
+                v2::DraftTiming::ImmediatelyAfterDraft => "immediately_after_draft".to_string(),
+                v2::DraftTiming::InsteadOfDrafting => "instead_of_drafting".to_string(),
+                v2::DraftTiming::AsYouCreateDeck => "as_you_create_deck".to_string(),
+                v2::DraftTiming::PassLastCardToDrafter(name) => {
+                    format!("pass_last_card_to:{name}")
+                }
+            };
+            meta.rule_tags.push(tag);
+            Ok(())
+        }
         v2::StaticAbility::DeckMaxCopiesNamed { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-deck-max-copies-named",
         )),
@@ -3380,8 +3408,163 @@ pub(crate) fn lower_temporary_static(
         v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::CostReductionRule) => {
             Err(LoweringError::Unsupported("v2:static-cost-reduction-rule"))
         }
-        _ => Err(LoweringError::Unsupported("v2:temp-static-unsupported")),
+        other => try_lower_temporary_static_via_continuous(other, duration, acc, ctx),
     }
+}
+
+fn temporary_static_allowed_in_context(
+    ability: &StaticContinuousAbility,
+    is_spell_body: bool,
+) -> bool {
+    let has_source = !is_spell_body;
+    match ability {
+        StaticContinuousAbility::DamageRule { rule, .. } => match rule {
+            StaticDamageRule::PreventNoncombat
+            | StaticDamageRule::PreventHalfIncoming
+            | StaticDamageRule::DoubleToOpponents
+            | StaticDamageRule::ReplaceSubtypeCombatWithMill(_)
+            | StaticDamageRule::LethalUsesPower
+            | StaticDamageRule::DamageCannotBePrevented
+            | StaticDamageRule::MinimumLifeTotal { .. } => true,
+            StaticDamageRule::ModifyDamage { recipient, .. }
+            | StaticDamageRule::ConditionalModifyDamage { recipient, .. } => {
+                has_source
+                    || !matches!(
+                        recipient,
+                        StaticDamageRecipient::SelfObject | StaticDamageRecipient::AttachedHost
+                    )
+            }
+            StaticDamageRule::RedirectDamage { from, to, .. } => {
+                has_source
+                    || (!matches!(
+                        from,
+                        StaticDamageRecipient::SelfObject | StaticDamageRecipient::AttachedHost
+                    ) && !matches!(
+                        to,
+                        spellwake_engine::characteristics::DamageRedirectTarget::AbilitySource
+                            | spellwake_engine::characteristics::DamageRedirectTarget::AttachedHost
+                    ))
+            }
+            _ => false,
+        },
+        StaticContinuousAbility::DrawRule { rule, .. } => {
+            !matches!(rule, StaticDrawRule::EmptyDrawPutCounters { .. })
+        }
+        StaticContinuousAbility::UntapRule { rule, .. } => match rule {
+            StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
+                selector_allowed_in_temp_static(selector, is_spell_body)
+            }
+            StaticUntapRule::UntapCap { .. } => true,
+            _ => false,
+        },
+        StaticContinuousAbility::Restriction { rule, .. } => !matches!(
+            rule,
+            StaticRestriction::EnchantedPlayerCastLimit
+                | StaticRestriction::FlashSacrificeAtCleanup
+        ),
+        StaticContinuousAbility::Modifier { rule, .. } => matches!(
+            rule,
+            StaticModifierRule::DoubleCreatedTokens
+                | StaticModifierRule::DoublePlacedCounters
+                | StaticModifierRule::OthersEnterWithCounters { .. }
+                | StaticModifierRule::OthersEnterWithCountersExpr { .. }
+                | StaticModifierRule::ModifyCounters { .. }
+                | StaticModifierRule::ModifyTokens { .. }
+                | StaticModifierRule::ModifyTokenSubtype { .. }
+                | StaticModifierRule::ModifyTokensFiltered { .. }
+                | StaticModifierRule::StealCreatedTokens { .. }
+                | StaticModifierRule::CrewAndSaddlePowerBonus { .. }
+                | StaticModifierRule::ModifyMaxHandSize { .. }
+                | StaticModifierRule::ConvertUnspentMana { .. }
+                | StaticModifierRule::BonusTokenOnCreate { .. }
+                | StaticModifierRule::HalveOpponentCounters
+                | StaticModifierRule::ModifyLifeGain { .. }
+                | StaticModifierRule::ConditionalModifyLifeGain { .. }
+                | StaticModifierRule::IgnoreLegendRule
+                | StaticModifierRule::IgnoreLegendRuleForController
+                | StaticModifierRule::IgnoreLegendForSubtype(_)
+                | StaticModifierRule::RetainMana(_)
+                | StaticModifierRule::TwiceLoyaltyPerTurn
+                | StaticModifierRule::AdditionalCreatureDeathTrigger
+                | StaticModifierRule::SpendManaAsAnyColor { .. }
+                | StaticModifierRule::OtherPermanentsEntryTap { .. }
+        ),
+        StaticContinuousAbility::CostModifier { modifier, .. } => matches!(
+            modifier,
+            SpellCostModifier::Discount {
+                amount: SpellDiscount::Fixed(_)
+                    | SpellDiscount::PerExperienceCounter(_)
+                    | SpellDiscount::ControlledCreaturesWithPlusOneCounters
+                    | SpellDiscount::Dynamic(_),
+                ..
+            } | SpellCostModifier::IncreaseExceptType { .. }
+                | SpellCostModifier::Increase { .. }
+                | SpellCostModifier::IncreaseMana { .. }
+                | SpellCostModifier::DiscountMana { .. }
+                | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
+                | SpellCostModifier::FreeSubtypeCreatureSpells(_)
+                | SpellCostModifier::FreeColorlessHandSpellOnce
+                | SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce
+                | SpellCostModifier::NonartifactSpellsHaveImprovise
+                | SpellCostModifier::FirstSpellRule { .. }
+                | SpellCostModifier::AlternativeForMatching { .. }
+        ),
+        StaticContinuousAbility::CastPermission { permission, .. } => !matches!(
+            permission,
+            CastPermissionRule::PlayLibraryTop(
+                spellwake_engine::characteristics::LibraryTopPermission::CreatureOfSourceEntryType
+            )
+        ),
+        StaticContinuousAbility::Battlefield { selector, .. } => {
+            selector_allowed_in_temp_static(selector, is_spell_body)
+        }
+        StaticContinuousAbility::EventReplacement { .. } => true,
+        StaticContinuousAbility::CharacteristicDefining { .. }
+        | StaticContinuousAbility::CommandZoneActive { .. } => false,
+    }
+}
+
+fn try_lower_temporary_static_via_continuous(
+    st: &v2::StaticAbility,
+    duration: ResolvedDuration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut scratch = Program::artifact(None, Vec::new());
+    if lower_static_into_program(st, &mut scratch, ctx).is_err() {
+        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+    }
+    let conds = std::mem::take(&mut scratch.static_conditions);
+    if !conds.is_empty() {
+        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+    }
+    let emitted: Vec<_> = scratch
+        .continuous
+        .take()
+        .into_iter()
+        .chain(std::mem::take(
+            &mut scratch.additional_battlefield_abilities,
+        ))
+        .collect();
+    if emitted.is_empty() || scratch != Program::artifact(None, Vec::new()) {
+        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+    }
+    for ab in &emitted {
+        if !temporary_static_allowed_in_context(ab, ctx.is_spell_body)
+            || ab.validate(ctx.vocab).is_err()
+        {
+            return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+        }
+    }
+    for ab in emitted {
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static(ab),
+                duration.clone(),
+            ),
+        )));
+    }
+    Ok(())
 }
 
 /// Insert a [`StaticContinuousAbility`] into `program.continuous` or
@@ -11744,7 +11927,8 @@ fn lower_global_flag_into_program(
             Ok(())
         }
         v2::StaticFlagKind::DraftFaceUp => {
-            Err(LoweringError::Unsupported("v2:static-flag-draft-face-up"))
+            program.draft_metadata.get_or_insert_default().draft_face_up = true;
+            Ok(())
         }
         v2::StaticFlagKind::RetainAttachment(scope) => match scope {
             v2::RetainAttachmentScope::SelfOnly => {
@@ -15104,6 +15288,188 @@ fn lower_optional_additional_cast_costs(
         program
             .additional_cast_costs
             .push(AdditionalCastCost::KickerExtra { mana, extra });
+    }
+    Ok(())
+}
+
+fn flatten_compound_static_parts(parts: &[v2::StaticAbility]) -> Vec<v2::StaticAbility> {
+    let mut out = Vec::with_capacity(parts.len());
+    fn push_flat(items: &[v2::StaticAbility], out: &mut Vec<v2::StaticAbility>) {
+        for item in items {
+            if let v2::StaticAbility::Compound(inner) = item {
+                push_flat(inner, out);
+            } else {
+                out.push(item.clone());
+            }
+        }
+    }
+    push_flat(parts, &mut out);
+    out
+}
+
+fn substitute_keyword_in_filter(
+    flt: &v2::ObjectFilter,
+    from: v2::KeywordKind,
+    to: v2::KeywordKind,
+) -> (v2::ObjectFilter, bool) {
+    let mut out = flt.clone();
+    let mut changed = false;
+    for kw in &mut out.required_keywords {
+        if *kw == from {
+            *kw = to;
+            changed = true;
+        }
+    }
+    for pred in &mut out.predicates {
+        if let v2::FilterPredicate::AnyOf(branches) = pred {
+            for b in branches {
+                let (nb, c) = substitute_keyword_in_filter(b, from, to);
+                if c {
+                    *b = nb;
+                    changed = true;
+                }
+            }
+        }
+    }
+    (out, changed)
+}
+
+fn substitute_keyword_in_subject(
+    subj: &v2::SubjectRef,
+    from: v2::KeywordKind,
+    to: v2::KeywordKind,
+) -> (v2::SubjectRef, bool) {
+    match subj {
+        v2::SubjectRef::All(f) => {
+            let (nf, c) = substitute_keyword_in_filter(f, from, to);
+            (v2::SubjectRef::All(Box::new(nf)), c)
+        }
+        v2::SubjectRef::Each(f) => {
+            let (nf, c) = substitute_keyword_in_filter(f, from, to);
+            (v2::SubjectRef::Each(Box::new(nf)), c)
+        }
+        v2::SubjectRef::Group(f) => {
+            let (nf, c) = substitute_keyword_in_filter(f, from, to);
+            (v2::SubjectRef::Group(Box::new(nf)), c)
+        }
+        other => (other.clone(), false),
+    }
+}
+
+fn substitute_keyword_in_condition(
+    cond: &v2::ConditionExpr,
+    from: v2::KeywordKind,
+    to: v2::KeywordKind,
+) -> (v2::ConditionExpr, bool) {
+    match cond {
+        v2::ConditionExpr::HasKeyword { subject, keyword } if *keyword == from => (
+            v2::ConditionExpr::HasKeyword {
+                subject: subject.clone(),
+                keyword: to,
+            },
+            true,
+        ),
+        v2::ConditionExpr::Controls {
+            player,
+            filter,
+            min_count,
+        } => {
+            let (nf, c) = substitute_keyword_in_filter(filter, from, to);
+            (
+                v2::ConditionExpr::Controls {
+                    player: *player,
+                    filter: Box::new(nf),
+                    min_count: *min_count,
+                },
+                c,
+            )
+        }
+        v2::ConditionExpr::InZone { subject, zone } => {
+            let (ns, c) = substitute_keyword_in_subject(subject, from, to);
+            (
+                v2::ConditionExpr::InZone {
+                    subject: Box::new(ns),
+                    zone: *zone,
+                },
+                c,
+            )
+        }
+        v2::ConditionExpr::Compare { lhs, op, rhs } => {
+            let (nl, cl) = match lhs.as_ref() {
+                v2::ValueExpr::Count(flt) => {
+                    let (nf, c) = substitute_keyword_in_filter(flt, from, to);
+                    (v2::ValueExpr::Count(Box::new(nf)), c)
+                }
+                other => (other.clone(), false),
+            };
+            (
+                v2::ConditionExpr::Compare {
+                    lhs: Box::new(nl),
+                    op: *op,
+                    rhs: rhs.clone(),
+                },
+                cl,
+            )
+        }
+        v2::ConditionExpr::PriorActionMatched { action, filter } => {
+            let (nf, c) = substitute_keyword_in_filter(filter, from, to);
+            (
+                v2::ConditionExpr::PriorActionMatched {
+                    action: *action,
+                    filter: Box::new(nf),
+                },
+                c,
+            )
+        }
+        v2::ConditionExpr::And(a, b) => {
+            let (na, ca) = substitute_keyword_in_condition(a, from, to);
+            let (nb, cb) = substitute_keyword_in_condition(b, from, to);
+            (v2::ConditionExpr::And(Box::new(na), Box::new(nb)), ca || cb)
+        }
+        v2::ConditionExpr::Or(a, b) => {
+            let (na, ca) = substitute_keyword_in_condition(a, from, to);
+            let (nb, cb) = substitute_keyword_in_condition(b, from, to);
+            (v2::ConditionExpr::Or(Box::new(na), Box::new(nb)), ca || cb)
+        }
+        v2::ConditionExpr::Not(inner) => {
+            let (ni, ci) = substitute_keyword_in_condition(inner, from, to);
+            (v2::ConditionExpr::Not(Box::new(ni)), ci)
+        }
+        other => (other.clone(), false),
+    }
+}
+
+fn lower_same_is_true_for_from_preceding(
+    prev_grant: &v2::StaticAbility,
+    keywords: &[v2::KeywordSpec],
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let v2::StaticAbility::GrantKeywords {
+        subject,
+        keywords: prev_kws,
+        condition: Some(prev_cond),
+    } = prev_grant
+    else {
+        return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
+    };
+    let [prev_kw] = prev_kws.as_slice() else {
+        return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
+    };
+    if prev_kw.param.is_some() || keywords.is_empty() {
+        return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
+    }
+    for kw in keywords {
+        let (new_cond, changed) = substitute_keyword_in_condition(prev_cond, prev_kw.kind, kw.kind);
+        if !changed {
+            return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
+        }
+        let cloned = v2::StaticAbility::GrantKeywords {
+            subject: subject.clone(),
+            keywords: vec![kw.clone()],
+            condition: Some(new_cond),
+        };
+        lower_static_into_program(&cloned, program, ctx)?;
     }
     Ok(())
 }

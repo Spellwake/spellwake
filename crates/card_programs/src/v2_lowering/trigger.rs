@@ -4651,8 +4651,19 @@ fn lower_counter_event_trigger(
                 return Err(LoweringError::Unsupported("v2:trigger-counter-nth-put"));
             }
             let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
-            let _ = (filters, grouping, ek, nth);
-            Err(LoweringError::Unsupported("v2:trigger-nth-counter-placed"))
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::counters_changed(
+                        f,
+                        EngineCounterTriggerKind::NthCounterPlaced {
+                            kind: ek,
+                            threshold: nth,
+                        },
+                    )
+                })
+                .collect();
+            Ok((specs, grouping))
         }
     }
 }

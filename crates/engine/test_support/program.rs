@@ -8312,6 +8312,7 @@ pub fn decode_for_owner(
         enters_tapped_independent: false,
         attraction_lights: 0,
         compleated: false,
+        draft_metadata: None,
         opening_hand_battlefield: false,
         entry_counter_abilities: raw
             .entry_counter_abilities
@@ -9022,6 +9023,14 @@ pub fn duration(value: ResolvedDuration) -> Value {
         }
         ResolvedDuration::WhileTargetEnchanted => json!("WhileTargetEnchanted"),
         ResolvedDuration::WhileTargetTapped => json!("WhileTargetTapped"),
+        ResolvedDuration::UntilPlayerSelectorNextTurn(sel) => json!({
+            "kind": "UntilPlayerSelectorNextTurn",
+            "selector": format!("{sel:?}"),
+        }),
+        ResolvedDuration::DuringPlayerSelectorNextTurn(sel) => json!({
+            "kind": "DuringPlayerSelectorNextTurn",
+            "selector": format!("{sel:?}"),
+        }),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {

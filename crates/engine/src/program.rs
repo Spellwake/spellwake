@@ -366,10 +366,10 @@ mod value_expr;
 use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
-    CardTypeMask, ColorMask, CombatFilter, ControllerFilter, DynamicStatAnchor, EffectSubject,
-    ExactNameKey, KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
-    ObjectFilterFlags, PowerFilter, SingleSubtype, SourceRelation, SubtypeFilter, SubtypeList,
-    SupertypeMask, ToughnessFilter,
+    BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter, ControllerFilter,
+    DynamicStatAnchor, EffectSubject, ExactNameKey, KeywordTag, ManaValueFilter, ObjectClause,
+    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, PowerFilter, SingleSubtype,
+    SourceRelation, SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -2551,6 +2551,12 @@ pub enum ImpulsePlayDuration {
     WhileExiled,
     /// Until another card is exiled with the same source permanent.
     UntilNextFromSource,
+    /// Playable while the source permanent remains controlled by the grantee.
+    WhileSourceControlled,
+    /// Playable while the source permanent remains on the battlefield.
+    WhileSourceOnBattlefield,
+    /// Playable until the end of the source controller's next turn.
+    UntilControllerNextTurn,
 }
 
 /// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
@@ -10377,7 +10383,16 @@ pub struct Program {
     pub attraction_lights: u8,
     /// CR 702.150 Compleated: enters with two fewer loyalty counters per Phyrexian mana paid with life.
     pub compleated: bool,
+    pub draft_metadata: Option<Box<DraftPhaseMetadata>>,
 }
+/// Draft-phase metadata for Conspiracy / draft-matters cards (no effect during constructed games).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftPhaseMetadata {
+    pub draft_face_up: bool,
+    pub reveal_on_draft: bool,
+    pub rule_tags: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefinitionError {
     /// Planeswalker execution is gated until loyalty activation and combat are supported.
@@ -10628,6 +10643,7 @@ impl Program {
             enters_tapped_independent: false,
             attraction_lights: 0,
             compleated: false,
+            draft_metadata: None,
         }
     }
     /// Add a fixed-price dash, warp or blitz alternative. For blitz the separate

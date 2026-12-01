@@ -1216,7 +1216,13 @@ enum CardPlayDuration {
     UntilEndOfNextEndStep(SeatId),
     UntilEndOfNextEndStepSkipCurrent(SeatId),
     UntilNextUpkeep(SeatId),
+    UntilControllerNextTurn(SeatId),
     WhileInZone,
+    WhileSourceControlled {
+        source: ObjectId,
+        controller: SeatId,
+    },
+    WhileSourceOnBattlefield(ObjectId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -4644,9 +4650,24 @@ impl EffectWindow {
                 CardPlayDuration::ThroughNextOwnTurn(owner) if active_player != owner => {
                     updated_permissions.insert(grant);
                 }
+                CardPlayDuration::WhileSourceControlled { source, .. }
+                | CardPlayDuration::WhileSourceOnBattlefield(source) => {
+                    if next
+                        .window
+                        .cards()
+                        .get(source)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                    {
+                        updated_permissions.insert(grant);
+                    }
+                }
+                CardPlayDuration::UntilControllerNextTurn(owner) if active_player != owner => {
+                    updated_permissions.insert(grant);
+                }
                 CardPlayDuration::ThroughTurn
                 | CardPlayDuration::ThroughNextOwnTurn(_)
-                | CardPlayDuration::UntilEndOfNextEndStep(_) => {}
+                | CardPlayDuration::UntilEndOfNextEndStep(_)
+                | CardPlayDuration::UntilControllerNextTurn(_) => {}
             }
         }
         next.card_play_permissions = updated_permissions;
@@ -4659,6 +4680,15 @@ impl EffectWindow {
         duration: crate::program::ImpulsePlayDuration,
         grantee: SeatId,
     ) -> CardPlayDuration {
+        let source =
+            self.window
+                .resolving()
+                .and_then(|entry| match entry.kind() {
+                    StackKind::CardSpell(obj) => Some(*obj),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
+                });
         match duration {
             crate::program::ImpulsePlayDuration::ThisTurn => CardPlayDuration::ThroughTurn,
             crate::program::ImpulsePlayDuration::UntilEndOfNextTurn => {
@@ -4683,6 +4713,26 @@ impl EffectWindow {
             crate::program::ImpulsePlayDuration::UntilNextUpkeep => {
                 CardPlayDuration::UntilNextUpkeep(grantee)
             }
+            crate::program::ImpulsePlayDuration::UntilControllerNextTurn => {
+                let controller_seat = source
+                    .and_then(|src| self.window.cards().get(src))
+                    .filter(|card| card.zone() == ObjectZone::Battlefield)
+                    .and_then(|card| card.controller())
+                    .or_else(|| self.window.resolving().map(|entry| entry.controller()))
+                    .unwrap_or(grantee);
+                CardPlayDuration::UntilControllerNextTurn(controller_seat)
+            }
+            crate::program::ImpulsePlayDuration::WhileSourceControlled => match source {
+                Some(source) => CardPlayDuration::WhileSourceControlled {
+                    source,
+                    controller: grantee,
+                },
+                None => CardPlayDuration::WhileInZone,
+            },
+            crate::program::ImpulsePlayDuration::WhileSourceOnBattlefield => match source {
+                Some(source) => CardPlayDuration::WhileSourceOnBattlefield(source),
+                None => CardPlayDuration::WhileInZone,
+            },
             crate::program::ImpulsePlayDuration::WhileExiled
             | crate::program::ImpulsePlayDuration::UntilNextFromSource => {
                 CardPlayDuration::WhileInZone
@@ -6490,6 +6540,38 @@ impl EffectWindow {
     ) -> Result<Option<crate::characteristics::ResolvedDuration>, EffectError> {
         use crate::characteristics::ResolvedDuration;
         Ok(match duration {
+            ResolvedDuration::UntilPlayerSelectorNextTurn(selector) => {
+                let player = self
+                    .eval_player_selector_at(
+                        entry.controller(),
+                        Some(entry),
+                        &selector,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| entry.controller());
+                Some(ResolvedDuration::UntilPlayerNextTurn {
+                    player,
+                    created_in_turn: self.current_turn_number,
+                })
+            }
+            ResolvedDuration::DuringPlayerSelectorNextTurn(selector) => {
+                let player = self
+                    .eval_player_selector_at(
+                        entry.controller(),
+                        Some(entry),
+                        &selector,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| entry.controller());
+                Some(ResolvedDuration::ThroughNextTurn {
+                    player,
+                    created_in_turn: self.current_turn_number,
+                })
+            }
             ResolvedDuration::UntilControllerNextTurn => {
                 Some(ResolvedDuration::UntilPlayerNextTurn {
                     player: entry.controller(),
@@ -12432,6 +12514,154 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(rel) = clause.bound_relation {
+            let bound_ids: Vec<ObjectId> = self
+                .resolution_cursor()
+                .map(|c| c.env.objects(rel.binding).to_vec())
+                .unwrap_or_default();
+            let rel_ok = !bound_ids.is_empty()
+                && bound_ids.iter().any(|&ref_id| {
+                    let ref_proj = evaluated.get(ref_id);
+                    match rel.relation {
+                        crate::program::ObjectRelation::NotSameObject => id != ref_id,
+                        crate::program::ObjectRelation::AttachedTo => {
+                            p.attached_to == Some(TargetRef::Object(ref_id))
+                        }
+                        crate::program::ObjectRelation::SameController => {
+                            let ref_ctrl = ref_proj.and_then(|r| r.controller);
+                            p.controller.is_some() && p.controller == ref_ctrl
+                        }
+                        crate::program::ObjectRelation::SharesColor => ref_proj.is_some_and(|r| {
+                            p.current_colors
+                                .iter()
+                                .any(|c| r.current_colors.contains(c))
+                        }),
+                        crate::program::ObjectRelation::SharesCardType => {
+                            ref_proj.is_some_and(|r| {
+                                p.current_types.iter().any(|t| r.current_types.contains(t))
+                            })
+                        }
+                        crate::program::ObjectRelation::SharesCreatureType => {
+                            ref_proj.is_some_and(|r| {
+                                p.current_creature_subtypes
+                                    .iter()
+                                    .any(|t| r.current_creature_subtypes.contains(t))
+                            })
+                        }
+                        crate::program::ObjectRelation::SameName => ref_proj.is_some_and(|r| {
+                            !p.current_names.is_empty()
+                                && p.current_names
+                                    .iter()
+                                    .any(|n| r.current_names.iter().any(|m| m == n))
+                        }),
+                        crate::program::ObjectRelation::DifferentName => ref_proj.is_none_or(|r| {
+                            !p.current_names
+                                .iter()
+                                .any(|n| r.current_names.iter().any(|m| m == n))
+                        }),
+                        crate::program::ObjectRelation::PowerCompare(cmp) => {
+                            match (
+                                p.power_toughness.as_ref(),
+                                ref_proj.and_then(|r| r.power_toughness.as_ref()),
+                            ) {
+                                (Some(a), Some(b)) => {
+                                    cmp.evaluate(&a.derived.power, &b.derived.power)
+                                }
+                                _ => false,
+                            }
+                        }
+                        crate::program::ObjectRelation::ToughnessCompare(cmp) => {
+                            match (
+                                p.power_toughness.as_ref(),
+                                ref_proj.and_then(|r| r.power_toughness.as_ref()),
+                            ) {
+                                (Some(a), Some(b)) => {
+                                    cmp.evaluate(&a.derived.toughness, &b.derived.toughness)
+                                }
+                                _ => false,
+                            }
+                        }
+                        crate::program::ObjectRelation::ManaValueCompare(cmp) => ref_proj
+                            .is_some_and(|r| {
+                                cmp.evaluate(&p.defined.mana_value, &r.defined.mana_value)
+                            }),
+                    }
+                });
+            if !rel_ok {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_COMBAT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+        {
+            let dealt_combat = self.characteristics.has_dealt_combat_damage_this_turn(id)
+                && self
+                    .characteristics
+                    .players_dealt_combat_damage_this_turn
+                    .contains(&controller);
+            if !dealt_combat {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::CAST_FROM_OUTSIDE_HAND)
+        {
+            let from_outside_hand =
+                self.characteristics
+                    .cast_summaries
+                    .get(&id)
+                    .is_some_and(|summary| {
+                        summary.cast_from_outside_hand
+                            || summary.cast_from_graveyard
+                            || summary.cast_from_exile
+                    });
+            if !from_outside_hand {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLED_PERMANENT)
+        {
+            let attached_controlled = matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated.get(host).is_some_and(|h| {
+                        h.zone == ObjectZone::Battlefield && h.controller == Some(controller)
+                    })
+            );
+            if !attached_controlled {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::HAS_AT_LEAST_ONE_TARGET)
+        {
+            let has_target = self
+                .window
+                .entries()
+                .iter()
+                .chain(self.window.resolving())
+                .find(|entry| self.window.spell_object(entry) == Some(id))
+                .is_some_and(|entry| !entry.targets().targets().is_empty());
+            if !has_target {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::CONTROLLED_BY_CHOSEN_PLAYER)
+        {
+            let chosen_player = ability_source
+                .and_then(|src| self.characteristics.entry_player_choices.get(&src).copied())
+                .or_else(|| self.resolution_cursor().and_then(|c| c.chosen_opponent));
+            if !chosen_player.is_some_and(|seat| p.controller == Some(seat)) {
+                return false;
+            }
+        }
         if clause
             .flags
             .contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
@@ -13843,6 +14073,67 @@ impl EffectWindow {
                                     .iter()
                                     .any(|t| matches!(t.choice().target, TargetRef::Player(_))),
                                 crate::program::SpellTargetShape::TargetingOnlySource => false,
+                                crate::program::SpellTargetShape::TargetingOnlyObject(
+                                    obj_filter,
+                                ) => {
+                                    let excluded = BTreeSet::new();
+                                    let full_filter = obj_filter.to_object_filter();
+                                    let targets = entry.targets().targets();
+                                    !targets.is_empty()
+                                        && targets.iter().all(|t| {
+                                            matches!(
+                                                t.choice().target,
+                                                TargetRef::Object(obj_id)
+                                                    if evaluated.get(obj_id).is_some_and(|p| {
+                                                        self.matches_object_filter_with_source(
+                                                            full_filter,
+                                                            p,
+                                                            controller,
+                                                            source,
+                                                            &excluded,
+                                                            evaluated,
+                                                        )
+                                                    })
+                                            )
+                                        })
+                                }
+                                crate::program::SpellTargetShape::TargetingPlayerOrObject {
+                                    player,
+                                    object,
+                                    single_target_only,
+                                } => {
+                                    let excluded = BTreeSet::new();
+                                    let full_filter = object.to_object_filter();
+                                    let targets = entry.targets().targets();
+                                    !targets.is_empty()
+                                        && (!single_target_only || targets.len() == 1)
+                                        && targets.iter().any(|t| match t.choice().target {
+                                            TargetRef::Player(seat) => match player {
+                                                crate::program::PlayerRelation::Controller => {
+                                                    seat == controller
+                                                }
+                                                crate::program::PlayerRelation::Opponent => {
+                                                    seat != controller
+                                                }
+                                                crate::program::PlayerRelation::AnyParticipant => {
+                                                    true
+                                                }
+                                            },
+                                            TargetRef::Object(obj_id) => {
+                                                evaluated.get(obj_id).is_some_and(|p| {
+                                                    self.matches_object_filter_with_source(
+                                                        full_filter,
+                                                        p,
+                                                        controller,
+                                                        source,
+                                                        &excluded,
+                                                        evaluated,
+                                                    )
+                                                })
+                                            }
+                                            TargetRef::Stack(_) => false,
+                                        })
+                                }
                                 crate::program::SpellTargetShape::TargetingObject(obj_filter) => {
                                     let excluded = BTreeSet::new();
                                     let full_filter = obj_filter.to_object_filter();
@@ -13960,6 +14251,63 @@ impl EffectWindow {
                                 })
                             }
                             crate::program::SpellTargetShape::TargetingOnlySource => false,
+                            crate::program::SpellTargetShape::TargetingOnlyObject(obj_filter) => {
+                                let excluded = BTreeSet::new();
+                                let full_filter = obj_filter.to_object_filter();
+                                let targets = entry.targets().targets();
+                                !targets.is_empty()
+                                    && targets.iter().all(|target| {
+                                        matches!(
+                                            target.choice().target,
+                                            TargetRef::Object(obj_id)
+                                                if evaluated.get(obj_id).is_some_and(|p| {
+                                                    self.matches_object_filter_with_source(
+                                                        full_filter,
+                                                        p,
+                                                        controller,
+                                                        source,
+                                                        &excluded,
+                                                        evaluated,
+                                                    )
+                                                })
+                                        )
+                                    })
+                            }
+                            crate::program::SpellTargetShape::TargetingPlayerOrObject {
+                                player,
+                                object,
+                                single_target_only,
+                            } => {
+                                let excluded = BTreeSet::new();
+                                let full_filter = object.to_object_filter();
+                                let targets = entry.targets().targets();
+                                !targets.is_empty()
+                                    && (!single_target_only || targets.len() == 1)
+                                    && targets.iter().any(|target| match target.choice().target {
+                                        TargetRef::Player(seat) => match player {
+                                            crate::program::PlayerRelation::Controller => {
+                                                seat == controller
+                                            }
+                                            crate::program::PlayerRelation::Opponent => {
+                                                seat != controller
+                                            }
+                                            crate::program::PlayerRelation::AnyParticipant => true,
+                                        },
+                                        TargetRef::Object(obj_id) => {
+                                            evaluated.get(obj_id).is_some_and(|p| {
+                                                self.matches_object_filter_with_source(
+                                                    full_filter,
+                                                    p,
+                                                    controller,
+                                                    source,
+                                                    &excluded,
+                                                    evaluated,
+                                                )
+                                            })
+                                        }
+                                        TargetRef::Stack(_) => false,
+                                    })
+                            }
                             crate::program::SpellTargetShape::TargetingObject(obj_filter) => {
                                 let excluded = BTreeSet::new();
                                 let full_filter = obj_filter.to_object_filter();

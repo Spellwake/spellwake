@@ -175,6 +175,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         enters_tapped_independent: false,
         attraction_lights: 0,
         compleated: false,
+        draft_metadata: None,
         opening_hand_battlefield: false,
         nightbound_back: None,
         transform_back: None,
