@@ -20962,5 +20962,339 @@ fn wave38_excess_damage_scoped_combat_tax_and_opening_reveal() {
     assert_eq!(life(&g_open, ALICE), 26.into());
 }
 
+#[test]
+fn wave39_destroy_replacement_regeneration_respects_cant_be_regenerated() {
+    let vocab = test_vocab();
+    let clergy = compile_card(
+        &vocab,
+        "Clergy of the Holy Nimbus",
+        "Creature \u{2014} Human Cleric",
+        Some("{W}"),
+        Some(("1", "1")),
+        "If this creature would be destroyed, regenerate it.\n{1}: This creature can't be regenerated this turn. Only your opponents may activate this ability.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let _harm = compile_card(
+        &vocab,
+        "Harmonious Emergence",
+        "Enchantment \u{2014} Aura",
+        Some("{3}{G}"),
+        None,
+        "Enchant land you control\nEnchanted land is a 4/5 green Spirit creature with vigilance and haste. It's still a land.\nIf enchanted land would be destroyed, instead sacrifice this Aura and that land gains indestructible until end of turn.",
+    );
+    let _knight = compile_card(
+        &vocab,
+        "Knight of the Holy Nimbus",
+        "Creature \u{2014} Human Knight",
+        Some("{W}{W}"),
+        Some(("2", "2")),
+        "Flanking\nIf this creature would be destroyed, regenerate it.\n{2}: This creature can't be regenerated this turn. Only your opponents may activate this ability.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: clergy,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(BOB, ManaType::Black, 4), (BOB, ManaType::Colourless, 3)],
+    );
+    let clergy_id = object(&g, 1).id();
+    let murder1_id = object(&g, 2).id();
+    let murder2_id = object(&g, 3).id();
+
+    // Alice passes priority to Bob in main phase.
+    g = pass(&g);
+    // Bob casts first Murder targeting Clergy of the Holy Nimbus.
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: murder1_id,
+            target: Some(TargetRef::Object(clergy_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Clergy is regenerated instead of destroyed: stays on battlefield and becomes tapped!
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 1).tapped(), Some(true));
+
+    // Now Bob activates Clergy's opponent-only "{1}: This creature can't be regenerated this turn."
+    let ab_id = first_activated_id(&g, 1);
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: clergy_id,
+            ability: ab_id,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Bob casts second Murder targeting Clergy; now it cannot be regenerated and dies.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: murder2_id,
+            target: Some(TargetRef::Object(clergy_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+}
+
+#[test]
+fn wave39_proliferate_replacement_tekuthal_proliferates_twice() {
+    let vocab = test_vocab();
+    let tekuthal = compile_card(
+        &vocab,
+        "Tekuthal, Inquiry Dominus",
+        "Legendary Creature \u{2014} Human",
+        Some("{2}{U}{U}"),
+        Some(("3", "5")),
+        "Flying\nIf you would proliferate, proliferate twice instead.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolster = compile_card(
+        &vocab,
+        "Steady Progress",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Put a +1/+1 counter on target creature. Proliferate.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tekuthal,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolster,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let bear_id = object(&g, 2).id();
+    let bolster_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolster_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // First proliferate prompt (from 1 counter -> 2 counters).
+    assert!(g.pending_decision().is_some());
+    g = reply(
+        &g,
+        DecisionReply::Proliferate(vec![TargetRef::Object(bear_id)]),
+    );
+
+    // Second proliferate prompt from Tekuthal (from 2 counters -> 3 counters).
+    assert!(g.pending_decision().is_some());
+    g = reply(
+        &g,
+        DecisionReply::Proliferate(vec![TargetRef::Object(bear_id)]),
+    );
+
+    assert!(g.pending_decision().is_none());
+    let view = g
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(view.plus_one_counters, 3.into());
+}
+
+#[test]
+fn wave39_non_prevention_damage_replacement_crumbling_sanctuary_and_next_time_cards() {
+    let vocab = test_vocab();
+    let sanctuary = compile_card(
+        &vocab,
+        "Crumbling Sanctuary",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "If damage would be dealt to a player, that player exiles that many cards from the top of their library instead.",
+    );
+    let _szadek = compile_card(
+        &vocab,
+        "Szadek, Lord of Secrets",
+        "Legendary Creature \u{2014} Vampire",
+        Some("{3}{U}{U}{B}{B}"),
+        Some(("5", "5")),
+        "Flying\nIf Szadek would deal combat damage to a player, instead put that many +1/+1 counters on Szadek and that player mills that many cards.",
+    );
+    let _impulsive = compile_card(
+        &vocab,
+        "Impulsive Maneuvers",
+        "Enchantment",
+        Some("{2}{R}{R}"),
+        None,
+        "Whenever a creature attacks, flip a coin. If you win the flip, the next time that creature would deal combat damage this turn, it deals double that damage instead. If you lose the flip, the next time that creature would deal combat damage this turn, prevent that damage.",
+    );
+    let _gambit = compile_card(
+        &vocab,
+        "Desperate Gambit",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Choose a source you control and flip a coin. If you win the flip, the next time that source would deal damage this turn, it deals double that damage instead. If you lose the flip, the next time it would deal damage this turn, prevent that damage.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sanctuary,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let bolt_id = object(&g, 2).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Bob takes 0 damage and exiles 3 cards from the top of his library instead.
+    assert_eq!(life(&g, BOB), 20.into());
+    let exiled_count = (10..=13)
+        .filter(|&cid| object(&g, cid).zone() == ObjectZone::Exile)
+        .count();
+    assert_eq!(exiled_count, 3);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

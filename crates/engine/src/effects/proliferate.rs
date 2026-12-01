@@ -1021,6 +1021,104 @@ impl EffectWindow {
         })
     }
 
+    /// Evaluate active `ReplaceableEvent::Proliferate` replacements (CR 701.27 / 614.1, e.g. Tekuthal).
+    pub(super) fn proliferate_repeat_count(&self, player: SeatId) -> Result<u8, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total: u16 = 1;
+        let mut skipped = false;
+        let mut check_rule =
+            |ctrl: SeatId,
+             src_obj: Option<ObjectId>,
+             ab: &crate::characteristics::StaticContinuousAbility| {
+                let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::Proliferate { player: rel },
+                    condition,
+                    action,
+                    ..
+                } = ab
+                else {
+                    return;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(&evaluated, cond, src_obj, ctrl, None)
+                {
+                    return;
+                }
+                let applies = match rel {
+                    crate::program::AffectedPlayers::BoundSlot(_) => false,
+                    crate::program::AffectedPlayers::One(
+                        crate::program::ResolvingPlayer::Controller,
+                    ) => player == ctrl,
+                    crate::program::AffectedPlayers::EachOpponent
+                    | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                    crate::program::AffectedPlayers::EachPlayer
+                    | crate::program::AffectedPlayers::One(_)
+                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                };
+                if !applies {
+                    return;
+                }
+                match action {
+                    crate::characteristics::StaticReplacementAction::Skip => {
+                        skipped = true;
+                    }
+                    crate::characteristics::StaticReplacementAction::ModifyAmount {
+                        add,
+                        multiply,
+                    } => {
+                        if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                            && let Some(u) = v.to_usize()
+                        {
+                            total = total.saturating_add(u16::try_from(u).unwrap_or(8));
+                        }
+                        if *multiply > 1 {
+                            total = total.saturating_mul(u16::from(*multiply));
+                        }
+                        total = total.min(8);
+                    }
+                    _ => {}
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let ab_active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if ab_active {
+                    check_rule(ctrl, Some(perm.object), ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                check_rule(active.controller, active.source_object, ab);
+            }
+        }
+        if skipped {
+            Ok(0)
+        } else {
+            Ok(u8::try_from(total).unwrap_or(8))
+        }
+    }
+
     pub(super) fn proliferate(
         &mut self,
         frame: &ProliferateChoice,
@@ -1282,6 +1380,16 @@ impl EffectWindow {
                 Ok(changes)
             },
         )?;
+        if !double
+            && let Some(rem) = self.pending_proliferates
+            && rem > 1
+        {
+            self.pending_proliferates = Some(rem - 1);
+            return Ok(());
+        }
+        if !double {
+            self.pending_proliferates = None;
+        }
         self.advance_instruction()
     }
 }

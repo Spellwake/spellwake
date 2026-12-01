@@ -1790,6 +1790,15 @@ impl EffectWindow {
                 }
             }
             PlayerMutation::KeywordAction(PlayerKeywordAction::Proliferate) => {
+                if self.pending_proliferates.is_none() {
+                    let chooser = seats.first().copied().unwrap_or_else(|| entry.controller());
+                    let count = self.proliferate_repeat_count(chooser)?;
+                    if count == 0 {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    self.pending_proliferates = Some(count);
+                }
                 let choice = self.proliferate_choice()?;
                 if choice.domain().is_empty() {
                     self.proliferate(&choice, vec![], ctx.append)?;

@@ -5494,7 +5494,9 @@ fn is_supported_inline_object_query(query: &spellwake_engine::toolbox::ObjectQue
         | ObjectQuery::BoundFiltered { .. } => true,
         ObjectQuery::EffectSubject(subject) => matches!(
             subject.as_ref(),
-            EffectSubject::AbilitySource | EffectSubject::Matching(_)
+            EffectSubject::AbilitySource
+                | EffectSubject::Matching(_)
+                | EffectSubject::TriggerSubject
         ),
         ObjectQuery::ZoneScan { zone, slice, .. } => {
             is_supported_inline_query_zone(zone)
@@ -5794,6 +5796,31 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             .selector
                             .as_ref()
                             .is_some_and(is_supported_inline_object_query)
+                }
+                ContinuousPayload::ResolvedParts(parts_spec) => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && !spec.one_shot
+                        && matches!(
+                            spec.duration,
+                            spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
+                                | spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
+                        )
+                        && spec
+                            .selector
+                            .as_ref()
+                            .is_some_and(is_supported_inline_object_query)
+                        && !parts_spec.0.is_empty()
+                        && parts_spec.0.iter().all(|part| {
+                            matches!(
+                                part,
+                                spellwake_engine::characteristics::ResolvedPartSpec::Abilities(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPT(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::Color(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(_)
+                            )
+                        })
                 }
                 _ => false,
             }
@@ -6395,8 +6422,8 @@ fn try_lower_damage_event_instead(
         )));
     }
 
-    // 5. General non-optional inline damage replacement body (e.g. Force Bubble:
-    // "If damage would be dealt to you, put that many depletion counters on this enchantment instead.").
+    // 5. General non-optional inline damage replacement body (CR 614.1 / 615.1, e.g. Force Bubble,
+    // Szadek, Lord of Secrets, Crumbling Sanctuary).
     if !instead.is_empty()
         && !matches!(
             instead.first(),
@@ -6404,9 +6431,14 @@ fn try_lower_damage_event_instead(
         )
     {
         let prev_dmg_event = ctx.trigger_damage_event;
+        let prev_last_player = ctx.last_player_target;
         ctx.trigger_damage_event = Some(EventValueKind::DamagePreventedThisWay);
+        if matches!(event_target, Some(v2::SubjectRef::Player(_))) {
+            ctx.last_player_target = Some(ResolvingPlayer::TriggerSubjectController);
+        }
         let lowered = lower_effect_body(instead, ctx);
         ctx.trigger_damage_event = prev_dmg_event;
+        ctx.last_player_target = prev_last_player;
         if let Ok(mut body) = lowered {
             normalize_inline_replacement_body(&mut body);
             if body.target == BodyTarget::None && is_supported_inline_replacement_body(&body) {
@@ -6422,10 +6454,7 @@ fn try_lower_damage_event_instead(
                         src_ctrl,
                         recipient,
                         damage_kind,
-                        StaticDamageOp::PreventAndFollowup {
-                            mode: DamagePreventMode::All,
-                            followup: DamagePreventFollowup::InlineBody(Box::new(body)),
-                        },
+                        StaticDamageOp::ReplaceWithBody(Box::new(body)),
                         ctx,
                     ),
                     None,
@@ -7036,6 +7065,28 @@ fn try_lower_event_replacement_static(
         } => ReplaceableEvent::Untap {
             filter: ObjectFilter::self_object(),
         },
+        v2::TriggerEvent::PlayerAction {
+            player,
+            action: v2::PlayerTriggerKind::Proliferates,
+        } => ReplaceableEvent::Proliferate {
+            player: lower_world_affected_players(*player, ctx)?,
+        },
+        v2::TriggerEvent::Dies { subject } => {
+            let filter = match subject {
+                v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+                ) => ObjectFilter::creature().attached_to_self(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent) => {
+                    ObjectFilter::any().attached_to_self()
+                }
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                    lower_object_filter(f, ctx)?
+                }
+                _ => return Ok(None),
+            };
+            ReplaceableEvent::Destroy { filter }
+        }
         _ => return Ok(None),
     };
 
@@ -7085,12 +7136,41 @@ fn try_lower_event_replacement_static(
         }
     }
 
+    if matches!(replaceable, ReplaceableEvent::Proliferate { .. })
+        && !optional
+        && body_slice.len() >= 2
+        && body_slice.iter().all(|eff| {
+            matches!(
+                eff,
+                v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::Proliferate),
+                    ..
+                }
+            )
+        })
+    {
+        return Ok(Some(StaticContinuousAbility::EventReplacement {
+            id: ctx.alloc_static_id(),
+            event: replaceable,
+            condition: condition.map(Box::new),
+            action: StaticReplacementAction::ModifyAmount {
+                add: Box::new(spellwake_engine::program::ValueExpr::Literal(0.into())),
+                multiply: u8::try_from(body_slice.len()).unwrap_or(2),
+            },
+        }));
+    }
+
     let prev_self = ctx.self_antecedent;
+    let prev_in_trigger = ctx.in_trigger;
     if matches!(replaceable, ReplaceableEvent::Untap { .. }) {
         ctx.self_antecedent = true;
     }
+    if matches!(replaceable, ReplaceableEvent::Destroy { .. }) {
+        ctx.in_trigger = true;
+    }
     let body_res = lower_effect_body(body_slice, ctx);
     ctx.self_antecedent = prev_self;
+    ctx.in_trigger = prev_in_trigger;
     let mut exec_body = body_res?;
     normalize_inline_replacement_body(&mut exec_body);
     if exec_body.target != BodyTarget::None {
