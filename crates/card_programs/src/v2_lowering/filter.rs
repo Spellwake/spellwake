@@ -3301,6 +3301,21 @@ fn apply_predicates_to_clause(
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:blocked-by-target",
                     ));
+                } else if ctx.is_spell_body
+                    && matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                        )
+                    )
+                {
+                    clause.combat = CombatFilter::Any;
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::BLOCKED_BY_TARGET_THIS_TURN);
                 } else if is_self_combat_ref(subj, ctx) {
                     clause.combat = CombatFilter::BlockedBySource;
                 } else if is_attached_host_combat_ref(subj, ctx) {
@@ -7594,7 +7609,13 @@ pub(crate) fn lower_object_filter(
         if combat == ast::CombatState::BlockingOrBlockedBy {
             pending_blocking_or_blocked_by = true;
         } else {
-            clause.combat = lower_combat_filter(combat)?;
+            if combat == ast::CombatState::BlockedBySelf && ctx.is_spell_body {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::BLOCKED_BY_TARGET_THIS_TURN);
+            } else {
+                clause.combat = lower_combat_filter(combat)?;
+            }
         }
     }
     clause.tapped = filter.tapped;
@@ -7678,7 +7699,20 @@ pub(crate) fn lower_object_filter(
 
     // Stat bounds, flags, and relational predicates.
     apply_stat_bounds_to_clause(&mut clause, &filter.stat_bounds, &filter.predicates, ctx)?;
-    apply_flags_to_clause(&mut clause, filter.flags, ctx.in_trigger)?;
+    let mut effective_flags = filter.flags;
+    if ctx.is_spell_body
+        && ctx.has_object_target
+        && effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && (filter.zones.is_empty()
+            || filter
+                .zones
+                .iter()
+                .all(|z| z.zone == v2::ZoneKind::Battlefield))
+    {
+        effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+    }
+    apply_flags_to_clause(&mut clause, effective_flags, ctx.in_trigger)?;
     let pred_clauses = apply_predicates_to_clause(
         &mut clause,
         &mut pending_blocking_or_blocked_by,

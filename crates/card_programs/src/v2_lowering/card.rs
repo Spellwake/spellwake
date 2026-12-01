@@ -2062,9 +2062,19 @@ fn lower_face_v2_inner(
     let mut spell_exec_effects: Vec<v2::Effect> = Vec::new();
     if is_spell {
         let mut spell_restrictions: Vec<v2::ActivationRestriction> = Vec::new();
+        let mut spell_x_non_zero = false;
         for eff in &compiled.spell_effects {
             if let v2::Effect::Restriction(rs) = eff {
                 spell_restrictions.extend(rs.iter().cloned());
+            } else if matches!(
+                eff,
+                v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::XCantBeZero),
+                    duration: v2::Duration::Instant,
+                    ..
+                }
+            ) {
+                spell_x_non_zero = true;
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -2177,6 +2187,19 @@ fn lower_face_v2_inner(
         }
         if !spell_restrictions.is_empty() {
             program.cast_timing = lower_cast_timing_restrictions(&spell_restrictions, &mut ctx)?;
+        }
+        if spell_x_non_zero {
+            program.cast_timing = match program.cast_timing.take() {
+                None => Some(CastTimingRestriction::XNonZero),
+                Some(CastTimingRestriction::All(mut items)) => {
+                    items.push(CastTimingRestriction::XNonZero);
+                    Some(CastTimingRestriction::All(items))
+                }
+                Some(existing) => Some(CastTimingRestriction::All(vec![
+                    existing,
+                    CastTimingRestriction::XNonZero,
+                ])),
+            };
         }
         if !spell_exec_effects.is_empty() {
             let prev_is_spell = ctx.is_spell_body;

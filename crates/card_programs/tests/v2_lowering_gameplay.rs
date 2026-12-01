@@ -18320,5 +18320,166 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
     );
 }
 
+#[test]
+fn wave23_x_cant_be_zero_cumulative_upkeep_and_phantom_target_lowering() {
+    let vocab = CreatureTypeVocabulary::new(
+        "test-wave23".to_string(),
+        [0u8; 32],
+        [
+            "Beast",
+            "Bird",
+            "Cleric",
+            "Elemental",
+            "Giant",
+            "Human",
+            "Hydra",
+            "Wall",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
+    )
+    .expect("valid vocab");
+
+    // 1. Activated X can't be 0 (top-level & uniform modal):
+    let lair = compile_card(
+        &vocab,
+        "Lair of the Hydra",
+        "Land",
+        None,
+        None,
+        "If you control two or more other lands, this land enters tapped.
+         {T}: Add {G}.
+         {X}{G}: Until end of turn, this land becomes an X/X green Hydra creature. It's still a land. X can't be 0.",
+    );
+    assert!(
+        lair.activated.iter().any(|a| {
+            lair.activation_tables
+                .restrictions
+                .get(&a.id)
+                .is_some_and(|r| {
+                    matches!(
+                        r,
+                        spellwake_engine::activated::ActivationRestriction::XNonZero
+                    )
+                })
+        }),
+        "Lair of the Hydra must wire ActivationRestriction::XNonZero"
+    );
+
+    let marath = compile_card(
+        &vocab,
+        "Marath, Will of the Wild",
+        "Legendary Creature — Elemental Beast",
+        Some("{R}{G}{W}"),
+        Some(("0", "0")),
+        "Marath enters with a number of +1/+1 counters on it equal to the amount of mana spent to cast it.
+         {X}, Remove X +1/+1 counters from Marath: Choose one —
+         • Put X +1/+1 counters on target creature. X can't be 0.
+         • Marath deals X damage to any target. X can't be 0.
+         • Create an X/X green Elemental creature token. X can't be 0.",
+    );
+    assert!(
+        marath.activated.iter().any(|a| {
+            marath
+                .activation_tables
+                .restrictions
+                .get(&a.id)
+                .is_some_and(|r| {
+                    matches!(
+                        r,
+                        spellwake_engine::activated::ActivationRestriction::XNonZero
+                    )
+                })
+        }),
+        "Marath, Will of the Wild must extract uniform modal XCantBeZero into ActivationRestriction::XNonZero"
+    );
+
+    // 2. Spell X can't be 0:
+    let mind_grind = compile_card(
+        &vocab,
+        "Mind Grind",
+        "Sorcery",
+        Some("{X}{U}{B}"),
+        None,
+        "Each opponent reveals cards from the top of their library until they reveal X land cards, then puts all cards revealed this way into their graveyard. X can't be 0.",
+    );
+    assert_eq!(
+        mind_grind.cast_timing,
+        Some(spellwake_engine::program::CastTimingRestriction::XNonZero),
+        "Mind Grind must wire CastTimingRestriction::XNonZero"
+    );
+
+    // 3. Hybrid cumulative upkeep lowers via RepeatLoop; snow {S} cumulative upkeep still fails closed:
+    let owl_keeper = compile_card(
+        &vocab,
+        "Jötun Owl Keeper",
+        "Creature — Giant",
+        Some("{2}{W}"),
+        Some(("3", "3")),
+        "Cumulative upkeep {W} or {U}
+         When this creature dies, create a 1/1 white Bird creature token with flying for each age counter on it.",
+    );
+    assert!(
+        owl_keeper.triggered.iter().any(|t| {
+            t.body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, spellwake_engine::program::Instruction::RepeatLoop(_)))
+        }),
+        "Jötun Owl Keeper must lower hybrid cumulative upkeep via RepeatLoop"
+    );
+
+    // 4. Phantom-target fixes (Avatar's Wrath, Glyph of Doom, Soldevi Heretic):
+    let avatars_wrath = compile_card(
+        &vocab,
+        "Avatar's Wrath",
+        "Sorcery",
+        Some("{2}{W}{W}"),
+        None,
+        "Choose up to one target creature, then airbend all other creatures. (Exile them. While each one is exiled, its owner may cast it for {2} rather than its mana cost.)
+         Until your next turn, your opponents can't cast spells from anywhere other than their hands.
+         Exile Avatar's Wrath.",
+    );
+    assert!(matches!(
+        avatars_wrath.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let glyph = compile_card(
+        &vocab,
+        "Glyph of Doom",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Choose target Wall creature. At this turn's next end of combat, destroy all creatures that were blocked by that creature this turn.",
+    );
+    assert!(matches!(
+        glyph.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let heretic = compile_card(
+        &vocab,
+        "Soldevi Heretic",
+        "Creature — Human Cleric",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "{W}, {T}: Prevent the next 2 damage that would be dealt to target creature this turn. Target opponent may draw a card.",
+    );
+    assert_eq!(heretic.activated.len(), 1);
+    if let spellwake_engine::program::BodyTarget::MultiTarget(spec) =
+        &heretic.activated[0].body.target
+    {
+        assert_eq!(
+            spec.slots.len(),
+            2,
+            "Soldevi Heretic must have exactly 2 target slots (creature + opponent), no duplicate phantom slot"
+        );
+    } else {
+        panic!("Soldevi Heretic activated ability must use MultiTarget");
+    }
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
