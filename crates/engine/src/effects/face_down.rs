@@ -537,8 +537,23 @@ impl EffectWindow {
                     filter,
                     count,
                     allow_controlled,
+                    whole_hand,
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let ids: Vec<ObjectId> = if *whole_hand {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|c| {
+                                c.zone() == ObjectZone::Hand(actor) && c.card_id().is_some()
+                            })
+                            .map(GameObject::id)
+                            .collect()
+                    } else {
+                        let needed = count
+                            .map(|n| usize::from(n.get()))
+                            .ok_or(EffectError::InvalidCastResource)?;
+                        take_unique(&mut cursor, needed)?
+                    };
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     let mut revealed = Vec::new();

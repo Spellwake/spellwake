@@ -7790,6 +7790,7 @@ fn cast_reductions(values: &[spellwake_engine::program::CastReduction]) -> Value
                 CastReduction::SacrificePermanents { filter, per_card } => json!({"tag":"SacrificePermanents","filter":format!("{filter:?}"),"per_card":per_card}),
                 CastReduction::TapCreatures { per_card } => json!({"tag":"TapCreatures","per_card":per_card}),
                 CastReduction::ManaDiscount { mana, condition, if_targets, scale, colored_only } => json!({"tag":"ManaDiscount","mana":cost(mana),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}")),"scale":scale.as_ref().map(|e| format!("{e:?}")),"colored_only":colored_only}),
+                CastReduction::Increase { amount, condition, if_targets } => json!({"tag":"Increase","amount":format!("{amount:?}"),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}"))}),
             })
             .collect::<Vec<_>>()
     )
@@ -9611,12 +9612,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     json!({"tag":"HighManaValueSpellsProtected","id":id.0,"minimum":minimum,"reduction":reduction})
                 }
                 SpellCostModifier::Increase {
-                    any_player,
-                    opponents_only,
+                    controller,
                     matching,
                     amount,
                 } => {
-                    json!({"tag":"IncreaseSpellCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"amount":amount})
+                    json!({"tag":"IncreaseSpellCost","id":id.0,"controller":format!("{controller:?}"),"matching":format!("{matching:?}"),"amount":format!("{amount:?}")})
                 }
                 SpellCostModifier::IncreaseMana {
                     any_player,
@@ -10165,9 +10165,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::SpendManaAsAnyColor {
                     player,
                     filter,
+                    ability_source,
                     any_type,
                 } => {
-                    json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
+                    json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"ability_source":ability_source.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
                 }
                 StaticModifierRule::OtherPermanentsEntryTap {
                     selector,

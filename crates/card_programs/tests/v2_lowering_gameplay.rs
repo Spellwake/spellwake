@@ -22512,5 +22512,258 @@ fn lane_a_wave2_unified_selector_and_filter_predicates() {
     );
 }
 
+#[test]
+fn lane_b_wave_b3_damping_sphere_taxes_subsequent_spells() {
+    let vocab = test_vocab();
+    let sphere = compile_card(
+        &vocab,
+        "Damping Sphere",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.\nEach spell a player casts costs {1} more to cast for each other spell that player has cast this turn.",
+    );
+    let opt1 = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1. Draw a card.",
+    );
+    let opt2 = opt1.clone();
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sphere,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt2,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+        10,
+    );
+    let o1 = object(&game, 2).id();
+    let o2 = object(&game, 3).id();
+    // Cast first Opt for {U} (0 prior spells -> no tax).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: o1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Trying to cast second Opt for only {U} must fail because Damping Sphere adds {1}!
+    let cheap_second = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: o2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        cheap_second.is_err(),
+        "Damping Sphere must tax the second spell cast this turn by {{1}}"
+    );
+    // Paying {1}{U} succeeds!
+    let taxed_second = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: o2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        taxed_second.is_ok(),
+        "Second Opt should succeed once {{1}}{{U}} is paid: {taxed_second:?}"
+    );
+}
+
+#[test]
+fn lane_b_wave_b3_dragons_prey_costs_more_targeting_dragon() {
+    let vocab = test_vocab();
+    let prey = compile_card(
+        &vocab,
+        "Dragon's Prey",
+        "Instant",
+        Some("{2}{B}"),
+        None,
+        "This spell costs {2} more to cast if it targets a Dragon.\nDestroy target creature.",
+    );
+    let dragon = compile_card(
+        &vocab,
+        "Shivan Dragon",
+        "Creature — Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prey,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: dragon,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 5)],
+        10,
+    );
+    let prey_id = object(&game, 1).id();
+    let dragon_id = object(&game, 2).id();
+    let bear_id = object(&game, 3).id();
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: prey_id,
+                target: Some(TargetRef::Object(dragon_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 3)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Dragon's Prey must require {{4}}{{B}} when targeting a Dragon"
+    );
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: prey_id,
+                target: Some(TargetRef::Object(dragon_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 5)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_ok(),
+        "Dragon's Prey should succeed when paying {{4}}{{B}} targeting a Dragon"
+    );
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: prey_id,
+                target: Some(TargetRef::Object(bear_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 3)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_ok(),
+        "Dragon's Prey should cost {{2}}{{B}} when targeting a non-Dragon"
+    );
+}
+
+#[test]
+fn lane_b_wave_b3_mana_short_empties_target_player_mana_pool() {
+    let vocab = test_vocab();
+    let mana_short = compile_card(
+        &vocab,
+        "Mana Short",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Tap all lands target player controls and that player loses all unspent mana.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: mana_short,
+        }],
+        &[(ALICE, ManaType::Blue, 3), (BOB, ManaType::Red, 2)],
+        10,
+    );
+    let short_id = object(&game, 1).id();
+    assert_eq!(game.execution().mana(BOB, ManaType::Red), 2.into());
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: short_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().mana(BOB, ManaType::Red),
+        0.into(),
+        "Mana Short must empty target player's unspent mana pool; zone={:?}, phase={:?}, pending={:?}",
+        object(&game, 1).zone(),
+        game.execution().window().phase(),
+        game.pending_decision(),
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

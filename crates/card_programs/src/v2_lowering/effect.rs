@@ -629,6 +629,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2a. Fuse `[ChooseCharacteristic(Color), AddMana(ThatColor(amount))]`
+        //       (Nykthos, Nyx Lotus, Three Tree City).
+        if let Some(next_i) = try_fuse_choose_color_add_mana(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 3a2b. Fuse `[BranchCondition { else_body: [] }, IfPrevious { succeeded: false, body }]`
         //       into `BranchCondition { else_body: body }` (e.g. Blood Lust, Brood Birthing).
         if let v2::Effect::BranchCondition {
@@ -4040,8 +4047,52 @@ fn wrap_add_mana_retained_until_cleanup(ins: &mut Instruction) -> bool {
     }
 }
 
+fn wrap_add_mana_retained_until_end_of_combat(ins: &mut Instruction) -> bool {
+    match ins {
+        Instruction::MutatePlayer(spec) => {
+            if let spellwake_engine::toolbox::PlayerMutation::AddMana(yield_kind) = &mut spec.op {
+                match yield_kind {
+                    EffectManaYield::RetainedUntilEndOfCombat { .. } => true,
+                    EffectManaYield::Counted { kind, amount } => {
+                        let k = *kind;
+                        let amt = mem::replace(amount, EngineValueExpr::Literal(0.into()));
+                        *yield_kind = EffectManaYield::RetainedUntilEndOfCombat {
+                            kind: k,
+                            amount: amt,
+                        };
+                        true
+                    }
+                    EffectManaYield::Fixed(bundle) if bundle.len() == 1 => {
+                        if let Some((&k, qty)) = bundle.iter().next() {
+                            *yield_kind = EffectManaYield::RetainedUntilEndOfCombat {
+                                kind: k,
+                                amount: EngineValueExpr::Literal(qty.clone()),
+                            };
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
+        Instruction::RepeatLoop(spec) => {
+            let mut any = false;
+            for inner in &mut spec.body.instructions {
+                any |= wrap_add_mana_retained_until_end_of_combat(inner);
+            }
+            any
+        }
+        _ => false,
+    }
+}
+
 fn wrap_recent_add_mana_retained(
     rule_player: v2::PlayerRef,
+    until_end_of_combat: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
@@ -4066,12 +4117,129 @@ fn wrap_recent_add_mana_retained(
             _ => false,
         };
         if matches_player {
-            wrapped |= wrap_add_mana_retained_until_cleanup(ins);
+            wrapped |= if until_end_of_combat {
+                wrap_add_mana_retained_until_end_of_combat(ins)
+            } else {
+                wrap_add_mana_retained_until_cleanup(ins)
+            };
         } else if wrapped {
             break;
         }
     }
     Ok(wrapped)
+}
+
+fn try_fuse_choose_color_add_mana(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::PromptChoice {
+        chooser,
+        kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Color),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::MutatePlayer {
+        player,
+        mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::ThatColor(amount)),
+        duration: v2::Duration::Instant,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if *chooser != v2::PlayerRef::You || *player != v2::PlayerRef::You {
+        return Ok(None);
+    }
+    if matches!(amount, v2::ValueExpr::DevotionToChosenColor) {
+        let colors = [
+            (
+                "White",
+                spellwake_engine::mana::ManaType::White,
+                spellwake_engine::program::ColorMask::WHITE,
+            ),
+            (
+                "Blue",
+                spellwake_engine::mana::ManaType::Blue,
+                spellwake_engine::program::ColorMask::BLUE,
+            ),
+            (
+                "Black",
+                spellwake_engine::mana::ManaType::Black,
+                spellwake_engine::program::ColorMask::BLACK,
+            ),
+            (
+                "Red",
+                spellwake_engine::mana::ManaType::Red,
+                spellwake_engine::program::ColorMask::RED,
+            ),
+            (
+                "Green",
+                spellwake_engine::mana::ManaType::Green,
+                spellwake_engine::program::ColorMask::GREEN,
+            ),
+        ];
+        let labels = colors.iter().map(|(l, _, _)| (*l).to_string()).collect();
+        let option_branches = colors
+            .iter()
+            .map(|(_, mt, mask)| {
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutatePlayer(Box::new(
+                        MutatePlayerSpec::add_mana(
+                            ResolvingPlayer::Controller,
+                            EffectManaYield::Counted {
+                                kind: *mt,
+                                amount: EngineValueExpr::Devotion(*mask),
+                            },
+                        ),
+                    ))],
+                )
+            })
+            .collect();
+        let bind_to = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Options {
+                labels,
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches,
+        })));
+        return Ok(Some(i + 2));
+    }
+    let lowered_amount = value::lower_value_expr(amount, ctx)?;
+    let all_colors = [
+        spellwake_engine::mana::ManaType::White,
+        spellwake_engine::mana::ManaType::Blue,
+        spellwake_engine::mana::ManaType::Black,
+        spellwake_engine::mana::ManaType::Red,
+        spellwake_engine::mana::ManaType::Green,
+    ]
+    .into_iter()
+    .collect();
+    acc.push(Instruction::MutatePlayer(Box::new(
+        MutatePlayerSpec::add_mana(
+            ResolvingPlayer::Controller,
+            EffectManaYield::Choice {
+                colors: all_colors,
+                amount: lowered_amount,
+            },
+        ),
+    )));
+    Ok(Some(i + 2))
 }
 
 fn try_fuse_add_mana_with_rule(
@@ -7672,9 +7840,14 @@ fn lower_one_effect(
         v2::Effect::MutatePlayer {
             player,
             mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::KeepManaAcrossSteps),
-            duration: v2::Duration::UntilEndOfTurn,
+            duration: dur @ (v2::Duration::UntilEndOfTurn | v2::Duration::UntilEndOfCombat),
         } => {
-            if wrap_recent_add_mana_retained(*player, acc, ctx)? {
+            if wrap_recent_add_mana_retained(
+                *player,
+                *dur == v2::Duration::UntilEndOfCombat,
+                acc,
+                ctx,
+            )? {
                 Ok(())
             } else {
                 Err(LoweringError::Unsupported(
@@ -16697,11 +16870,17 @@ fn lower_scoped_duration(
                 duration: inner_dur,
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
-                if *effective == v2::Duration::UntilEndOfTurn
-                    && wrap_recent_add_mana_retained(*player, acc, ctx)?
-                {
+                if matches!(
+                    effective,
+                    v2::Duration::UntilEndOfTurn | v2::Duration::UntilEndOfCombat
+                ) && wrap_recent_add_mana_retained(
+                    *player,
+                    *effective == v2::Duration::UntilEndOfCombat,
+                    acc,
+                    ctx,
+                )? {
                     // Retroactively upgraded the preceding `AddMana` in this body to
-                    // `EffectManaYield::RetainedUntilCleanup`.
+                    // `RetainedUntilCleanup` or `RetainedUntilEndOfCombat`.
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:player-action-keep-mana-across-steps",

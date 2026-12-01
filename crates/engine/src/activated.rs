@@ -994,8 +994,9 @@ pub enum ExtraActivationCost {
     },
     RevealHand {
         filter: crate::program::ObjectFilter,
-        count: std::num::NonZeroU8,
+        count: Option<std::num::NonZeroU8>,
         allow_controlled: bool,
+        whole_hand: bool,
     },
     ExileObjects {
         zone: CostExileZone,
@@ -1196,7 +1197,9 @@ impl ExtraActivationCost {
                 random: false,
                 ..
             }
-            | Self::RevealHand { .. }
+            | Self::RevealHand {
+                whole_hand: false, ..
+            }
             | Self::ExileObjects { .. }
             | Self::ExileAnyNumber { .. }
             | Self::CollectEvidence(_)
@@ -1227,6 +1230,9 @@ impl ExtraActivationCost {
                 whole_hand: true, ..
             }
             | Self::DiscardCards { random: true, .. }
+            | Self::RevealHand {
+                whole_hand: true, ..
+            }
             | Self::Unattach { self_source: true } => false,
         }
     }
@@ -1253,6 +1259,11 @@ impl ExtraActivationCost {
             }
             | Self::PayLife(LifeCostAmount::ChosenX)
             | Self::DiscardCards {
+                count: None,
+                whole_hand: false,
+                ..
+            }
+            | Self::RevealHand {
                 count: None,
                 whole_hand: false,
                 ..

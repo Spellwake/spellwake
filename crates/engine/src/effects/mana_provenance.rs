@@ -57,6 +57,9 @@ impl ManaProvenance {
         self.lots
             .retain(|_, lot| lot.metadata.effect != ManaSpendEffect::RetainUntilEndOfCombat);
     }
+    pub(crate) fn clear_player(&mut self, player: SeatId) {
+        self.lots.retain(|_, lot| lot.metadata.player != player);
+    }
     pub(super) fn end_turn_effects(&mut self) {
         // These units become ordinary until the cleanup step ends.
         self.lots.retain(|_, lot| {

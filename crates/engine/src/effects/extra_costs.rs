@@ -757,8 +757,19 @@ impl EffectWindow {
                 filter,
                 count,
                 allow_controlled,
+                whole_hand,
             } => {
-                let ids = take_n(cursor, usize::from(count.get()))?;
+                let ids: Vec<ObjectId> = if *whole_hand {
+                    self.window
+                        .cards()
+                        .iter()
+                        .filter(|c| c.zone() == ObjectZone::Hand(actor) && c.card_id().is_some())
+                        .map(GameObject::id)
+                        .collect()
+                } else {
+                    let needed = resolve_count(*count)?;
+                    take_n(cursor, needed)?
+                };
                 let unique: BTreeSet<_> = ids.iter().copied().collect();
                 if unique.len() != ids.len() {
                     return Err(EffectError::InvalidCastResource);

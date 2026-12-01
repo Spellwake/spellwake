@@ -78,12 +78,11 @@ pub enum SpellCostModifier {
     },
     /// Increase spell costs by `amount` except for spells with card type `exempt`.
     IncreaseExceptType { exempt: CardType, amount: NonZeroU8 },
-    /// Increase generic cost of qualifying spells (for all players, only opponents, or only controller).
+    /// Increase generic cost of qualifying spells (for all players, controller, opponents, or enchanted player).
     Increase {
-        any_player: bool,
-        opponents_only: bool,
+        controller: super::ControllerSelector,
         matching: SpellFilter,
-        amount: NonZeroU8,
+        amount: SpellDiscount,
     },
     /// Increase cost of qualifying spells by an arbitrary mana cost (colored and/or generic).
     IncreaseMana {
@@ -980,10 +979,13 @@ pub enum StaticModifierRule {
     },
     ThresholdDesignation(ThresholdDesignation),
     AdditionalBlockWhileMonarch,
-    /// Players matching `player` may spend mana as though it were mana of any color (or any type when `any_type` is true), optionally restricted to spells matching `filter` (Chromatic Orrery, Vizier of the Menagerie).
+    /// Players matching `player` may spend mana as though it were mana of any color (or any type when `any_type` is true),
+    /// optionally restricted to spells matching `filter` or activated abilities of permanents matching `ability_source`
+    /// (Chromatic Orrery, Vizier of the Menagerie, Manascape Refractor, Agatha's Soul Cauldron).
     SpendManaAsAnyColor {
         player: crate::program::PlayerRelation,
         filter: Option<Box<SpellFilter>>,
+        ability_source: Option<Box<crate::program::ObjectFilter>>,
         any_type: bool,
     },
     /// Other matching permanents enter with the given `EntryTap` replacement.
@@ -1029,6 +1031,13 @@ pub enum ActivatedCostScope {
     PowerUp,
     /// Activated abilities of cards in controller's graveyard matching `ObjectFilter` (e.g. Embalmer's Tools).
     GraveyardCardFilter(Box<crate::program::ObjectFilter>),
+    /// Equip abilities of the source permanent itself (e.g. granted by Firion, Wild Rose Warrior).
+    SelfEquip,
+    /// Category-scoped activated abilities of permanents matching `source` (e.g. Bladehold War-Whip, Boom Scholar, Hulk).
+    CategoryOnPermanent {
+        category: Box<ActivatedCostScope>,
+        source: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Event predicate matched by a generalized trigger multiplier (CR 603.2d).
@@ -1590,10 +1599,21 @@ impl StaticContinuousAbility {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
                 StaticModifierRule::ActivatedAbilityCost { scope, scale, .. } => {
-                    if let ActivatedCostScope::PermanentFilter(filter)
-                    | ActivatedCostScope::Targeting(filter) = scope
-                    {
-                        filter.rewrite_creature_type(change.from, change.to);
+                    match scope {
+                        ActivatedCostScope::PermanentFilter(filter)
+                        | ActivatedCostScope::Targeting(filter)
+                        | ActivatedCostScope::EquipTargeting(filter)
+                        | ActivatedCostScope::GraveyardCardFilter(filter) => {
+                            filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        ActivatedCostScope::PermanentAndTargeting { source, target } => {
+                            source.rewrite_creature_type(change.from, change.to);
+                            target.rewrite_creature_type(change.from, change.to);
+                        }
+                        ActivatedCostScope::CategoryOnPermanent { source, .. } => {
+                            source.rewrite_creature_type(change.from, change.to);
+                        }
+                        _ => {}
                     }
                     if let Some(expr) = scale {
                         expr.rewrite_creature_type(change.from, change.to);
@@ -1649,7 +1669,13 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                SpellCostModifier::Increase { matching, .. } => {
+                SpellCostModifier::Increase {
+                    matching, amount, ..
+                } => {
+                    if let SpellDiscount::Dynamic(expr) = amount {
+                        expr.validate_world_expr(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
                     return matching
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
@@ -2133,12 +2159,19 @@ impl StaticContinuousAbility {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
                     StaticModifierRule::SpendManaAsAnyColor {
-                        filter: Some(filter),
+                        filter,
+                        ability_source,
                         ..
                     } => {
-                        filter
-                            .validate_vocabulary(vocabulary)
-                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        if let Some(filter) = filter {
+                            filter
+                                .validate_vocabulary(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        }
+                        if let Some(src) = ability_source {
+                            src.validate_vocabulary(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        }
                     }
                     StaticModifierRule::ActivatedAbilityCost {
                         scope,
@@ -2149,12 +2182,29 @@ impl StaticContinuousAbility {
                         if *delta == 0 {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
-                        if let ActivatedCostScope::PermanentFilter(filter)
-                        | ActivatedCostScope::Targeting(filter) = scope
-                        {
-                            filter
-                                .validate_vocabulary(vocabulary)
-                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        match scope {
+                            ActivatedCostScope::PermanentFilter(filter)
+                            | ActivatedCostScope::Targeting(filter)
+                            | ActivatedCostScope::EquipTargeting(filter)
+                            | ActivatedCostScope::GraveyardCardFilter(filter) => {
+                                filter.validate_vocabulary(vocabulary).map_err(|_| {
+                                    CharacteristicDefinitionError::ForeignCreatureType
+                                })?;
+                            }
+                            ActivatedCostScope::PermanentAndTargeting { source, target } => {
+                                source.validate_vocabulary(vocabulary).map_err(|_| {
+                                    CharacteristicDefinitionError::ForeignCreatureType
+                                })?;
+                                target.validate_vocabulary(vocabulary).map_err(|_| {
+                                    CharacteristicDefinitionError::ForeignCreatureType
+                                })?;
+                            }
+                            ActivatedCostScope::CategoryOnPermanent { source, .. } => {
+                                source.validate_vocabulary(vocabulary).map_err(|_| {
+                                    CharacteristicDefinitionError::ForeignCreatureType
+                                })?;
+                            }
+                            _ => {}
                         }
                         if let Some(expr) = scale {
                             expr.validate_world_condition(vocabulary)

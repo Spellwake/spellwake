@@ -4778,6 +4778,7 @@ fn lower_player_action(
                         rule: StaticModifierRule::SpendManaAsAnyColor {
                             player: rel,
                             filter: None,
+                            ability_source: None,
                             any_type: true,
                         },
                     }),
@@ -4836,9 +4837,15 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::LoseAllUnspentMana => Err(LoweringError::Unsupported(
-            "v2:player-action-lose-all-unspent-mana",
-        )),
+        v2::PlayerActionKind::LoseAllUnspentMana => {
+            require_instant_duration(duration, "v2:player-action-lose-all-unspent-mana")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::EmptyManaPool,
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::ForceActivateAllLandManaAbilities => Err(LoweringError::Unsupported(
             "v2:player-action-force-activate-all-land-mana-abilities",
         )),

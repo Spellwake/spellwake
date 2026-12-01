@@ -1603,6 +1603,100 @@ impl EffectWindow {
                                 &evaluated,
                             )
                     }
+                    ActivatedCostScope::SelfEquip => {
+                        rule_source == Some(source)
+                            && selected.body.instructions.iter().any(|op| {
+                                matches!(
+                                    op,
+                                    Instruction::MutateObject(spec)
+                                        if matches!(
+                                            spec.op,
+                                            crate::toolbox::ObjectMutation::Attach(
+                                                crate::toolbox::AttachOp::ToObject {
+                                                    ability: Some(
+                                                        crate::attachment::AttachAbility::Equip
+                                                    ),
+                                                    ..
+                                                },
+                                            )
+                                        )
+                                )
+                            })
+                    }
+                    ActivatedCostScope::CategoryOnPermanent {
+                        category,
+                        source: src_filter,
+                    } => {
+                        let cat_ok = match category.as_ref() {
+                            ActivatedCostScope::Equip => {
+                                selected.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        Instruction::MutateObject(spec)
+                                            if matches!(
+                                                spec.op,
+                                                crate::toolbox::ObjectMutation::Attach(
+                                                    crate::toolbox::AttachOp::ToObject {
+                                                        ability: Some(
+                                                            crate::attachment::AttachAbility::Equip
+                                                        ),
+                                                        ..
+                                                    },
+                                                )
+                                            )
+                                    )
+                                })
+                            }
+                            ActivatedCostScope::Boast => restriction
+                                .as_ref()
+                                .is_some_and(crate::activated::ActivationRestriction::is_boast),
+                            ActivatedCostScope::Ninjutsu => selected.source_cost.is_ninjutsu(),
+                            ActivatedCostScope::Unearth => {
+                                selected.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        Instruction::MutateObject(spec)
+                                            if matches!(
+                                                spec.op,
+                                                crate::toolbox::ObjectMutation::Unearth
+                                            )
+                                    )
+                                })
+                            }
+                            ActivatedCostScope::Encore => {
+                                selected.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        Instruction::StackOp(spec)
+                                            if matches!(
+                                                spec.op,
+                                                crate::toolbox::StackOpKind::Encore
+                                            )
+                                    )
+                                })
+                            }
+                            ActivatedCostScope::Loyalty => loyalty_cost.is_some(),
+                            ActivatedCostScope::Exhaust => matches!(
+                                restriction,
+                                Some(crate::activated::ActivationRestriction::Exhaust)
+                            ),
+                            ActivatedCostScope::PowerUp => matches!(
+                                restriction,
+                                Some(crate::activated::ActivationRestriction::PowerUp)
+                            ),
+                            _ => false,
+                        };
+                        cat_ok
+                            && current.zone == ObjectZone::Battlefield
+                            && self.matches_object_filter(
+                                **src_filter,
+                                current,
+                                rule_ctrl,
+                                rule_source,
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                    }
                 }
             };
             let controller_matches =
@@ -1760,6 +1854,7 @@ impl EffectWindow {
             .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
             .filter_map(|permanent| {
                 let perm_ctrl = permanent.controller?;
+                let eval_ref = &evaluated;
                 permanent
                     .active_battlefield_rules()
                     .filter_map(move |rule| {
@@ -1768,6 +1863,7 @@ impl EffectWindow {
                                 crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
                                     player,
                                     filter: None,
+                                    ability_source,
                                     any_type,
                                 },
                             ..
@@ -1780,7 +1876,23 @@ impl EffectWindow {
                             crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
                             crate::program::PlayerRelation::AnyParticipant => true,
                         };
-                        ok.then_some(*any_type)
+                        if !ok {
+                            return None;
+                        }
+                        if let Some(src_filter) = ability_source
+                            && (current.zone != ObjectZone::Battlefield
+                                || !self.matches_object_filter(
+                                    **src_filter,
+                                    current,
+                                    perm_ctrl,
+                                    Some(permanent.object),
+                                    &BTreeSet::new(),
+                                    eval_ref,
+                                ))
+                        {
+                            return None;
+                        }
+                        Some(*any_type)
                     })
                     .reduce(|a, b| a || b)
             })
@@ -1790,6 +1902,7 @@ impl EffectWindow {
                         crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
                             player,
                             filter: None,
+                            ability_source,
                             any_type,
                         },
                     ..
@@ -1802,7 +1915,23 @@ impl EffectWindow {
                     crate::program::PlayerRelation::Opponent => *seat != actor,
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
-                ok.then_some(*any_type)
+                if !ok {
+                    return None;
+                }
+                if let Some(src_filter) = ability_source
+                    && (current.zone != ObjectZone::Battlefield
+                        || !self.matches_object_filter(
+                            **src_filter,
+                            current,
+                            *seat,
+                            None,
+                            &BTreeSet::new(),
+                            &evaluated,
+                        ))
+                {
+                    return None;
+                }
+                Some(*any_type)
             }))
             .chain(self.temporary_rules.iter().filter_map(|active| {
                 let rule = self.active_temporary_static(active, &evaluated)?;
@@ -1811,6 +1940,7 @@ impl EffectWindow {
                         crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
                             player,
                             filter: None,
+                            ability_source,
                             any_type,
                         },
                     ..
@@ -1823,7 +1953,23 @@ impl EffectWindow {
                     crate::program::PlayerRelation::Opponent => active.controller != actor,
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
-                ok.then_some(*any_type)
+                if !ok {
+                    return None;
+                }
+                if let Some(src_filter) = ability_source
+                    && (current.zone != ObjectZone::Battlefield
+                        || !self.matches_object_filter(
+                            **src_filter,
+                            current,
+                            active.controller,
+                            active.source_object,
+                            &BTreeSet::new(),
+                            &evaluated,
+                        ))
+                {
+                    return None;
+                }
+                Some(*any_type)
             }))
             .reduce(|a, b| a || b);
         let pay = |cost: &ManaCost| {

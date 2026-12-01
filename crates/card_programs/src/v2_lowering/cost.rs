@@ -1256,12 +1256,23 @@ pub(crate) fn lower_extra_cost_atom(
             if matches!(count, v2::ValueExpr::Const(1)) && is_bare_any_card_filter(filter) {
                 return Ok(ExtraActivationCost::RevealSource);
             }
+            if matches!(count, v2::ValueExpr::Var(v2::VarName::X))
+                && is_bare_any_card_filter(filter)
+            {
+                return Ok(ExtraActivationCost::RevealHand {
+                    filter: ObjectFilter::any(),
+                    count: None,
+                    allow_controlled: false,
+                    whole_hand: true,
+                });
+            }
             let obj_filter = lower_object_filter(filter, ctx)?;
-            let nz = value_to_nonzero_u8(count, "v2:cost:reveal-count")?;
+            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:reveal-count")?;
             Ok(ExtraActivationCost::RevealHand {
                 filter: obj_filter,
-                count: nz,
+                count: opt_count,
                 allow_controlled: false,
+                whole_hand: false,
             })
         }
         v2::Cost::PutCounters {
@@ -1409,8 +1420,9 @@ pub(crate) fn lower_extra_cost_atom(
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(ExtraActivationCost::RevealHand {
                 filter: obj_filter,
-                count: NonZeroU8::MIN,
+                count: Some(NonZeroU8::MIN),
                 allow_controlled: true,
+                whole_hand: false,
             })
         }
         v2::Cost::BeholdCount { count, filter } => {
@@ -1421,8 +1433,9 @@ pub(crate) fn lower_extra_cost_atom(
             let nz = value_to_nonzero_u8(count, "v2:cost:behold-count")?;
             Ok(ExtraActivationCost::RevealHand {
                 filter: obj_filter,
-                count: nz,
+                count: Some(nz),
                 allow_controlled: true,
+                whole_hand: false,
             })
         }
         v2::Cost::DiscardSelf => Ok(ExtraActivationCost::DiscardSource),
@@ -1521,8 +1534,9 @@ fn try_lower_behold_or_cost(
     }
     Ok(Some(ExtraActivationCost::RevealHand {
         filter: rev_ef,
-        count: NonZeroU8::MIN,
+        count: Some(NonZeroU8::MIN),
         allow_controlled: true,
+        whole_hand: false,
     }))
 }
 
@@ -1797,8 +1811,9 @@ pub(crate) fn lower_additional_cast_costs(
                 .extra_cast_costs
                 .push(ExtraActivationCost::RevealHand {
                     filter: ObjectFilter::any(),
-                    count: NonZeroU8::MIN,
+                    count: Some(NonZeroU8::MIN),
                     allow_controlled: false,
+                    whole_hand: false,
                 });
             continue;
         }
@@ -1855,8 +1870,9 @@ fn lower_alternative_cast_cost_parts(
         {
             extra.push(ExtraActivationCost::RevealHand {
                 filter: ObjectFilter::any(),
-                count: NonZeroU8::MIN,
+                count: Some(NonZeroU8::MIN),
                 allow_controlled: false,
+                whole_hand: false,
             });
         } else {
             let lowered = lower_extra_cost_atom(atom, ctx)?;

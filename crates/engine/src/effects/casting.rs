@@ -2909,23 +2909,54 @@ impl EffectWindow {
                         id,
                         modifier:
                             crate::characteristics::SpellCostModifier::Increase {
-                                any_player,
-                                opponents_only,
+                                controller,
                                 matching,
                                 amount,
                             },
                     } if active_rule(id)
-                        && (*any_player
-                            || (*opponents_only
-                                && permanent.controller.is_some_and(|c| c != actor))
-                            || (!*opponents_only && permanent.controller == Some(actor)))
+                        && match controller {
+                            crate::characteristics::ControllerSelector::Any => true,
+                            crate::characteristics::ControllerSelector::SourceController => {
+                                permanent.controller == Some(actor)
+                            }
+                            crate::characteristics::ControllerSelector::Opponents => {
+                                permanent.controller.is_some_and(|c| c != actor)
+                            }
+                            crate::characteristics::ControllerSelector::EnchantedPlayer => {
+                                permanent.attached_to == Some(TargetRef::Player(actor))
+                            }
+                            _ => false,
+                        }
                         && matching.matches_characteristics(
                             current_spell,
                             aura_or_equipment,
                             permanent.entry_creature_type,
                         ) =>
                     {
-                        cost.generic = cost.generic.plus(&i64::from(amount.get()).into());
+                        let delta = match amount {
+                            crate::characteristics::SpellDiscount::Fixed(n) => {
+                                RulesInteger::from(i64::from(n.get()))
+                            }
+                            crate::characteristics::SpellDiscount::Dynamic(expr) => {
+                                self.resolve_value_expr_at(actor, expr, None)?.max(0.into())
+                            }
+                            crate::characteristics::SpellDiscount::SourcePlusOneCounters => {
+                                self.counters_of_kind(permanent.object, CounterKind::PlusOne)
+                            }
+                            crate::characteristics::SpellDiscount::PerExperienceCounter(per) => {
+                                self.experience_counters(actor)
+                                    .times(&i64::from(per.get()).into())
+                            }
+                            crate::characteristics::SpellDiscount::ControlledCreaturesWithPlusOneCounters => {
+                                self.counted_cast_discount(
+                                    crate::program::CastCostCount::ControlledCreaturesWithPlusOneCounters,
+                                    spell,
+                                    actor,
+                                    &current,
+                                )
+                            }
+                        };
+                        cost.generic = cost.generic.plus(&delta);
                     }
                     crate::characteristics::StaticContinuousAbility::CostModifier {
                         id,
@@ -3006,6 +3037,40 @@ impl EffectWindow {
                 && keyword_cast_matches(*keyword)
             {
                 cost.generic = cost.generic.plus(&i64::from(*delta).into());
+            }
+        }
+        // Self-spell cost increases (CR 601.2f: increases apply before reductions).
+        for reduction in &current_spell.printed_text.cast_reductions {
+            if let crate::program::CastReduction::Increase {
+                amount,
+                condition,
+                if_targets,
+            } = reduction
+            {
+                let cond_ok = match condition {
+                    None => true,
+                    Some(cond) => {
+                        let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                        let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                        cond.comparison.evaluate(&lhs, &rhs)
+                    }
+                };
+                let target_ok = match if_targets {
+                    None => true,
+                    Some(filter) => self.cast_target_matches_filter(
+                        target,
+                        &payment.permanent_targets,
+                        **filter,
+                        actor,
+                        &current,
+                    ),
+                };
+                if cond_ok && target_ok {
+                    let delta = self
+                        .resolve_value_expr_at(actor, amount, None)?
+                        .max(0.into());
+                    cost.generic = cost.generic.plus(&delta);
+                }
             }
         }
         if let Some(discount) = emerge_discount {
@@ -3211,6 +3276,7 @@ impl EffectWindow {
                 crate::program::CastReduction::Dynamic(expr) => {
                     self.resolve_value_expr_at(actor, expr, None)?
                 }
+                crate::program::CastReduction::Increase { .. } => 0.into(),
                 crate::program::CastReduction::ManaDiscount {
                     mana,
                     condition,
@@ -3751,6 +3817,7 @@ impl EffectWindow {
                         crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
                             player,
                             filter,
+                            ability_source: None,
                             any_type,
                         },
                     ..
@@ -3787,6 +3854,7 @@ impl EffectWindow {
                     crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
                         player,
                         filter,
+                        ability_source: None,
                         any_type,
                     },
                 ..
