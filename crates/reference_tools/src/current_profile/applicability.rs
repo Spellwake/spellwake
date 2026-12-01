@@ -221,7 +221,7 @@ native!(StaticContinuousAbility, self, {
             StaticRestriction::PreventLoyaltyActivations
                 | StaticRestriction::PreventArtifactActivations
                 | StaticRestriction::PreventControlledTransform { .. }
-                | StaticRestriction::ProhibitLifeAndCreatureCosts
+                | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
                 | StaticRestriction::ProhibitOpponentsCausingSacrifice
                 | StaticRestriction::EnchantedPlayerCastLimit
                 | StaticRestriction::ProhibitCastingChosenName(_)

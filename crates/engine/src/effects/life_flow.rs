@@ -148,7 +148,7 @@ impl EffectWindow {
         frozen
     }
 
-    fn restrict_life_gains(
+    pub(super) fn restrict_life_gains(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
         adjustments: &mut BTreeMap<SeatId, LifeAdjustment>,
@@ -289,7 +289,8 @@ impl EffectWindow {
                                                 factors.push(*multiply);
                                             }
                                         }
-                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. } => {}
+                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -504,7 +505,8 @@ impl EffectWindow {
                                                 factors.push(*multiply);
                                             }
                                         }
-                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. } => {}
+                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }

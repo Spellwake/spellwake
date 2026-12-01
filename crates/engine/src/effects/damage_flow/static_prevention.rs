@@ -1796,6 +1796,34 @@ impl EffectWindow {
                     )
                 }),
             },
+            crate::characteristics::StaticDamageRecipient::ChosenPlayerOrPermanent => {
+                let Some(chosen) = source_object
+                    .and_then(|src| self.characteristics.entry_player_choices.get(&src).copied())
+                else {
+                    return false;
+                };
+                match target {
+                    DamageRecipient::Player(seat) => seat == chosen,
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => evaluated
+                        .get(id)
+                        .is_some_and(|view| view.controller == Some(chosen)),
+                }
+            }
+            crate::characteristics::StaticDamageRecipient::TargetPlayerOrPermanent => {
+                let Some(TargetRef::Player(seat)) = bound_target else {
+                    return false;
+                };
+                match target {
+                    DamageRecipient::Player(target_seat) => target_seat == seat,
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => evaluated
+                        .get(id)
+                        .is_some_and(|view| view.controller == Some(seat)),
+                }
+            }
         }
     }
 

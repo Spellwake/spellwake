@@ -2081,10 +2081,9 @@ impl EffectWindow {
         if action == ZoneActionKind::SacrificeCost
             && input.intents.iter().any(|intent| {
                 evaluated.sacrifice_prohibited(intent.before)
-                    || (evaluated.life_and_creature_costs_prohibited()
-                        && evaluated
-                            .get(intent.before)
-                            .is_some_and(|card| card.is_creature()))
+                    || evaluated
+                        .get(intent.before)
+                        .is_some_and(|card| evaluated.sacrifice_cost_prohibited(card))
             })
         {
             return Err(EffectError::InvalidCastResource);

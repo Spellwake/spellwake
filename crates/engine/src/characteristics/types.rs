@@ -3900,17 +3900,39 @@ impl EvaluatedCharacteristics {
             .copied()
     }
 
-    /// Whether a battlefield ability forbids life and creature costs.
+    /// Whether a battlefield ability forbids paying life for non-mana costs.
     pub fn life_and_creature_costs_prohibited(&self) -> bool {
         self.objects.values().any(|permanent| {
             permanent.has_battlefield_rule(|rule| {
                 matches!(
                     rule,
                     StaticContinuousAbility::Restriction {
-                        rule: StaticRestriction::ProhibitLifeAndCreatureCosts,
+                        rule: StaticRestriction::ProhibitLifeAndCreatureCosts(_),
                         ..
                     }
                 )
+            })
+        })
+    }
+
+    /// Whether a battlefield ability forbids sacrificing `card` to cast spells or activate abilities.
+    pub fn sacrifice_cost_prohibited(&self, card: &ObjectCharacteristics) -> bool {
+        self.objects.values().any(|permanent| {
+            permanent.has_battlefield_rule(|rule| {
+                let StaticContinuousAbility::Restriction {
+                    rule: StaticRestriction::ProhibitLifeAndCreatureCosts(scope),
+                    ..
+                } = rule
+                else {
+                    return false;
+                };
+                match scope {
+                    super::ProhibitedCostScope::LifeAndCreatures => card.is_creature(),
+                    super::ProhibitedCostScope::LifeAndNonlandPermanents => {
+                        !card.has_type(CardType::Land)
+                    }
+                    super::ProhibitedCostScope::LifeOnly { .. } => false,
+                }
             })
         })
     }

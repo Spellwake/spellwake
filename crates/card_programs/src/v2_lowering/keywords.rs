@@ -11,8 +11,7 @@ use spellwake_contracts::names::EnglishCardName;
 use spellwake_engine::{
     activated::{
         ActivatedAbility, ActivatedAbilityId, ActivationRestriction, CostExileZone,
-        CounterCostDelta, ExtraActivationCost, HandDiscardKeyword, LifeCostAmount, PowerAbility,
-        SourceCost,
+        CounterCostDelta, ExtraActivationCost, HandDiscardKeyword, PowerAbility, SourceCost,
     },
     attachment::{AttachAbility, AttachmentKind, EnchantRestriction},
     characteristics::{
@@ -2172,12 +2171,14 @@ pub(crate) fn apply_face_keyword(
                     HybridAlternative::TwoGeneric => {
                         ExtraActivationCost::PayMana(ManaCost::generic(2.into()))
                     }
-                    HybridAlternative::TwoLife => {
-                        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))
-                    }
+                    HybridAlternative::TwoLife => ExtraActivationCost::PayLife(
+                        spellwake_engine::activated::ExtraLifeCost::Fixed(2),
+                    ),
                     HybridAlternative::ManaOrTwoLife(c) => ExtraActivationCost::Either(
                         Box::new(ExtraActivationCost::PayMana(ManaCost::one(c))),
-                        Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+                        Box::new(ExtraActivationCost::PayLife(
+                            spellwake_engine::activated::ExtraLifeCost::Fixed(2),
+                        )),
                     ),
                 };
                 extra_costs.push(ExtraActivationCost::Either(
@@ -4599,9 +4600,10 @@ fn extract_single_fixed_or_hybrid_mana(
 fn is_face_down_non_object_cost(cost: &ExtraActivationCost) -> bool {
     matches!(
         cost,
-        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(_))
-            | ExtraActivationCost::PayHalfLife
-            | ExtraActivationCost::PayEnergy(_)
+        ExtraActivationCost::PayLife(
+            spellwake_engine::activated::ExtraLifeCost::Fixed(_)
+                | spellwake_engine::activated::ExtraLifeCost::HalfRoundedUp,
+        ) | ExtraActivationCost::PayEnergy(_)
             | ExtraActivationCost::Mill(_)
             | ExtraActivationCost::ExileTopLibrary { count: Some(_), .. }
             | ExtraActivationCost::DiscardCards {
@@ -4634,7 +4636,7 @@ fn is_face_down_object_cost(cost: &ExtraActivationCost) -> bool {
 
 fn extra_cost_uses_x(cost: &ExtraActivationCost) -> bool {
     match cost {
-        ExtraActivationCost::PayLife(LifeCostAmount::ChosenX)
+        ExtraActivationCost::PayLife(spellwake_engine::activated::ExtraLifeCost::ChosenX)
         | ExtraActivationCost::SourceCounter {
             delta: CounterCostDelta::RemoveX,
             ..
@@ -4656,7 +4658,10 @@ fn extra_cost_uses_x(cost: &ExtraActivationCost) -> bool {
         | ExtraActivationCost::ExileTopLibrary { count: None, .. }
         | ExtraActivationCost::SacrificeAnyNumber(_)
         | ExtraActivationCost::ExileAnyNumber { .. } => true,
-        ExtraActivationCost::PayEnergyExpr(expr) => expr.is_chosen_x(),
+        ExtraActivationCost::PayEnergy(expr) => expr.is_chosen_x(),
+        ExtraActivationCost::PayLife(spellwake_engine::activated::ExtraLifeCost::Expr(expr)) => {
+            expr.is_chosen_x()
+        }
         ExtraActivationCost::Either(a, b) => extra_cost_uses_x(a) || extra_cost_uses_x(b),
         _ => false,
     }
@@ -4774,10 +4779,14 @@ fn lower_hybrids_into_extra_costs(
             HybridAlternative::TwoGeneric => {
                 ExtraActivationCost::PayMana(ManaCost::generic(2.into()))
             }
-            HybridAlternative::TwoLife => ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)),
+            HybridAlternative::TwoLife => {
+                ExtraActivationCost::PayLife(spellwake_engine::activated::ExtraLifeCost::Fixed(2))
+            }
             HybridAlternative::ManaOrTwoLife(c) => ExtraActivationCost::Either(
                 Box::new(ExtraActivationCost::PayMana(ManaCost::one(c))),
-                Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+                Box::new(ExtraActivationCost::PayLife(
+                    spellwake_engine::activated::ExtraLifeCost::Fixed(2),
+                )),
             ),
         };
         extra_costs.push(ExtraActivationCost::Either(

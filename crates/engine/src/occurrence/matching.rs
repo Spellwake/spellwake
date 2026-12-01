@@ -3076,33 +3076,19 @@ pub(super) fn match_trigger_event(
             cast_origin,
             attached_to_creature,
         } => {
-            let creature_enters_suppressed = after.evaluated.objects.values().any(|permanent| {
-                permanent.zone == ObjectZone::Battlefield
-                    && permanent.has_battlefield_rule(|rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::SuppressEntersTriggers,
-                                ..
-                            }
-                        )
-                    })
-            });
-            if creature_enters_suppressed {
-                let entering_is_creature = match value {
-                    RulesOccurrence::ZoneChange(change)
-                        if change.after.object.zone() == ObjectZone::Battlefield =>
-                    {
-                        change.after.types.contains(&CardType::Creature)
-                    }
-                    RulesOccurrence::TokenCreated { after: created, .. } => {
-                        created.types.contains(&CardType::Creature)
-                    }
-                    _ => false,
-                };
-                if entering_is_creature {
-                    return Ok(());
+            let entering_id = match value {
+                RulesOccurrence::ZoneChange(change)
+                    if change.after.object.zone() == ObjectZone::Battlefield =>
+                {
+                    Some(change.after.object.id())
                 }
+                RulesOccurrence::TokenCreated { after: created, .. } => Some(created.object.id()),
+                _ => None,
+            };
+            if let Some(entered) = entering_id
+                && enters_trigger_suppressed(after, entered, source.object.id())
+            {
+                return Ok(());
             }
             if let Some(origin) = cast_origin {
                 match (origin, value) {
@@ -5629,72 +5615,59 @@ pub(super) fn match_trigger_event(
                 });
             }
         }
-        TriggerEvent::EntersWithoutBeingPlayed { subject } => {
-            let creature_enters_suppressed = after.evaluated.objects.values().any(|permanent| {
-                permanent.zone == ObjectZone::Battlefield
-                    && permanent.has_battlefield_rule(|rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::SuppressEntersTriggers,
-                                ..
-                            }
-                        )
-                    })
-            });
-            match value {
-                RulesOccurrence::ZoneChange(change)
-                    if change.before.object.zone() != ObjectZone::Battlefield
-                        && change.after.object.zone() == ObjectZone::Battlefield
-                        && change.before.cast_origin.is_none()
-                        && change.reason != ZoneReason::LandPlay
-                        && (!creature_enters_suppressed
-                            || !change.after.types.contains(&CardType::Creature))
-                        && subject.matches_appearance_with_names(
-                            source,
-                            controller,
-                            &change.after,
-                            after,
-                        ) =>
-                {
-                    let player = change
-                        .after
-                        .object
-                        .controller()
-                        .ok_or(TriggerError::InvalidWorld)?;
-                    members.push(TriggerCauseMember {
-                        occurrence: occurrence.id,
-                        related_player: Some(player),
-                        related: TriggerRelated::ZoneChange {
-                            before: change.before.clone(),
-                            after: change.after.clone(),
-                        },
-                    });
-                }
-                RulesOccurrence::TokenCreated {
-                    creator,
-                    after: created,
-                } if (!creature_enters_suppressed
-                    || !created.types.contains(&CardType::Creature))
-                    && subject
-                        .matches_appearance_with_names(source, controller, created, after) =>
-                {
-                    let player = created
-                        .object
-                        .controller()
-                        .ok_or(TriggerError::InvalidWorld)?;
-                    members.push(TriggerCauseMember {
-                        occurrence: occurrence.id,
-                        related_player: Some(player),
-                        related: TriggerRelated::TokenCreated {
-                            creator: *creator,
-                            after: created.as_ref().clone(),
-                        },
-                    });
-                }
-                _ => {}
+        TriggerEvent::EntersWithoutBeingPlayed { subject } => match value {
+            RulesOccurrence::ZoneChange(change)
+                if change.before.object.zone() != ObjectZone::Battlefield
+                    && change.after.object.zone() == ObjectZone::Battlefield
+                    && change.before.cast_origin.is_none()
+                    && change.reason != ZoneReason::LandPlay
+                    && !enters_trigger_suppressed(
+                        after,
+                        change.after.object.id(),
+                        source.object.id(),
+                    )
+                    && subject.matches_appearance_with_names(
+                        source,
+                        controller,
+                        &change.after,
+                        after,
+                    ) =>
+            {
+                let player = change
+                    .after
+                    .object
+                    .controller()
+                    .ok_or(TriggerError::InvalidWorld)?;
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(player),
+                    related: TriggerRelated::ZoneChange {
+                        before: change.before.clone(),
+                        after: change.after.clone(),
+                    },
+                });
             }
-        }
+            RulesOccurrence::TokenCreated {
+                creator,
+                after: created,
+            } if !enters_trigger_suppressed(after, created.object.id(), source.object.id())
+                && subject.matches_appearance_with_names(source, controller, created, after) =>
+            {
+                let player = created
+                    .object
+                    .controller()
+                    .ok_or(TriggerError::InvalidWorld)?;
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(player),
+                    related: TriggerRelated::TokenCreated {
+                        creator: *creator,
+                        after: created.as_ref().clone(),
+                    },
+                });
+            }
+            _ => {}
+        },
         TriggerEvent::DealsAtLeastDamage {
             source: source_filter,
             recipient,
@@ -6274,4 +6247,63 @@ fn matches_cast_spell_filter(
             }),
         SpellSpecialFilter::CopyableInstruction | SpellSpecialFilter::AuraOrEquipment => false,
     }
+}
+
+/// Returns `true` when an active battlefield `SuppressEntersTriggers` rule suppresses
+/// an enters-the-battlefield trigger on `trigger_source` caused by `entering_id`.
+fn enters_trigger_suppressed(
+    after: &RulesView<'_>,
+    entering_id: ObjectId,
+    trigger_source: ObjectId,
+) -> bool {
+    for (&suppressor_id, permanent) in &after.evaluated.objects {
+        if permanent.zone != ObjectZone::Battlefield {
+            continue;
+        }
+        let Some(suppressor_ctrl) = permanent.controller else {
+            continue;
+        };
+        let suppressed = permanent.has_battlefield_rule(|rule| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::SuppressEntersTriggers {
+                        entering,
+                        source,
+                    },
+                ..
+            } = rule
+            else {
+                return false;
+            };
+            if !crate::characteristics::selector_matches_permanent(
+                after.cards,
+                &after.evaluated,
+                suppressor_id,
+                suppressor_ctrl,
+                entering.as_ref(),
+                entering_id,
+                after.name_rules,
+            ) {
+                return false;
+            }
+            if let Some(source_sel) = source
+                && !crate::characteristics::selector_matches_permanent(
+                    after.cards,
+                    &after.evaluated,
+                    suppressor_id,
+                    suppressor_ctrl,
+                    source_sel.as_ref(),
+                    trigger_source,
+                    after.name_rules,
+                )
+            {
+                return false;
+            }
+            true
+        });
+        if suppressed {
+            return true;
+        }
+    }
+    false
 }

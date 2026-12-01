@@ -9684,8 +9684,8 @@ impl ExecutableBody {
                             | StaticModifierRule::ModifyLifeGain { .. }
                             | StaticModifierRule::ConditionalModifyLifeGain { .. }
                             | StaticModifierRule::IgnoreLegendRule
-                            | StaticModifierRule::IgnoreLegendRuleForController
-                            | StaticModifierRule::IgnoreLegendForSubtype(_)
+                            | StaticModifierRule::IgnoreLegendForSelector(_)
+                            | StaticModifierRule::AttachmentRestriction(_)
                             | StaticModifierRule::RetainMana { .. }
                             | StaticModifierRule::TwiceLoyaltyPerTurn
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
@@ -13198,9 +13198,9 @@ impl Program {
                     let supported_face_up_cost = matches!(
                         cost,
                         crate::activated::ExtraActivationCost::PayLife(
-                            crate::activated::LifeCostAmount::Fixed(_)
-                        ) | crate::activated::ExtraActivationCost::PayHalfLife
-                            | crate::activated::ExtraActivationCost::PayEnergy(_)
+                            crate::activated::ExtraLifeCost::Fixed(_)
+                                | crate::activated::ExtraLifeCost::HalfRoundedUp,
+                        ) | crate::activated::ExtraActivationCost::PayEnergy(_)
                             | crate::activated::ExtraActivationCost::Mill(_)
                             | crate::activated::ExtraActivationCost::ExileTopLibrary {
                                 count: Some(_),
@@ -14044,7 +14044,7 @@ pub enum ChosenHandAction {
 mod stage_a_validation_and_jump_tests {
     use super::*;
     use crate::activated::{
-        ActivatedAbility, ActivatedAbilityId, ExtraActivationCost, LifeCostAmount,
+        ActivatedAbility, ActivatedAbilityId, ExtraActivationCost, ExtraLifeCost,
         SelectedSacrificeFilter, SourceCost,
     };
     use crate::mana::ManaCost;
@@ -14205,7 +14205,7 @@ mod stage_a_validation_and_jump_tests {
                 whole_hand: false,
             },
             ExtraActivationCost::Either(
-                Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+                Box::new(ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(2))),
                 Box::new(ExtraActivationCost::SacrificeSource),
             ),
             ExtraActivationCost::RemovePermanentCounters {

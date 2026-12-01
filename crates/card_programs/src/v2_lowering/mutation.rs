@@ -7355,8 +7355,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::ModifyLifeGain { .. }
                 | StaticModifierRule::ConditionalModifyLifeGain { .. }
                 | StaticModifierRule::IgnoreLegendRule
-                | StaticModifierRule::IgnoreLegendRuleForController
-                | StaticModifierRule::IgnoreLegendForSubtype(_)
+                | StaticModifierRule::IgnoreLegendForSelector(_)
+                | StaticModifierRule::AttachmentRestriction(_)
                 | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn
                 | StaticModifierRule::AdditionalCreatureDeathTrigger

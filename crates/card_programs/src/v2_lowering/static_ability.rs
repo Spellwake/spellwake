@@ -9,6 +9,8 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
+use crate::v2_lowering::filter::lower_filter_to_permanent_selector;
+
 use spellwake_contracts::{
     RulesInteger,
     names::{EnglishCardName, ObjectNames},
@@ -1736,18 +1738,9 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::LegendRuleDoesntApply(opt_filter) => {
             let rule = match opt_filter {
                 None => StaticModifierRule::IgnoreLegendRule,
-                Some(f) if is_controller_only_filter(f, ControllerRelation::You) => {
-                    StaticModifierRule::IgnoreLegendRuleForController
-                }
-                Some(f)
-                    if f.controller == Some(ControllerRelation::You)
-                        && let Some(subtype) =
-                            extract_single_creature_subtype_filter(f, false, ctx) =>
-                {
-                    StaticModifierRule::IgnoreLegendForSubtype(subtype)
-                }
-                Some(_) => {
-                    return Err(LoweringError::Unsupported("v2:static-legend-rule-filtered"));
+                Some(f) => {
+                    let sel = lower_filter_to_permanent_selector(f, false, ctx)?;
+                    StaticModifierRule::IgnoreLegendForSelector(Box::new(sel))
                 }
             };
             push_static_ability(
@@ -3736,18 +3729,12 @@ pub(crate) fn lower_temporary_static(
         v2::StaticAbility::LegendRuleDoesntApply(opt_filter) => {
             let rule = match opt_filter {
                 None => StaticModifierRule::IgnoreLegendRule,
-                Some(f) if is_controller_only_filter(f, ControllerRelation::You) => {
-                    StaticModifierRule::IgnoreLegendRuleForController
-                }
-                Some(f)
-                    if f.controller == Some(ControllerRelation::You)
-                        && let Some(subtype) =
-                            extract_single_creature_subtype_filter(f, false, ctx) =>
-                {
-                    StaticModifierRule::IgnoreLegendForSubtype(subtype)
-                }
-                Some(_) => {
-                    return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+                Some(f) => {
+                    let sel = lower_filter_to_permanent_selector(f, false, ctx)?;
+                    if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
+                        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+                    }
+                    StaticModifierRule::IgnoreLegendForSelector(Box::new(sel))
                 }
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -3843,16 +3830,28 @@ pub(crate) fn lower_temporary_static(
             permanent_filter,
             extra_count: _,
         } => {
-            if permanent_filter.is_some() || !is_plain_all_creatures_filter(filter) {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-enters-dont-trigger-filtered",
-                ));
+            let entering = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            if !selector_allowed_in_temp_static(&entering, ctx.is_spell_body) {
+                return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
             }
+            let source = match permanent_filter {
+                Some(pf) => {
+                    let sel = lower_filter_to_permanent_selector(pf, false, ctx)?;
+                    if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
+                        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+                    }
+                    Some(Box::new(sel))
+                }
+                None => None,
+            };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::SuppressEntersTriggers,
+                        rule: StaticRestriction::SuppressEntersTriggers {
+                            entering: Box::new(entering),
+                            source,
+                        },
                     }),
                     duration,
                 ),
@@ -4175,8 +4174,8 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::ModifyLifeGain { .. }
                 | StaticModifierRule::ConditionalModifyLifeGain { .. }
                 | StaticModifierRule::IgnoreLegendRule
-                | StaticModifierRule::IgnoreLegendRuleForController
-                | StaticModifierRule::IgnoreLegendForSubtype(_)
+                | StaticModifierRule::IgnoreLegendForSelector(_)
+                | StaticModifierRule::AttachmentRestriction(_)
                 | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
@@ -9873,6 +9872,17 @@ fn lower_combat_rule_to_static_parts(
     }
 }
 
+fn condition_mentions_your_turn(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => true,
+        v2::ConditionExpr::Not(inner) => condition_mentions_your_turn(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            condition_mentions_your_turn(a) || condition_mentions_your_turn(b)
+        }
+        _ => false,
+    }
+}
+
 fn lower_player_restriction_into_program(
     player: v2::PlayerRef,
     restriction: v2::PlayerRestrictionKind,
@@ -9920,10 +9930,26 @@ fn lower_player_restriction_into_program(
                 },
             }
         }
-        v2::PlayerRestrictionKind::CantActivateAbilities { .. } => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-player-cant-activate-abilities",
-            ));
+        v2::PlayerRestrictionKind::CantActivateAbilities { except_mana } => {
+            if !matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+                || condition.is_some_and(condition_mentions_your_turn)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-player-cant-activate-abilities",
+                ));
+            }
+            let rule = if except_mana {
+                StaticRestriction::PreventMatchingNonManaActivations(Box::default())
+            } else {
+                StaticRestriction::PreventMatchingActivations {
+                    selector: Box::default(),
+                    tap_cost_only: false,
+                }
+            };
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule,
+            }
         }
         v2::PlayerRestrictionKind::CastOnlyAsSorcery => match player {
             v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
@@ -10164,10 +10190,20 @@ fn lower_player_restriction_into_program(
                 ));
             }
         },
-        v2::PlayerRestrictionKind::CantPayLifeForCosts { .. } => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-cant-pay-life-for-costs",
-            ));
+        v2::PlayerRestrictionKind::CantPayLifeForCosts { except_mana } => {
+            if !matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cant-pay-life-for-costs",
+                ));
+            }
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::ProhibitLifeAndCreatureCosts(
+                    spellwake_engine::characteristics::ProhibitedCostScope::LifeOnly {
+                        except_mana,
+                    },
+                ),
+            }
         }
         v2::PlayerRestrictionKind::CantCycle => {
             return Err(LoweringError::Unsupported("v2:static-cant-cycle"));
@@ -13639,16 +13675,21 @@ fn lower_trigger_modifier_into_program(
 ) -> LowerResult<()> {
     match kind {
         v2::TriggerModifierKind::EntersDontTrigger => {
-            if permanent_filter.is_some() || !is_plain_all_creatures_filter(filter) {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-enters-dont-trigger-filtered",
-                ));
-            }
+            let entering = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            let source = match permanent_filter {
+                Some(pf) => Some(Box::new(lower_filter_to_permanent_selector(
+                    pf, false, ctx,
+                )?)),
+                None => None,
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
                     id: ctx.alloc_static_id(),
-                    rule: StaticRestriction::SuppressEntersTriggers,
+                    rule: StaticRestriction::SuppressEntersTriggers {
+                        entering: Box::new(entering),
+                        source,
+                    },
                 },
                 None,
             )
@@ -14239,7 +14280,18 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::IsChosenColor => {
-            Err(LoweringError::Unsupported("v2:static-is-chosen-color"))
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::Color(ColorOperation::Set(
+                        StaticColorOperand::SourceEntryColor,
+                    ))]),
+                },
+                cond,
+            )
         }
         v2::SubjectStaticRule::AssignDamageByToughness => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
@@ -14539,9 +14591,33 @@ fn lower_subject_rule_into_program(
         v2::SubjectStaticRule::MustAttackPlayer(_) => {
             Err(LoweringError::Unsupported("v2:static-must-attack-player"))
         }
-        v2::SubjectStaticRule::UseToughnessForAction { .. } => Err(LoweringError::Unsupported(
-            "v2:static-use-toughness-for-action",
-        )),
+        v2::SubjectStaticRule::UseToughnessForAction {
+            crew,
+            saddle,
+            station,
+        } => {
+            let abilities =
+                (u8::from(*crew)) | (u8::from(*saddle) << 1) | (u8::from(*station) << 2);
+            if abilities == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-use-toughness-for-action",
+                ));
+            }
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CrewAndSaddlePowerBonus {
+                        selector: Box::new(sel),
+                        abilities,
+                        contribution:
+                            spellwake_engine::characteristics::PowerAbilityContribution::UseToughness,
+                    },
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::CanBlockAsThoughUntapped => Err(LoweringError::Unsupported(
             "v2:static-can-block-as-though-untapped",
         )),
@@ -14557,9 +14633,23 @@ fn lower_subject_rule_into_program(
         v2::SubjectStaticRule::EveryNonbasicLandType { .. } => Err(LoweringError::Unsupported(
             "v2:static-every-nonbasic-land-type",
         )),
-        v2::SubjectStaticRule::IsChosenColorWithKeep { .. } => Err(LoweringError::Unsupported(
-            "v2:static-is-chosen-color-with-keep",
-        )),
+        v2::SubjectStaticRule::IsChosenColorWithKeep { keep_existing } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let op = if *keep_existing {
+                ColorOperation::Add(StaticColorOperand::SourceEntryColor)
+            } else {
+                ColorOperation::Set(StaticColorOperand::SourceEntryColor)
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::Color(op)]),
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::ExtraPowerUpActivation => Err(LoweringError::Unsupported(
             "v2:static-extra-power-up-activation",
         )),
@@ -14642,9 +14732,11 @@ fn lower_global_flag_into_program(
                             controller: ControllerSelector::SourceItself,
                             ..PermanentSelector::default()
                         }),
-                        crews: true,
-                        saddles: false,
-                        bonus: bonus_u8,
+                        abilities: 1,
+                        contribution:
+                            spellwake_engine::characteristics::PowerAbilityContribution::Bonus(
+                                bonus_u8,
+                            ),
                     },
                 },
                 None,
@@ -14944,9 +15036,17 @@ fn lower_filter_rule_into_program(
                 None,
             )
         }
-        v2::FilterStaticKind::AttachmentRestriction => Err(LoweringError::Unsupported(
-            "v2:static-attachment-restriction",
-        )),
+        v2::FilterStaticKind::AttachmentRestriction => {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::AttachmentRestriction(Box::new(obj_filter)),
+                },
+                None,
+            )
+        }
     }
 }
 
@@ -18531,30 +18631,6 @@ fn lower_permanent_next_spell_modifier(
             "v2:static-next-spell-modifier-permanent",
         )),
     }
-}
-
-fn is_controller_only_filter(f: &v2::ObjectFilter, expected: ControllerRelation) -> bool {
-    f.controller == Some(expected)
-        && f.all_types.is_empty()
-        && f.any_types.is_empty()
-        && f.forbidden_types.is_empty()
-        && f.required_supertypes.is_empty()
-        && f.forbidden_supertypes.is_empty()
-        && f.subtypes.is_empty()
-        && f.forbidden_subtypes.is_empty()
-        && f.any_colors.is_empty()
-        && f.forbidden_colors.is_empty()
-        && f.color_arity.is_none()
-        && f.owner.is_none()
-        && f.zones.is_empty()
-        && f.combat.is_none()
-        && f.tapped.is_none()
-        && f.token.is_none()
-        && f.required_keywords.is_empty()
-        && f.forbidden_keywords.is_empty()
-        && f.stat_bounds.is_empty()
-        && f.flags.is_empty()
-        && f.predicates.is_empty()
 }
 
 fn extract_single_creature_subtype_filter(

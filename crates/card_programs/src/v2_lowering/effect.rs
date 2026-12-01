@@ -18321,6 +18321,7 @@ fn lower_delayed_trigger(
             };
             let prev_last_player = ctx.last_player_target;
             let prev_in_trig_outer = ctx.in_trigger;
+            let prev_last_zone_put = ctx.last_zone_put;
             if step_owner.is_some() {
                 ctx.last_player_target = Some(ResolvingPlayer::ActivePlayer);
                 ctx.in_trigger = false;
@@ -18403,6 +18404,7 @@ fn lower_delayed_trigger(
             };
             ctx.last_player_target = prev_last_player;
             ctx.in_trigger = prev_in_trig_outer;
+            ctx.last_zone_put = prev_last_zone_put;
             let sub_body = sub_body_res?;
             acc.push(Instruction::ScheduleDelayedStepTrigger {
                 step: engine_step,

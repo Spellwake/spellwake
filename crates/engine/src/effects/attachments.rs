@@ -410,7 +410,39 @@ impl EffectWindow {
                 } else {
                     CardType::Land
                 };
-                matches!(host,TargetRef::Object(object) if evaluated.get(object).is_some_and(|view| view.zone == ObjectZone::Battlefield && view.has_type(target)))
+                let TargetRef::Object(object) = host else {
+                    return false;
+                };
+                let Some(view) = evaluated.get(object) else {
+                    return false;
+                };
+                if view.zone != ObjectZone::Battlefield || !view.has_type(target) {
+                    return false;
+                }
+                let excluded = BTreeSet::new();
+                for rule in attachment.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::AttachmentRestriction(filter),
+                        ..
+                    } = rule
+                    {
+                        let Some(actor) = attachment.controller else {
+                            return false;
+                        };
+                        if !self.matches_object_filter(
+                            **filter,
+                            view,
+                            actor,
+                            Some(attachment.object),
+                            &excluded,
+                            evaluated,
+                        ) {
+                            return false;
+                        }
+                    }
+                }
+                true
             }
             _ => false,
         }

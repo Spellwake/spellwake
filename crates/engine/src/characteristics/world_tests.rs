@@ -272,7 +272,7 @@ fn buyback_extra_matches_buyback_not_kicker() {
         .push(crate::program::AdditionalCastCost::BuybackExtra {
             mana: crate::mana::ManaCost::free(),
             extra: vec![crate::activated::ExtraActivationCost::PayLife(
-                crate::activated::LifeCostAmount::Fixed(2),
+                crate::activated::ExtraLifeCost::Fixed(2),
             )],
         });
     let f = Fixture::new(vocabulary(), vec![("a", bf(), prog)], &["a"]);

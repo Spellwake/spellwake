@@ -930,9 +930,37 @@ pub struct PutZoneActivationCost {
 pub enum CostExileZone {
     Battlefield,
     Graveyard,
+    /// Deterministically exile the top matching card(s) of the actor's graveyard (CR 404.2).
+    GraveyardTopMatching,
     Hand,
     /// Exile from among permanents the actor controls and/or cards in the actor's graveyard (CR 702.167 Craft).
     BattlefieldOrGraveyard,
+}
+
+/// Recipient of a life-gain cost (`ExtraActivationCost::HavePlayerGainLife`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifeGainCostRecipient {
+    /// One opponent of the player paying the cost (e.g. Invigorate).
+    AnOpponent,
+    /// Each other player (e.g. Reverent Silence, Skyshroud Cutter).
+    EachOtherPlayer,
+    /// The player paying the cost.
+    Controller,
+}
+
+/// Life amount paid as part of an [`ExtraActivationCost`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtraLifeCost {
+    /// Pay a fixed amount of life.
+    Fixed(u16),
+    /// Pay one life per distinct color in your commanders' combined color identity.
+    CommanderColors,
+    /// Pay life equal to the announced value of X.
+    ChosenX,
+    /// Pay half your life, rounded up.
+    HalfRoundedUp,
+    /// Pay life equal to a dynamically evaluated `ValueExpr`.
+    Expr(Box<crate::program::ValueExpr>),
 }
 
 /// Target revealed as an activation cost (`ExtraActivationCost::RevealSource`).
@@ -958,10 +986,13 @@ pub enum ExtraActivationCost {
     ReturnSourceToHand,
     DiscardSource,
     ExertSource,
-    PayLife(LifeCostAmount),
-    PayHalfLife,
-    PayEnergy(u16),
-    PayEnergyExpr(crate::program::ValueExpr),
+    PayLife(ExtraLifeCost),
+    PayEnergy(crate::program::ValueExpr),
+    /// Have an opponent or each other player gain `amount` life as a cost (Invigorate, Reverent Silence, Skyshroud Cutter).
+    HavePlayerGainLife {
+        recipient: LifeGainCostRecipient,
+        amount: u8,
+    },
     Mill(std::num::NonZeroU8),
     SourceCounter {
         kind: crate::effects::CounterKind,
@@ -1085,7 +1116,14 @@ impl ExtraActivationCost {
             | Self::RevealHand { filter, .. }
             | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::PayEnergyExpr(expr) => {
+            Self::PayEnergy(expr) => {
+                if expr.is_chosen_x() {
+                    Ok(())
+                } else {
+                    expr.validate_world_condition(vocabulary)
+                }
+            }
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => {
                 if expr.is_chosen_x() {
                     Ok(())
                 } else {
@@ -1112,8 +1150,7 @@ impl ExtraActivationCost {
             | Self::RevealSource(_)
             | Self::ExertSource
             | Self::PayLife(_)
-            | Self::PayHalfLife
-            | Self::PayEnergy(_)
+            | Self::HavePlayerGainLife { .. }
             | Self::PaySnowMana(_)
             | Self::ExileTopLibrary { .. }
             | Self::Mill(_)
@@ -1144,7 +1181,8 @@ impl ExtraActivationCost {
             | Self::RevealHand { filter, .. }
             | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.rewrite_creature_type(from, to),
-            Self::PayEnergyExpr(expr) => expr.rewrite_creature_type(from, to),
+            Self::PayEnergy(expr) => expr.rewrite_creature_type(from, to),
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.rewrite_creature_type(from, to),
             Self::Either(a, b) => {
                 a.rewrite_creature_type(from, to);
                 b.rewrite_creature_type(from, to);
@@ -1211,7 +1249,14 @@ impl ExtraActivationCost {
             | Self::RevealHand {
                 whole_hand: false, ..
             }
-            | Self::ExileObjects { .. }
+            | Self::ExileObjects {
+                zone:
+                    CostExileZone::Battlefield
+                    | CostExileZone::Graveyard
+                    | CostExileZone::Hand
+                    | CostExileZone::BattlefieldOrGraveyard,
+                ..
+            }
             | Self::ExileAnyNumber { .. }
             | Self::CollectEvidence(_)
             | Self::Forage
@@ -1229,9 +1274,12 @@ impl ExtraActivationCost {
             | Self::RevealSource(_)
             | Self::ExertSource
             | Self::PayLife(_)
-            | Self::PayHalfLife
             | Self::PayEnergy(_)
-            | Self::PayEnergyExpr(_)
+            | Self::HavePlayerGainLife { .. }
+            | Self::ExileObjects {
+                zone: CostExileZone::GraveyardTopMatching,
+                ..
+            }
             | Self::PayMana(_)
             | Self::PaySnowMana(_)
             | Self::ExileTopLibrary { .. }
@@ -1268,7 +1316,7 @@ impl ExtraActivationCost {
                 delta: CounterCostDelta::RemoveX,
                 ..
             }
-            | Self::PayLife(LifeCostAmount::ChosenX)
+            | Self::PayLife(ExtraLifeCost::ChosenX)
             | Self::DiscardCards {
                 count: None,
                 whole_hand: false,
@@ -1279,7 +1327,8 @@ impl ExtraActivationCost {
                 whole_hand: false,
                 ..
             } => true,
-            Self::PayEnergyExpr(expr) => expr.is_chosen_x(),
+            Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.is_chosen_x(),
+            Self::PayEnergy(expr) => expr.is_chosen_x(),
             Self::Either(a, b) => a.uses_chosen_x() || b.uses_chosen_x(),
             _ => false,
         }

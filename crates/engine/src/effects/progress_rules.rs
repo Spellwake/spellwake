@@ -2785,6 +2785,28 @@ impl EffectWindow {
                                 crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
                             ..
                         } => resolve_bound(*binding),
+                        TemporaryRuleKind::TemporaryStatic { ability, .. }
+                            if matches!(
+                                ability.as_ref(),
+                                crate::characteristics::StaticContinuousAbility::DamageRule {
+                                    rule: crate::characteristics::StaticDamageRule::ModifyDamage {
+                                        recipient:
+                                            crate::characteristics::StaticDamageRecipient::TargetPlayerOrPermanent,
+                                        ..
+                                    },
+                                    ..
+                                }
+                            ) =>
+                        {
+                            bound_target.or_else(|| {
+                                self.resolving_player_identity_at(
+                                    crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                                    cursor.as_ref(),
+                                )
+                                .ok()
+                                .map(TargetRef::Player)
+                            })
+                        }
                         _ => bound_target,
                     };
                     let second_bound_target = match &other {
