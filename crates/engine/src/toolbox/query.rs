@@ -397,7 +397,7 @@ impl ObjectQuery {
             )
         };
         match self {
-            Self::Empty | Self::Source | Self::AttachedHost => true,
+            Self::Empty | Self::Source | Self::AttachedHost | Self::LinkedExile { .. } => true,
             Self::ZoneScan {
                 zone,
                 filter,

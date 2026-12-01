@@ -342,6 +342,7 @@ pub(crate) fn evaluate(
             combat_declaration_taxes: Vec::new(),
             granted_restrictions: Vec::new(),
             granted_unblockable: false,
+            static_goad_sources: BTreeSet::new(),
             cannot_be_sacrificed: false,
             cannot_be_untapped: false,
             doesnt_untap_during_untap_step: false,
@@ -4035,7 +4036,44 @@ fn apply_part(
                 object.granted_restrictions.clear();
             }
             object.granted_unblockable |= change.grants_unblockable;
+            if change.grants_goaded {
+                match key {
+                    EffectInstanceKey::Static { source, .. }
+                    | EffectInstanceKey::Inherited { source, .. } => {
+                        object.static_goad_sources.insert(source);
+                    }
+                    _ => {}
+                }
+            }
             object.doesnt_untap_during_untap_step |= change.doesnt_untap;
+            if let Some(cap) = change.grant_max_attackers_at_self {
+                object.abilities.combat_limits.max_attackers_at_self =
+                    crate::program::CombatDeclarationLimits::merge_min(
+                        object.abilities.combat_limits.max_attackers_at_self,
+                        Some(cap),
+                    );
+            }
+            if let Some(cap) = change.grant_max_attackers_at_controller {
+                object.abilities.combat_limits.max_attackers_at_controller =
+                    crate::program::CombatDeclarationLimits::merge_min(
+                        object.abilities.combat_limits.max_attackers_at_controller,
+                        Some(cap),
+                    );
+            }
+            if let Some(cap) = change.grant_max_attackers_at_self {
+                object.abilities.combat_limits.max_attackers_at_self =
+                    crate::program::CombatDeclarationLimits::merge_min(
+                        object.abilities.combat_limits.max_attackers_at_self,
+                        Some(cap),
+                    );
+            }
+            if let Some(cap) = change.grant_max_attackers_at_controller {
+                object.abilities.combat_limits.max_attackers_at_controller =
+                    crate::program::CombatDeclarationLimits::merge_min(
+                        object.abilities.combat_limits.max_attackers_at_controller,
+                        Some(cap),
+                    );
+            }
             if let Some(suppression) = change.suppressed_activations {
                 object.suppressed_activations = match (object.suppressed_activations, suppression) {
                     (Some(crate::characteristics::ActivationSuppression::All), _)

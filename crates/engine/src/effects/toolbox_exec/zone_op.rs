@@ -1376,9 +1376,75 @@ impl EffectWindow {
                         evaluated_counters.push((*ck, amt));
                     }
                 }
+                let eval_entry = self.evaluated_characteristics()?;
                 let mut to_move = Vec::new();
                 for id in selected {
                     if let Some(obj) = self.window.cards().get(id) {
+                        let from_zone = obj.zone();
+                        let prohibited = eval_entry
+                            .objects
+                            .values()
+                            .filter(|p| p.zone == ObjectZone::Battlefield)
+                            .any(|p| {
+                                let Some(p_ctrl) = p.controller else {
+                                    return false;
+                                };
+                                p.active_battlefield_rules().any(|ab| {
+                                    let crate::characteristics::StaticContinuousAbility::ZoneEntryProhibition {
+                                        filter,
+                                        from_zones,
+                                        ..
+                                    } = ab
+                                    else {
+                                        return false;
+                                    };
+                                    let zone_matches = from_zones.is_empty()
+                                        || from_zones.iter().any(|z| {
+                                            matches!(
+                                                (z, from_zone),
+                                                (
+                                                    crate::program::ZoneKind::Graveyard,
+                                                    ObjectZone::Graveyard(_),
+                                                ) | (
+                                                    crate::program::ZoneKind::Library,
+                                                    ObjectZone::Library(_),
+                                                ) | (
+                                                    crate::program::ZoneKind::Hand,
+                                                    ObjectZone::Hand(_),
+                                                ) | (
+                                                    crate::program::ZoneKind::Exile,
+                                                    ObjectZone::Exile,
+                                                ) | (
+                                                    crate::program::ZoneKind::Stack,
+                                                    ObjectZone::Stack,
+                                                ) | (
+                                                    crate::program::ZoneKind::Command,
+                                                    ObjectZone::Command,
+                                                ) | (
+                                                    crate::program::ZoneKind::Battlefield,
+                                                    ObjectZone::Battlefield,
+                                                )
+                                            )
+                                        });
+                                    if !zone_matches {
+                                        return false;
+                                    }
+                                    let empty_subtypes = BTreeSet::new();
+                                    eval_entry.get(id).is_some_and(|cand| {
+                                        self.matches_object_filter(
+                                            **filter,
+                                            cand,
+                                            p_ctrl,
+                                            Some(p.object),
+                                            &empty_subtypes,
+                                            &eval_entry,
+                                        )
+                                    })
+                                })
+                            });
+                        if prohibited {
+                            continue;
+                        }
                         let seat = explicit_ctrl.unwrap_or_else(|| obj.owner());
                         to_move.push((id, ObjectDestination::Battlefield { controller: seat }));
                     }

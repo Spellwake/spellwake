@@ -1653,11 +1653,54 @@ pub(crate) fn lower_static_into_program(
             )
         }
         v2::StaticAbility::MaxAttackersPerCombat { max, target } => {
-            if *max == 1 && target.is_none() {
-                program.combat_limits.one_attacker = true;
-                Ok(())
-            } else {
-                Err(LoweringError::Unsupported("v2:static-max-attackers"))
+            if *max == 0 {
+                return Err(LoweringError::Unsupported("v2:static-max-attackers"));
+            }
+            match target {
+                None => {
+                    if *max == 1 {
+                        program.combat_limits.one_attacker = true;
+                    } else {
+                        program.combat_limits.max_attackers = Some(
+                            program
+                                .combat_limits
+                                .max_attackers
+                                .map_or(*max, |prev| prev.min(*max)),
+                        );
+                    }
+                    Ok(())
+                }
+                Some(v2::SubjectRef::Player(v2::PlayerRef::You)) => push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                            grant_max_attackers_at_controller: Some(*max),
+                            ..Default::default()
+                        })]),
+                    },
+                    None,
+                ),
+                Some(v2::SubjectRef::SelfObject) => push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                            grant_max_attackers_at_self: Some(*max),
+                            ..Default::default()
+                        })]),
+                    },
+                    None,
+                ),
+                _ => Err(LoweringError::Unsupported("v2:static-max-attackers")),
             }
         }
         v2::StaticAbility::RevealOpeningHand { effect } => {
@@ -2234,15 +2277,30 @@ pub(crate) fn lower_static_into_program(
                 cond,
             )
         }
-        v2::StaticAbility::CompanionRestriction(_) => Err(LoweringError::Unsupported(
-            "v2:static-companion-restriction",
-        )),
+        v2::StaticAbility::CompanionRestriction(cond) => {
+            lower_companion_restriction(cond, false, program, ctx)
+        }
         v2::StaticAbility::CountersRemainOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:static-counters-remain-on-zone-change",
         )),
-        v2::StaticAbility::MaxBlockersPerCombat(_) => Err(LoweringError::Unsupported(
-            "v2:static-max-blockers-per-combat",
-        )),
+        v2::StaticAbility::MaxBlockersPerCombat(max) => {
+            if *max == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-max-blockers-per-combat",
+                ));
+            }
+            if *max == 1 {
+                program.combat_limits.one_blocker = true;
+            } else {
+                program.combat_limits.max_blockers = Some(
+                    program
+                        .combat_limits
+                        .max_blockers
+                        .map_or(*max, |prev| prev.min(*max)),
+                );
+            }
+            Ok(())
+        }
         v2::StaticAbility::IsCopyOf { .. } => {
             Err(LoweringError::Unsupported("v2:static-is-copy-of"))
         }
@@ -2425,9 +2483,46 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::SpendColorAsColor { .. } => {
             Err(LoweringError::Unsupported("v2:static-spend-color-as-color"))
         }
-        v2::StaticAbility::LookAdditionalCards { .. } => Err(LoweringError::Unsupported(
-            "v2:static-look-additional-cards",
-        )),
+        v2::StaticAbility::LookAdditionalCards { action, extra } => {
+            if *extra == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-look-additional-cards",
+                ));
+            }
+            let event = match action {
+                v2::ScaledPlayerAction::Surveil => {
+                    spellwake_engine::characteristics::ReplaceableEvent::Surveil {
+                        player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                    }
+                }
+                v2::ScaledPlayerAction::Scry => {
+                    spellwake_engine::characteristics::ReplaceableEvent::Scry {
+                        player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-look-additional-cards",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event,
+                    condition: None,
+                    action:
+                        spellwake_engine::characteristics::StaticReplacementAction::ModifyAmount {
+                            add: Box::new(EngineValueExpr::Literal(RulesInteger::from(i64::from(
+                                *extra,
+                            )))),
+                            multiply: 1,
+                        },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::MayEnterTappedWithRider { .. } => Err(LoweringError::Unsupported(
             "v2:static-may-enter-tapped-with-rider",
         )),
@@ -2467,9 +2562,9 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::PtModifierMaxCap { .. } => {
             Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"))
         }
-        v2::StaticAbility::CumulativeUpkeepAction { .. } => Err(LoweringError::Unsupported(
-            "v2:static-cumulative-upkeep-action",
-        )),
+        v2::StaticAbility::CumulativeUpkeepAction { body } => {
+            lower_cumulative_upkeep_action(body, program, ctx)
+        }
         v2::StaticAbility::ProtectionFromDynamic { .. } => Err(LoweringError::Unsupported(
             "v2:static-protection-from-dynamic",
         )),
@@ -2643,9 +2738,14 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::TapLandForManaColorOverride { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-tap-land-for-mana-color-override",
         )),
-        v2::StaticAbility::DeckAlsoAllowsLands { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-deck-also-allows-lands",
-        )),
+        v2::StaticAbility::DeckAlsoAllowsLands { inner } => match inner.as_ref() {
+            v2::StaticAbility::CompanionRestriction(cond) => {
+                lower_companion_restriction(cond, true, program, ctx)
+            }
+            _ => Err(LoweringError::Unsupported(
+                "v2:stage4c:static-deck-also-allows-lands",
+            )),
+        },
         v2::StaticAbility::CopyKeywordExceptions(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:static-copy-keyword-exceptions",
         )),
@@ -3553,17 +3653,23 @@ pub(crate) fn lower_temporary_static(
                     }
                 }
                 v2::HandSizeRule::Set(val) => {
-                    if *player != v2::PlayerRef::You {
-                        return Err(LoweringError::Unsupported("v2:static-hand-size-set-player"));
-                    }
-                    let n = lower_value_const(val)
-                        .and_then(|v| u8::try_from(v).ok())
-                        .ok_or(LoweringError::Unsupported(
-                            "v2:static-hand-size-set-dynamic",
-                        ))?;
-                    StaticContinuousAbility::DrawRule {
-                        id: ctx.alloc_static_id(),
-                        rule: StaticDrawRule::MaxHandSize(n),
+                    if *player == v2::PlayerRef::You
+                        && let Some(n) = lower_value_const(val).and_then(|v| u8::try_from(v).ok())
+                    {
+                        StaticContinuousAbility::DrawRule {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticDrawRule::MaxHandSize(n),
+                        }
+                    } else {
+                        let affected = lower_static_hand_size_player(*player)?;
+                        let expr = lower_value_expr(val, ctx)?;
+                        StaticContinuousAbility::DrawRule {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticDrawRule::MaxHandSizeExpr {
+                                player: affected,
+                                value: Box::new(expr),
+                            },
+                        }
                     }
                 }
             };
@@ -3976,9 +4082,11 @@ fn temporary_static_allowed_in_context(
             selector_allowed_in_temp_static(selector, is_spell_body)
         }
         StaticContinuousAbility::EventReplacement { .. }
-        | StaticContinuousAbility::ManaReplacement { .. } => true,
+        | StaticContinuousAbility::ManaReplacement { .. }
+        | StaticContinuousAbility::ZoneEntryProhibition { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
-        | StaticContinuousAbility::CommandZoneActive { .. } => false,
+        | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::Companion { .. } => false,
     }
 }
 
@@ -4050,6 +4158,7 @@ pub(super) fn push_static_ability(
             &ability,
             StaticContinuousAbility::CharacteristicDefining { .. }
                 | StaticContinuousAbility::CommandZoneActive { .. }
+                | StaticContinuousAbility::Companion { .. }
                 | StaticContinuousAbility::CostModifier {
                     modifier: SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                         | SpellCostModifier::HighManaValueProtected { .. },
@@ -7190,9 +7299,11 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::Restriction { .. }
         | StaticContinuousAbility::Modifier { .. }
         | StaticContinuousAbility::EventReplacement { .. }
-        | StaticContinuousAbility::ManaReplacement { .. } => true,
+        | StaticContinuousAbility::ManaReplacement { .. }
+        | StaticContinuousAbility::ZoneEntryProhibition { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
-        | StaticContinuousAbility::CommandZoneActive { .. } => false,
+        | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::Companion { .. } => false,
     }
 }
 
@@ -8650,7 +8761,20 @@ fn lower_rule_restriction_into_program(
                 push_attack_requirement(program, AttackRequirement::EnchantedCreatureIsGoaded);
                 Ok(())
             } else {
-                Err(LoweringError::Unsupported("v2:static-are-goaded"))
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                            grants_goaded: true,
+                            ..Default::default()
+                        })]),
+                    },
+                    cond,
+                )
             }
         }
         v2::RuleRestrictionKind::CantBeCast => match subject {
@@ -8848,9 +8972,56 @@ fn lower_rule_restriction_into_program(
         v2::RuleRestrictionKind::CantPhaseOut => {
             Err(LoweringError::Unsupported("v2:static-rule-cant-phase-out"))
         }
-        v2::RuleRestrictionKind::CantEnterBattlefield { .. } => Err(LoweringError::Unsupported(
-            "v2:static-rule-cant-enter-battlefield",
-        )),
+        v2::RuleRestrictionKind::CantEnterBattlefield { from_zones } => {
+            let map_zone = |zk: v2::ZoneKind| -> Option<spellwake_engine::program::ZoneKind> {
+                match zk {
+                    v2::ZoneKind::Graveyard => Some(spellwake_engine::program::ZoneKind::Graveyard),
+                    v2::ZoneKind::Library => Some(spellwake_engine::program::ZoneKind::Library),
+                    v2::ZoneKind::Hand => Some(spellwake_engine::program::ZoneKind::Hand),
+                    v2::ZoneKind::Exile => Some(spellwake_engine::program::ZoneKind::Exile),
+                    v2::ZoneKind::Stack => Some(spellwake_engine::program::ZoneKind::Stack),
+                    v2::ZoneKind::Battlefield => {
+                        Some(spellwake_engine::program::ZoneKind::Battlefield)
+                    }
+                    _ => None,
+                }
+            };
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            let mut zones_out: Vec<spellwake_engine::program::ZoneKind> = Vec::new();
+            for zk in from_zones {
+                if let Some(ez) = map_zone(*zk) {
+                    zones_out.push(ez);
+                }
+            }
+            let ef = match subject {
+                Some(v2::SubjectRef::Group(flt)) | Some(v2::SubjectRef::All(flt)) => {
+                    for zr in &flt.zones {
+                        if let Some(ez) = map_zone(zr.zone)
+                            && !zones_out.contains(&ez)
+                        {
+                            zones_out.push(ez);
+                        }
+                    }
+                    let mut stripped = (**flt).clone();
+                    stripped.zones.clear();
+                    lower_object_filter(&stripped, ctx)?
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-rule-cant-enter-battlefield",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::ZoneEntryProhibition {
+                    id: ctx.alloc_static_id(),
+                    filter: Box::new(ef),
+                    from_zones: zones_out,
+                },
+                cond,
+            )
+        }
         v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof => {
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let cond = lower_opt_static_cond(condition, ctx)?;
@@ -9641,9 +9812,11 @@ fn lower_player_restriction_into_program(
             return Err(LoweringError::Unsupported("v2:static-draw-from-bottom"));
         }
         v2::PlayerRestrictionKind::PlayAnyNumberOfLands => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-play-any-number-of-lands",
-            ));
+            let rel = lower_static_player_relation(player)?;
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::UnlimitedLandPlays { player: rel },
+            }
         }
         v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
             return Err(LoweringError::Unsupported(
@@ -12430,7 +12603,10 @@ fn build_non_self_play_from_zone_permission(
     if !lands && !spells {
         return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
     }
-    if any_color && zr.zone != v2::ZoneKind::Exile {
+    if any_color
+        && !matches!(zr.zone, v2::ZoneKind::Exile)
+        && !(zr.zone == v2::ZoneKind::Library && top_only)
+    {
         return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
     }
     if zr.zone == v2::ZoneKind::Exile {
@@ -12464,9 +12640,27 @@ fn build_non_self_play_from_zone_permission(
     };
     match zr.zone {
         v2::ZoneKind::Library
-            if top_only && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
+            if top_only
+                && matches!(
+                    zr.owner,
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default | v2::ZoneOwner::ThatPlayer
+                ) =>
         {
-            if once_each_turn {
+            if any_color || zr.owner == v2::ZoneOwner::ThatPlayer {
+                Ok(CastPermissionRule::ZoneCastExt(Box::new(
+                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                        zones: vec![
+                            spellwake_engine::characteristics::CastPermissionZone::LibraryTop,
+                        ],
+                        filter: Box::new(ef),
+                        lands_allowed: lands,
+                        once_each_turn,
+                        spend_mana_as_any_color: any_color,
+                        bound_zone_owner: zr.owner == v2::ZoneOwner::ThatPlayer,
+                        ..Default::default()
+                    },
+                )))
+            } else if once_each_turn {
                 Ok(CastPermissionRule::PlayLibraryTopFiltered {
                     lands_allowed: lands,
                     filter: Box::new(ef),
@@ -12508,6 +12702,40 @@ fn lower_play_from_zone_permission(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if matches!(
+        player,
+        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer | v2::PlayerRef::ThatPlayer
+    ) && let Some(zr) = zone
+        && zr.zone == v2::ZoneKind::Exile
+        && !top_only
+    {
+        let ef = match filter {
+            Some(f) => lower_object_filter(f, ctx)?,
+            None => ObjectFilter::any(),
+        };
+        let static_cond = lower_opt_static_cond(raw_cond, ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::ZoneCastExt(Box::new(
+                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                        zones: vec![spellwake_engine::characteristics::CastPermissionZone::Exile],
+                        filter: Box::new(ef),
+                        lands_allowed: lands,
+                        once_each_turn,
+                        own_turn_only: raw_cond.is_some(),
+                        spend_mana_as_any_color: any_color,
+                        linked_to_source: true,
+                        any_player: true,
+                        any_type: any_color,
+                        ..Default::default()
+                    },
+                )),
+            },
+            static_cond,
+        );
+    }
     if player != v2::PlayerRef::You {
         return Err(LoweringError::Unsupported(
             "v2:static-play-from-zone-player",
@@ -13057,19 +13285,23 @@ fn lower_hand_size_into_program(
             )
         }
         v2::HandSizeRule::Set(val) => {
-            if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported("v2:static-hand-size-set-player"));
-            }
-            let n = lower_value_const(val)
-                .and_then(|v| u8::try_from(v).ok())
-                .ok_or(LoweringError::Unsupported(
-                    "v2:static-hand-size-set-dynamic",
-                ))?;
+            let rule = if player == v2::PlayerRef::You
+                && let Some(n) = lower_value_const(val).and_then(|v| u8::try_from(v).ok())
+            {
+                StaticDrawRule::MaxHandSize(n)
+            } else {
+                let affected = lower_static_hand_size_player(player)?;
+                let expr = lower_value_expr(val, ctx)?;
+                StaticDrawRule::MaxHandSizeExpr {
+                    player: affected,
+                    value: Box::new(expr),
+                }
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::DrawRule {
                     id: ctx.alloc_static_id(),
-                    rule: StaticDrawRule::MaxHandSize(n),
+                    rule,
                 },
                 None,
             )
@@ -13723,9 +13955,14 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::NamedSourcesCantActivate => Err(LoweringError::Unsupported(
             "v2:static-flag-named-sources-cant-activate",
         )),
-        v2::StaticFlagKind::LoyaltyAsInstant => Err(LoweringError::Unsupported(
-            "v2:static-flag-loyalty-as-instant",
-        )),
+        v2::StaticFlagKind::LoyaltyAsInstant => push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::LoyaltyAsInstant { selector: None },
+            },
+            None,
+        ),
         v2::StaticFlagKind::AnyNumberInDeck => {
             program.any_number_in_deck = true;
             Ok(())
@@ -18476,6 +18713,7 @@ fn build_zone_cast_ext_spec(
             enters_with_counter: rider_flags.entry_counter.map(|(k, _)| k),
             exile_on_gy: rider_flags.exile_on_gy,
             any_type: rider_flags.any_type,
+            bound_zone_owner: false,
         },
         own_turn_only,
     ))
@@ -19335,4 +19573,244 @@ fn lower_opt_player_scoped_static_cond(
         }
         Err(err) => Err(err),
     }
+}
+
+fn lower_static_hand_size_player(player: v2::PlayerRef) -> LowerResult<AffectedPlayers> {
+    match player {
+        v2::PlayerRef::You => Ok(AffectedPlayers::One(ResolvingPlayer::Controller)),
+        v2::PlayerRef::ChosenPlayer => {
+            Ok(AffectedPlayers::One(ResolvingPlayer::SourceChosenPlayer))
+        }
+        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+            Ok(AffectedPlayers::EachOpponent)
+        }
+        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => Ok(AffectedPlayers::EachPlayer),
+        v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
+        _ => Err(LoweringError::Unsupported("v2:static-hand-size-set-player")),
+    }
+}
+
+fn lower_companion_restriction(
+    cond: &v2::ConditionExpr,
+    allow_lands_wrapper: bool,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    use spellwake_engine::characteristics::CompanionConstraint;
+
+    let constraint = match cond {
+        v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(max) => {
+            CompanionConstraint::MaxDuplicateManaSymbols(*max)
+        }
+        v2::ConditionExpr::Compare {
+            lhs,
+            op: spellwake_oracle_compiler::ast::CompareOp::Ge,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::You,
+                    stat: spellwake_oracle_compiler::ast::PlayerStatKind::CardsInLibrary,
+                },
+                v2::ValueExpr::Add(a, b),
+            ) if matches!(a.as_ref(), v2::ValueExpr::MinimumDeckSize) => {
+                let extra = lower_value_const(b)
+                    .and_then(|v| u16::try_from(v).ok())
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:static-companion-restriction",
+                    ))?;
+                CompanionConstraint::MinDeckSizeExtra(extra)
+            }
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-companion-restriction",
+                ));
+            }
+        },
+        v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            let v2::SubjectRef::All(deck_flt) = subject.as_ref() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-companion-restriction",
+                ));
+            };
+            if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                CompanionConstraint::NonlandDistinctNames
+            } else if filter
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::WithActivatedAbility { .. }))
+            {
+                CompanionConstraint::PermanentsHaveActivatedAbility
+            } else if filter
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::SharesAllCardTypes))
+            {
+                CompanionConstraint::NonlandSharesCardType
+            } else if let Some(v2::FilterPredicate::ManaValueParity { odd }) =
+                filter.predicates.first()
+            {
+                CompanionConstraint::ManaValueParity {
+                    odd: *odd,
+                    allow_lands: allow_lands_wrapper,
+                }
+            } else if let Some(v2::FilterPredicate::AnyOf(branches)) = filter.predicates.first()
+                && let Some(v2::FilterPredicate::ManaValueParity { odd }) =
+                    branches.iter().find_map(|b| b.predicates.first())
+            {
+                CompanionConstraint::ManaValueParity {
+                    odd: *odd,
+                    allow_lands: true,
+                }
+            } else if !filter.subtypes.is_empty() {
+                let mut ids = Vec::with_capacity(filter.subtypes.len());
+                for name in &filter.subtypes {
+                    let id = ctx
+                        .vocab
+                        .resolve_label(name)
+                        .ok_or(LoweringError::Unsupported(
+                            "v2:static-companion-restriction",
+                        ))?;
+                    ids.push(id);
+                }
+                CompanionConstraint::CreaturesOnlySubtypes(ids)
+            } else if let Some(bound) = filter.stat_bounds.first()
+                && bound.stat == spellwake_oracle_compiler::ast::StatKind::ManaValue
+                && let Some(n) = lower_value_const(&bound.value).and_then(|v| u8::try_from(v).ok())
+            {
+                match bound.op {
+                    spellwake_oracle_compiler::ast::CompareOp::Le if deck_flt.any_permanent => {
+                        CompanionConstraint::PermanentsMaxManaValue(n)
+                    }
+                    spellwake_oracle_compiler::ast::CompareOp::Ge => {
+                        CompanionConstraint::MinManaValue {
+                            min: n,
+                            allow_lands: allow_lands_wrapper,
+                        }
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-companion-restriction",
+                        ));
+                    }
+                }
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-companion-restriction",
+                ));
+            }
+        }
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-companion-restriction",
+            ));
+        }
+    };
+
+    push_static_ability(
+        program,
+        StaticContinuousAbility::Companion {
+            id: ctx.alloc_static_id(),
+            constraint,
+        },
+        None,
+    )
+}
+
+fn lower_cumulative_upkeep_action(
+    body: &[v2::Effect],
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    use spellwake_engine::program::{
+        BodyTarget, ExecutableBody, RepeatLoopSpec, TriggerEvent, TriggerGrouping,
+        TriggerPlayerScope, TriggerSpec, TriggeredAbility,
+    };
+    use spellwake_engine::toolbox::{
+        ConditionExpr as EngineConditionExpr, CounterOp, ExecValue, GraveyardSemantics,
+        MutateObjectSpec, ObjectMutation, ObjectQuery, ZoneDest, ZoneOpSpec,
+    };
+    use spellwake_engine::turn::Step;
+
+    if body.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:static-cumulative-upkeep-action",
+        ));
+    }
+    let prev_in_trigger = ctx.in_trigger;
+    let prev_self = ctx.self_antecedent;
+    ctx.in_trigger = true;
+    ctx.self_antecedent = true;
+    let mut iter_acc = super::ctx::BodyAcc::new();
+    let lower_res = crate::v2_lowering::effect::lower_effects_into(body, &mut iter_acc, ctx);
+    ctx.in_trigger = prev_in_trigger;
+    ctx.self_antecedent = prev_self;
+    lower_res?;
+
+    if iter_acc.target_set || iter_acc.instructions.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:static-cumulative-upkeep-action",
+        ));
+    }
+
+    let paid_all = ctx.alloc_binding()?;
+    let age_count = EngineValueExpr::CounterCount {
+        subject: spellwake_engine::program::CounterSubjectRef::AbilitySource,
+        kind: Some(spellwake_engine::effects::CounterKind::Age),
+    };
+    let mut instructions = vec![
+        Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Source,
+            ObjectMutation::Counters(CounterOp::Add {
+                kind: spellwake_engine::effects::CounterKind::Age,
+                amount: EngineValueExpr::literal(1),
+            }),
+        ))),
+        Instruction::BindEnv {
+            binding: paid_all,
+            value: Box::new(ExecValue::Bool(false)),
+        },
+        Instruction::OptionalSequence {
+            chooser: ResolvingPlayer::Controller,
+            instructions: 2,
+        },
+        Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+            body: ExecutableBody::new(BodyTarget::None, iter_acc.instructions),
+            count: Some(age_count),
+            continue_if: None,
+            check_before_first: false,
+            optional_repeat_by: None,
+            reset_continue_slot: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        })),
+        Instruction::BindEnv {
+            binding: paid_all,
+            value: Box::new(ExecValue::Bool(true)),
+        },
+    ];
+    let branch_idx = instructions.len();
+    instructions.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Not(Box::new(
+            EngineConditionExpr::BoundBool(paid_all),
+        ))),
+        destination: branch_idx + 2,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        ZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+
+    program.triggered.push(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::new(TriggerEvent::StepBegan {
+            step: Step::Upkeep,
+            player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
+        }),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    });
+    Ok(())
 }

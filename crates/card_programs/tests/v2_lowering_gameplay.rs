@@ -23477,5 +23477,195 @@ fn lane_a_wave4_generalized_value_expr_and_world_eval() {
     );
 }
 
+#[test]
+fn lane_b_w5_companions_b4_b5_statics_lower_cleanly() {
+    let vocab = Arc::new(test_vocab());
+    let cards = [
+        (
+            "Lutri, the Spellchaser",
+            "Legendary Creature — Elemental",
+            Some("{1}{U/R}{U/R}"),
+            Some(("3", "2")),
+            "Companion — Each nonland card in your starting deck has a different name.\nFlash\nWhen Lutri enters, if you cast it, copy target instant or sorcery spell you control. You may choose new targets for the copy.",
+        ),
+        (
+            "Lurrus of the Dream-Den",
+            "Legendary Creature — Cat",
+            Some("{1}{W/B}{W/B}"),
+            Some(("3", "2")),
+            "Companion — Each permanent card in your starting deck has mana value 2 or less.\nLifelink\nOnce during each of your turns, you may cast a permanent spell with mana value 2 or less from your graveyard.",
+        ),
+        (
+            "Yorion, Sky Nomad",
+            "Legendary Creature — Bird",
+            Some("{3}{W/U}{W/U}"),
+            Some(("4", "5")),
+            "Companion — Your starting deck contains at least twenty cards more than the minimum deck size.\nFlying\nWhen Yorion enters, exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the beginning of the next end step.",
+        ),
+        (
+            "Jegantha, the Wellspring",
+            "Legendary Creature — Elemental",
+            Some("{4}{R/G}"),
+            Some(("5", "5")),
+            "Companion — No card in your starting deck has more than one of the same mana symbol in its mana cost.",
+        ),
+        (
+            "Obosh, the Preypiercer",
+            "Legendary Creature — Elemental",
+            Some("{3}{B/R}{B/R}"),
+            Some(("3", "5")),
+            "Companion — Your starting deck contains only cards with odd mana values and land cards.\nIf a source you control with an odd mana value would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.",
+        ),
+        (
+            "Fastbond",
+            "Enchantment",
+            Some("{G}"),
+            None,
+            "You may play any number of lands on each of your turns.",
+        ),
+        (
+            "Enhanced Surveillance",
+            "Enchantment",
+            Some("{1}{U}"),
+            None,
+            "You may look at an additional two cards each time you surveil.\nExile this enchantment: Shuffle your graveyard into your library.",
+        ),
+        (
+            "Cursed Rack",
+            "Artifact",
+            Some("{4}"),
+            None,
+            "As this artifact enters, choose an opponent.\nThe chosen player's maximum hand size is four.",
+        ),
+        (
+            "Midnight Oil",
+            "Enchantment",
+            Some("{2}{B}{B}"),
+            None,
+            "This enchantment enters with seven hour counters on it.\nAt the beginning of your draw step, draw an additional card and remove two hour counters from this enchantment.\nYour maximum hand size is equal to the number of hour counters on this enchantment.\nWhenever you discard a card, you lose 1 life.",
+        ),
+        (
+            "Crawlspace",
+            "Artifact",
+            Some("{3}"),
+            None,
+            "No more than two creatures can attack you each combat.",
+        ),
+        (
+            "Caverns of Despair",
+            "World Enchantment",
+            Some("{2}{R}{R}"),
+            None,
+            "No more than two creatures can attack each combat.\nNo more than two creatures can block each combat.",
+        ),
+        (
+            "Braid of Fire",
+            "Enchantment",
+            Some("{1}{R}"),
+            None,
+            "Cumulative upkeep—Add {R}.",
+        ),
+        (
+            "Wall of Shards",
+            "Snow Creature — Human",
+            Some("{1}{W}"),
+            Some(("1", "8")),
+            "Defender, flying\nCumulative upkeep—An opponent gains 1 life.",
+        ),
+        (
+            "Teferi Emblem",
+            "Enchantment",
+            Some("{2}{U}{U}"),
+            None,
+            "You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant.",
+        ),
+        (
+            "Grafdigger's Cage",
+            "Artifact",
+            Some("{1}"),
+            None,
+            "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+        ),
+        (
+            "Weathered Runestone",
+            "Artifact",
+            Some("{2}"),
+            None,
+            "Nonland permanent cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+        ),
+        (
+            "Bloodthirsty Blade",
+            "Artifact — Equipment",
+            Some("{2}"),
+            None,
+            "Equipped creature gets +2/+0 and is goaded.\n{1}: Attach this Equipment to target creature an opponent controls. Activate only as a sorcery.",
+        ),
+        (
+            "Display of Dominance",
+            "Instant",
+            Some("{1}{G}"),
+            None,
+            "Choose one —\n• Destroy target blue or black noncreature permanent.\n• Permanents you control can't be the targets of blue or black spells your opponents control this turn.",
+        ),
+    ];
+    for (name, type_line, mana, pt, oracle) in cards {
+        let _program = compile_card(&vocab, name, type_line, mana, pt, oracle);
+    }
+}
+
+#[test]
+fn lane_b_w5_fastbond_allows_multiple_land_plays_gameplay() {
+    let vocab = Arc::new(test_vocab());
+    let fastbond = compile_card(
+        &vocab,
+        "Fastbond",
+        "Enchantment",
+        Some("{G}"),
+        None,
+        "You may play any number of lands on each of your turns.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fastbond,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[],
+        20,
+    );
+    let land1 = object(&game, 2).id();
+    let land2 = object(&game, 3).id();
+
+    game = advance(&game, ALICE, GameCommand::PlayLand { land: land1 }).into_state();
+    game = advance(&game, ALICE, GameCommand::PlayLand { land: land2 }).into_state();
+
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Battlefield);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

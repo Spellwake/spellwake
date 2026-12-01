@@ -3568,12 +3568,52 @@ fn lower_apply_rule_mutation(
                 } else {
                     vec![ResolvedPartSpec::CannotBeTargetedByColors(mask)]
                 }
+            } else if matches!(subject, v2::SubjectRef::Group(_) | v2::SubjectRef::All(_))
+                && matches!(
+                    obj_filter.controller,
+                    Some(
+                        spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                            | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                    )
+                )
+                && let Ok(sel) =
+                    super::static_ability::lower_subject_to_permanent_selector(subject, ctx)
+            {
+                let opp_colors = atoms::lower_color_mask(obj_filter.any_colors);
+                let src_ef = if opp_colors.is_empty() {
+                    Some(Box::new(filter::lower_object_filter(obj_filter, ctx)?))
+                } else {
+                    None
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(
+                            spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                                id: ctx.alloc_static_id(),
+                                rule: spellwake_engine::characteristics::StaticRestriction::CantBeTargetedByExtended {
+                                    selector: Box::new(sel),
+                                    any_spell: false,
+                                    non_colors: EngineColorMask::EMPTY,
+                                    opponent_spells_of_colors: opp_colors,
+                                    other_auras: false,
+                                    source_filter: src_ef,
+                                    abilities_from_filter: None,
+                                    only_targets_subtype: None,
+                                    cant_be_enchanted: false,
+                                    cant_be_equipped: false,
+                                },
+                            },
+                        ),
+                        dur,
+                    ),
+                )));
+                return Ok(());
             } else {
                 return Err(LoweringError::Unsupported("v2:rule-cant-be-targeted-by"));
             }
         }
-        v2::RuleRestrictionKind::CantBeCountered => {
-            if matches!(subject, v2::SubjectRef::SelfObject) {
+        v2::RuleRestrictionKind::CantBeCountered => match subject {
+            v2::SubjectRef::SelfObject => {
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::CantBeCountered {
@@ -3588,8 +3628,57 @@ fn lower_apply_rule_mutation(
                 )));
                 return Ok(());
             }
-            return Err(LoweringError::Unsupported("v2:rule-cant-be-countered"));
-        }
+            v2::SubjectRef::TargetObject { .. } => {
+                let (bt, tc) = atoms::lower_subject_to_target(subject, ctx)?;
+                if !matches!(
+                    bt,
+                    BodyTarget::Spell {
+                        include_abilities: false,
+                        ..
+                    }
+                ) || tc != v2::TargetCount::Exact(1)
+                {
+                    return Err(LoweringError::Unsupported("v2:rule-cant-be-countered"));
+                }
+                acc.register_target(bt, tc)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::CantBeCountered {
+                            colors: EngineColorMask::EMPTY,
+                            filter: None,
+                            controller_only: false,
+                            next_only: false,
+                            target_spell: true,
+                        },
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
+            v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) => {
+                let controller_only = matches!(
+                    flt.controller,
+                    Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+                );
+                let ef = filter::lower_object_filter(flt, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::CantBeCountered {
+                            colors: EngineColorMask::EMPTY,
+                            filter: Some(ef),
+                            controller_only,
+                            next_only: false,
+                            target_spell: false,
+                        },
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
+            _ => {
+                return Err(LoweringError::Unsupported("v2:rule-cant-be-countered"));
+            }
+        },
         v2::RuleRestrictionKind::CantBlockOrBeBlockedBy(_) => {
             return Err(LoweringError::Unsupported(
                 "v2:rule-cant-block-or-be-blocked-by",
@@ -6852,7 +6941,9 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::EventReplacement { .. }
         | StaticContinuousAbility::ManaReplacement { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
-        | StaticContinuousAbility::CommandZoneActive { .. } => false,
+        | StaticContinuousAbility::CommandZoneActive { .. }
+        | StaticContinuousAbility::Companion { .. }
+        | StaticContinuousAbility::ZoneEntryProhibition { .. } => false,
     }
 }
 

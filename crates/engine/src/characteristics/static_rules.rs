@@ -45,6 +45,107 @@ pub struct AgendaSpec {
     pub named_slots: u8,
 }
 
+/// Summary of a starting-deck card checked against a [`CompanionConstraint`] (CR 702.139a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionDeckCard {
+    pub name: String,
+    pub mana_value: u16,
+    pub card_types: BTreeSet<CardType>,
+    pub creature_types: BTreeSet<CreatureTypeId>,
+    pub has_activated_ability: bool,
+    pub max_duplicate_mana_symbol: u8,
+}
+
+/// Isolated deckbuilding constraint for Companion cards (CR 702.139a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompanionConstraint {
+    /// Each nonland card in your starting deck has a different name (Lutri).
+    NonlandDistinctNames,
+    /// Your starting deck contains only cards with even/odd mana values (optionally plus lands).
+    ManaValueParity { odd: bool, allow_lands: bool },
+    /// Each creature card in your starting deck has at least one of the listed creature types (Kaheera).
+    CreaturesOnlySubtypes(Vec<CreatureTypeId>),
+    /// Each permanent card in your starting deck has mana value `<= max` (Lurrus).
+    PermanentsMaxManaValue(u8),
+    /// Your starting deck contains only cards with mana value `>= min` (optionally plus lands: Keruga).
+    MinManaValue { min: u8, allow_lands: bool },
+    /// Each permanent card in your starting deck has an activated ability (Zirda).
+    PermanentsHaveActivatedAbility,
+    /// Each nonland card in your starting deck shares a card type (Umori).
+    NonlandSharesCardType,
+    /// Your starting deck contains at least `extra` cards more than the minimum deck size (Yorion).
+    MinDeckSizeExtra(u16),
+    /// No card in your starting deck has more than `max` of the same mana symbol in its mana cost (Jegantha).
+    MaxDuplicateManaSymbols(u8),
+}
+
+impl CompanionConstraint {
+    /// Returns whether `deck` satisfies this companion starting-deck constraint.
+    #[must_use]
+    pub fn satisfies_starting_deck(
+        &self,
+        deck: &[CompanionDeckCard],
+        min_deck_size: usize,
+    ) -> bool {
+        let is_land = |c: &CompanionDeckCard| c.card_types.contains(&CardType::Land);
+        let is_permanent = |c: &CompanionDeckCard| {
+            c.card_types.iter().any(|t| {
+                matches!(
+                    t,
+                    CardType::Artifact
+                        | CardType::Battle
+                        | CardType::Creature
+                        | CardType::Enchantment
+                        | CardType::Land
+                        | CardType::Planeswalker
+                )
+            })
+        };
+        match self {
+            Self::NonlandDistinctNames => {
+                let mut seen = BTreeSet::new();
+                deck.iter()
+                    .filter(|c| !is_land(c))
+                    .all(|c| seen.insert(c.name.as_str()))
+            }
+            Self::ManaValueParity { odd, allow_lands } => deck
+                .iter()
+                .all(|c| (*allow_lands && is_land(c)) || ((c.mana_value % 2 == 1) == *odd)),
+            Self::CreaturesOnlySubtypes(allowed) => deck.iter().all(|c| {
+                !c.card_types.contains(&CardType::Creature)
+                    || c.creature_types.iter().any(|st| allowed.contains(st))
+            }),
+            Self::PermanentsMaxManaValue(max) => deck
+                .iter()
+                .filter(|c| is_permanent(c))
+                .all(|c| c.mana_value <= u16::from(*max)),
+            Self::MinManaValue { min, allow_lands } => deck
+                .iter()
+                .all(|c| (*allow_lands && is_land(c)) || c.mana_value >= u16::from(*min)),
+            Self::PermanentsHaveActivatedAbility => deck
+                .iter()
+                .filter(|c| is_permanent(c))
+                .all(|c| c.has_activated_ability),
+            Self::NonlandSharesCardType => {
+                let mut common: Option<BTreeSet<CardType>> = None;
+                for c in deck.iter().filter(|c| !is_land(c)) {
+                    common = Some(match common {
+                        None => c.card_types.clone(),
+                        Some(acc) => acc.intersection(&c.card_types).copied().collect(),
+                    });
+                }
+                common.is_none_or(|acc| !acc.is_empty())
+            }
+            Self::MinDeckSizeExtra(extra) => {
+                deck.len() >= min_deck_size.saturating_add(usize::from(*extra))
+            }
+            Self::MaxDuplicateManaSymbols(max) => {
+                deck.iter().all(|c| c.max_duplicate_mana_symbol <= *max)
+            }
+        }
+    }
+}
+
 /// Keyword casting or additional-cost family targeted by [`SpellCostModifier::KeywordCastCost`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CastKeywordCostKind {
@@ -201,6 +302,10 @@ pub enum CastPermissionRule {
     AdditionalLandPlays(NonZeroU8),
     /// Additional land plays available to each player on their turn (Rites of Flourishing, Ghirapur Orrery).
     AllPlayersAdditionalLandPlays(NonZeroU8),
+    /// Matching players may play any number of lands on each of their turns (Fastbond).
+    UnlimitedLandPlays {
+        player: crate::program::PlayerRelation,
+    },
     /// Controlled spells with any listed card type cannot be countered.
     ControllerSpellsCannotBeCountered(BTreeSet<CardType>),
     /// Controlled spells matching `SpellFilter` cannot be countered.
@@ -273,6 +378,10 @@ pub enum CastPermissionRule {
     },
     /// Generalized multi-zone cast/play permission specification.
     ZoneCastExt(Box<ZoneCastPermissionSpec>),
+    /// Controller may activate loyalty abilities of matching planeswalkers (or all controlled when `selector` is None) at instant speed on any turn.
+    LoyaltyAsInstant {
+        selector: Option<Box<PermanentSelector>>,
+    },
 }
 
 /// Parameterized or non-static keyword ability granted to spells or cards by static or temporary rules.
@@ -370,6 +479,8 @@ pub struct ZoneCastPermissionSpec {
     pub enters_with_counter: Option<crate::effects::CounterKind>,
     pub exile_on_gy: bool,
     pub any_type: bool,
+    /// When true on a temporary rule, target zone belongs to the bound player (e.g. Xanathar).
+    pub bound_zone_owner: bool,
 }
 
 /// Which damage recipients a generalized [`StaticDamageRule::ModifyDamage`] matches.
@@ -576,6 +687,9 @@ pub enum ReplaceableEvent {
     Scry {
         player: crate::program::AffectedPlayers,
     },
+    Surveil {
+        player: crate::program::AffectedPlayers,
+    },
     ExtraTurn {
         player: crate::program::AffectedPlayers,
     },
@@ -680,7 +794,7 @@ pub enum StaticReplacementAction {
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticDrawRule {
     OpponentsAtMostOne,
     EmptyDrawWins,
@@ -705,6 +819,11 @@ pub enum StaticDrawRule {
     AllPlayersNoMaximumHandSize,
     /// Controller's maximum hand size is reduced/set to this value (Null Profusion, Recycle).
     MaxHandSize(u8),
+    /// Affected player(s)' maximum hand size is set to a dynamic expression (Cursed Rack, Midnight Oil, Winter).
+    MaxHandSizeExpr {
+        player: crate::program::AffectedPlayers,
+        value: Box<crate::program::ValueExpr>,
+    },
 }
 
 /// Static untap-step modification rule.
@@ -1179,6 +1298,17 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         agenda: AgendaSpec,
     },
+    /// CR 702.139a: Companion starting-deck constraint.
+    Companion {
+        id: StaticAbilityId,
+        constraint: CompanionConstraint,
+    },
+    /// Matching cards/permanents can't enter the battlefield (optionally restricted to `from_zones`, empty = from anywhere).
+    ZoneEntryProhibition {
+        id: StaticAbilityId,
+        filter: Box<crate::program::ObjectFilter>,
+        from_zones: Vec<crate::program::ZoneKind>,
+    },
     /// Generalized event replacement rule (CR 614.1a: draw, life gain/loss, mill, explore, scry, extra turns).
     EventReplacement {
         id: StaticAbilityId,
@@ -1208,6 +1338,8 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
+            | Self::Companion { id, .. }
+            | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. } => *id,
         }
@@ -1226,6 +1358,8 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
+            | Self::Companion { id, .. }
+            | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. } => *id = new_id,
         }
@@ -1236,12 +1370,15 @@ impl StaticContinuousAbility {
     #[must_use]
     pub(crate) fn requires_permanent(&self) -> bool {
         match self {
-            Self::CharacteristicDefining { .. } | Self::CommandZoneActive { .. } => false,
+            Self::CharacteristicDefining { .. }
+            | Self::CommandZoneActive { .. }
+            | Self::Companion { .. } => false,
             Self::Battlefield { .. }
             | Self::UntapRule { .. }
             | Self::DamageRule { .. }
             | Self::EventReplacement { .. }
-            | Self::ManaReplacement { .. } => true,
+            | Self::ManaReplacement { .. }
+            | Self::ZoneEntryProhibition { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1262,6 +1399,7 @@ impl StaticContinuousAbility {
                 StaticDrawRule::NoMaximumHandSize
                     | StaticDrawRule::AllPlayersNoMaximumHandSize
                     | StaticDrawRule::MaxHandSize(_)
+                    | StaticDrawRule::MaxHandSizeExpr { .. }
             ),
             Self::Restriction { rule, .. } => !matches!(
                 rule,
@@ -1294,6 +1432,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::PlayLibraryTopMatching { .. }
                         | CastPermissionRule::AdditionalLandPlays(_)
                         | CastPermissionRule::AllPlayersAdditionalLandPlays(_)
+                        | CastPermissionRule::UnlimitedLandPlays { .. }
                         | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
                         | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
                         | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
@@ -1305,15 +1444,19 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::GrantSpellCascade { .. }
                         | CastPermissionRule::PlayLibraryTopFiltered { .. }
                         | CastPermissionRule::GraveyardMatchingOwnTurn { .. }
-                        | CastPermissionRule::ExileMatchingExt { .. },
+                        | CastPermissionRule::ExileMatchingExt { .. }
+                        | CastPermissionRule::ZoneCastExt(_)
+                        | CastPermissionRule::LoyaltyAsInstant { .. },
                     ..
                 }
                 | Self::DamageRule { .. }
                 | Self::EventReplacement { .. }
+                | Self::ZoneEntryProhibition { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
                         | StaticDrawRule::MaxHandSize(_)
+                        | StaticDrawRule::MaxHandSizeExpr { .. }
                         | StaticDrawRule::OpponentsAtMostOne
                         | StaticDrawRule::SkipControllerDrawStep
                         | StaticDrawRule::ModifyDraw { .. }
@@ -1795,6 +1938,7 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::ColorlessHandSpellsHaveCascade { .. }
                 | CastPermissionRule::AdditionalLandPlays(_)
                 | CastPermissionRule::AllPlayersAdditionalLandPlays(_)
+                | CastPermissionRule::UnlimitedLandPlays { .. }
                 | CastPermissionRule::LookAtSourceExiledCards
                 | CastPermissionRule::LookAtFaceDown { .. } => return Ok(()),
                 CastPermissionRule::GrantSpellAbility {
@@ -1817,6 +1961,12 @@ impl StaticContinuousAbility {
                     if let Some(mv) = &spec.max_mv {
                         mv.validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    return Ok(());
+                }
+                CastPermissionRule::LoyaltyAsInstant { selector } => {
+                    if let Some(sel) = selector {
+                        sel.validate(vocabulary)?;
                     }
                     return Ok(());
                 }
@@ -2032,11 +2182,29 @@ impl StaticContinuousAbility {
                     {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
+                    StaticDrawRule::MaxHandSizeExpr { value, .. } => {
+                        value
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
                     _ => {}
                 }
                 return Ok(());
             }
             Self::CommandZoneActive { .. } => {
+                return Ok(());
+            }
+            Self::Companion { constraint, .. } => {
+                if let CompanionConstraint::CreaturesOnlySubtypes(subtypes) = constraint {
+                    let set: BTreeSet<CreatureTypeId> = subtypes.iter().copied().collect();
+                    validate_subtypes(&set, vocabulary)?;
+                }
+                return Ok(());
+            }
+            Self::ZoneEntryProhibition { filter, .. } => {
+                filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 return Ok(());
             }
             Self::UntapRule { rule, .. } => {
@@ -2644,5 +2812,140 @@ impl StaticModifierRule {
             include_colorless,
             players: crate::program::PlayerRelation::Controller,
         }
+    }
+}
+
+#[cfg(test)]
+mod companion_tests {
+    use super::*;
+
+    fn deck_card(
+        name: &str,
+        mv: u16,
+        types: &[CardType],
+        subtypes: &[CreatureTypeId],
+        activated: bool,
+        dup_sym: u8,
+    ) -> CompanionDeckCard {
+        CompanionDeckCard {
+            name: name.to_string(),
+            mana_value: mv,
+            card_types: types.iter().copied().collect(),
+            creature_types: subtypes.iter().copied().collect(),
+            has_activated_ability: activated,
+            max_duplicate_mana_symbol: dup_sym,
+        }
+    }
+
+    #[test]
+    fn companion_constraint_validates_all_ten_companions() {
+        let vocab = CreatureTypeVocabulary::new(
+            "test".to_string(),
+            [0u8; 32],
+            vec!["Cat".to_string(), "Goblin".to_string()],
+        )
+        .unwrap();
+        let cat = vocab.resolve_label("Cat").unwrap();
+        let goblin = vocab.resolve_label("Goblin").unwrap();
+        let land = deck_card("Forest", 0, &[CardType::Land], &[], true, 0);
+        let bear = deck_card("Grizzly Bears", 2, &[CardType::Creature], &[cat], false, 1);
+        let bolt = deck_card("Lightning Bolt", 1, &[CardType::Instant], &[], false, 1);
+        let giant = deck_card("Hill Giant", 4, &[CardType::Creature], &[goblin], true, 2);
+
+        // Lutri: nonland distinct names
+        assert!(
+            CompanionConstraint::NonlandDistinctNames.satisfies_starting_deck(
+                &[land.clone(), land.clone(), bear.clone(), bolt.clone()],
+                60,
+            )
+        );
+        assert!(
+            !CompanionConstraint::NonlandDistinctNames
+                .satisfies_starting_deck(&[bear.clone(), bear.clone()], 60,)
+        );
+
+        // Gyruda (even) & Obosh (odd + lands)
+        assert!(
+            CompanionConstraint::ManaValueParity {
+                odd: false,
+                allow_lands: false,
+            }
+            .satisfies_starting_deck(&[land.clone(), bear.clone(), giant.clone()], 60)
+        );
+        assert!(
+            CompanionConstraint::ManaValueParity {
+                odd: true,
+                allow_lands: true,
+            }
+            .satisfies_starting_deck(&[land.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::ManaValueParity {
+                odd: true,
+                allow_lands: true,
+            }
+            .satisfies_starting_deck(std::slice::from_ref(&bear), 60)
+        );
+
+        // Kaheera
+        assert!(
+            CompanionConstraint::CreaturesOnlySubtypes(vec![cat])
+                .satisfies_starting_deck(&[bear.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::CreaturesOnlySubtypes(vec![cat])
+                .satisfies_starting_deck(&[bear.clone(), giant.clone()], 60)
+        );
+
+        // Lurrus & Keruga
+        assert!(
+            CompanionConstraint::PermanentsMaxManaValue(2)
+                .satisfies_starting_deck(&[land.clone(), bear.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::PermanentsMaxManaValue(2)
+                .satisfies_starting_deck(std::slice::from_ref(&giant), 60)
+        );
+        assert!(
+            CompanionConstraint::MinManaValue {
+                min: 3,
+                allow_lands: true,
+            }
+            .satisfies_starting_deck(&[land.clone(), giant.clone()], 60)
+        );
+
+        // Zirda, Umori, Yorion, Jegantha
+        assert!(
+            CompanionConstraint::PermanentsHaveActivatedAbility
+                .satisfies_starting_deck(&[land.clone(), giant.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::PermanentsHaveActivatedAbility
+                .satisfies_starting_deck(std::slice::from_ref(&bear), 60)
+        );
+        assert!(
+            CompanionConstraint::NonlandSharesCardType
+                .satisfies_starting_deck(&[land.clone(), bear.clone(), giant.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::NonlandSharesCardType
+                .satisfies_starting_deck(&[bear.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            CompanionConstraint::MinDeckSizeExtra(2)
+                .satisfies_starting_deck(&[land.clone(), bear.clone(), bolt.clone()], 1)
+        );
+        assert!(
+            !CompanionConstraint::MinDeckSizeExtra(2)
+                .satisfies_starting_deck(&[land.clone(), bear.clone()], 1)
+        );
+        assert!(
+            CompanionConstraint::MaxDuplicateManaSymbols(1)
+                .satisfies_starting_deck(&[land.clone(), bear.clone(), bolt.clone()], 60)
+        );
+        assert!(
+            !CompanionConstraint::MaxDuplicateManaSymbols(1)
+                .satisfies_starting_deck(std::slice::from_ref(&giant), 60)
+        );
     }
 }

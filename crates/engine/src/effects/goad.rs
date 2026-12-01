@@ -237,6 +237,17 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
     ) -> Result<(), EffectError> {
         let mut goaders = self.goaded.clone();
+        for p in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && !p.static_goad_sources.is_empty())
+        {
+            for &src_id in &p.static_goad_sources {
+                if let Some(ctrl) = current.objects.get(&src_id).and_then(|s| s.controller) {
+                    goaders.entry(p.object).or_default().insert(ctrl);
+                }
+            }
+        }
         let mut protected_from_flying = BTreeSet::new();
         let mut protected_from_enchanted = BTreeSet::new();
         let mut everyone_attacks = 0usize;
@@ -249,6 +260,44 @@ impl EffectWindow {
             .filter(|p| p.zone == ObjectZone::Battlefield)
         {
             single_attacker |= p.abilities.combat_limits.one_attacker;
+            if let Some(cap) = p.abilities.combat_limits.max_attackers {
+                if cap <= 1 {
+                    single_attacker = true;
+                } else {
+                    let cap_usize = usize::from(cap);
+                    frame.max_attackers = Some(
+                        frame
+                            .max_attackers
+                            .map_or(cap_usize, |prev| prev.min(cap_usize)),
+                    );
+                }
+            }
+            if let Some(cap) = p.abilities.combat_limits.max_attackers_at_controller
+                && let Some(controller) = p.controller
+                && frame.defenders().contains(&controller)
+            {
+                if cap == 1 {
+                    frame.capped_defenders.insert(controller);
+                }
+                let key = crate::targets::TargetRef::Player(controller);
+                let cap_usize = usize::from(cap);
+                frame
+                    .defender_target_caps
+                    .entry(key)
+                    .and_modify(|prev| *prev = (*prev).min(cap_usize))
+                    .or_insert(cap_usize);
+            }
+            if let Some(cap) = p.abilities.combat_limits.max_attackers_at_self
+                && frame.planeswalkers().contains(&p.object)
+            {
+                let key = crate::targets::TargetRef::Object(p.object);
+                let cap_usize = usize::from(cap);
+                frame
+                    .defender_target_caps
+                    .entry(key)
+                    .and_modify(|prev| *prev = (*prev).min(cap_usize))
+                    .or_insert(cap_usize);
+            }
             for req in p.abilities.all_attack_requirements() {
                 match req {
                     AttackRequirement::LimitAttacksAtTappedController

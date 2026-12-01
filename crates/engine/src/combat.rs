@@ -231,10 +231,12 @@ pub struct AttackersDecision {
     pub(crate) banding_attackers: BTreeSet<ObjectId>,
     band_qualities: BTreeMap<BandQuality, (BTreeSet<ObjectId>, BTreeSet<ObjectId>)>,
     pub(crate) capped_defenders: BTreeSet<SeatId>,
+    pub(crate) defender_target_caps: BTreeMap<crate::targets::TargetRef, usize>,
     pub(crate) scores_with_caps: BTreeMap<ObjectId, Vec<(crate::targets::TargetRef, usize)>>,
     pub(crate) defender_costs: BTreeMap<crate::targets::TargetRef, AttackCost>,
     pub(crate) payment: Option<AttackCost>,
     single_attacker: bool,
+    pub(crate) max_attackers: Option<usize>,
     forbidden: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
     required: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
     revision: u64,
@@ -257,12 +259,14 @@ impl AttackersDecision {
             attackers,
             defenders,
             capped_defenders: BTreeSet::new(),
+            defender_target_caps: BTreeMap::new(),
             banding_attackers: BTreeSet::new(),
             band_qualities: BTreeMap::new(),
             scores_with_caps: BTreeMap::new(),
             defender_costs: BTreeMap::new(),
             payment: None,
             single_attacker: false,
+            max_attackers: None,
             forbidden: BTreeMap::new(),
             required: BTreeMap::new(),
             planeswalkers: Vec::new(),
@@ -355,6 +359,7 @@ impl AttackersDecision {
 pub struct BlockersDecision {
     defending_player: SeatId,
     single_blocker: bool,
+    max_blockers: Option<usize>,
     revision: u64,
     chooser: SeatId,
     blockers: Vec<ObjectId>,
@@ -401,6 +406,7 @@ impl BlockersDecision {
             require_at_least_one_filtered_block: Vec::new(),
             block_requirement_score: 0,
             single_blocker: false,
+            max_blockers: None,
             payment: None,
         }
     }
@@ -428,6 +434,10 @@ impl BlockersDecision {
     }
     pub(crate) fn with_single_blocker(mut self, single: bool) -> Self {
         self.single_blocker = single;
+        self
+    }
+    pub(crate) fn with_max_blockers(mut self, max: Option<usize>) -> Self {
+        self.max_blockers = max;
         self
     }
     pub(crate) fn with_at_most_one_blocker(mut self, attackers: BTreeSet<ObjectId>) -> Self {
@@ -559,6 +569,12 @@ impl BlockersDecision {
             *counts.entry(row.attacker).or_insert(0usize) += 1;
         }
         if self.single_blocker && block_counts.len() > 1 {
+            return Err(CombatError::IllegalBlocker);
+        }
+        if self
+            .max_blockers
+            .is_some_and(|max| block_counts.len() > max)
+        {
             return Err(CombatError::IllegalBlocker);
         }
         if self

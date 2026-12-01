@@ -8603,7 +8603,7 @@ pub fn decode_for_owner(
         }).collect::<Result<_,_>>()?,
         cannot_be_countered: raw.cannot_be_countered,
         cast_during_own_combat:raw.cast_during_own_combat,
-        combat_limits:spellwake_engine::program::CombatDeclarationLimits {one_attacker:raw.one_attacker,one_blocker:raw.one_blocker},
+        combat_limits:spellwake_engine::program::CombatDeclarationLimits {one_attacker:raw.one_attacker,one_blocker:raw.one_blocker,..Default::default()},
         attack_requirement: raw.attack_requirement.map(|name| {
             use spellwake_engine::program::AttackRequirement::*;
             use spellwake_engine::program::AttackCostSymbol::*;
@@ -9436,6 +9436,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllPlayersAdditionalLandPlays(count) => {
                     json!({"tag":"AllPlayersAdditionalLandPlays","id":id.0,"count":count})
                 }
+                CastPermissionRule::UnlimitedLandPlays { player } => {
+                    json!({"tag":"UnlimitedLandPlays","id":id.0,"player":format!("{player:?}")})
+                }
                 CastPermissionRule::ControllerSpellsCannotBeCountered(types) => {
                     json!({"tag":"ControllerSpellsCannotBeCountered","id":id.0,"types":types.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
                 }
@@ -9471,6 +9474,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::ZoneCastExt(spec) => json!({
                     "kind": "ZoneCastExt",
                     "spec": format!("{spec:?}"),
+                }),
+                CastPermissionRule::LoyaltyAsInstant { selector } => json!({
+                    "kind": "LoyaltyAsInstant",
+                    "selector": format!("{selector:?}"),
                 }),
                 CastPermissionRule::LookAtSourceExiledCards => {
                     json!({"tag":"LookAtSourceExiledCards","id":id.0})
@@ -9809,6 +9816,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticDrawRule::MaxHandSize(limit) => {
                     json!({"tag":"MaxHandSize","id":id.0,"limit":limit})
+                }
+                StaticDrawRule::MaxHandSizeExpr { player, value } => {
+                    json!({"tag":"MaxHandSizeExpr","id":id.0,"player":format!("{player:?}"),"value":format!("{value:?}")})
                 }
             };
         }
@@ -10185,6 +10195,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::CommandZoneActive { id, agenda } => {
             return json!({"tag":"CommandZoneActive","id":id.0,"hidden":agenda.hidden,"named_slots":agenda.named_slots});
+        }
+        StaticContinuousAbility::Companion { id, constraint } => {
+            return json!({"tag":"Companion","id":id.0,"constraint":format!("{constraint:?}")});
+        }
+        StaticContinuousAbility::ZoneEntryProhibition {
+            id,
+            filter,
+            from_zones,
+        } => {
+            return json!({"tag":"ZoneEntryProhibition","id":id.0,"filter":format!("{filter:?}"),"from_zones":format!("{from_zones:?}")});
         }
         StaticContinuousAbility::Battlefield {
             id,

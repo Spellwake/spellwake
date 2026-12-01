@@ -6322,6 +6322,43 @@ impl EffectWindow {
         if cant_play_land {
             return Ok(0.into());
         }
+        let unlimited_land_plays = current.objects.values().any(|permanent| {
+            if permanent.zone != ObjectZone::Battlefield {
+                return false;
+            }
+            let Some(ctrl) = permanent.controller else {
+                return false;
+            };
+            permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+                .any(|ability| {
+                    let active = permanent.abilities.continuous == Some(ability.id())
+                        || permanent
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id());
+                    if !active {
+                        return false;
+                    }
+                    matches!(
+                        ability,
+                        StaticContinuousAbility::CastPermission {
+                            permission: CastPermissionRule::UnlimitedLandPlays { player },
+                            ..
+                        } if match player {
+                            crate::program::PlayerRelation::Controller => ctrl == actor,
+                            crate::program::PlayerRelation::Opponent => ctrl != actor,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        }
+                    )
+                })
+        });
+        if unlimited_land_plays {
+            return Ok(RulesInteger::from(i64::from(u32::MAX)));
+        }
         let extra = current.objects.values().flat_map(|permanent| {
             let is_battlefield = permanent.zone == ObjectZone::Battlefield;
             let is_actor = permanent.controller == Some(actor);
