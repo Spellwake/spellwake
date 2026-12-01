@@ -4081,4 +4081,151 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_a6_unified_turn_history_and_filter_sweep() {
+        let vocab = test_vocab();
+        let cases = &[
+            // Anti-bloat refactor regression: GraveyardPositionFilter (CardsAboveInGraveyard)
+            (
+                "Ashen Ghoul",
+                "Creature — Zombie",
+                Some("{3}{B}"),
+                Some(("3", "1")),
+                "Haste\n{B}: Return this card from your graveyard to the battlefield. Activate only during your upkeep and only if three or more creature cards are above this card.",
+            ),
+            // A1: prior-action-kind
+            (
+                "Rakdos, the Showstopper",
+                "Legendary Creature — Human",
+                Some("{4}{B}{R}"),
+                Some(("6", "6")),
+                "Flying, trample\nWhen Rakdos enters, flip a coin for each creature that isn't a Goblin, Elf, or Zombie. Destroy each creature whose coin comes up tails.",
+            ),
+            (
+                "Thunderwave",
+                "Sorcery",
+                Some("{2}{R}{R}"),
+                None,
+                "Roll a d20.\n1—9 | Thunderwave deals 3 damage to each creature.\n10—19 | You may choose a creature. Thunderwave deals 3 damage to each creature not chosen this way.\n20 | Thunderwave deals 6 damage to each creature your opponents control.",
+            ),
+            (
+                "Swallow Whole",
+                "Sorcery",
+                Some("{W}"),
+                None,
+                "As an additional cost to cast this spell, tap an untapped creature you control.\nExile target tapped creature. Put a +1/+1 counter on the creature tapped to pay this spell's additional cost.",
+            ),
+            (
+                "Rise and Shine",
+                "Sorcery",
+                Some("{1}{U}"),
+                None,
+                "Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way.\nOverload {4}{U}{U}",
+            ),
+            (
+                "Golden Argosy",
+                "Legendary Artifact — Vehicle",
+                Some("{4}"),
+                Some(("3", "6")),
+                "Whenever Golden Argosy attacks, exile each creature that crewed it this turn. Return them to the battlefield tapped under their owner's control at the beginning of the next end step.\nCrew 1",
+            ),
+            // A1: among-prior-cards
+            (
+                "Spirit of Resilience",
+                "Creature — Spirit",
+                Some("{2}{G}"),
+                Some(("2", "2")),
+                "Whenever one or more cards leave your graveyard, put a +1/+1 counter on this creature, then you may have this creature become a copy of an artifact or creature card from among those cards until end of turn.",
+            ),
+            // A1: attacked-player-this-turn
+            (
+                "Scourge of the Throne",
+                "Creature — Goblin",
+                Some("{4}{R}{R}"),
+                Some(("5", "5")),
+                "Flying\nDethrone\nWhenever this creature attacks for the first time each turn, if it's attacking the player with the most life or tied for most life, untap all attacking creatures. After this phase, there is an additional combat phase.",
+            ),
+            // Stickers (StickerKindFilter)
+            (
+                "Proficient Pyrodancer",
+                "Creature — Goblin",
+                Some("{2}{R}"),
+                Some(("3", "2")),
+                "When this creature enters, you may put an art sticker on a nonland permanent you own.\n{2}{R}: Another target creature with an art sticker on it gets +2/+0 and gains menace until end of turn.",
+            ),
+            // TurnEventMetric: TappedLandForMana & VotedRelativeToController
+            (
+                "Desolation",
+                "Enchantment",
+                Some("{1}{B}{B}"),
+                None,
+                "At the beginning of each end step, each player who tapped a land for mana this turn sacrifices a land of their choice. This enchantment deals 2 damage to each player who sacrificed a Plains this way.",
+            ),
+            (
+                "Model of Unity",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "Whenever players finish voting, you and each opponent who voted for a choice you voted for may scry 2.\n{T}: Add one mana of any color.",
+            ),
+            (
+                "Grudge Keeper",
+                "Creature — Zombie",
+                Some("{1}{B}"),
+                Some(("2", "1")),
+                "Whenever players finish voting, each opponent who voted for a choice you didn't vote for loses 2 life.",
+            ),
+            // Relational property sharing
+            (
+                "Mechanized Production",
+                "Enchantment — Aura",
+                Some("{2}{U}{U}"),
+                None,
+                "Enchant artifact you control\nAt the beginning of your upkeep, create a token that's a copy of enchanted artifact. Then if you control eight or more artifacts with the same name as one another, you win the game.",
+            ),
+            (
+                "Chrome Replicator",
+                "Artifact Creature — Goblin",
+                Some("{5}"),
+                Some(("4", "4")),
+                "When this creature enters, if you control two or more nonland, nontoken permanents with the same name as one another, create a 4/4 colorless Goblin artifact creature token.",
+            ),
+            (
+                "Mitotic Manipulation",
+                "Sorcery",
+                Some("{1}{U}{U}"),
+                None,
+                "Look at the top seven cards of your library. You may put one of those cards onto the battlefield if it has the same name as a permanent. Put the rest on the bottom of your library in any order.",
+            ),
+            // Turn history: TappedForSourceAbilitiesThisTurn
+            (
+                "Vodalian War Machine",
+                "Creature — Human",
+                Some("{1}{U}{U}"),
+                Some(("0", "4")),
+                "Defender\nTap an untapped Elf you control: This creature can attack this turn as though it didn't have defender.\nTap an untapped Elf you control: This creature gets +2/+1 until end of turn.\nWhen this creature dies, destroy all Elves tapped this turn to pay for its abilities.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A6 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

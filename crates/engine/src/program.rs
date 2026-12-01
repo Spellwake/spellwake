@@ -445,10 +445,10 @@ pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter, ControllerFilter,
     DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject, ExactNameKey,
-    FilterStatKind, KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
-    ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter,
-    RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SubtypeFilter,
-    SubtypeList, SupertypeMask, ToughnessFilter,
+    FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter, ObjectClause,
+    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate,
+    ObjectTurnHistory, PowerFilter, RelationReference, SharedObjectProperty, SingleSubtype,
+    SourceRelation, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,

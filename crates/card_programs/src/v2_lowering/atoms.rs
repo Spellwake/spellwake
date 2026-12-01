@@ -5279,16 +5279,26 @@ fn lower_group_filter_to_query(
     }
     let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
     if had_among_prior && stripped_prior.zones.is_empty() {
-        let Some(binding) = ctx.last_moved_binding else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ));
-        };
         let ef = lower_object_filter(&stripped_prior, ctx)?;
-        return Ok(ObjectQuery::BoundFiltered {
-            binding,
-            filter: Box::new(ef),
-        });
+        if let Some(binding) = ctx.last_moved_binding {
+            return Ok(ObjectQuery::BoundFiltered {
+                binding,
+                filter: Box::new(ef),
+            });
+        }
+        if let Some(prior_q) = super::effect::resolve_prior_objects_fallback(acc, ctx) {
+            return Ok(if ef == EngineObjectFilter::any() {
+                prior_q
+            } else {
+                ObjectQuery::Filtered {
+                    source: Box::new(prior_q),
+                    filter: Box::new(ef),
+                }
+            });
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:filter:pred:among-prior-cards",
+        ));
     }
 
     if filter.zones.is_empty() && filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
@@ -5334,35 +5344,104 @@ fn lower_group_filter_to_query(
             _ => None,
         })
     {
-        let prior_query = match prior_kind {
-            v2::PriorActionKind::RevealedThisWay => ctx
-                .last_moved_binding
-                .map_or(ObjectQuery::Revealed, ObjectQuery::Bound),
-            v2::PriorActionKind::DestroyedThisWay => ObjectQuery::DestroyedThisWay,
-            v2::PriorActionKind::CreatedThisWay => ObjectQuery::CreatedTokens,
+        let resolved_prior_query: Option<ObjectQuery> = match prior_kind {
+            v2::PriorActionKind::RevealedThisWay => Some(
+                ctx.last_moved_binding
+                    .map_or(ObjectQuery::Revealed, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::DestroyedThisWay => Some(ObjectQuery::DestroyedThisWay),
+            v2::PriorActionKind::CreatedThisWay => Some(ObjectQuery::CreatedTokens),
             v2::PriorActionKind::ExiledThisWay
             | v2::PriorActionKind::MilledThisWay
             | v2::PriorActionKind::DiscardedThisWay
             | v2::PriorActionKind::SacrificedThisWay
             | v2::PriorActionKind::ReturnedThisWay
-            | v2::PriorActionKind::SearchedThisWay => ctx
-                .last_moved_binding
-                .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            | v2::PriorActionKind::SearchedThisWay
+            | v2::PriorActionKind::PutIntoHandThisWay
+            | v2::PriorActionKind::ShuffledThisWay => Some(
+                ctx.last_moved_binding
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::ChosenThisWay => ctx.last_moved_binding.map(ObjectQuery::Bound),
+            v2::PriorActionKind::NotChosenThisWay => {
+                if let Some(unchosen) = ctx.last_unchosen_binding {
+                    Some(ObjectQuery::Bound(unchosen))
+                } else if let Some(chosen) = ctx.last_moved_binding {
+                    let mut cleaned = filter.clone();
+                    cleaned
+                        .predicates
+                        .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+                    let ef = lower_object_filter(&cleaned, ctx)?;
+                    return Ok(ObjectQuery::difference(
+                        ObjectQuery::zone(QueryZone::Battlefield, ef),
+                        ObjectQuery::Bound(chosen),
+                    ));
+                } else {
+                    None
+                }
+            }
+            v2::PriorActionKind::TappedThisWay => {
+                if let Some(binding) = ctx.last_moved_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if ctx.last_tapped_cost {
+                    Some(ObjectQuery::LastMoved)
+                } else if ctx.in_trigger {
+                    None
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:prior-action-kind",
+                    ));
+                }
+            }
+            v2::PriorActionKind::BecameCreatureThisWay => {
+                if let Some(binding) = ctx.last_moved_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if let Some(prior_q) =
+                    super::effect::resolve_prior_objects_fallback(acc, ctx)
+                {
+                    Some(prior_q)
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:prior-action-kind",
+                    ));
+                }
+            }
+            v2::PriorActionKind::PlayedOrCastThisWay
+            | v2::PriorActionKind::GoadedThisWay
+            | v2::PriorActionKind::GainedControlThisWay
+            | v2::PriorActionKind::PhasedOutThisWay
+            | v2::PriorActionKind::CounteredThisWay
+            | v2::PriorActionKind::ThatMany => {
+                if let Some(binding) = ctx.last_moved_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if let Some(prior_q) =
+                    super::effect::resolve_prior_objects_fallback(acc, ctx)
+                {
+                    Some(prior_q)
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:prior-action-kind",
+                    ));
+                }
+            }
+            v2::PriorActionKind::DieRollResult | v2::PriorActionKind::CastThisWay => None,
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:pred:prior-action-kind",
                 ));
             }
         };
-        let mut cleaned = filter.clone();
-        cleaned
-            .predicates
-            .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
-        let ef = lower_object_filter(&cleaned, ctx)?;
-        return Ok(ObjectQuery::Filtered {
-            source: Box::new(prior_query),
-            filter: Box::new(ef),
-        });
+        if let Some(prior_query) = resolved_prior_query {
+            let mut cleaned = filter.clone();
+            cleaned
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+            let ef = lower_object_filter(&cleaned, ctx)?;
+            return Ok(ObjectQuery::Filtered {
+                source: Box::new(prior_query),
+                filter: Box::new(ef),
+            });
+        }
     }
 
     let obj_filter = lower_object_filter_resolving_attached_target(filter, acc, ctx)?;

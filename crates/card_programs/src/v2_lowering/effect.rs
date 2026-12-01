@@ -12038,8 +12038,11 @@ fn resolve_anaphora_them_player_selector(
     }
 }
 
-fn resolve_prior_objects_fallback(acc: &BodyAcc, ctx: &LowerCtx<'_>) -> Option<ObjectQuery> {
-    if acc.target_set && atoms::target_is_object_like(&acc.target) {
+pub(super) fn resolve_prior_objects_fallback(
+    acc: &BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> Option<ObjectQuery> {
+    if (acc.target_set && atoms::target_is_object_like(&acc.target)) || ctx.has_object_target {
         return Some(ObjectQuery::Targets);
     }
     if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {

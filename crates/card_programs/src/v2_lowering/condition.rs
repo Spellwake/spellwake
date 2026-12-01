@@ -2479,6 +2479,50 @@ pub(crate) fn lower_resolution_condition(
                 return Ok(rc_and(rest_rc, stat_rc));
             }
             if let v2::SubjectRef::Player(player_ref) = subject.as_ref()
+                && filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.zones.is_empty()
+                && filter.combat.is_none()
+                && filter.flags.is_empty()
+                && filter.predicates.len() == 1
+                && let Some(metric) = match &filter.predicates[0] {
+                    v2::FilterPredicate::TappedLandForManaThisTurn => {
+                        Some(spellwake_engine::program::TurnEventMetric::TappedLandForMana)
+                    }
+                    v2::FilterPredicate::VotedSameChoiceAsYou => Some(
+                        spellwake_engine::program::TurnEventMetric::VotedRelativeToController {
+                            same_choice: true,
+                        },
+                    ),
+                    v2::FilterPredicate::VotedDifferentChoiceFromYou => Some(
+                        spellwake_engine::program::TurnEventMetric::VotedRelativeToController {
+                            same_choice: false,
+                        },
+                    ),
+                    _ => None,
+                }
+            {
+                let players = match player_ref {
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        AffectedPlayers::EachOpponent
+                    }
+                    v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                        AffectedPlayers::EachPlayer
+                    }
+                    other => AffectedPlayers::One(lower_world_resolving_player(*other, ctx)?),
+                };
+                return Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    spellwake_engine::program::TurnEventQuery::new(
+                        metric,
+                        players,
+                        spellwake_engine::program::TurnEventAggregate::Sum,
+                    ),
+                ))));
+            }
+            if let v2::SubjectRef::Player(player_ref) = subject.as_ref()
                 && filter.combat == Some(ast::CombatState::Attacking)
                 && filter.controller.is_none()
                 && filter.zones.is_empty()
@@ -5182,6 +5226,72 @@ fn lower_shares_type_condition(
                 other_flt, flag, ctx,
             )?));
         }
+        let shared_prop = match kind {
+            v2::SharedProperty::Color => {
+                Some(spellwake_engine::program::SharedObjectProperty::Color)
+            }
+            v2::SharedProperty::CardType => {
+                Some(spellwake_engine::program::SharedObjectProperty::CardType)
+            }
+            v2::SharedProperty::PermanentType => {
+                Some(spellwake_engine::program::SharedObjectProperty::PermanentType)
+            }
+            v2::SharedProperty::CreatureType => {
+                Some(spellwake_engine::program::SharedObjectProperty::CreatureType)
+            }
+            v2::SharedProperty::LandType => {
+                Some(spellwake_engine::program::SharedObjectProperty::LandType)
+            }
+            v2::SharedProperty::Name => Some(spellwake_engine::program::SharedObjectProperty::Name),
+            v2::SharedProperty::ManaValue => {
+                Some(spellwake_engine::program::SharedObjectProperty::ManaValue)
+            }
+            _ => None,
+        };
+        if let Some(property) = shared_prop {
+            let has_prior = other_flt.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(_)
+                        | v2::FilterPredicate::AmongPriorCards
+                )
+            });
+            let rel_ref = if has_prior && other_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF) {
+                Some(if let Some(binding) = ctx.last_moved_binding {
+                    spellwake_engine::program::RelationReference::AnotherInBound(binding)
+                } else {
+                    spellwake_engine::program::RelationReference::AnotherInLastMoved
+                })
+            } else if other_flt.any_permanent
+                && other_flt.zones.is_empty()
+                && other_flt.predicates.is_empty()
+                && other_flt.stat_bounds.is_empty()
+            {
+                Some(
+                    if other_flt.controller == Some(ast::ControllerRelation::You) {
+                        spellwake_engine::program::RelationReference::AnotherSameControllerPermanent
+                    } else {
+                        spellwake_engine::program::RelationReference::AnotherBattlefieldPermanent
+                    },
+                )
+            } else {
+                None
+            };
+            if let Some(reference) = rel_ref {
+                let mut clause = spellwake_engine::program::ObjectClause::any();
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+                return Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::from_clause(clause),
+                )));
+            }
+        }
         return Err(LoweringError::Unsupported("v2:cond:shares-type-with"));
     }
 
@@ -7587,8 +7697,8 @@ fn lower_subject_check_condition(
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any().with_turn_history(
-                    spellwake_engine::program::ObjectTurnHistory::CardsAboveInGraveyard {
+                EngineObjectFilter::any().with_graveyard_position(
+                    spellwake_engine::program::GraveyardPositionFilter {
                         card_types,
                         min_count: *min_count,
                         directly_above: *directly,

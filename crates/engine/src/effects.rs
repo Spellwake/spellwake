@@ -12241,18 +12241,38 @@ impl EffectWindow {
         {
             return false;
         }
-        if clause.flags.contains(ObjectFilterFlags::STICKERED) {
-            let stickered = [
-                "sticker",
-                "sticker_name",
-                "sticker_art",
-                "sticker_ability",
-                "sticker_pt",
-            ]
-            .into_iter()
-            .any(|label| {
-                self.object_tags
-                    .has(id, &crate::toolbox::TagKey::Label(label.to_owned()), None)
+        if clause.flags.contains(ObjectFilterFlags::STICKERED)
+            || clause.required_sticker_kind.is_some()
+        {
+            let kind = clause
+                .required_sticker_kind
+                .unwrap_or(crate::program::StickerKindFilter::Any);
+            let labels: &[&str] = match kind {
+                crate::program::StickerKindFilter::Any => &[
+                    "STICKERED",
+                    "sticker",
+                    "sticker_name",
+                    "sticker:name",
+                    "sticker_art",
+                    "sticker:art",
+                    "sticker_ability",
+                    "sticker:ability",
+                    "sticker_pt",
+                    "sticker:pt",
+                ],
+                crate::program::StickerKindFilter::Name => &["sticker_name", "sticker:name"],
+                crate::program::StickerKindFilter::Art => &["sticker_art", "sticker:art"],
+                crate::program::StickerKindFilter::Ability => {
+                    &["sticker_ability", "sticker:ability"]
+                }
+                crate::program::StickerKindFilter::PowerToughness => &["sticker_pt", "sticker:pt"],
+            };
+            let stickered = labels.iter().any(|label| {
+                self.object_tags.has(
+                    id,
+                    &crate::toolbox::TagKey::Label((*label).to_owned()),
+                    None,
+                )
             });
             if !stickered {
                 return false;
@@ -12767,6 +12787,7 @@ impl EffectWindow {
         if !crate::characteristics::world_eval::matches_object_filter_state_flags(
             clause.flags,
             clause.turn_history,
+            clause.graveyard_position,
             id,
             p,
             controller,
@@ -12779,7 +12800,10 @@ impl EffectWindow {
         }
         if matches!(
             clause.turn_history,
-            Some(crate::program::ObjectTurnHistory::CrewedSourceThisTurn)
+            Some(
+                crate::program::ObjectTurnHistory::CrewedSourceThisTurn
+                    | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn
+            )
         ) && !ability_source.is_some_and(|src| {
             self.characteristics
                 .crewed_by_this_turn
@@ -12787,6 +12811,31 @@ impl EffectWindow {
                 .is_some_and(|set| set.contains(&id))
         }) {
             return false;
+        }
+        if matches!(
+            clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::AttackingMostLifePlayer)
+        ) {
+            let ok = self.combat.as_ref().is_some_and(|combat| {
+                combat.attacker(id).is_some_and(|a| {
+                    if a.defending_planeswalker().is_some() {
+                        return false;
+                    }
+                    let def = a.defender();
+                    let Some(def_life) = self.life.get(def) else {
+                        return false;
+                    };
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&other| other != def)
+                        .all(|other| self.life.get(other).is_none_or(|ol| def_life >= ol))
+                })
+            });
+            if !ok {
+                return false;
+            }
         }
         if matches!(
             clause.turn_history,
@@ -13915,6 +13964,28 @@ impl EffectWindow {
                         && let Some(o) = evaluated.get(top_id)
                     {
                         refs.push(o);
+                    }
+                }
+                RelationReference::AnotherInLastMoved => {
+                    if let Some(cursor) = self.resolution_cursor() {
+                        for &mid in &cursor.results.last_moved_objects {
+                            if mid != id
+                                && let Some(o) = evaluated.get(mid)
+                            {
+                                refs.push(o);
+                            }
+                        }
+                    }
+                }
+                RelationReference::AnotherInBound(bid) => {
+                    if let Some(cursor) = self.resolution_cursor() {
+                        for &bid_obj in cursor.env.objects(bid) {
+                            if bid_obj != id
+                                && let Some(o) = evaluated.get(bid_obj)
+                            {
+                                refs.push(o);
+                            }
+                        }
                     }
                 }
             }
