@@ -713,6 +713,8 @@ pub struct AbilityChange {
     pub grant_max_attackers_at_controller: Option<u8>,
     /// Affected creatures are statically goaded by the controller of the source (Baeloth, Bloodthirsty Blade, Mocking Doppelganger).
     pub grants_goaded: bool,
+    /// Grants an attachment kind (e.g. `AttachmentKind::Aura(restriction)` for "becomes an Aura with enchant ...").
+    pub granted_attachment: Option<crate::attachment::AttachmentKind>,
 }
 impl AbilityChange {
     pub(super) fn validate_grants(&self) -> Result<(), CharacteristicDefinitionError> {

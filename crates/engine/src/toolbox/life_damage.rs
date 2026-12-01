@@ -513,8 +513,17 @@ pub enum PlayerGameOutcome {
     Draw,
 }
 
-/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+/// Scope of a CR 718 player-control override ("you control target player during their next ...").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnControlScope {
+    /// Control the target player during their next turn (Mindslaver, Sorin Markov, Worst Fears).
+    NextTurn,
+    /// Control the target player during their next combat phase (Secret of Bloodbending).
+    NextCombatPhase,
+}
+
+/// Turn-structure mutations executed by [`PlayerMutation::TurnFlow`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnFlowOp {
     TakeExtraTurn,
     EndTurn,
@@ -526,6 +535,18 @@ pub enum TurnFlowOp {
     },
     /// Grant an additional loyalty ability activation this turn.
     AdditionalLoyaltyActivation,
+    /// CR 718: `controller` controls the target player(s) during their next turn or combat phase.
+    ControlPlayerTurn {
+        controller: PlayerSelector,
+        scope: TurnControlScope,
+    },
+    /// CR 500.8: Schedule `count` additional steps (or additional beginning phases when `is_beginning_phase` is true).
+    AdditionalStep {
+        step: crate::turn::Step,
+        is_beginning_phase: bool,
+        after_phase: bool,
+        count: ValueExpr,
+    },
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].
@@ -539,6 +560,10 @@ pub enum PlayerDesignationOp {
     TakeInitiative,
     /// The Ring tempts you (CR 701.52).
     RingTemptsYou,
+    /// Planeswalk to a new plane (CR 701.25).
+    Planeswalk,
+    /// Trigger chaos ensues on the current plane (CR 701.25 / Planechase).
+    ChaosEnsues,
 }
 
 /// Top-of-library manipulation actions executed by [`PlayerMutation::LibraryTop`].
@@ -566,6 +591,7 @@ pub enum RandomEventOp {
         sides: std::num::NonZeroU16,
         count: ValueExpr,
         mode: DieRollMode,
+        bonus: Option<ValueExpr>,
         bands: Vec<DieRollBand>,
     },
     /// Flip coins using `mode` with optional win/lose bodies or lose jump destination (CR 705).
@@ -1287,6 +1313,7 @@ impl MutatePlayerSpec {
                 sides,
                 count,
                 mode,
+                bonus: None,
                 bands,
             }),
         )

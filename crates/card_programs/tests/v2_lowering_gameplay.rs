@@ -24094,5 +24094,125 @@ fn lane_a_wave5_world_subject_player_conditions_lower_and_execute() {
     );
 }
 
+#[test]
+fn wave_c6_worst_fears_controls_opponent_during_next_turn() {
+    let vocab = test_vocab();
+    let worst_fears = compile_card(
+        &vocab,
+        "Worst Fears",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "You control target player during that player's next turn. Exile Worst Fears.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: worst_fears,
+        }],
+        &[(ALICE, ManaType::Black, 1)],
+        10,
+    );
+    assert_eq!(game.execution().effective_controller_of(BOB), BOB);
+    let spell_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(game.execution().effective_controller_of(BOB), BOB);
+
+    // Advance into Bob's next turn.
+    let mut steps = 0;
+    while game.execution().window().active_player() != BOB && steps < 40 {
+        game = pass(&game);
+        steps += 1;
+    }
+    assert_eq!(game.execution().window().active_player(), BOB);
+    assert_eq!(
+        game.execution().effective_controller_of(BOB),
+        ALICE,
+        "Alice should control Bob during Bob's next turn"
+    );
+
+    // Advance back to Alice's turn: control override clears.
+    steps = 0;
+    while game.execution().window().active_player() != ALICE && steps < 40 {
+        game = pass(&game);
+        steps += 1;
+    }
+    assert_eq!(game.execution().window().active_player(), ALICE);
+    assert_eq!(game.execution().effective_controller_of(BOB), BOB);
+}
+
+#[test]
+fn wave_c6_sphinx_of_the_second_sun_adds_beginning_phase() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    if !members.iter().any(|m| m == "Sphinx") {
+        members.push("Sphinx".to_string());
+        members.sort();
+    }
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let sphinx = compile_card(
+        &vocab,
+        "Sphinx of the Second Sun",
+        "Creature — Sphinx",
+        Some("{6}{U}{U}"),
+        Some(("6", "6")),
+        "Flying\nAt the beginning of each of your postcombat main phases, there is an additional beginning phase after this phase.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: sphinx,
+        }],
+        &[],
+        10,
+    );
+    let start_hand = hand_count(&game, ALICE);
+    let mut saw_extra_upkeep = false;
+    let mut saw_postcombat_main = false;
+    for _ in 0..50 {
+        if game.execution().window().active_player() != ALICE {
+            break;
+        }
+        let step = game.turn().expect("turn").position().step;
+        if step == Step::PostcombatMain {
+            saw_postcombat_main = true;
+        } else if saw_postcombat_main && step == Step::Upkeep {
+            saw_extra_upkeep = true;
+        }
+        game = pass(&game);
+    }
+    assert!(saw_postcombat_main, "should reach postcombat main phase");
+    assert!(
+        saw_extra_upkeep,
+        "Sphinx of the Second Sun should insert an additional beginning phase after postcombat main"
+    );
+    let end_hand = hand_count(&game, ALICE);
+    assert_eq!(
+        end_hand,
+        start_hand + 1,
+        "Alice should draw 1 card during the additional beginning phase's draw step"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

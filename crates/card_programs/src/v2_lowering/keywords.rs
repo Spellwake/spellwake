@@ -95,6 +95,7 @@ impl GrantedKeywordParts {
             || self.ability_change.granted_toxic.is_some()
             || !self.ability_change.granted_combat_keywords.is_empty()
             || !self.ability_change.granted_triggers.is_empty()
+            || self.ability_change.granted_attachment.is_some()
     }
 }
 
@@ -658,6 +659,14 @@ pub(crate) fn lower_granted_keywords(
             continue;
         }
         match (kw.kind, &kw.param) {
+            (v2::KeywordKind::Enchant, param) => {
+                let restriction = match param {
+                    None => EnchantRestriction::Player,
+                    Some(v2::KeywordParam::Filter(flt)) => lower_enchant_filter(flt, ctx)?,
+                    Some(_) => return Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+                };
+                out.ability_change.granted_attachment = Some(AttachmentKind::Aura(restriction));
+            }
             (v2::KeywordKind::Protection, Some(param)) => {
                 let quals = lower_protection_param(param, ctx)?;
                 out.ability_change.granted_keywords.extend(quals);

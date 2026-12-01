@@ -435,7 +435,9 @@ impl<'a> LowerCtx<'a> {
     #[must_use]
     pub fn lookup_enchantment_subtype(raw: &str) -> Option<EnchantmentSubtype> {
         match raw.to_ascii_lowercase().as_str() {
+            "aura" => Some(EnchantmentSubtype::Aura),
             "background" => Some(EnchantmentSubtype::Background),
+            "plan" => Some(EnchantmentSubtype::Plan),
             "cartouche" => Some(EnchantmentSubtype::Cartouche),
             "case" => Some(EnchantmentSubtype::Case),
             "class" => Some(EnchantmentSubtype::Class),

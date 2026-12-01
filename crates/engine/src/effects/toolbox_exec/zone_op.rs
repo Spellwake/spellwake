@@ -1593,9 +1593,29 @@ impl EffectWindow {
                             && let Ok(current_eval) = self.evaluated_characteristics()
                             && let Ok(defenders) =
                                 self.attack_destinations(self.window.active_player(), &current_eval)
-                            && let Some((&target, &seat)) = defenders.first_key_value()
                         {
-                            let _ = self.put_attacking_at(new_id, seat, target);
+                            let preferred_seats: Option<Vec<SeatId>> =
+                                spec.attacking_defender.as_ref().and_then(|sel| {
+                                    self.eval_player_selector_at(
+                                        entry.controller(),
+                                        Some(entry),
+                                        sel,
+                                        self.resolution_cursor(),
+                                    )
+                                    .ok()
+                                });
+                            let chosen = preferred_seats
+                                .as_ref()
+                                .and_then(|seats| {
+                                    defenders
+                                        .iter()
+                                        .find(|&(_, seat)| seats.contains(seat))
+                                        .map(|(&t, &s)| (t, s))
+                                })
+                                .or_else(|| defenders.first_key_value().map(|(&t, &s)| (t, s)));
+                            if let Some((target, seat)) = chosen {
+                                let _ = self.put_attacking_at(new_id, seat, target);
+                            }
                         }
                     }
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();

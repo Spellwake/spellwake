@@ -1553,6 +1553,12 @@ impl EffectWindow {
             PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed) => {
                 self.resolve_speed(entry, index, ctx.append)?;
             }
+            PlayerMutation::Designation(PlayerDesignationOp::Planeswalk) => {
+                self.planeswalk_count = self.planeswalk_count.saturating_add(1);
+            }
+            PlayerMutation::Designation(PlayerDesignationOp::ChaosEnsues) => {
+                self.chaos_count = self.chaos_count.saturating_add(1);
+            }
             PlayerMutation::Designation(PlayerDesignationOp::SetDayNight(clock)) => {
                 let previous = self.day_night();
                 if previous != *clock {
@@ -1581,6 +1587,49 @@ impl EffectWindow {
                     .entry(controller)
                     .or_insert_with(|| 0.into());
                 *value = value.plus(&1.into());
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::ControlPlayerTurn {
+                controller: ctrl_sel,
+                scope,
+            }) => {
+                let ctrl_seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    ctrl_sel,
+                    cursor_snap.as_ref(),
+                )?;
+                let ctrl_seat = ctrl_seats.first().copied().unwrap_or(controller);
+                for target_seat in seats {
+                    self.pending_turn_controls
+                        .push((target_seat, ctrl_seat, *scope));
+                }
+            }
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalStep {
+                step,
+                is_beginning_phase,
+                after_phase,
+                count,
+            }) => {
+                let raw = self.resolve_value_expr(controller, count)?;
+                let n = if raw.is_positive() {
+                    raw.to_usize().unwrap_or(0).min(64)
+                } else {
+                    0
+                };
+                if n > 0 {
+                    if *after_phase && self.additional_steps.is_empty() {
+                        self.additional_step_after_phase = true;
+                    }
+                    for _ in 0..n {
+                        if *is_beginning_phase {
+                            self.additional_steps.push_back(crate::turn::Step::Untap);
+                            self.additional_steps.push_back(crate::turn::Step::Upkeep);
+                            self.additional_steps.push_back(crate::turn::Step::Draw);
+                        } else {
+                            self.additional_steps.push_back(*step);
+                        }
+                    }
+                }
             }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
                 untap,

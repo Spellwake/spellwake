@@ -349,6 +349,8 @@ pub struct ZoneOpSpec {
     pub tag_moved: Option<(TagKey, TagValue)>,
     /// Optional player whose library is shuffled after the operation completes.
     pub shuffle_library: Option<PlayerSelector>,
+    /// Optional defending player when entering the battlefield attacking (Kaalia, Zara, Owlbear Cub).
+    pub attacking_defender: Option<PlayerSelector>,
 }
 
 impl ZoneOpSpec {
@@ -365,6 +367,7 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }
     }
 
@@ -438,6 +441,7 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }
     }
 
@@ -467,6 +471,7 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }
     }
 
@@ -601,6 +606,7 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }
     }
 
@@ -617,6 +623,7 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: Some(player),
+            attacking_defender: None,
         }
     }
 

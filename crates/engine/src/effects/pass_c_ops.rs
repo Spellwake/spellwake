@@ -1518,6 +1518,7 @@ impl EffectWindow {
                             sides: _,
                             count,
                             mode,
+                            bonus,
                             bands,
                         },
                     ) => {
@@ -1574,6 +1575,21 @@ impl EffectWindow {
                                 }
                             }
                         };
+                        let bonus_val = match bonus {
+                            Some(expr) => {
+                                let v = self.resolve_value_expr(entry.controller(), expr)?;
+                                if v.is_positive() {
+                                    u16::try_from(
+                                        v.to_usize().unwrap_or(0).min(usize::from(u16::MAX)),
+                                    )
+                                    .unwrap_or(u16::MAX)
+                                } else {
+                                    0
+                                }
+                            }
+                            None => 0,
+                        };
+                        let final_result = final_result.saturating_add(bonus_val);
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
