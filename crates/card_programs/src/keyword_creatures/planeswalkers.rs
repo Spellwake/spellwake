@@ -264,7 +264,10 @@ pub(super) fn compile(
             == "Destroy up to three target creatures and/or other planeswalkers. Return each card put into a graveyard this way to the battlefield under your control."
         {
             let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -457,7 +460,10 @@ pub(super) fn compile(
             _ => None,
         } {
             let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -470,7 +476,10 @@ pub(super) fn compile(
             == "You gain 2 life. Add {U}, {R}, or {W}. Spend this mana only to cast a noncreature spell."
         {
             let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -506,7 +515,10 @@ pub(super) fn compile(
         }
         if effect == "Create a 5/5 black Demon creature token with flying. You lose 2 life." {
             let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -531,7 +543,10 @@ pub(super) fn compile(
         }
         if effect == "Discard up to two cards, then draw that many cards." {
             let id = ActivatedAbilityId(index.try_into().ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -552,7 +567,10 @@ pub(super) fn compile(
         }
         if effect == "You may discard a card. If you do, draw a card." {
             let id = ActivatedAbilityId(index.try_into().ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -611,7 +629,10 @@ pub(super) fn compile(
                 }),
             ]);
             let id = ActivatedAbilityId(index.try_into().ok()?);
-            program.loyalty_costs.insert(id, loyalty_cost);
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, loyalty_cost);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: ManaCost::free(),
@@ -726,7 +747,7 @@ pub(super) fn compile(
             },
             "Untap up to four target permanents." => {
                 let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-                program.loyalty_costs.insert(id, loyalty_cost);
+                program.activation_tables.loyalty_costs.insert(id, loyalty_cost);
                 program.activated.push(ActivatedAbility {
                     id,
                     mana_cost: ManaCost::free(),
@@ -746,7 +767,7 @@ pub(super) fn compile(
                     ResolvedPartSpec::Abilities(AbilityChange::grant_keywords([KeywordAbility::FirstStrike, KeywordAbility::Vigilance, KeywordAbility::Lifelink])),
                 ]);
                 let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-                program.loyalty_costs.insert(id, loyalty_cost);
+                program.activation_tables.loyalty_costs.insert(id, loyalty_cost);
                 program.activated.push(ActivatedAbility {
                     id,
                     mana_cost: ManaCost::free(),
@@ -916,9 +937,12 @@ pub(super) fn compile(
             _ => return None,
         };
         let id = ActivatedAbilityId(u64::try_from(index).ok()?);
-        program.loyalty_costs.insert(id, loyalty_cost);
+        program
+            .activation_tables
+            .loyalty_costs
+            .insert(id, loyalty_cost);
         if variable_loyalty {
-            program.variable_loyalty_costs.insert(id);
+            program.activation_tables.variable_loyalty_costs.insert(id);
         }
         program.activated.push(ActivatedAbility {
             id,

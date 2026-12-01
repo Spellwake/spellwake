@@ -241,16 +241,27 @@ impl Program {
                 result.activated.iter().map(|a| a.id.0),
                 ability.id.0,
             )?);
-            if let Some(limit) = lower.activation_restrictions.get(&ability.id) {
+            if let Some(limit) = lower.activation_tables.restrictions.get(&ability.id) {
                 result
-                    .activation_restrictions
+                    .activation_tables
+                    .restrictions
                     .insert(added.id, limit.clone());
             }
-            if let Some(cost) = lower.loyalty_costs.get(&ability.id) {
-                result.loyalty_costs.insert(added.id, *cost);
+            if let Some(cost) = lower.activation_tables.loyalty_costs.get(&ability.id) {
+                result
+                    .activation_tables
+                    .loyalty_costs
+                    .insert(added.id, *cost);
             }
-            if lower.variable_loyalty_costs.contains(&ability.id) {
-                result.variable_loyalty_costs.insert(added.id);
+            if lower
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&ability.id)
+            {
+                result
+                    .activation_tables
+                    .variable_loyalty_costs
+                    .insert(added.id);
             }
             result.activated.push(added);
         }

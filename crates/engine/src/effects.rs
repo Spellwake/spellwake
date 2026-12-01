@@ -12450,114 +12450,15 @@ impl EffectWindow {
                 return false;
             }
         }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER)
-        {
-            let declared_attacker = p.attacked_this_turn
-                || self.characteristics.declared_as_attacker_this_turn(id)
-                || self
-                    .characteristics
-                    .attacked_objects_this_turn
-                    .contains(&id)
-                || self.characteristics.times_attacked_this_turn(id) > 0;
-            if declared_attacker {
-                return false;
-            }
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP)
-        {
-            let acted_in_combat = self
-                .characteristics
-                .attacked_or_blocked_since_last_upkeep(id)
-                || p.attacked_this_turn
-                || self
-                    .characteristics
-                    .attacked_objects_this_turn
-                    .contains(&id)
-                || self.characteristics.blocked_objects_this_turn.contains(&id)
-                || self
-                    .characteristics
-                    .attacked_objects_last_turn
-                    .contains(&id)
-                || self
-                    .combat
-                    .as_ref()
-                    .is_some_and(|c| c.attacker(id).is_some() || c.blocker(id).is_some());
-            if !acted_in_combat {
-                return false;
-            }
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN)
-            && self
-                .characteristics
-                .times_tapped_this_turn
-                .get(&id)
-                .copied()
-                .unwrap_or(0)
-                != 1
-        {
-            return false;
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
-            && self
-                .characteristics
-                .times_counters_put_on_object_this_turn
-                .get(&id)
-                .copied()
-                .unwrap_or(0)
-                != 1
-        {
-            return false;
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
-            && self
-                .characteristics
-                .times_counters_put_on_object_this_turn
-                .get(&id)
-                .copied()
-                .unwrap_or(0)
-                == 0
-        {
-            return false;
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
-            && self
-                .characteristics
-                .counters_put_by_kind_this_turn
-                .get(&(id, crate::effects::CounterKind::PlusOne))
-                .copied()
-                .unwrap_or(0)
-                == 0
-        {
-            return false;
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
-            && self.characteristics.regenerated_this_turn(id) == 0
-        {
-            return false;
-        }
-        if clause
-            .flags
-            .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
-            && !self
-                .characteristics
-                .battle_protectors
-                .get(&id)
-                .is_some_and(|&prot| prot != controller)
-        {
+        if !crate::characteristics::world_eval::matches_object_filter_state_flags(
+            clause.flags,
+            clause.turn_history,
+            id,
+            p,
+            controller,
+            Some(&self.characteristics),
+            self.combat.as_ref(),
+        ) {
             return false;
         }
         if let Some(binding) = clause.bound_color_filter {

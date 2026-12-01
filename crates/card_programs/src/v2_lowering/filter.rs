@@ -7061,6 +7061,12 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.controller_controls_land_type = Some(lt);
     }
+    if let Some(th) = extra.turn_history {
+        if base.turn_history.is_some_and(|prev| prev != th) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-turn-history"));
+        }
+        base.turn_history = Some(th);
+    }
     Ok(base)
 }
 

@@ -330,7 +330,7 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
         }
     }
     for costs in program
-        .extra_activation_costs
+        .activation_tables.extra_costs
         .values()
         .chain(std::iter::once(&program.extra_cast_costs))
     {

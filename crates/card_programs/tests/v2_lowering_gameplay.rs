@@ -3066,7 +3066,7 @@ fn wave8_overload_graveyard_trigger_and_token_sorcery_restriction() {
         .unwrap();
     assert_eq!(merc_chars.printed_text.activated.len(), 1);
     assert_eq!(
-        merc_chars.printed_text.activation_restrictions.len(),
+        merc_chars.printed_text.activation_tables.restrictions.len(),
         1,
         "Mercenary token must preserve its sorcery activation restriction"
     );
@@ -7926,7 +7926,7 @@ fn stage4a_mega_wave_a4_7_leveler_damage_dealt_flip_commander_gy_cast_and_not_en
         "{4}{W}, {T}: Creatures you control get +1/+1 until end of turn. This ability costs {2} less to activate if you control a legendary creature.",
     );
     assert!(
-        !esquire.activation_cost_reductions.is_empty(),
+        !esquire.activation_tables.cost_reductions.is_empty(),
         "Esquire of the King must lower its conditional activation cost reduction"
     );
 

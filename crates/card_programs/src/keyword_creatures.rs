@@ -1314,7 +1314,8 @@ fn transfigure(card: &InventoryCard, vocabulary: &CreatureTypeVocabulary) -> Opt
         ),
     });
     program
-        .activation_restrictions
+        .activation_tables
+        .restrictions
         .insert(id, ActivationRestriction::Sorcery);
     program.validate(vocabulary).ok()?;
     Some(program)

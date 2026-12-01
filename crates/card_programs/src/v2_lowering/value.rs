@@ -2276,99 +2276,56 @@ fn lower_count_players_with_condition(
                 Ok(EngineValueExpr::Add(Box::new(opp), Box::new(you)))
             }
         }
-        (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInHand,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
+        (opponents_only, v2::ConditionExpr::Compare { lhs, op, rhs })
+            if lower_value_const(rhs)
+                .and_then(|v| u8::try_from(v).ok())
+                .is_some()
+                && matches!(
+                    lhs.as_ref(),
+                    v2::ValueExpr::PlayerStat {
+                        player: v2::PlayerRef::ThatPlayer,
+                        stat: ast::PlayerStatKind::CardsInHand
+                            | ast::PlayerStatKind::CardsInGraveyard,
+                    } | v2::ValueExpr::PlayerCounterCount {
+                        player: v2::PlayerRef::ThatPlayer,
+                        kind: v2::CounterKind::Poison,
+                    }
+                ) =>
         {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            let threshold =
+                u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            let metric = match lhs.as_ref() {
+                v2::ValueExpr::PlayerStat {
+                    stat: ast::PlayerStatKind::CardsInHand,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::HandSize,
+                v2::ValueExpr::PlayerStat {
+                    stat: ast::PlayerStatKind::CardsInGraveyard,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::GraveyardSize,
+                v2::ValueExpr::PlayerCounterCount {
+                    kind: v2::CounterKind::Poison,
+                    ..
+                } => spellwake_engine::program::PlayerCountMetric::Counter(
+                    spellwake_engine::effects::CounterKind::Poison,
+                ),
+                _ => unreachable!(),
+            };
+            let comparison = match op {
+                ast::CompareOp::Eq => Comparison::Equal,
+                ast::CompareOp::Lt => Comparison::Less,
+                ast::CompareOp::Le => Comparison::LessOrEqual,
+                ast::CompareOp::Gt => Comparison::Greater,
+                ast::CompareOp::Ge => Comparison::GreaterOrEqual,
+            };
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtLeast(min),
-            )))
-        }
-        (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Le,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInHand,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let max = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtMost(max),
-            )))
-        }
-        (
-            opponents_only,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerStat {
-                player: v2::PlayerRef::ThatPlayer,
-                stat: ast::PlayerStatKind::CardsInGraveyard,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::PlayersWithGraveyardAtLeast {
+                spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
                     opponents_only,
-                    min,
+                    metric,
+                    comparison,
+                    threshold,
                 },
-            )))
-        }
-        (
-            true,
-            v2::ConditionExpr::Compare {
-                lhs,
-                op: ast::CompareOp::Ge,
-                rhs,
-            },
-        ) if matches!(
-            lhs.as_ref(),
-            v2::ValueExpr::PlayerCounterCount {
-                player: v2::PlayerRef::ThatPlayer,
-                kind: v2::CounterKind::Poison,
-            }
-        ) && lower_value_const(rhs)
-            .and_then(|v| u8::try_from(v).ok())
-            .is_some() =>
-        {
-            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
-            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
-                ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::OpponentsWithPoisonAtLeast(min),
             )))
         }
         _ => Err(LoweringError::Unsupported(

@@ -1518,7 +1518,7 @@ pub(super) fn compile(
                 NoTarget,
                 vec![tokens("a 5/5 black Demon creature token with flying", amount(1), false, vocabulary)?],
             );
-            program.activation_restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
+            program.activation_tables.restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
             program.activated.push(ability);
             return Some(program);
         }
@@ -2855,7 +2855,7 @@ pub(super) fn compile(
                 ],
             );
             program
-                .activation_restrictions
+                .activation_tables.restrictions
                 .insert(ability.id, ActivationRestriction::once_each_turn());
             program.activated.push(ability);
             return Some(program);

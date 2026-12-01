@@ -115,6 +115,7 @@ impl SpellTargetObjectFilter {
             || c.bound_color_filter.is_some()
             || c.bound_relation.is_some()
             || c.controller_controls_land_type.is_some()
+            || c.turn_history.is_some()
         {
             return None;
         }

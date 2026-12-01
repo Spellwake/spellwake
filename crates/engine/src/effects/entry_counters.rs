@@ -343,7 +343,7 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
             .activated
             .iter()
             .any(|ability| body_uses_damage_pairs(&ability.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes.prefix.as_deref().is_some_and(body_uses_damage_pairs)
                     || modes.suffix.as_deref().is_some_and(body_uses_damage_pairs)
                     || modes.additional.iter().any(body_uses_damage_pairs)
@@ -366,7 +366,8 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
             || p.static_conditions
                 .values()
                 .any(condition_expr_uses_damage_pairs)
-            || p.activation_restrictions
+            || p.activation_tables
+                .restrictions
                 .values()
                 .any(restriction_uses_damage_pairs)
             || p.conditional_cost.as_ref().is_some_and(|cc| match cc {
@@ -635,7 +636,7 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
             .activated
             .iter()
             .any(|ability| body_uses_damage_dealt_by(&ability.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes
                     .prefix
                     .as_deref()
@@ -670,10 +671,12 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
             || p.static_conditions
                 .values()
                 .any(condition_expr_uses_damage_dealt_by)
-            || p.activation_restrictions
+            || p.activation_tables
+                .restrictions
                 .values()
                 .any(restriction_uses_damage_dealt_by)
-            || p.activation_cost_reductions
+            || p.activation_tables
+                .cost_reductions
                 .values()
                 .any(value_expr_uses_damage_dealt_by)
             || p.zone_replacement_extras.values().any(|extra| {
@@ -2343,7 +2346,7 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
             || p.activated
                 .iter()
                 .any(|a| body_grants_next_spell_storm(&a.body))
-            || p.activation_modes.values().any(|modes| {
+            || p.activation_tables.modes.values().any(|modes| {
                 modes
                     .prefix
                     .as_deref()

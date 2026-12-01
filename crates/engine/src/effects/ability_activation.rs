@@ -291,69 +291,73 @@ impl EffectWindow {
         } else {
             selected
         };
-        let modal_activation =
-            if let Some(spec) = current.printed_text.activation_modes.get(&selected.id) {
-                let ActivationOrigin::Modal(chosen_modes) = &origin else {
-                    return Err(EffectError::InvalidCastResource);
-                };
-                let bodies = std::iter::once(&selected.body)
-                    .chain(&spec.additional)
-                    .collect::<Vec<_>>();
-                let (body, segments, choices) = self.compose_modes_with_wrap(
-                    &bodies,
-                    chosen_modes,
-                    (usize::from(spec.minimum), usize::from(spec.maximum)),
-                    spec.allow_repeat,
-                    spec.prefix.as_deref(),
-                    spec.suffix.as_deref(),
-                    |_, mode_body, target| {
-                        let bound = mode_body.target.clone().with_ability_source(source);
-                        let legal_target = if bound == mode_body.target {
-                            self.legal_body_target_in(mode_body, target, actor, &evaluated)
-                        } else {
-                            self.legal_target_kind_in(&bound, target, actor, &evaluated)
-                        };
-                        !(matches!(
-                            mode_body.target,
-                            BodyTarget::Object {
-                                zone: crate::program::TargetZone::Battlefield,
-                                filter,
-                            }
-                            | BodyTarget::SpellOrPermanent {
-                                permanent: filter,
-                                ..
-                            } if filter.excludes_ability_source()
-                        ) && target == TargetRef::Object(source))
-                            && !Self::protected_target(
-                                target,
-                                &protection::ProtectionSource::from(current)
-                                    .with_ability_controller(actor),
-                                &evaluated,
-                            )
-                            && legal_target
-                    },
-                )?;
-                let mut extra_cost = ManaCost::free();
-                if !spec.mode_costs.is_empty() {
-                    for c in chosen_modes {
-                        let price = spec
-                            .mode_costs
-                            .get(usize::from(c.mode))
-                            .ok_or(EffectError::InvalidCastResource)?;
-                        extra_cost.generic = extra_cost.generic.plus(&price.generic);
-                        for (&color, amt) in &price.required {
-                            let slot = extra_cost.required.entry(color).or_insert_with(|| 0.into());
-                            *slot = slot.plus(amt);
+        let modal_activation = if let Some(spec) = current
+            .printed_text
+            .activation_tables
+            .modes
+            .get(&selected.id)
+        {
+            let ActivationOrigin::Modal(chosen_modes) = &origin else {
+                return Err(EffectError::InvalidCastResource);
+            };
+            let bodies = std::iter::once(&selected.body)
+                .chain(&spec.additional)
+                .collect::<Vec<_>>();
+            let (body, segments, choices) = self.compose_modes_with_wrap(
+                &bodies,
+                chosen_modes,
+                (usize::from(spec.minimum), usize::from(spec.maximum)),
+                spec.allow_repeat,
+                spec.prefix.as_deref(),
+                spec.suffix.as_deref(),
+                |_, mode_body, target| {
+                    let bound = mode_body.target.clone().with_ability_source(source);
+                    let legal_target = if bound == mode_body.target {
+                        self.legal_body_target_in(mode_body, target, actor, &evaluated)
+                    } else {
+                        self.legal_target_kind_in(&bound, target, actor, &evaluated)
+                    };
+                    !(matches!(
+                        mode_body.target,
+                        BodyTarget::Object {
+                            zone: crate::program::TargetZone::Battlefield,
+                            filter,
                         }
+                        | BodyTarget::SpellOrPermanent {
+                            permanent: filter,
+                            ..
+                        } if filter.excludes_ability_source()
+                    ) && target == TargetRef::Object(source))
+                        && !Self::protected_target(
+                            target,
+                            &protection::ProtectionSource::from(current)
+                                .with_ability_controller(actor),
+                            &evaluated,
+                        )
+                        && legal_target
+                },
+            )?;
+            let mut extra_cost = ManaCost::free();
+            if !spec.mode_costs.is_empty() {
+                for c in chosen_modes {
+                    let price = spec
+                        .mode_costs
+                        .get(usize::from(c.mode))
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    extra_cost.generic = extra_cost.generic.plus(&price.generic);
+                    for (&color, amt) in &price.required {
+                        let slot = extra_cost.required.entry(color).or_insert_with(|| 0.into());
+                        *slot = slot.plus(amt);
                     }
                 }
-                Some((body, segments, choices, extra_cost))
-            } else {
-                if matches!(origin, ActivationOrigin::Modal(_)) {
-                    return Err(EffectError::InvalidCastResource);
-                }
-                None
-            };
+            }
+            Some((body, segments, choices, extra_cost))
+        } else {
+            if matches!(origin, ActivationOrigin::Modal(_)) {
+                return Err(EffectError::InvalidCastResource);
+            }
+            None
+        };
         let fixed_activation = if modal_activation.is_none()
             && selected
                 .body
@@ -416,7 +420,8 @@ impl EffectWindow {
         };
         let extra_activation_costs: &[crate::activated::ExtraActivationCost] = current
             .printed_text
-            .extra_activation_costs
+            .activation_tables
+            .extra_costs
             .get(&selected.id)
             .map_or(&[], Vec::as_slice);
         let source_cost_uses_x = selected.source_cost.generic_x_symbols().is_some()
@@ -1264,7 +1269,8 @@ impl EffectWindow {
         let quoted = if granting_effect.is_none()
             && let Some(reduction_expr) = current
                 .printed_text
-                .activation_cost_reductions
+                .activation_tables
+                .cost_reductions
                 .get(&selected.id)
         {
             let ctx = crate::characteristics::WorldEvalCtx {
@@ -1295,7 +1301,8 @@ impl EffectWindow {
         let quoted = if granting_effect.is_none()
             && let Some(increase_expr) = current
                 .printed_text
-                .activation_cost_increases
+                .activation_tables
+                .cost_increases
                 .get(&selected.id)
         {
             let ctx = crate::characteristics::WorldEvalCtx {
@@ -1326,7 +1333,8 @@ impl EffectWindow {
         let quoted = if granting_effect.is_none()
             && let Some((target_filter, discount)) = current
                 .printed_text
-                .activation_target_cost_reductions
+                .activation_tables
+                .target_cost_reductions
                 .get(&selected.id)
             && let Some(TargetRef::Object(target_id)) = target.or_else(|| match &origin {
                 ActivationOrigin::PermanentTargets(targets)
@@ -1869,7 +1877,8 @@ impl EffectWindow {
                 .ok_or(EffectError::InvalidCastResource)?
         } else if let Some(hybrids) = current
             .printed_text
-            .activation_hybrid_symbols
+            .activation_tables
+            .hybrid_symbols
             .get(&selected.id)
             .filter(|h| !h.is_empty())
         {
@@ -2255,7 +2264,8 @@ impl EffectWindow {
         }
         let put_zone_costs: &[crate::activated::PutZoneActivationCost] = current
             .printed_text
-            .put_zone_activation_costs
+            .activation_tables
+            .put_zone_costs
             .get(&selected.id)
             .map(Vec::as_slice)
             .unwrap_or(&[]);

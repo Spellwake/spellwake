@@ -813,7 +813,7 @@ native!(Program, self, {
     {
         return Err(ApplicabilityError);
     }
-    if self.cannot_be_countered || !self.variable_loyalty_costs.is_empty() {
+    if self.cannot_be_countered || !self.activation_tables.variable_loyalty_costs.is_empty() {
         return Err(ApplicabilityError);
     }
     if !self.artifact_subtypes.is_empty() {
@@ -834,7 +834,7 @@ native!(Program, self, {
         || self.printed_defense.is_some()
         || self.siege_back.is_some()
         || self.printed_loyalty.is_some()
-        || !self.loyalty_costs.is_empty()
+        || !self.activation_tables.loyalty_costs.is_empty()
         || !self.planeswalker_subtypes.is_empty()
     {
         return Err(ApplicabilityError);
@@ -846,7 +846,7 @@ native!(Program, self, {
     if !self.face_up_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    if !self.activation_restrictions.is_empty() {
+    if !self.activation_tables.restrictions.is_empty() {
         return Err(ApplicabilityError);
     }
     if self.plot.is_some()
@@ -882,7 +882,7 @@ native!(PrintedText, self, {
     if !self.face_up_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    if !self.activation_restrictions.is_empty() {
+    if !self.activation_tables.restrictions.is_empty() {
         return Err(ApplicabilityError);
     }
     if self.plot.is_some()

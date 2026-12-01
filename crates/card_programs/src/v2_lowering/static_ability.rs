@@ -2246,12 +2246,18 @@ pub(crate) fn lower_static_into_program(
                 lower_activation_cost_parts(cost, false, ctx)?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
-            program.activation_restrictions.insert(id, lowered_res);
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, lowered_res);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost,
@@ -2301,9 +2307,10 @@ pub(crate) fn lower_static_into_program(
                 ));
             }
             let added_id = program.activated[prev_len].id;
-            let existing = program.activation_restrictions.remove(&added_id);
+            let existing = program.activation_tables.restrictions.remove(&added_id);
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(added_id, combine_restrictions(existing, lowered_res));
             Ok(())
         }
@@ -14471,7 +14478,11 @@ fn lower_activation_cost_modifier_into_program(
                 }
                 let ef = lower_object_filter(tf, ctx)?;
                 for &id in &equip_ids {
-                    if program.activation_target_cost_reductions.contains_key(&id) {
+                    if program
+                        .activation_tables
+                        .target_cost_reductions
+                        .contains_key(&id)
+                    {
                         return Err(LoweringError::Unsupported(
                             "v2:static-activation-cost-self-ability",
                         ));
@@ -14479,7 +14490,8 @@ fn lower_activation_cost_modifier_into_program(
                 }
                 for id in equip_ids {
                     program
-                        .activation_target_cost_reductions
+                        .activation_tables
+                        .target_cost_reductions
                         .insert(id, (ef, delta_u8));
                 }
                 return Ok(());
@@ -14510,13 +14522,13 @@ fn lower_activation_cost_modifier_into_program(
                 }
             };
             for id in equip_ids {
-                let merged = match program.activation_cost_reductions.remove(&id) {
+                let merged = match program.activation_tables.cost_reductions.remove(&id) {
                     Some(prev) => {
                         EngineValueExpr::Add(Box::new(prev), Box::new(reduction_expr.clone()))
                     }
                     None => reduction_expr.clone(),
                 };
-                program.activation_cost_reductions.insert(id, merged);
+                program.activation_tables.cost_reductions.insert(id, merged);
             }
             return Ok(());
         }

@@ -1283,8 +1283,6 @@ impl ObjectFilterFlags {
     pub const CAN_ENCHANT_SOURCE: Self = Self::hi_bit(82);
     pub const NOT_DECLARED_AS_ATTACKER: Self = Self::hi_bit(83);
     pub const ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP: Self = Self::hi_bit(84);
-    pub const FIRST_TIME_TAPPED_THIS_TURN: Self = Self::hi_bit(85);
-    pub const FIRST_TIME_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(86);
     pub const SINGLE_TARGET_SPELL: Self = Self::hi_bit(87);
     pub const ATTACKED_CONTROLLER_THIS_TURN: Self = Self::hi_bit(88);
     pub const ATTACKED_OPPONENT_THIS_TURN: Self = Self::hi_bit(89);
@@ -1321,12 +1319,6 @@ impl ObjectFilterFlags {
     pub const HAS_ANOTHER_ACTIVATED_ABILITY: Self = Self::hi_bit(120);
     /// Battle permanent currently protected by an opponent of the evaluating controller.
     pub const PROTECTED_BY_OPPONENT: Self = Self::hi_bit(121);
-    /// Object that has had one or more counters put on it this turn.
-    pub const COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(122);
-    /// Object that has had one or more +1/+1 counters put on it this turn.
-    pub const PLUS_ONE_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(123);
-    /// Object regenerated at least once this turn (`CharacteristicState::regenerated_this_turn`).
-    pub const REGENERATED_THIS_TURN: Self = Self::hi_bit(124);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1486,6 +1478,22 @@ pub struct BoundObjectRelation {
     pub relation: ObjectRelation,
 }
 
+/// Parameterized turn-history predicate on an [`ObjectClause`], keeping one-off turn checks
+/// out of the fixed 256-bit [`ObjectFilterFlags`] mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ObjectTurnHistory {
+    /// Counters were put on this object this turn (`times_counters_put_on_object_this_turn == 1`
+    /// when `exact_once`, else `>= 1`; additionally requires `kind` count `>= 1` when `Some`).
+    CountersPutThisTurn {
+        kind: Option<crate::effects::CounterKind>,
+        exact_once: bool,
+    },
+    /// Object was tapped this turn (`times_tapped_this_turn == 1` when `exact_once`, else `>= 1`).
+    TappedThisTurn { exact_once: bool },
+    /// Object was regenerated at least once this turn.
+    RegeneratedThisTurn,
+}
+
 /// One conjunctive clause of orthogonal object predicates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectClause {
@@ -1534,6 +1542,8 @@ pub struct ObjectClause {
     pub bound_relation: Option<BoundObjectRelation>,
     /// Require the object's controller to control at least one land with this land subtype.
     pub controller_controls_land_type: Option<crate::land::LandType>,
+    /// Optional parameterized turn-history check on the candidate object.
+    pub turn_history: Option<ObjectTurnHistory>,
 }
 
 impl ObjectClause {
@@ -1573,6 +1583,7 @@ impl ObjectClause {
             bound_color_filter: None,
             bound_relation: None,
             controller_controls_land_type: None,
+            turn_history: None,
         }
     }
 
@@ -1905,6 +1916,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_flags(mut self, flags: ObjectFilterFlags) -> Self {
         self.flags = self.flags.union(flags);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_turn_history(mut self, history: ObjectTurnHistory) -> Self {
+        self.turn_history = Some(history);
         self
     }
 
@@ -2276,8 +2293,11 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_LOYALTY_ABILITY)
-            && p.printed_text.loyalty_costs.is_empty()
-            && p.printed_text.variable_loyalty_costs.is_empty()
+            && p.printed_text.activation_tables.loyalty_costs.is_empty()
+            && p.printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .is_empty()
         {
             return false;
         }
@@ -2909,6 +2929,11 @@ impl ObjectFilter {
     #[must_use]
     pub const fn with_flags(self, flags: ObjectFilterFlags) -> Self {
         map_const_clauses!(self, with_flags, flags)
+    }
+
+    #[must_use]
+    pub const fn with_turn_history(self, history: ObjectTurnHistory) -> Self {
+        map_const_clauses!(self, with_turn_history, history)
     }
 
     #[must_use]
@@ -3740,6 +3765,7 @@ impl ObjectFilter {
                 || c.bound_color_filter.is_some()
                 || c.bound_relation.is_some()
                 || c.controller_controls_land_type.is_some()
+                || c.turn_history.is_some()
             {
                 return false;
             }

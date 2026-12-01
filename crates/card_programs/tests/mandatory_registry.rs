@@ -179,7 +179,6 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
     assert!(raw["continuous"].is_null());
     Program {
         cast_timing: None,
-        activation_modes: Default::default(),
         adventure: None,
         prepare_spell: None,
         enters_prepared: false,
@@ -218,14 +217,8 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
         additional_cast_costs: vec![],
         per_extra_target_cost: None,
         can_be_commander: false,
-        activation_restrictions: Default::default(),
-        activation_cost_reductions: Default::default(),
-        activation_target_cost_reductions: Default::default(),
-        activation_hybrid_symbols: Default::default(),
-        extra_activation_costs: Default::default(),
+        activation_tables: Default::default(),
         extra_cast_costs: Vec::new(),
-        loyalty_costs: Default::default(),
-        variable_loyalty_costs: Default::default(),
         face_up_abilities: Vec::new(),
         printed_keywords: Default::default(),
         printed_toxic: None,
