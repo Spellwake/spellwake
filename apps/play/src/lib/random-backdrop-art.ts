@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { BackdropArt } from "./backdrop-art";
 
 const RANDOM_NONBASIC_LAND_QUERY =
-  "t:land -t:basic is:hires -is:funny -is:digital game:paper";
+  "t:land -t:basic is:hires -is:ub -is:funny -is:digital -frame:1993 -frame:1997 game:paper";
 
 type ScryfallCardFace = {
   readonly artist?: string;

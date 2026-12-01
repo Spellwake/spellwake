@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { Paintbrush } from "lucide-react";
 import type { BackdropArt } from "../../lib/backdrop-art";
@@ -11,6 +11,7 @@ const UNREADABLE_SCRIM = 0.6;
 const TARGET_LUMINANCE = 0.1;
 const MINIMUM_SCRIM = 0.2;
 const MAXIMUM_SCRIM = 0.88;
+const CROSSFADE_MS = 700;
 
 /**
  * Scrim strength for an artwork: dark paintings keep their colour, bright ones
@@ -50,26 +51,82 @@ export function scrimFor(image: HTMLImageElement): number {
   }
 }
 
+type ReadyBackdrop = {
+  art: BackdropArt;
+  scrim: number;
+};
+
 /**
- * The surroundings behind every screen. It accepts any artwork: the image is
- * cropped around its own focal point, and a scrim sized to its brightness keeps
- * controls legible. Screens own all primary motion.
+ * The surroundings behind every screen. It accepts any artwork: the image
+ * decodes before revealing, crops around its focal point with a slow drift,
+ * crossfades seamlessly when swapped, pauses in hidden tabs, and applies a
+ * scrim sized to its brightness so controls stay legible.
  */
 export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
-  const [ready, setReady] = useState<{ url: string; scrim: number } | null>(
-    null,
+  const [ready, setReady] = useState<ReadyBackdrop | null>(null);
+  const [previous, setPrevious] = useState<BackdropArt | null>(null);
+  const [isPaused, setIsPaused] = useState(
+    () =>
+      typeof document !== "undefined" && document.visibilityState !== "visible",
   );
-  const isReady = art !== null && ready?.url === art.url;
+  const latestUrl = useRef<string | null>(art?.url ?? null);
+  latestUrl.current = art?.url ?? null;
+
+  useEffect(() => {
+    const onVisibility = (): void => {
+      setIsPaused(document.visibilityState !== "visible");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Preserve the outgoing artwork underneath while a replacement loads.
+  useEffect(() => {
+    if (ready && art && ready.art.url !== art.url) {
+      setPrevious(ready.art);
+    }
+  }, [art, ready]);
+
+  const isReady = art !== null && ready?.art.url === art.url;
+
+  // Release the outgoing layer once the incoming crossfade settles.
+  useEffect(() => {
+    if (!previous || !isReady) return;
+    const timer = window.setTimeout(() => setPrevious(null), CROSSFADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [previous, isReady]);
+
+  const activeScrim = isReady
+    ? ready.scrim
+    : previous && ready
+      ? ready.scrim
+      : DEFAULT_SCRIM;
+  const creditArtist = isReady ? art.artist : (previous?.artist ?? null);
+
   return (
     <div
       className={s.root}
       aria-hidden="true"
+      data-paused={isPaused}
       style={assignInlineVars({
-        [s.scrim]: String(isReady ? ready.scrim : DEFAULT_SCRIM),
+        [s.scrim]: String(activeScrim),
         [s.focusX]: `${(art?.focus.x ?? 0.5) * 100}%`,
         [s.focusY]: `${(art?.focus.y ?? 0.5) * 100}%`,
       })}
     >
+      {previous && (
+        <img
+          key={`prev:${previous.url}`}
+          className={s.previousArt}
+          style={{
+            objectPosition: `${previous.focus.x * 100}% ${previous.focus.y * 100}%`,
+          }}
+          src={previous.url}
+          alt=""
+          crossOrigin="anonymous"
+          draggable={false}
+        />
+      )}
       {art && (
         <img
           key={art.url}
@@ -79,17 +136,30 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
           crossOrigin="anonymous"
           draggable={false}
           data-ready={isReady}
-          onLoad={(event) =>
-            setReady({ url: art.url, scrim: scrimFor(event.currentTarget) })
-          }
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            const targetArt = art;
+            const finish = (): void => {
+              if (latestUrl.current !== targetArt.url) return;
+              setReady({
+                art: targetArt,
+                scrim: scrimFor(image),
+              });
+            };
+            if (typeof image.decode === "function") {
+              void image.decode().then(finish, finish);
+            } else {
+              finish();
+            }
+          }}
           onError={() => console.error("Backdrop artwork failed to load.")}
         />
       )}
       <div className={s.veil} />
-      {art?.artist && (
-        <div className={s.credit} data-ready={isReady}>
+      {creditArtist && (
+        <div className={s.credit} data-ready={isReady || previous !== null}>
           <Paintbrush className={s.creditIcon} strokeWidth={1.75} />
-          <span>{art.artist}</span>
+          <span>{creditArtist}</span>
         </div>
       )}
     </div>

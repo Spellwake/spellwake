@@ -25,8 +25,8 @@ export const root = style({
     "radial-gradient(ellipse 60% 55% at 78% 18%,#27345c59,transparent 70%),radial-gradient(ellipse 55% 50% at 16% 82%,#5a3a1c40,transparent 72%),linear-gradient(160deg,#0a111b,#070c13 55%,#0b0f18)",
 });
 const reveal = keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
+  from: { opacity: 0, filter: "blur(6px)" },
+  to: { opacity: 1, filter: "blur(0px)" },
 });
 /**
  * Gentle Ken Burns drift: stays zoomed in slightly (>= 1.06) so the edges
@@ -39,8 +39,8 @@ const drift = keyframes({
   "100%": { transform: "scale(1.06) translate3d(0%, 0%, 0)" },
 });
 /**
- * Artwork fills the frame around its focal point and slowly drifts when motion
- * is allowed.
+ * Artwork fills the frame around its focal point, comes softly into focus on
+ * load, and slowly drifts when motion is allowed.
  */
 export const art = style({
   position: "absolute",
@@ -52,17 +52,39 @@ export const art = style({
   opacity: 0,
   userSelect: "none",
   willChange: "transform",
-  selectors: { "&[data-ready=true]": { opacity: 1 } },
+  selectors: {
+    "&[data-ready=true]": { opacity: 1 },
+    [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
+  },
   "@media": {
     // Forced colours drop the scrim, so artwork would sit at full brightness behind text.
     "(forced-colors: active)": { display: "none" },
     [standardMotion]: {
       selectors: {
         "&[data-ready=true]": {
-          animation: `${reveal} 0.45s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
+          animation: `${reveal} 0.65s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
         },
+        [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
       },
     },
+  },
+});
+
+/**
+ * Previous artwork held underneath while a new painting decodes and fades in,
+ * preventing any flash back to the dark ground during art transitions.
+ */
+export const previousArt = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  transform: "scale(1.06)",
+  opacity: 1,
+  userSelect: "none",
+  "@media": {
+    "(forced-colors: active)": { display: "none" },
   },
 });
 
