@@ -1215,6 +1215,8 @@ pub enum CombatSelector {
     AttackingEnchantedPlayer,
     /// Creature currently attacking the player last chosen for the ability source.
     AttackingChosenPlayer,
+    /// Creature currently attacking an opponent of the ability source's controller.
+    AttackingOpponents,
 }
 /// Physical zone scope targeted by a [`PermanentSelector`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1405,6 +1407,8 @@ pub struct PermanentSelector {
     pub any_of: Vec<PermanentSelector>,
     /// Extra 256-bit object filter flags evaluated against the recipient.
     pub extra_flags: crate::program::ObjectFilterFlags,
+    /// Optional unified [`crate::program::ObjectFilter`] evaluated alongside selector predicates.
+    pub extra_filter: Option<crate::program::ObjectFilter>,
     /// Require the recipient not to have this exact card name.
     pub forbidden_name: Option<String>,
 }
@@ -1496,6 +1500,7 @@ impl Default for PermanentSelector {
             paired_with_source: false,
             any_of: Vec::new(),
             extra_flags: crate::program::ObjectFilterFlags::EMPTY,
+            extra_filter: None,
             forbidden_name: None,
         }
     }
@@ -1957,6 +1962,11 @@ impl PermanentSelector {
         }
         if let Some(cond) = &self.source_condition {
             cond.validate_static_world(vocabulary)?;
+        }
+        if let Some(filter) = self.extra_filter {
+            filter
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
         }
         for branch in &self.any_of {
             branch.validate(vocabulary)?;

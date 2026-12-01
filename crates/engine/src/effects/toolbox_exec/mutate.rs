@@ -727,6 +727,7 @@ impl EffectWindow {
                         .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
                     {
                         self.goaded.entry(id).or_default().insert(goader);
+                        self.characteristics.goaded_objects.insert(id);
                         if *permanent {
                             self.permanent_goaded.entry(id).or_default().insert(goader);
                         }

@@ -2862,6 +2862,7 @@ impl EffectWindow {
                 let goader = entry.controller();
                 for &object in affected {
                     self.goaded.entry(object).or_default().insert(goader);
+                    self.characteristics.goaded_objects.insert(object);
                 }
             }
             CombatActionKind::RemoveFromCombat | CombatActionKind::UntapAndRemoveFromCombat => {

@@ -332,8 +332,10 @@ impl EffectWindow {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && snap.keywords.contains(&keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| snap.keywords.contains(&keyword))
             {
                 return false;
             }

@@ -193,6 +193,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                     ctx.name_rules,
                     ctx.combat,
                     Some(ctx.state),
+                    Some(ctx.cards),
                 )
                 .contains(&host)
             }),
@@ -1179,6 +1180,7 @@ fn matches_world_clause_with_loop(
         SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
             id != ctx.source
         }
+        SourceRelation::OtherThanTriggerSubject => ctx.trigger_subject != Some(id),
         SourceRelation::OtherThanBound(bound) => id != bound,
     };
     if !source_ok {
@@ -1592,7 +1594,7 @@ fn matches_world_clause_with_loop(
     {
         return false;
     }
-    if clause.flags.contains(ObjectFilterFlags::GOADED) {
+    if clause.flags.contains(ObjectFilterFlags::GOADED) && !ctx.state.goaded_objects.contains(&id) {
         return false;
     }
     if clause.flags.contains(ObjectFilterFlags::SOLVED) && !ctx.state.solved_cases.contains(&id) {
@@ -3415,8 +3417,20 @@ fn matches_world_clause_with_loop(
         return false;
     }
     if let Some(bound) = clause.dynamic_stat_bound {
-        let cand_val = eval_object_stat(p, bound.stat, || object_mana_value(ctx, p));
+        let cand_val = match bound.stat {
+            FilterStatKind::ObjectControllerGraveyardSize => {
+                let seat = p.controller.unwrap_or(p.owner);
+                Some(RulesInteger::from_usize(
+                    ctx.cards
+                        .iter()
+                        .filter(|o| o.zone() == ObjectZone::Graveyard(seat))
+                        .count(),
+                ))
+            }
+            stat => eval_object_stat(p, stat, || object_mana_value(ctx, p)),
+        };
         let rhs_val: Option<RulesInteger> = match bound.value {
+            DynamicBoundValue::Const(n) => Some(RulesInteger::from(i64::from(n))),
             DynamicBoundValue::Devotion(colors) => {
                 let mut total: usize = 0;
                 for o in ctx.objects.values() {
@@ -3561,11 +3575,25 @@ fn matches_world_clause_with_loop(
                     }
                 }
             }
+            RelationReference::ControllerTopLibraryCard => {
+                if let Some(top_id) = ctx.cards.library(ctx.controller).first().copied()
+                    && let Some(o) = ctx.objects.get(&top_id)
+                {
+                    refs.push(o);
+                }
+            }
             RelationReference::Target
             | RelationReference::LastMoved
             | RelationReference::Bound(_) => {}
         }
-        let matched = eval_relation_predicate(p, &refs, rel_pred, ctx.name_rules);
+        let matched = eval_relation_predicate(
+            p,
+            &refs,
+            rel_pred,
+            ctx.name_rules,
+            ctx.controller,
+            ctx.combat,
+        );
         if !matched {
             return false;
         }
@@ -7208,6 +7236,12 @@ pub(crate) fn matches_object_filter_state_flags(
                     })
                 }),
                 crate::program::ObjectTurnHistory::CardsAboveInGraveyard { .. } => unreachable!(),
+                crate::program::ObjectTurnHistory::AttackedDuringControllersLastTurn => p
+                    .controller
+                    .and_then(|ctrl| st.attacked_during_controllers_last_turn.get(&ctrl))
+                    .is_some_and(|set| set.contains(&id)),
+                crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
+                | crate::program::ObjectTurnHistory::CrewedSourceThisTurn => true,
             }),
         };
         if !matched {
@@ -7242,6 +7276,11 @@ fn matches_selector_state_flags(
                         .get(&source)
                         .is_some_and(|list| list.contains(&id)))
         })
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::GOADED)
+        && !state.is_some_and(|st| st.goaded_objects.contains(&id))
     {
         return false;
     }
@@ -8307,6 +8346,7 @@ pub(crate) fn eval_object_stat(
             .power_toughness
             .as_ref()
             .map(|pt| pt.derived.power.plus(&pt.derived.toughness)),
+        FilterStatKind::ObjectControllerGraveyardSize => None,
     }
 }
 
@@ -8351,6 +8391,8 @@ pub(crate) fn objects_share_property(
     reference: &ObjectCharacteristics,
     property: SharedObjectProperty,
     name_rules: &NameRules,
+    controller: SeatId,
+    combat: Option<&CombatState>,
 ) -> bool {
     match property {
         SharedObjectProperty::Color => cand
@@ -8380,6 +8422,38 @@ pub(crate) fn objects_share_property(
         SharedObjectProperty::Controller => {
             cand.controller.is_some() && cand.controller == reference.controller
         }
+        SharedObjectProperty::CanEnchant => {
+            cand.object != reference.object
+                && matches!(
+                    cand.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(restriction))
+                        if restriction.permits(reference, cand.controller.unwrap_or(controller))
+                )
+        }
+        SharedObjectProperty::CanBeEnchantedBy => {
+            cand.object != reference.object
+                && matches!(
+                    reference.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(restriction))
+                        if restriction.permits(cand, reference.controller.unwrap_or(controller))
+                )
+        }
+        SharedObjectProperty::AttackedTarget => combat.is_some_and(|c| {
+            let Some(cand_atk) = c.attacker(cand.object) else {
+                return false;
+            };
+            let Some(ref_atk) = c.attacker(reference.object) else {
+                return false;
+            };
+            match (
+                cand_atk.defending_planeswalker(),
+                ref_atk.defending_planeswalker(),
+            ) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => cand_atk.defender() == ref_atk.defender(),
+                _ => false,
+            }
+        }),
     }
 }
 
@@ -8388,21 +8462,166 @@ pub(crate) fn eval_relation_predicate(
     refs: &[&ObjectCharacteristics],
     pred: crate::program::ObjectRelationPredicate,
     name_rules: &NameRules,
+    controller: SeatId,
+    combat: Option<&CombatState>,
 ) -> bool {
     if refs.is_empty() {
         return false;
     }
     if pred.match_all {
         refs.iter().all(|r| {
-            let shared = objects_share_property(cand, r, pred.property, name_rules);
+            let shared =
+                objects_share_property(cand, r, pred.property, name_rules, controller, combat);
             if pred.negated { !shared } else { shared }
         })
     } else if pred.negated {
         // Negated existential: does NOT share `property` with any reference object.
-        refs.iter()
-            .all(|r| !objects_share_property(cand, r, pred.property, name_rules))
+        refs.iter().all(|r| {
+            !objects_share_property(cand, r, pred.property, name_rules, controller, combat)
+        })
     } else {
         refs.iter()
-            .any(|r| objects_share_property(cand, r, pred.property, name_rules))
+            .any(|r| objects_share_property(cand, r, pred.property, name_rules, controller, combat))
     }
+}
+
+/// Evaluate [`super::PermanentSelector::extra_filter`] against a candidate object during
+/// characteristic layer evaluation, unifying `ObjectFilter` predicates (`turn_history`,
+/// `relation_predicate`, `GREATEST_*`/`LEAST_*` stat flags, etc.) for static selectors.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn matches_selector_extra_filter(
+    filter: ObjectFilter,
+    id: ObjectId,
+    p: &ObjectCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+    name_rules: &NameRules,
+    combat: Option<&CombatState>,
+    state: Option<&CharacteristicState>,
+    cards: Option<&GameObjects>,
+) -> bool {
+    filter.any_clause(|clause| {
+        if !matches_selector_extra_flags(
+            clause.flags,
+            id,
+            p,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+            combat,
+            state,
+            cards,
+        ) {
+            return false;
+        }
+        if !matches_object_filter_state_flags(
+            clause.flags,
+            clause.turn_history,
+            id,
+            p,
+            controller,
+            state,
+            combat,
+            cards,
+            Some(objects),
+        ) {
+            return false;
+        }
+        if matches!(
+            clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::CrewedSourceThisTurn)
+        ) && !state.is_some_and(|st| {
+            st.crewed_by_this_turn
+                .get(&source)
+                .is_some_and(|set| set.contains(&id))
+        }) {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::GREATEST_MANA_VALUE)
+        {
+            let my_mv = &p.defined.mana_value;
+            let global = clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);
+            let per_ctrl = clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER);
+            let max_mv = battlefield
+                .iter()
+                .filter_map(|oid| objects.get(oid))
+                .filter(|o| {
+                    (clause.any_types.is_empty() || clause.any_types.matches_any(&o.current_types))
+                        && clause.required_types.matches_all(&o.current_types)
+                        && clause.forbidden_types.matches_none(&o.current_types)
+                        && (!per_ctrl || o.controller == p.controller)
+                        && (global || per_ctrl || o.controller == Some(controller))
+                })
+                .map(|o| &o.defined.mana_value)
+                .max();
+            if max_mv != Some(my_mv) {
+                return false;
+            }
+        }
+        if let Some(rel_pred) = clause.relation_predicate {
+            let mut refs: Vec<&ObjectCharacteristics> = Vec::new();
+            match rel_pred.reference {
+                RelationReference::Source => {
+                    if let Some(o) = objects.get(&source) {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::AttachedHost => {
+                    if let Some(o) = objects.get(&source).and_then(|s| match s.attached_to {
+                        Some(TargetRef::Object(host_id)) => objects.get(&host_id),
+                        _ => None,
+                    }) {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::ControllerTopLibraryCard => {
+                    if let Some(top_id) = cards.and_then(|c| c.library(controller).first().copied())
+                        && let Some(o) = objects.get(&top_id)
+                    {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::AnotherBattlefieldPermanent => {
+                    for (oid, o) in objects {
+                        if *oid != id && o.zone == ObjectZone::Battlefield {
+                            refs.push(o);
+                        }
+                    }
+                }
+                RelationReference::AnotherSameControllerPermanent => {
+                    for (oid, o) in objects {
+                        if *oid != id
+                            && o.zone == ObjectZone::Battlefield
+                            && p.controller.is_some()
+                            && o.controller == p.controller
+                        {
+                            refs.push(o);
+                        }
+                    }
+                }
+                RelationReference::TriggerSubject
+                | RelationReference::Target
+                | RelationReference::LastMoved
+                | RelationReference::Bound(_) => {}
+            }
+            if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat) {
+                return false;
+            }
+        }
+        let excluded = BTreeSet::new();
+        let mut static_clause = *clause;
+        static_clause.exact_name = None;
+        static_clause
+            .matches_static_characteristics(p, &excluded, || Some(p.defined.mana_value.clone()))
+    })
 }

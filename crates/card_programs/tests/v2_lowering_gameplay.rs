@@ -22277,5 +22277,240 @@ fn wave_c2_giver_of_runes_choose_colorless_or_color_protection() {
     );
 }
 
+#[test]
+fn lane_a_wave2_unified_selector_and_filter_predicates() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    // 1. Favor of the Mighty: greatest mana value creature gets protection from each color.
+    let favor = compile_card(
+        &vocab,
+        "Favor of the Mighty",
+        "Kindred Enchantment \u{2014} Giant",
+        Some("{1}{W}"),
+        None,
+        "Each creature with the greatest mana value has protection from each color.",
+    );
+    let big_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let small_creature = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let game_favor = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: favor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: big_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: small_creature.clone(),
+            },
+        ],
+        &[],
+    );
+    let eval_favor = game_favor
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let big_id = object(&game_favor, 2).id();
+    let small_id = object(&game_favor, 3).id();
+    assert!(
+        eval_favor.objects[&big_id]
+            .keywords
+            .contains(&KeywordAbility::ProtectionFromRed),
+        "Favor of the Mighty must grant protection from each color to the greatest-MV creature"
+    );
+    assert!(
+        !eval_favor.objects[&small_id]
+            .keywords
+            .contains(&KeywordAbility::ProtectionFromRed),
+        "Favor of the Mighty must not grant protection to a lower-MV creature"
+    );
+
+    // 2. Crown of Convergence: creatures you control sharing a color with top card of library get +1/+1.
+    let crown = compile_card(
+        &vocab,
+        "Crown of Convergence",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "Play with the top card of your library revealed.\nAs long as the top card of your library is a creature card, creatures you control that share a color with that card get +1/+1.\n{G}{W}: Put the top card of your library on the bottom of your library.",
+    );
+    let red_goblin = compile_card(
+        &vocab,
+        "Mons's Goblin Raiders",
+        "Creature \u{2014} Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let game_crown = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: crown,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: small_creature.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_goblin,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: small_creature,
+            },
+        ],
+        &[],
+    );
+    let eval_crown = game_crown
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let green_id = object(&game_crown, 2).id();
+    let red_id = object(&game_crown, 3).id();
+    assert_eq!(
+        eval_crown.objects[&green_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        3.into(),
+        "Crown of Convergence must buff green creature when top of library is a green creature"
+    );
+    assert_eq!(
+        eval_crown.objects[&red_id]
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        1.into(),
+        "Crown of Convergence must not buff red creature when top of library is green"
+    );
+
+    // 3. Iridian Maelstrom: destroys non-5-color creature, spares 5-color creature.
+    let maelstrom = compile_card(
+        &vocab,
+        "Iridian Maelstrom",
+        "Sorcery",
+        Some("{W}{U}{B}{R}{G}"),
+        None,
+        "Destroy each creature that isn't all colors.",
+    );
+    let five_color = compile_card(
+        &vocab,
+        "Fusion Elemental",
+        "Creature \u{2014} Giant",
+        Some("{W}{U}{B}{R}{G}"),
+        Some(("8", "8")),
+        "",
+    );
+    let two_color = compile_card(
+        &vocab,
+        "Watchwolf",
+        "Creature \u{2014} Bear",
+        Some("{G}{W}"),
+        Some(("3", "3")),
+        "",
+    );
+    let mut game_mael = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: maelstrom,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: five_color,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: two_color,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Green, 1),
+        ],
+    );
+    let mael_id = object(&game_mael, 1).id();
+    game_mael = advance(
+        &game_mael,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: mael_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_mael = resolve_top(&game_mael);
+    assert_eq!(
+        object(&game_mael, 2).zone(),
+        ObjectZone::Battlefield,
+        "Iridian Maelstrom must spare a five-color creature"
+    );
+    assert_eq!(
+        object(&game_mael, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Iridian Maelstrom must destroy a two-color creature"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

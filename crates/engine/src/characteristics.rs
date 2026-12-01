@@ -274,6 +274,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) excess_damage_received_this_turn: BTreeSet<ObjectId>,
     /// Objects that attacked during the previous turn (rotated on turn start).
     pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
+    /// Objects that attacked during each player's most recent completed turn (updated at cleanup).
+    pub(crate) attacked_during_controllers_last_turn: BTreeMap<SeatId, BTreeSet<ObjectId>>,
+    /// Permanents currently goaded by at least one player (synced from effect state).
+    pub(crate) goaded_objects: BTreeSet<ObjectId>,
     /// Attacking creatures that became blocked this turn.
     pub(crate) was_blocked_this_turn: BTreeSet<ObjectId>,
     /// Permanents turned face up this turn.
@@ -615,6 +619,8 @@ impl Default for CharacteristicState {
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),
             attacked_objects_last_turn: BTreeSet::new(),
+            attacked_during_controllers_last_turn: BTreeMap::new(),
+            goaded_objects: BTreeSet::new(),
             was_blocked_this_turn: BTreeSet::new(),
             turned_face_up_this_turn: BTreeSet::new(),
             fought_this_turn: BTreeSet::new(),
@@ -1427,6 +1433,13 @@ impl CharacteristicState {
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
         self.player_color_protection.clear();
+        let active_attackers = self
+            .attacking_creatures_this_turn
+            .get(&active)
+            .cloned()
+            .unwrap_or_default();
+        self.attacked_during_controllers_last_turn
+            .insert(active, active_attackers);
         self.expire_effects_matching(|duration| duration.expires_at_cleanup(active, turn))
     }
 

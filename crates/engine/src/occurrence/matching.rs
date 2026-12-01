@@ -210,7 +210,8 @@ fn matches_evaluated_permanent(
                         .name_rules
                         .shares_name(&candidate.current_names, &source.current_names)
             }
-            crate::program::SourceRelation::MatchesNamedAgendaSlot => false,
+            crate::program::SourceRelation::MatchesNamedAgendaSlot
+            | crate::program::SourceRelation::OtherThanTriggerSubject => false,
         };
         if !source_ok {
             return false;
