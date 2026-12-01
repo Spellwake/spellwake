@@ -1287,7 +1287,18 @@ pub(crate) fn lower_static_into_program(
             for a in &program.additional_battlefield_abilities {
                 existing_ids.insert(a.id());
             }
-            lower_static_into_program(inner, program, ctx)?;
+            let prev_zone_card_types = ctx.bindings.prior_zone_card_types;
+            if let v2::ConditionExpr::ZoneMetric {
+                zone,
+                kind: v2::ZoneMetricKind::DistinctCardTypes,
+                ..
+            } = condition
+            {
+                ctx.bindings.prior_zone_card_types = Some(*zone);
+            }
+            let inner_res = lower_static_into_program(inner, program, ctx);
+            ctx.bindings.prior_zone_card_types = prev_zone_card_types;
+            inner_res?;
             let mut added_ids = Vec::new();
             if let Some(ref c) = program.continuous
                 && !existing_ids.contains(&c.id())
@@ -10695,7 +10706,28 @@ fn lower_bind_variable_into_program(
         program.triggered.push(trigger);
         return Ok(());
     }
-    let rewritten = subst_var_x_in_static(inner, expr)
+    let effective_expr: std::borrow::Cow<'_, v2::ValueExpr> =
+        if matches!(expr, v2::ValueExpr::PriorDifference)
+            && let v2::StaticAbility::CostModifier {
+                condition: Some(v2::ConditionExpr::Compare { lhs, op, rhs }),
+                ..
+            } = inner
+        {
+            match op {
+                spellwake_oracle_compiler::ast::CompareOp::Lt
+                | spellwake_oracle_compiler::ast::CompareOp::Le => {
+                    std::borrow::Cow::Owned(v2::ValueExpr::Sub(rhs.clone(), lhs.clone()))
+                }
+                spellwake_oracle_compiler::ast::CompareOp::Gt
+                | spellwake_oracle_compiler::ast::CompareOp::Ge => {
+                    std::borrow::Cow::Owned(v2::ValueExpr::Sub(lhs.clone(), rhs.clone()))
+                }
+                spellwake_oracle_compiler::ast::CompareOp::Eq => std::borrow::Cow::Borrowed(expr),
+            }
+        } else {
+            std::borrow::Cow::Borrowed(expr)
+        };
+    let rewritten = subst_var_x_in_static(inner, &effective_expr)
         .ok_or(LoweringError::Unsupported("v2:static-bind-variable"))?;
     lower_static_into_program(&rewritten, program, ctx)
 }

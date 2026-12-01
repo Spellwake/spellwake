@@ -9630,6 +9630,24 @@ fn lower_deal_damage(
         return Ok(());
     }
     if divided_by.is_none()
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let v2::SubjectRef::Compound(src_parts) = source
+        && !src_parts.is_empty()
+        && src_parts
+            .iter()
+            .all(|p| matches!(p, v2::SubjectRef::TargetObject { .. }))
+        && matches!(
+            target,
+            v2::SubjectRef::TargetObject { .. }
+                | v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::AnyTarget
+                | v2::SubjectRef::AnyTargetCounted { .. }
+        )
+        && try_lower_compound_source_deal_damage(src_parts, target, amount, acc, ctx)?
+    {
+        return Ok(());
+    }
+    if divided_by.is_none()
         && acc.target_set
         && matches!(
             source,
@@ -10141,7 +10159,17 @@ fn lower_damage_recipients(
                 Ok(DamageTargetQuery::Targets)
             }
         }
-        v2::SubjectRef::TargetObject { another, .. } => {
+        v2::SubjectRef::TargetObject {
+            filter,
+            count,
+            another,
+        } => {
+            if atoms::has_target_filter_extras(filter, *count, ctx) {
+                let slot_id =
+                    atoms::register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                ctx.has_object_target = true;
+                return Ok(DamageTargetQuery::BoundTargets(slot_id));
+            }
             let (bt, tc) = atoms::lower_subject_to_target(target, ctx)?;
             if matches!(acc.target, BodyTarget::MultiTarget(_))
                 && let Some(kind) = SingleTargetKind::from_body_target(&bt)
@@ -11452,6 +11480,31 @@ fn lower_prompt_choice(
                         option_branches: Vec::new(),
                     })));
                     ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                    if let v2::SubjectRef::PlayerWithCondition { condition, .. } = other
+                        && let v2::ConditionExpr::ControlsMoreThan {
+                            player: v2::PlayerRef::ThatPlayer,
+                            other: other_player,
+                            filter,
+                        } = condition.as_ref()
+                        && let Ok(base_filter) = filter::lower_object_filter(filter, ctx)
+                        && let Ok(other_rp) =
+                            atoms::lower_world_resolving_player(*other_player, ctx)
+                    {
+                        let chosen_count =
+                            EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                                QueryZone::BattlefieldControlledBy(Box::new(
+                                    PlayerSelector::Resolving(ResolvingPlayer::ChosenPlayer),
+                                )),
+                                base_filter,
+                            )));
+                        let other_count = EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                            QueryZone::BattlefieldControlledBy(Box::new(
+                                PlayerSelector::Resolving(other_rp),
+                            )),
+                            base_filter,
+                        )));
+                        ctx.prior_compare_diff = Some((chosen_count, other_count));
+                    }
                     return Ok(());
                 }
                 v2::SubjectRef::AnyTargetCounted { count, another } => {
@@ -12525,6 +12578,8 @@ fn lower_optional_core(
                     count: v2::PlayerTargetCount::AnyNumber,
                     ..
                 }
+                | v2::PlayerRef::ThosePlayers
+                | v2::PlayerRef::ThoseOpponents
         )
     {
         if record_succeeded {
@@ -17595,6 +17650,19 @@ fn lower_bind_variable(
 ) -> LowerResult<()> {
     match var {
         v2::VarName::X => {
+            // Self-Destruct: `BindVariable(X = ObjectStat(It, Power/Toughness), [DealDamage(TargetObject, Compound([t1, It]), X)])`
+            // or `[DealDamage(TargetObject, t1, X), DealDamage(It, It, X)]`.
+            if !acc.target_set
+                && !ctx.has_object_target
+                && let v2::ValueExpr::ObjectStat {
+                    subject: stat_subj,
+                    stat: stat @ (ast::StatKind::Power | ast::StatKind::Toughness),
+                } = expr
+                && is_prior_target_anaphora(stat_subj)
+                && try_lower_bind_target_source_deal_damage(*stat, body, acc, ctx)?
+            {
+                return Ok(());
+            }
             // Amass wrapped inside `BindVariable` (e.g. Surrounded by Orcs: "Amass Orcs 3, then
             // target player mills X cards, where X is the amassed Army's power."). Execute Amass
             // first and bind X via `ValueObjectRef::LastAmassedArmy`.
@@ -24971,6 +25039,113 @@ fn try_lower_multi_target_deal_damage(
     Ok(true)
 }
 
+fn try_lower_compound_source_deal_damage(
+    src_parts: &[v2::SubjectRef],
+    target: &v2::SubjectRef,
+    amount: &v2::ValueExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let dmg_amt = match amount {
+        v2::ValueExpr::ObjectStat {
+            subject,
+            stat: ast::StatKind::Power,
+        } if is_prior_target_anaphora(subject) => DamageAmountSpec::SourcePower,
+        v2::ValueExpr::ObjectStat {
+            subject,
+            stat: ast::StatKind::Toughness,
+        } if is_prior_target_anaphora(subject) => DamageAmountSpec::SourceToughness,
+        _ => return Ok(false),
+    };
+    let (tgt_kind, tgt_count, tgt_another) = match target {
+        v2::SubjectRef::TargetObject {
+            filter: tgt_flt,
+            count: tc,
+            another,
+        } => {
+            let cleaned_subj = v2::SubjectRef::TargetObject {
+                filter: tgt_flt.clone(),
+                count: *tc,
+                another: *another,
+            };
+            let Ok((tbt, _)) = atoms::lower_subject_to_target(&cleaned_subj, ctx) else {
+                return Ok(false);
+            };
+            let Some(tk) = SingleTargetKind::from_body_target(&tbt) else {
+                return Ok(false);
+            };
+            (tk, *tc, *another)
+        }
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: tc,
+        } => (
+            SingleTargetKind::Player {
+                opponents_only: *opponent_only,
+            },
+            *tc,
+            false,
+        ),
+        v2::SubjectRef::AnyTarget => (
+            SingleTargetKind::SINGLE_ANY_TARGET,
+            v2::TargetCount::Exact(1),
+            false,
+        ),
+        v2::SubjectRef::AnyTargetCounted { count: tc, another } => {
+            (SingleTargetKind::SINGLE_ANY_TARGET, *tc, *another)
+        }
+        _ => return Ok(false),
+    };
+    let mut parsed_sources = Vec::with_capacity(src_parts.len());
+    for part in src_parts {
+        let v2::SubjectRef::TargetObject {
+            count: src_tc,
+            another: src_another,
+            ..
+        } = part
+        else {
+            return Ok(false);
+        };
+        let Ok((src_bt, _)) = atoms::lower_subject_to_target(part, ctx) else {
+            return Ok(false);
+        };
+        let Some(src_kind) = SingleTargetKind::from_body_target(&src_bt) else {
+            return Ok(false);
+        };
+        let (src_min, src_max) = atoms::lower_target_count_bounds(*src_tc)?;
+        parsed_sources.push((src_kind, src_min, src_max, *src_another));
+    }
+    let (tgt_min, tgt_max) = atoms::lower_target_count_bounds(tgt_count)?;
+    let mut src_slots = Vec::with_capacity(parsed_sources.len());
+    let mut prev_src_idx: Option<u8> = None;
+    for (src_kind, src_min, src_max, src_another) in parsed_sources {
+        let slot_id = ctx.alloc_binding()?;
+        let mut slot = TargetSlotSpec::new(src_kind, src_min, src_max, slot_id);
+        if src_another && let Some(prev_idx) = prev_src_idx {
+            slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+        }
+        let idx = acc.register_multi_slot(slot)?;
+        prev_src_idx = Some(idx);
+        src_slots.push(slot_id);
+    }
+    let tgt_slot_id = ctx.alloc_binding()?;
+    let mut tgt_slot = TargetSlotSpec::new(tgt_kind, tgt_min, tgt_max, tgt_slot_id);
+    if tgt_another && let Some(prev_idx) = prev_src_idx {
+        tgt_slot = tgt_slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+    }
+    acc.register_multi_slot(tgt_slot)?;
+    ctx.has_object_target = true;
+    for src_slot_id in src_slots {
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot_id)),
+            DamageTargetQuery::BoundTargets(tgt_slot_id),
+            dmg_amt.clone(),
+        ))));
+    }
+    ctx.last_damage_was_self = false;
+    Ok(true)
+}
+
 fn try_lower_anaphora_source_multi_target_deal_damage(
     source: &v2::SubjectRef,
     target: &v2::SubjectRef,
@@ -25080,6 +25255,116 @@ fn try_lower_anaphora_source_multi_target_deal_damage(
         DamageTargetQuery::BoundTargets(tgt_slot_id),
         dmg_amt,
     ))));
+    ctx.last_damage_was_self = false;
+    Ok(true)
+}
+
+fn try_lower_bind_target_source_deal_damage(
+    stat: ast::StatKind,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let (src_subj, other_target, also_self) = match body {
+        [
+            v2::Effect::DealDamage {
+                source: src @ v2::SubjectRef::TargetObject { .. },
+                target: v2::SubjectRef::Compound(parts),
+                amount: v2::ValueExpr::Var(v2::VarName::X),
+                divided_by: None,
+            },
+        ] if parts.len() == 2 && is_prior_target_anaphora(&parts[1]) => (src, &parts[0], true),
+        [
+            v2::Effect::DealDamage {
+                source: src @ v2::SubjectRef::TargetObject { .. },
+                target,
+                amount: v2::ValueExpr::Var(v2::VarName::X),
+                divided_by: None,
+            },
+            v2::Effect::DealDamage {
+                source: s2,
+                target: t2,
+                amount: v2::ValueExpr::Var(v2::VarName::X),
+                divided_by: None,
+            },
+        ] if is_prior_target_anaphora(s2) && is_prior_target_anaphora(t2) => (src, target, true),
+        [
+            v2::Effect::DealDamage {
+                source: src @ v2::SubjectRef::TargetObject { .. },
+                target,
+                amount: v2::ValueExpr::Var(v2::VarName::X),
+                divided_by: None,
+            },
+        ] => (src, target, false),
+        _ => return Ok(false),
+    };
+    let dmg_amt = match stat {
+        ast::StatKind::Power => DamageAmountSpec::SourcePower,
+        ast::StatKind::Toughness => DamageAmountSpec::SourceToughness,
+        _ => return Ok(false),
+    };
+    let Ok((src_bt, src_tc)) = atoms::lower_subject_to_target(src_subj, ctx) else {
+        return Ok(false);
+    };
+    let Some(src_kind) = SingleTargetKind::from_body_target(&src_bt) else {
+        return Ok(false);
+    };
+    let (tgt_kind, tgt_tc, tgt_another) = match other_target {
+        v2::SubjectRef::TargetObject {
+            count: tc, another, ..
+        } => {
+            let Ok((tbt, _)) = atoms::lower_subject_to_target(other_target, ctx) else {
+                return Ok(false);
+            };
+            let Some(tk) = SingleTargetKind::from_body_target(&tbt) else {
+                return Ok(false);
+            };
+            (tk, *tc, *another)
+        }
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: tc,
+        } => (
+            SingleTargetKind::Player {
+                opponents_only: *opponent_only,
+            },
+            *tc,
+            false,
+        ),
+        v2::SubjectRef::AnyTarget => (
+            SingleTargetKind::SINGLE_ANY_TARGET,
+            v2::TargetCount::Exact(1),
+            false,
+        ),
+        v2::SubjectRef::AnyTargetCounted { count: tc, another } => {
+            (SingleTargetKind::SINGLE_ANY_TARGET, *tc, *another)
+        }
+        _ => return Ok(false),
+    };
+    let (src_min, src_max) = atoms::lower_target_count_bounds(src_tc)?;
+    let (tgt_min, tgt_max) = atoms::lower_target_count_bounds(tgt_tc)?;
+    let src_slot_id = ctx.alloc_binding()?;
+    let tgt_slot_id = ctx.alloc_binding()?;
+    let src_idx =
+        acc.register_multi_slot(TargetSlotSpec::new(src_kind, src_min, src_max, src_slot_id))?;
+    let mut tgt_slot = TargetSlotSpec::new(tgt_kind, tgt_min, tgt_max, tgt_slot_id);
+    if tgt_another {
+        tgt_slot = tgt_slot.with_relation(TargetSlotRelation::DistinctFromSlot(src_idx));
+    }
+    acc.register_multi_slot(tgt_slot)?;
+    ctx.has_object_target = true;
+    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+        DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot_id)),
+        DamageTargetQuery::BoundTargets(tgt_slot_id),
+        dmg_amt.clone(),
+    ))));
+    if also_self {
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot_id)),
+            DamageTargetQuery::Objects(ObjectQuery::Bound(src_slot_id)),
+            dmg_amt,
+        ))));
+    }
     ctx.last_damage_was_self = false;
     Ok(true)
 }

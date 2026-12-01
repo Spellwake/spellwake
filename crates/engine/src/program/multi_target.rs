@@ -1187,6 +1187,7 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
             amount,
             source,
             recipient,
+            followup,
             ..
         } => {
             if let Some(v) = amount {
@@ -1196,6 +1197,11 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
                 collect_object_filter_bindings(f, out);
             }
             collect_damage_recipient_bindings(recipient, out);
+            if let Some(crate::characteristics::DamagePreventFollowup::InlineBody(body)) =
+                followup.as_deref()
+            {
+                collect_instructions_bindings(&body.instructions, out);
+            }
         }
         TemporaryRuleKind::RedirectNextDamage {
             amount,

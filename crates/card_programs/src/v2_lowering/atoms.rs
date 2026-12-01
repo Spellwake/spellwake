@@ -2471,6 +2471,48 @@ pub(crate) fn lower_resolving_player(
             acc.register_target(target, tc)?;
             Ok(ResolvingPlayer::TargetPlayer)
         }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::Opponent,
+            count: count @ (v2::PlayerTargetCount::One | v2::PlayerTargetCount::UpToOne),
+            filter: v2::PlayerTargetFilter::WhoseTurnItIs,
+        } if !acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)) => {
+            let bind = alloc_player_target_binding(acc);
+            let min = match count {
+                v2::PlayerTargetCount::One => TargetBound::Fixed(1),
+                v2::PlayerTargetCount::UpToOne => TargetBound::Fixed(0),
+                _ => unreachable!(),
+            };
+            acc.register_multi_slot(TargetSlotSpec::new(
+                SingleTargetKind::PlayerFiltered(
+                    spellwake_engine::program::PlayerTargetFilter::OpponentWhoseTurnItIs,
+                ),
+                min,
+                TargetBound::Fixed(1),
+                bind,
+            ))?;
+            Ok(ResolvingPlayer::TargetPlayer)
+        }
+        v2::PlayerRef::Targeted {
+            scope: _,
+            count: count @ (v2::PlayerTargetCount::One | v2::PlayerTargetCount::UpToOne),
+            filter: v2::PlayerTargetFilter::OtherThanThatPlayer,
+        } if !acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)) => {
+            let bind = alloc_player_target_binding(acc);
+            let min = match count {
+                v2::PlayerTargetCount::One => TargetBound::Fixed(1),
+                v2::PlayerTargetCount::UpToOne => TargetBound::Fixed(0),
+                _ => unreachable!(),
+            };
+            acc.register_multi_slot(TargetSlotSpec::new(
+                SingleTargetKind::PlayerFiltered(
+                    spellwake_engine::program::PlayerTargetFilter::ExcludeRelated,
+                ),
+                min,
+                TargetBound::Fixed(1),
+                bind,
+            ))?;
+            Ok(ResolvingPlayer::TargetPlayer)
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer

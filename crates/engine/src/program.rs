@@ -9756,6 +9756,31 @@ impl ExecutableBody {
                     StaticContinuousAbility::ManaReplacement { rule, .. } if rule.target_object
                 ) {
                     Some(OperandFamily::Permanent)
+                } else if let StaticContinuousAbility::DamageRule {
+                    rule:
+                        StaticDamageRule::ModifyDamage {
+                            source, recipient, ..
+                        }
+                        | StaticDamageRule::ConditionalModifyDamage {
+                            source, recipient, ..
+                        },
+                    ..
+                } = ability.as_ref()
+                {
+                    let mut fam = None;
+                    if source.is_some_and(ObjectFilter::uses_target_permanent) {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                    }
+                    match recipient {
+                        StaticDamageRecipient::TargetObject => {
+                            fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                        }
+                        StaticDamageRecipient::TargetAny => {
+                            fam = toolbox_merge_family(fam, Some(OperandFamily::DamageRecipient))?;
+                        }
+                        _ => {}
+                    }
+                    fam
                 } else {
                     None
                 }
@@ -9767,6 +9792,7 @@ impl ExecutableBody {
                 source_chosen_type,
                 source_is_target,
                 recipient,
+                followup,
                 ..
             } => {
                 if (*source_chosen_color || *source_chosen_type) && !context.has_source() {
@@ -9824,6 +9850,18 @@ impl ExecutableBody {
                         fam = toolbox_merge_family(fam, Some(OperandFamily::DamageRecipient))?;
                     }
                     _ => {}
+                }
+                if let Some(crate::characteristics::DamagePreventFollowup::InlineBody(body)) =
+                    followup.as_deref()
+                    && body.instructions.iter().any(Instruction::uses_mode_target)
+                {
+                    let follow_fam = match &self.target {
+                        BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
+                        BodyTarget::Player { .. } => Some(OperandFamily::Player),
+                        BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
+                        _ => None,
+                    };
+                    fam = toolbox_merge_family(fam, follow_fam)?;
                 }
                 fam
             }

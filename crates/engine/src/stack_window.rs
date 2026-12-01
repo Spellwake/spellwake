@@ -2352,9 +2352,12 @@ impl StackWindow {
         id: StackEntryId,
         spend: &[crate::mana::ManaSpend],
         source_traits: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+        source_objects: BTreeMap<ObjectId, RulesInteger>,
     ) -> Result<(), StackWindowError> {
         if let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == id) {
-            entry.cast_summary.record_spend(spend, source_traits);
+            entry
+                .cast_summary
+                .record_spend(spend, source_traits, source_objects);
         }
         Ok(())
     }
