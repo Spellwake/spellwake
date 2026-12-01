@@ -339,6 +339,7 @@ pub(crate) fn evaluate(
             inherited_mana: BTreeMap::new(),
             granted_combat_keywords: BTreeMap::new(),
             blocking_restrictions: Vec::new(),
+            combat_declaration_taxes: Vec::new(),
             granted_restrictions: Vec::new(),
             granted_unblockable: false,
             cannot_be_sacrificed: false,
@@ -3085,6 +3086,12 @@ fn generate(
                         StaticPart::BlockingRestriction(value) => {
                             ResolvedPart::BlockingRestriction(value.clone())
                         }
+                        StaticPart::CombatDeclarationTax(tax) => {
+                            let mut resolved = (**tax).clone();
+                            resolved.tax_controller = Some(controller);
+                            resolved.tax_source = None;
+                            ResolvedPart::CombatDeclarationTax(Box::new(resolved))
+                        }
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
                         }
@@ -3669,6 +3676,12 @@ fn generate(
                         StaticPart::BlockingRestriction(value) => {
                             ResolvedPart::BlockingRestriction(value.clone())
                         }
+                        StaticPart::CombatDeclarationTax(tax) => {
+                            let mut resolved = (**tax).clone();
+                            resolved.tax_controller = Some(controller);
+                            resolved.tax_source = Some(source);
+                            ResolvedPart::CombatDeclarationTax(Box::new(resolved))
+                        }
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
                         }
@@ -3859,6 +3872,9 @@ fn apply_part(
         }
         ResolvedPart::BlockingRestriction(value) => {
             object.blocking_restrictions.push(value.clone())
+        }
+        ResolvedPart::CombatDeclarationTax(tax) => {
+            object.combat_declaration_taxes.push((**tax).clone())
         }
         ResolvedPart::CannotBeTargetedByColors(colors) => {
             object.cannot_be_targeted_by_colors =

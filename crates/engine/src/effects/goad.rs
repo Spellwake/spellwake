@@ -83,6 +83,133 @@ impl EffectWindow {
         Ok(cost)
     }
 
+    /// Evaluate a single Layer 6 `CombatDeclarationTax` against the current battlefield.
+    pub(super) fn evaluate_combat_declaration_tax(
+        &self,
+        tax: &crate::characteristics::CombatDeclarationTax,
+        carrier_id: ObjectId,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<crate::combat::AttackCost, EffectError> {
+        let controller = tax
+            .tax_controller
+            .or_else(|| current.get(carrier_id).and_then(|o| o.controller))
+            .unwrap_or_else(|| self.window.active_player());
+        let explicit_source = tax.tax_source.or(Some(carrier_id));
+        let mut cost = crate::combat::AttackCost::default();
+        if let Some(expr) = tax.generic_mana.as_ref() {
+            let amount =
+                self.resolve_value_expr_with_source(controller, expr, None, explicit_source)?;
+            if amount.is_positive() {
+                cost.generic = cost.generic.plus(&amount);
+            }
+        }
+        if let Some(expr) = tax.life.as_ref() {
+            let amount =
+                self.resolve_value_expr_with_source(controller, expr, None, explicit_source)?;
+            if amount.is_positive() {
+                cost.life = cost.life.plus(&amount);
+            }
+        }
+        Ok(cost)
+    }
+
+    /// Per-attacker combat declaration cost from Layer 6 `CombatDeclarationTax` entries (CR 508.1d/508.1h).
+    pub(super) fn attacker_declaration_cost(
+        &self,
+        attacker_id: ObjectId,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<crate::combat::AttackCost, EffectError> {
+        let mut cost = crate::combat::AttackCost::default();
+        let Some(attacker) = current.get(attacker_id) else {
+            return Ok(cost);
+        };
+        for tax in &attacker.combat_declaration_taxes {
+            if tax.applies_to_attack && !tax.taxes_blockers_of_self {
+                cost.add(&self.evaluate_combat_declaration_tax(tax, attacker_id, current)?);
+            }
+        }
+        Ok(cost)
+    }
+
+    /// Total blocking declaration cost for a proposed set of blocks (CR 509.1c/509.1f).
+    pub(super) fn blocker_declaration_cost(
+        &self,
+        selected: &[crate::combat::BlockDeclaration],
+        current: &EvaluatedCharacteristics,
+    ) -> Result<crate::combat::AttackCost, EffectError> {
+        let mut cost = crate::combat::AttackCost::default();
+        let excluded = BTreeSet::new();
+        let mut blockers_to_attackers: BTreeMap<ObjectId, Vec<ObjectId>> = BTreeMap::new();
+        for decl in selected {
+            blockers_to_attackers
+                .entry(decl.blocker)
+                .or_default()
+                .push(decl.attacker);
+        }
+        // Per-blocker taxes (paid once per distinct blocking creature).
+        for (&blocker_id, blocked_attackers) in &blockers_to_attackers {
+            let Some(blocker) = current.get(blocker_id) else {
+                continue;
+            };
+            for tax in &blocker.combat_declaration_taxes {
+                if !tax.applies_to_block || tax.taxes_blockers_of_self {
+                    continue;
+                }
+                let matches = match tax.opposing_filter.as_deref() {
+                    None => true,
+                    Some(filter) => {
+                        let controller = tax
+                            .tax_controller
+                            .or(blocker.controller)
+                            .unwrap_or_else(|| self.window.active_player());
+                        let source_id = tax.tax_source.or(Some(blocker_id));
+                        blocked_attackers.iter().any(|&attacker_id| {
+                            current.get(attacker_id).is_some_and(|attacker| {
+                                self.matches_object_filter(
+                                    *filter, attacker, controller, source_id, &excluded, current,
+                                )
+                            })
+                        })
+                    }
+                };
+                if matches {
+                    cost.add(&self.evaluate_combat_declaration_tax(tax, blocker_id, current)?);
+                }
+            }
+        }
+        // Per-blocking-creature taxes carried by blocked attackers (e.g. Awesome Presence).
+        for decl in selected {
+            let Some(attacker) = current.get(decl.attacker) else {
+                continue;
+            };
+            let Some(blocker) = current.get(decl.blocker) else {
+                continue;
+            };
+            for tax in &attacker.combat_declaration_taxes {
+                if !tax.applies_to_block || !tax.taxes_blockers_of_self {
+                    continue;
+                }
+                let matches = match tax.opposing_filter.as_deref() {
+                    None => true,
+                    Some(filter) => {
+                        let controller = tax
+                            .tax_controller
+                            .or(attacker.controller)
+                            .unwrap_or_else(|| self.window.active_player());
+                        let source_id = tax.tax_source.or(Some(decl.attacker));
+                        self.matches_object_filter(
+                            *filter, blocker, controller, source_id, &excluded, current,
+                        )
+                    }
+                };
+                if matches {
+                    cost.add(&self.evaluate_combat_declaration_tax(tax, decl.attacker, current)?);
+                }
+            }
+        }
+        Ok(cost)
+    }
+
     /// Each goading player creates one requirement to attack and one to attack a different player.
     /// Attacking a planeswalker fulfills only the first requirement.
     pub(super) fn apply_attack_requirements(
@@ -339,15 +466,26 @@ impl EffectWindow {
             frame.scores_with_caps = scores;
             return Ok(());
         }
+        let mut taxed_attackers = BTreeSet::new();
+        for &id in scores.keys() {
+            if self.attacker_declaration_cost(id, current)? != crate::combat::AttackCost::default()
+            {
+                taxed_attackers.insert(id);
+            }
+        }
         let free_scores = scores
             .iter()
             .map(|(&id, options)| {
-                let best = options
-                    .iter()
-                    .filter(|(target, _)| !frame.defender_costs.contains_key(target))
-                    .map(|(_, score)| *score)
-                    .max()
-                    .unwrap_or(0);
+                let best = if taxed_attackers.contains(&id) {
+                    0
+                } else {
+                    options
+                        .iter()
+                        .filter(|(target, _)| !frame.defender_costs.contains_key(target))
+                        .map(|(_, score)| *score)
+                        .max()
+                        .unwrap_or(0)
+                };
                 (id, best)
             })
             .collect::<BTreeMap<_, _>>();

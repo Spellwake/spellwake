@@ -8872,6 +8872,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::SwitchPT => json!({"tag":"SwitchPT"}),
                 ResolvedPartSpec::Abilities(value) => ability_part(value),
                 ResolvedPartSpec::BlockingRestriction(value) => blocking_restriction(value),
+                ResolvedPartSpec::CombatDeclarationTax(tax) => {
+                    json!({"tag":"CombatDeclarationTax","tax":format!("{tax:?}")})
+                }
                 ResolvedPartSpec::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
                 }
@@ -8957,6 +8960,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantAnyColorMana => json!({"tag":"GrantAnyColorMana"}),
                 ResolvedPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 ResolvedPart::BlockingRestriction(value) => blocking_restriction(value),
+                ResolvedPart::CombatDeclarationTax(tax) => {
+                    json!({"tag":"CombatDeclarationTax","tax":format!("{tax:?}")})
+                }
                 ResolvedPart::CompoundAbilities(parts) => json!({"tag":"CompoundAbilities","count":parts.len()}),
                 ResolvedPart::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
@@ -10199,6 +10205,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
                 StaticPart::GrantProtectionControlledColors => json!({"tag":"GrantProtectionControlledColors"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
+                StaticPart::CombatDeclarationTax(tax) => {
+                    json!({"tag":"CombatDeclarationTax","tax":format!("{tax:?}")})
+                }
                 StaticPart::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
                 }

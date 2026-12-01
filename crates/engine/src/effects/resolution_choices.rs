@@ -307,6 +307,14 @@ impl EffectWindow {
                     _ => None,
                 }
             }
+            Some(PendingWork::Combat(cursor)) if cursor.block_payment.is_some() => {
+                match &cursor.frame {
+                    CombatDecision::Blockers(frame) => Some(EffectDecision::Combat(
+                        CombatDecision::Blockers(frame.at_revision(self.revision)),
+                    )),
+                    _ => None,
+                }
+            }
             Some(PendingWork::ManaSacrifice(work)) => work
                 .batch
                 .as_ref()
@@ -2003,7 +2011,7 @@ impl EffectWindow {
 
     pub(super) fn mana_activation_parent(&self, actor: SeatId) -> Result<ManaParent, EffectError> {
         if let Some(PendingWork::Combat(cursor)) = &self.pending_work
-            && cursor.attack_payment.is_some()
+            && (cursor.attack_payment.is_some() || cursor.block_payment.is_some())
         {
             if cursor.frame.chooser() != actor {
                 return Err(EffectError::WrongChooser);

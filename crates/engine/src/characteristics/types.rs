@@ -969,6 +969,8 @@ pub enum ResolvedPart {
     GrantMana(Box<crate::mana::ManaOutput>),
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
+    /// Layer 6 per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
+    CombatDeclarationTax(Box<CombatDeclarationTax>),
     /// Layer 6 targeting restriction preventing spells/abilities of the specified colors from targeting this permanent.
     CannotBeTargetedByColors(crate::program::ColorMask),
     /// Layer 6 targeting restriction preventing spells (but not abilities) of the specified colors from targeting this permanent.
@@ -1005,6 +1007,7 @@ impl ResolvedPart {
             | Self::GrantMana(_)
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
+            | Self::CombatDeclarationTax(_)
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
@@ -1066,6 +1069,8 @@ pub enum ResolvedPartSpec {
     GrantMana(Box<crate::mana::ManaOutput>),
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
+    /// Layer 6 per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
+    CombatDeclarationTax(Box<CombatDeclarationTax>),
     /// Layer 6 protection from each opponent of the resolving controller.
     ProtectionFromEachOpponent,
     /// Layer 6 targeting restriction preventing spells/abilities of `ColorMask` from targeting affected permanents.
@@ -1110,6 +1115,7 @@ impl ResolvedPartSpec {
             | Self::GrantMana(_)
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
+            | Self::CombatDeclarationTax(_)
             | Self::ProtectionFromEachOpponent
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
@@ -1609,6 +1615,27 @@ pub struct NumericPair {
 }
 // `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
 #[allow(clippy::large_enum_variant)]
+/// Per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CombatDeclarationTax {
+    pub applies_to_attack: bool,
+    pub applies_to_block: bool,
+    /// Optional filter on the opposing creature (e.g. Hipparion, Heat Wave).
+    pub opposing_filter: Option<Box<crate::program::ObjectFilter>>,
+    /// When `true`, taxes each creature *blocking* the permanent carrying this tax (e.g. Awesome Presence).
+    pub taxes_blockers_of_self: bool,
+    /// Generic mana added per taxed declaration.
+    pub generic_mana: Option<crate::program::ValueExpr>,
+    /// Life cost added per taxed declaration.
+    pub life: Option<crate::program::ValueExpr>,
+    /// Controller of the permanent/ability that created this tax (captured during Layer 6).
+    pub tax_controller: Option<SeatId>,
+    /// Object ID of the permanent/ability that created this tax (captured during Layer 6).
+    pub tax_source: Option<ObjectId>,
+}
+
+// Embeds `BlockingRestriction` inline to match `ResolvedPart`/`ResolvedPartSpec` without extra boxing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticPart {
     /// Set the affected permanents' controller to the source's current controller.
@@ -1671,6 +1698,8 @@ pub enum StaticPart {
     GrantProtectionControlledColors,
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
+    /// Layer 6 per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
+    CombatDeclarationTax(Box<CombatDeclarationTax>),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
     GrantRestriction(Box<StaticRestriction>),
     /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
@@ -1714,6 +1743,7 @@ impl StaticPart {
             | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
+            | Self::CombatDeclarationTax(_)
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_)
@@ -1993,6 +2023,21 @@ impl ResolvedPartsSpec {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            if let ResolvedPartSpec::CombatDeclarationTax(tax) = part {
+                if let Some(filter) = tax.opposing_filter.as_deref() {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                }
+                if let Some(expr) = tax.generic_mana.as_ref() {
+                    expr.validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                }
+                if let Some(expr) = tax.life.as_ref() {
+                    expr.validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                }
             }
             if let ResolvedPartSpec::Abilities(change) = part {
                 for trigger in &change.granted_triggers {
@@ -2397,6 +2442,12 @@ impl ResolvedPartsSpec {
                     ),
                     ResolvedPartSpec::BlockingRestriction(value) => {
                         ResolvedPart::BlockingRestriction(value.clone())
+                    }
+                    ResolvedPartSpec::CombatDeclarationTax(tax) => {
+                        let mut resolved = (**tax).clone();
+                        resolved.tax_controller = Some(resolving_controller);
+                        resolved.tax_source = source_object;
+                        ResolvedPart::CombatDeclarationTax(Box::new(resolved))
                     }
                     ResolvedPartSpec::ModifyPT(pair) => ResolvedPart::ModifyPT(pair.clone()),
                     ResolvedPartSpec::ModifyPTExpr { power, toughness } => {
@@ -3001,6 +3052,8 @@ pub struct ObjectCharacteristics {
     pub(crate) entry_creature_type: Option<CreatureTypeId>,
     /// Restrictions applied to this attacker, independent of ability removal.
     pub blocking_restrictions: Vec<BlockingRestriction>,
+    /// Per-creature combat declaration taxes applied to this permanent in Layer 6.
+    pub combat_declaration_taxes: Vec<CombatDeclarationTax>,
     /// Static restrictions granted to this permanent by layer-six effects.
     pub granted_restrictions: Vec<StaticRestriction>,
     /// Currently has the granted static ability that this creature cannot be blocked.
@@ -3091,6 +3144,7 @@ impl ObjectCharacteristics {
             && self.granted_fixed_mana.is_empty()
             && self.granted_combat_keywords.is_empty()
             && self.blocking_restrictions.is_empty()
+            && self.combat_declaration_taxes.is_empty()
             && self.granted_restrictions.is_empty()
             && !self.granted_unblockable
             && !self.doesnt_untap_during_untap_step

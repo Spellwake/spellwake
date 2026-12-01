@@ -19,13 +19,13 @@ use spellwake_engine::{
     attachment::{AttachmentKind, EnchantRestriction},
     characteristics::{
         AbilityChange, AbilityRemoval, ActivationSuppression, BlockingRestriction,
-        CastPermissionRule, Color, ColorOperation, ControllerSelector, DefiningPart, DefiningParts,
-        InstructionSubtypeOperand, KeywordAbility, LibraryTopPermission, NameFilter,
-        NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
-        ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier, SpellDiscount,
-        StaticContinuousAbility, StaticDamageRule, StaticDrawRule, StaticModifierRule, StaticPart,
-        StaticParts, StaticRestriction, StaticUntapRule, StaticZone, SubtypeOperation,
-        TypeChangeSpec, TypeOperation,
+        CastPermissionRule, Color, ColorOperation, CombatDeclarationTax, ControllerSelector,
+        DefiningPart, DefiningParts, InstructionSubtypeOperand, KeywordAbility,
+        LibraryTopPermission, NameFilter, NumericExpression, NumericPair, PermanentSelector,
+        PowerToughness, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier,
+        SpellDiscount, StaticContinuousAbility, StaticDamageRule, StaticDrawRule,
+        StaticModifierRule, StaticPart, StaticParts, StaticRestriction, StaticUntapRule,
+        StaticZone, SubtypeOperation, TypeChangeSpec, TypeOperation,
     },
     day_night::DayNight,
     effects::CounterKind as EngineCounterKind,
@@ -3339,16 +3339,65 @@ fn lower_apply_rule_mutation(
                 return Err(LoweringError::Unsupported("v2:rule-cant-attack-target"));
             }
         }
-        v2::RuleRestrictionKind::CantAttackUnless(_) => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-attack-unless"));
-        }
-        v2::RuleRestrictionKind::CantBlockUnless(_) => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-block-unless"));
-        }
-        v2::RuleRestrictionKind::CantAttackOrBlockUnless(_) => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-cant-attack-or-block-unless",
-            ));
+        v2::RuleRestrictionKind::CantAttackUnless(unless_cond)
+        | v2::RuleRestrictionKind::CantBlockUnless(unless_cond)
+        | v2::RuleRestrictionKind::CantAttackOrBlockUnless(unless_cond) => {
+            if let v2::ConditionExpr::PlayerPaysCost {
+                player:
+                    v2::PlayerRef::You
+                    | v2::PlayerRef::ItsController
+                    | v2::PlayerRef::ThatObjectController
+                    | v2::PlayerRef::ThatPlayer,
+                cost,
+                scale,
+            } = unless_cond.as_ref()
+            {
+                let applies_to_attack = matches!(
+                    rule,
+                    v2::RuleRestrictionKind::CantAttackUnless(_)
+                        | v2::RuleRestrictionKind::CantAttackOrBlockUnless(_)
+                );
+                let applies_to_block = matches!(
+                    rule,
+                    v2::RuleRestrictionKind::CantBlockUnless(_)
+                        | v2::RuleRestrictionKind::CantAttackOrBlockUnless(_)
+                );
+                if let Some((generic_mana, life)) =
+                    super::static_ability::try_lower_combat_declaration_tax_cost(
+                        cost,
+                        scale.as_deref(),
+                        applies_to_block && !applies_to_attack,
+                        ctx,
+                    )?
+                {
+                    vec![ResolvedPartSpec::CombatDeclarationTax(Box::new(
+                        CombatDeclarationTax {
+                            applies_to_attack,
+                            applies_to_block,
+                            opposing_filter: None,
+                            taxes_blockers_of_self: false,
+                            generic_mana,
+                            life,
+                            tax_controller: None,
+                            tax_source: None,
+                        },
+                    ))]
+                } else {
+                    return Err(LoweringError::Unsupported(match rule {
+                        v2::RuleRestrictionKind::CantAttackUnless(_) => {
+                            "v2:rule-cant-attack-unless"
+                        }
+                        v2::RuleRestrictionKind::CantBlockUnless(_) => "v2:rule-cant-block-unless",
+                        _ => "v2:rule-cant-attack-or-block-unless",
+                    }));
+                }
+            } else {
+                return Err(LoweringError::Unsupported(match rule {
+                    v2::RuleRestrictionKind::CantAttackUnless(_) => "v2:rule-cant-attack-unless",
+                    v2::RuleRestrictionKind::CantBlockUnless(_) => "v2:rule-cant-block-unless",
+                    _ => "v2:rule-cant-attack-or-block-unless",
+                }));
+            }
         }
         v2::RuleRestrictionKind::CantBeEnchantedBy(_) => {
             return Err(LoweringError::Unsupported("v2:rule-cant-be-enchanted-by"));
@@ -6544,7 +6593,8 @@ fn static_part_is_source_independent(part: &StaticPart) -> bool {
         | StaticPart::GrantAnyColorMana
         | StaticPart::GrantFixedColorMana(_)
         | StaticPart::GrantMana(_)
-        | StaticPart::Abilities(_) => true,
+        | StaticPart::Abilities(_)
+        | StaticPart::CombatDeclarationTax(_) => true,
         StaticPart::BlockingRestriction(br) => !is_source_relative_blocking_restriction(br),
         StaticPart::GrantRestriction(rule) => !matches!(
             rule.as_ref(),
@@ -6568,6 +6618,28 @@ fn lower_granted_static_continuous(
         dur.clone()
     };
     match st {
+        StaticContinuousAbility::Battlefield {
+            selector,
+            parts: StaticParts(parts),
+            ..
+        } if is_recipient_self_selector(&selector)
+            && !parts.is_empty()
+            && parts
+                .iter()
+                .all(|part| matches!(part, StaticPart::CombatDeclarationTax(_)))
+            && query_is_battlefield_only(query, acc, ctx) =>
+        {
+            let bf_static = StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector::default(),
+                parts: StaticParts(parts),
+            };
+            Ok(ApplyContinuousSpec::static_rule(
+                Some(resolved_parts_query(query.clone(), acc)),
+                bf_static,
+                dur,
+            ))
+        }
         StaticContinuousAbility::Restriction { rule, .. } => {
             if !matches!(
                 rule,
@@ -6840,6 +6912,9 @@ fn lower_granted_static_into_parts(
                     }
                     StaticPart::GrantMana(out) => {
                         parts.push(ResolvedPartSpec::GrantMana(out));
+                    }
+                    StaticPart::CombatDeclarationTax(tax) => {
+                        parts.push(ResolvedPartSpec::CombatDeclarationTax(tax));
                     }
                     StaticPart::Abilities(change) => {
                         if !merge_granted_ability_change(ability_change, change) {

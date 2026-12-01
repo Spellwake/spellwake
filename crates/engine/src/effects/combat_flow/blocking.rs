@@ -207,17 +207,72 @@ impl EffectWindow {
                 }
             }
         }
+        // CR 509.1c: A player is never forced to pay a cost to satisfy a blocking requirement.
+        let zero_cost = crate::combat::AttackCost::default();
+        let mut must_be_blocked = self.must_be_blocked_this_turn.clone();
+        must_block_pairs.retain(|&(blocker_id, attacker_id), _| {
+            self.blocker_declaration_cost(
+                &[crate::combat::BlockDeclaration {
+                    blocker: blocker_id,
+                    attacker: attacker_id,
+                }],
+                &evaluated,
+            )
+            .is_ok_and(|c| c == zero_cost)
+        });
+        must_block.retain(|&blocker_id, _| {
+            choices.get(&blocker_id).is_some_and(|legal| {
+                legal.iter().any(|&attacker_id| {
+                    self.blocker_declaration_cost(
+                        &[crate::combat::BlockDeclaration {
+                            blocker: blocker_id,
+                            attacker: attacker_id,
+                        }],
+                        &evaluated,
+                    )
+                    .is_ok_and(|c| c == zero_cost)
+                })
+            })
+        });
+        must_be_blocked.retain(|&attacker_id, _| {
+            blockers.iter().any(|b| {
+                choices
+                    .get(&b.object)
+                    .is_some_and(|legal| legal.contains(&attacker_id))
+                    && self
+                        .blocker_declaration_cost(
+                            &[crate::combat::BlockDeclaration {
+                                blocker: b.object,
+                                attacker: attacker_id,
+                            }],
+                            &evaluated,
+                        )
+                        .is_ok_and(|c| c == zero_cost)
+            })
+        });
+        require_at_least_one_block.retain(|&attacker_id| {
+            blockers.iter().any(|b| {
+                choices
+                    .get(&b.object)
+                    .is_some_and(|legal| legal.contains(&attacker_id))
+                    && self
+                        .blocker_declaration_cost(
+                            &[crate::combat::BlockDeclaration {
+                                blocker: b.object,
+                                attacker: attacker_id,
+                            }],
+                            &evaluated,
+                        )
+                        .is_ok_and(|c| c == zero_cost)
+            })
+        });
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(combat.blocking_chooser.unwrap_or(actor))
                 .with_single_blocker(single_blocker)
                 .with_at_most_one_blocker(at_most_one_blocker)
                 .with_additional_blockers(additional)
-                .with_block_requirements(
-                    &must_block,
-                    &self.must_be_blocked_this_turn,
-                    require_at_least_one_block,
-                )
+                .with_block_requirements(&must_block, &must_be_blocked, require_at_least_one_block)
                 .with_must_block_pairs(must_block_pairs),
         )
     }
