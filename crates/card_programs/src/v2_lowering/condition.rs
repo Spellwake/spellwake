@@ -696,6 +696,22 @@ fn lower_compare_condition(
         return Ok(rc);
     }
     if let (
+        v2::ValueExpr::PlayerStat {
+            player: v2::PlayerRef::AnyOpponent,
+            stat: ast::PlayerStatKind::LifeTotal,
+        },
+        ast::CompareOp::Lt,
+        v2::ValueExpr::HalfStartingLifeTotal {
+            player: v2::PlayerRef::ThatPlayer | v2::PlayerRef::AnyOpponent,
+            ..
+        },
+    ) = (lhs, op, rhs)
+    {
+        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::OpponentsBelowHalfStartingLife,
+        )));
+    }
+    if let (
         v2::ValueExpr::EventCountThisTurn {
             event: v2::TurnEventKind::CardDrawn,
             player: Some(v2::PlayerRef::AnyOpponent),

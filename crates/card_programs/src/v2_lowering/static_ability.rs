@@ -1634,7 +1634,8 @@ pub(crate) fn lower_static_into_program(
         } => {
             let rel = lower_static_player_relation(*player)?;
             let sf = lower_spell_filter(filter, ctx)?;
-            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+            let (cond, player_condition) =
+                lower_opt_player_scoped_static_cond(condition.as_ref(), ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
@@ -1642,6 +1643,7 @@ pub(crate) fn lower_static_into_program(
                     rule: StaticRestriction::ProhibitCasting {
                         player: rel,
                         filter: Box::new(sf),
+                        player_condition,
                     },
                 },
                 cond,
@@ -2146,12 +2148,16 @@ pub(crate) fn lower_static_into_program(
                 ));
             }
             let rel = lower_static_player_relation(*player)?;
-            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+            let (cond, player_condition) =
+                lower_opt_player_scoped_static_cond(condition.as_ref(), ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
                     id: ctx.alloc_static_id(),
-                    rule: StaticRestriction::CantPlayLands(rel),
+                    rule: StaticRestriction::CantPlayLands {
+                        player: rel,
+                        player_condition,
+                    },
                 },
                 cond,
             )
@@ -5174,7 +5180,9 @@ fn lower_non_battlefield_keyword_grants(
                 let mana = lower_v2_fixed_mana_cost(mc)?;
                 activated_parts.push(StaticPart::GrantActivatedRestricted {
                     ability: Box::new(ActivatedAbility::unearth(ActivatedAbilityId(0), mana)),
-                    restriction: Box::new(ActivationRestriction::Sorcery),
+                    restriction: Some(Box::new(ActivationRestriction::Sorcery)),
+                    extra_costs: Vec::new(),
+                    hybrid_symbols: Vec::new(),
                 });
             }
             _ => {
@@ -5257,7 +5265,9 @@ fn append_granted_keywords_static(parts: &mut Vec<StaticPart>, granted: GrantedK
         if let Some(res) = restriction {
             parts.push(StaticPart::GrantActivatedRestricted {
                 ability: Box::new(act),
-                restriction: Box::new(res),
+                restriction: Some(Box::new(res)),
+                extra_costs: Vec::new(),
+                hybrid_symbols: Vec::new(),
             });
         } else {
             parts.push(StaticPart::GrantActivated(Box::new(act)));
@@ -5279,7 +5289,9 @@ fn append_granted_keywords_resolved(
         if let Some(res) = restriction {
             parts.push(ResolvedPartSpec::GrantActivatedRestricted {
                 ability: Box::new(act),
-                restriction: Box::new(res),
+                restriction: Some(Box::new(res)),
+                extra_costs: Vec::new(),
+                hybrid_symbols: Vec::new(),
             });
         } else {
             parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
@@ -5310,11 +5322,13 @@ fn lower_temp_grant_ability(
         act.id = ActivatedAbilityId(0);
         parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
     }
-    for (mut act, res) in activated_restricted {
-        act.id = ActivatedAbilityId(0);
+    for mut entry in activated_restricted {
+        entry.ability.id = ActivatedAbilityId(0);
         parts.push(ResolvedPartSpec::GrantActivatedRestricted {
-            ability: Box::new(act),
-            restriction: Box::new(res),
+            ability: Box::new(entry.ability),
+            restriction: entry.restriction.map(Box::new),
+            extra_costs: entry.extra_costs,
+            hybrid_symbols: entry.hybrid_symbols,
         });
     }
     for mana_ab in granted.mana {
@@ -5351,11 +5365,15 @@ fn lower_temp_grant_ability(
                         StaticPart::GrantActivatedRestricted {
                             mut ability,
                             restriction,
+                            extra_costs,
+                            hybrid_symbols,
                         } => {
                             ability.id = ActivatedAbilityId(0);
                             parts.push(ResolvedPartSpec::GrantActivatedRestricted {
                                 ability,
                                 restriction,
+                                extra_costs,
+                                hybrid_symbols,
                             });
                         }
                         StaticPart::GrantLoyalty {
@@ -6821,11 +6839,13 @@ fn lower_granted_face_into_selector(
         act.id = ActivatedAbilityId(0);
         parts.push(StaticPart::GrantActivated(Box::new(act)));
     }
-    for (mut act, res) in activated_restricted {
-        act.id = ActivatedAbilityId(0);
+    for mut entry in activated_restricted {
+        entry.ability.id = ActivatedAbilityId(0);
         parts.push(StaticPart::GrantActivatedRestricted {
-            ability: Box::new(act),
-            restriction: Box::new(res),
+            ability: Box::new(entry.ability),
+            restriction: entry.restriction.map(Box::new),
+            extra_costs: entry.extra_costs,
+            hybrid_symbols: entry.hybrid_symbols,
         });
     }
     for mana_ab in granted.mana {
@@ -6890,11 +6910,15 @@ fn lower_granted_face_into_selector(
                         StaticPart::GrantActivatedRestricted {
                             mut ability,
                             restriction,
+                            extra_costs,
+                            hybrid_symbols,
                         } => {
                             ability.id = ActivatedAbilityId(0);
                             StaticPart::GrantActivatedRestricted {
                                 ability,
                                 restriction,
+                                extra_costs,
+                                hybrid_symbols,
                             }
                         }
                         StaticPart::GrantLoyalty {
@@ -7979,6 +8003,7 @@ fn lower_rule_restriction_into_program(
                         rule: StaticRestriction::ProhibitCasting {
                             player: rel,
                             filter: Box::new(sf),
+                            player_condition: None,
                         },
                     },
                     cond,
@@ -8377,6 +8402,33 @@ fn lower_player_restriction_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if matches!(
+        restriction,
+        v2::PlayerRestrictionKind::CantCastSpells | v2::PlayerRestrictionKind::CantPlayLands
+    ) {
+        let rel = lower_static_player_relation(player)?;
+        let (cond, player_condition) = lower_opt_player_scoped_static_cond(condition, ctx)?;
+        let rule = match restriction {
+            v2::PlayerRestrictionKind::CantCastSpells => StaticRestriction::ProhibitCasting {
+                player: rel,
+                filter: Box::new(SpellFilter::any()),
+                player_condition,
+            },
+            v2::PlayerRestrictionKind::CantPlayLands => StaticRestriction::CantPlayLands {
+                player: rel,
+                player_condition,
+            },
+            _ => unreachable!(),
+        };
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule,
+            },
+            cond,
+        );
+    }
     let cond = lower_opt_static_cond(condition, ctx)?;
     let ability = match restriction {
         v2::PlayerRestrictionKind::CantCastSpells => {
@@ -8386,6 +8438,7 @@ fn lower_player_restriction_into_program(
                 rule: StaticRestriction::ProhibitCasting {
                     player: rel,
                     filter: Box::new(SpellFilter::any()),
+                    player_condition: None,
                 },
             }
         }
@@ -8614,7 +8667,10 @@ fn lower_player_restriction_into_program(
             let rel = lower_static_player_relation(player)?;
             StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
-                rule: StaticRestriction::CantPlayLands(rel),
+                rule: StaticRestriction::CantPlayLands {
+                    player: rel,
+                    player_condition: None,
+                },
             }
         }
         v2::PlayerRestrictionKind::LifeTotalCantChange => match player {
@@ -18165,4 +18221,34 @@ fn lower_non_battlefield_spell_grant_target(
     }
     matching.cast_zone = cast_zone;
     Ok((any_player, matching))
+}
+
+fn lower_opt_player_scoped_static_cond(
+    cond: Option<&v2::ConditionExpr>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(
+    Option<spellwake_engine::toolbox::ConditionExpr>,
+    Option<Box<spellwake_engine::program::ResolutionCondition>>,
+)> {
+    let Some(c) = cond else {
+        return Ok((None, None));
+    };
+    match lower_opt_static_cond(Some(c), ctx) {
+        Ok(world_cond) => Ok((world_cond, None)),
+        Err(LoweringError::Unsupported("v2:static-cond:not-world-evaluable")) => {
+            let prev = ctx.last_player_target;
+            ctx.last_player_target = Some(ResolvingPlayer::UniqueRelatedPlayer);
+            let res = super::condition::lower_resolution_condition(c, ctx);
+            ctx.last_player_target = prev;
+            let rc = res?;
+            if rc.is_trigger_world_evaluable() {
+                Ok((None, Some(Box::new(rc))))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:static-cond:not-world-evaluable",
+                ))
+            }
+        }
+        Err(err) => Err(err),
+    }
 }

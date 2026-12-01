@@ -418,12 +418,8 @@ impl EffectWindow {
             }
             None
         };
-        let extra_activation_costs: &[crate::activated::ExtraActivationCost] = current
-            .printed_text
-            .activation_tables
-            .extra_costs
-            .get(&selected.id)
-            .map_or(&[], Vec::as_slice);
+        let extra_activation_costs: &[crate::activated::ExtraActivationCost] =
+            terms.extra_costs.as_slice();
         let source_cost_uses_x = selected.source_cost.generic_x_symbols().is_some()
             || matches!(
                 selected.source_cost,
@@ -1875,12 +1871,8 @@ impl EffectWindow {
                     Some((mana, spend, life.is_positive().then_some(life)))
                 })
                 .ok_or(EffectError::InvalidCastResource)?
-        } else if let Some(hybrids) = current
-            .printed_text
-            .activation_tables
-            .hybrid_symbols
-            .get(&selected.id)
-            .filter(|h| !h.is_empty())
+        } else if let Some(hybrids) =
+            (!terms.hybrid_symbols.is_empty()).then_some(terms.hybrid_symbols.as_slice())
         {
             quoted
                 .hybrid_prices(hybrids)
@@ -2229,9 +2221,16 @@ impl EffectWindow {
                     *slot = slot.minus(&item.amount).max(0.into());
                 }
             }
+            let granting_object = match granting_effect {
+                Some(crate::characteristics::EffectInstanceKey::Static {
+                    source: grantor, ..
+                }) => Some(grantor),
+                _ => None,
+            };
             let extra_paid_counters = next.pay_extra_costs_with_reserved_mana(
                 actor,
                 Some(source),
+                granting_object,
                 entry,
                 crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
                 extra_activation_costs,

@@ -402,11 +402,13 @@ pub(crate) fn lower_object_mutation(
                 act.id = ActivatedAbilityId(0);
                 parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
             }
-            for (mut act, restriction) in activated_restricted {
-                act.id = ActivatedAbilityId(0);
+            for mut entry in activated_restricted {
+                entry.ability.id = ActivatedAbilityId(0);
                 parts.push(ResolvedPartSpec::GrantActivatedRestricted {
-                    ability: Box::new(act),
-                    restriction: Box::new(restriction),
+                    ability: Box::new(entry.ability),
+                    restriction: entry.restriction.map(Box::new),
+                    extra_costs: entry.extra_costs,
+                    hybrid_symbols: entry.hybrid_symbols,
                 });
             }
             for trig in granted.triggered {
@@ -3059,7 +3061,9 @@ fn append_granted_keyword_parts(
         match restriction {
             Some(restriction) => parts.push(ResolvedPartSpec::GrantActivatedRestricted {
                 ability: Box::new(act),
-                restriction: Box::new(restriction),
+                restriction: Some(Box::new(restriction)),
+                extra_costs: Vec::new(),
+                hybrid_symbols: Vec::new(),
             }),
             None => parts.push(ResolvedPartSpec::GrantActivated(Box::new(act))),
         }
@@ -6797,11 +6801,15 @@ fn lower_granted_static_into_parts(
                     StaticPart::GrantActivatedRestricted {
                         mut ability,
                         restriction,
+                        extra_costs,
+                        hybrid_symbols,
                     } => {
                         ability.id = ActivatedAbilityId(0);
                         parts.push(ResolvedPartSpec::GrantActivatedRestricted {
                             ability,
                             restriction,
+                            extra_costs,
+                            hybrid_symbols,
                         });
                     }
                     StaticPart::GrantLoyalty {
@@ -8243,13 +8251,27 @@ fn try_fold_aura_token_ability(
     }
     program.printed_keywords.extend(granted.keywords);
     program.activated.extend(granted.activated);
-    for (ab, restriction) in restricted {
-        let id = ab.id;
-        program.activated.push(ab);
-        program
-            .activation_tables
-            .restrictions
-            .insert(id, restriction);
+    for entry in restricted {
+        let id = entry.ability.id;
+        program.activated.push(entry.ability);
+        if let Some(restriction) = entry.restriction {
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, restriction);
+        }
+        if !entry.extra_costs.is_empty() {
+            program
+                .activation_tables
+                .extra_costs
+                .insert(id, entry.extra_costs);
+        }
+        if !entry.hybrid_symbols.is_empty() {
+            program
+                .activation_tables
+                .hybrid_symbols
+                .insert(id, entry.hybrid_symbols);
+        }
     }
     program.triggered.extend(granted.triggered);
     program.mana.extend(granted.mana);

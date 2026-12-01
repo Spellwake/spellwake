@@ -562,6 +562,7 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
             filter: Box::new(SpellFilter::from_object(
                 ObjectFilter::any().with_flags(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR),
             )),
+            player_condition: None,
         },
     });
     let iona = validated(iona, &vocab);

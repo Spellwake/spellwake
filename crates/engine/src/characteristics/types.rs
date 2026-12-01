@@ -951,7 +951,9 @@ pub enum ResolvedPart {
     GrantActivated(Box<crate::activated::ActivatedAbility>),
     GrantActivatedRestricted {
         ability: Box<crate::activated::ActivatedAbility>,
-        restriction: Box<crate::activated::ActivationRestriction>,
+        restriction: Option<Box<crate::activated::ActivationRestriction>>,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     },
     /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
     GrantLoyalty {
@@ -1050,7 +1052,9 @@ pub enum ResolvedPartSpec {
     GrantActivated(Box<crate::activated::ActivatedAbility>),
     GrantActivatedRestricted {
         ability: Box<crate::activated::ActivatedAbility>,
-        restriction: Box<crate::activated::ActivationRestriction>,
+        restriction: Option<Box<crate::activated::ActivationRestriction>>,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     },
     GrantLoyalty {
         ability: Box<crate::activated::ActivatedAbility>,
@@ -1629,7 +1633,9 @@ pub enum StaticPart {
     GrantActivated(Box<crate::activated::ActivatedAbility>),
     GrantActivatedRestricted {
         ability: Box<crate::activated::ActivatedAbility>,
-        restriction: Box<crate::activated::ActivationRestriction>,
+        restriction: Option<Box<crate::activated::ActivationRestriction>>,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
     },
     /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
     GrantLoyalty {
@@ -2018,6 +2024,23 @@ impl ResolvedPartsSpec {
             | ResolvedPartSpec::GrantActivatedRestricted { ability, .. }
             | ResolvedPartSpec::GrantLoyalty { ability, .. } = part
             {
+                if let ResolvedPartSpec::GrantActivatedRestricted {
+                    restriction,
+                    extra_costs,
+                    ..
+                } = part
+                {
+                    if let Some(restriction) = restriction {
+                        restriction
+                            .validate(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                    }
+                    for extra in extra_costs {
+                        extra
+                            .validate(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                    }
+                }
                 if !ability.mana_cost.valid() {
                     return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
                 }
@@ -2318,9 +2341,13 @@ impl ResolvedPartsSpec {
                     ResolvedPartSpec::GrantActivatedRestricted {
                         ability,
                         restriction,
+                        extra_costs,
+                        hybrid_symbols,
                     } => ResolvedPart::GrantActivatedRestricted {
                         ability: ability.clone(),
                         restriction: restriction.clone(),
+                        extra_costs: extra_costs.clone(),
+                        hybrid_symbols: hybrid_symbols.clone(),
                     },
                     ResolvedPartSpec::GrantLoyalty {
                         ability,
