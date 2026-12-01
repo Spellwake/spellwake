@@ -6083,7 +6083,13 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         | Instruction::OptionalSequence { .. }
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
-        | Instruction::MutatePlayer(_) => true,
+        | Instruction::MutatePlayer(_)
+        | Instruction::UpdateStateTrack { .. } => true,
+        Instruction::RepeatLoop(spec) => {
+            spec.continue_if.is_none()
+                && spec.optional_repeat_by.is_none()
+                && is_supported_inline_replacement_body(&spec.body)
+        }
         Instruction::BindEnv { value, .. } => !matches!(
             value.as_ref(),
             spellwake_engine::toolbox::ExecValue::ObjectSnapshots(_)
@@ -6184,6 +6190,10 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             spellwake_engine::toolbox::OrientationOp::TurnFaceDown
                         )
                         | ObjectMutation::Regenerate
+                        | ObjectMutation::Attach(
+                            spellwake_engine::toolbox::AttachOp::ToObject { ability: None, .. }
+                                | spellwake_engine::toolbox::AttachOp::ToPlayer { .. }
+                        )
                 )
         }
         Instruction::SearchLibrary { .. } => true,
@@ -6239,6 +6249,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             matches!(
                                 part,
                                 spellwake_engine::characteristics::ResolvedPartSpec::Abilities(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::Type(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::SetPT(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::Color(_)

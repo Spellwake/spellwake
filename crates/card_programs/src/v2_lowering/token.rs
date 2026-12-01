@@ -1049,6 +1049,18 @@ fn try_lower_stack_copy(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<StackOpSpec>> {
+    let is_plain_spell_group = |f: &v2::ObjectFilter| {
+        f.any_spell
+            && !f.any_permanent
+            && !f.any_card
+            && f.all_types.is_empty()
+            && f.any_types.is_empty()
+            && f.forbidden_types.is_empty()
+            && f.subtypes.is_empty()
+            && f.predicates.is_empty()
+            && f.controller.is_none()
+            && f.owner.is_none()
+    };
     let is_stack_subject = match subject {
         v2::SubjectRef::TargetObject { filter, .. } => is_stack_only_filter(filter),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => true,
@@ -1071,7 +1083,7 @@ fn try_lower_stack_copy(
             true
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
-            if ctx.in_trigger && ctx.trigger_is_stack_entry =>
+            if ctx.in_trigger && (ctx.trigger_is_spell_cast || ctx.trigger_is_stack_entry) =>
         {
             true
         }
@@ -1089,6 +1101,17 @@ fn try_lower_stack_copy(
                         )
                     )
                 }) =>
+        {
+            true
+        }
+        v2::SubjectRef::Group(f)
+            if is_plain_spell_group(f)
+                && (ctx.has_spell_target
+                    || (acc.target_set
+                        && matches!(
+                            acc.target,
+                            BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                        ))) =>
         {
             true
         }
@@ -1225,7 +1248,7 @@ fn try_lower_stack_copy(
             }
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
-            if ctx.in_trigger && ctx.trigger_is_stack_entry =>
+            if ctx.in_trigger && (ctx.trigger_is_spell_cast || ctx.trigger_is_stack_entry) =>
         {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             let target = if ctx.trigger_is_spell_cast {
@@ -1263,6 +1286,23 @@ fn try_lower_stack_copy(
             };
             Ok(Some(StackOpSpec::copy_stack_for(
                 target,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::Group(f)
+            if is_plain_spell_group(f)
+                && (ctx.has_spell_target
+                    || (acc.target_set
+                        && matches!(
+                            acc.target,
+                            BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                        ))) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            Ok(Some(StackOpSpec::copy_stack_for(
+                StackCopyTarget::TargetSpell,
                 amount,
                 true,
                 copy_controller,

@@ -1352,6 +1352,9 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         selector: PermanentSelector,
     },
+    /// Opponents with hexproof can be targeted by this permanent's controller's spells and
+    /// abilities as though they didn't have hexproof (e.g. Kaya, Bane of the Dead).
+    IgnoreOpponentsPlayerHexproof { id: StaticAbilityId },
 }
 
 impl StaticContinuousAbility {
@@ -1374,7 +1377,8 @@ impl StaticContinuousAbility {
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. }
             | Self::PlayerKeywordGrant { id, .. }
-            | Self::ControlChangeProhibition { id, .. } => *id,
+            | Self::ControlChangeProhibition { id, .. }
+            | Self::IgnoreOpponentsPlayerHexproof { id } => *id,
         }
     }
 
@@ -1396,7 +1400,8 @@ impl StaticContinuousAbility {
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. }
             | Self::PlayerKeywordGrant { id, .. }
-            | Self::ControlChangeProhibition { id, .. } => *id = new_id,
+            | Self::ControlChangeProhibition { id, .. }
+            | Self::IgnoreOpponentsPlayerHexproof { id } => *id = new_id,
         }
         self
     }
@@ -1415,7 +1420,8 @@ impl StaticContinuousAbility {
             | Self::ManaReplacement { .. }
             | Self::ZoneEntryProhibition { .. }
             | Self::PlayerKeywordGrant { .. }
-            | Self::ControlChangeProhibition { .. } => true,
+            | Self::ControlChangeProhibition { .. }
+            | Self::IgnoreOpponentsPlayerHexproof { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1491,6 +1497,7 @@ impl StaticContinuousAbility {
                 | Self::ZoneEntryProhibition { .. }
                 | Self::PlayerKeywordGrant { .. }
                 | Self::ControlChangeProhibition { .. }
+                | Self::IgnoreOpponentsPlayerHexproof { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -2258,6 +2265,9 @@ impl StaticContinuousAbility {
             }
             Self::ControlChangeProhibition { selector, .. } => {
                 return selector.validate(vocabulary);
+            }
+            Self::IgnoreOpponentsPlayerHexproof { .. } => {
+                return Ok(());
             }
             Self::UntapRule { rule, .. } => {
                 match rule {

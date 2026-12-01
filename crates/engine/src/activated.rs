@@ -35,6 +35,8 @@ pub enum ActivationRestriction {
     DiscountLegendaryCreaturesAndPlaneswalkers,
     /// Spend only mana of this type to activate this ability (e.g. Crypt Rats).
     OnlySpendManaType(crate::mana::ManaType),
+    /// Spend only mana of the color chosen as this permanent entered (e.g. Throne of Eldraine).
+    OnlySpendEntryChosenColor,
     /// Activate only if announced X is strictly greater than zero.
     XNonZero,
     /// CR 702.142 Boast: activate only if this creature attacked this turn and only once each turn.

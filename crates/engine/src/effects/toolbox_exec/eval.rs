@@ -1610,7 +1610,7 @@ impl EffectWindow {
         Ok(out)
     }
 
-    pub(super) fn eval_state_track_keys(
+    pub(in crate::effects) fn eval_state_track_keys(
         &self,
         controller: SeatId,
         entry: Option<&StackEntry>,

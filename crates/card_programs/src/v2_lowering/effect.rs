@@ -801,6 +801,22 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a1c. Fuse `[ZoneOp(Move -> Battlefield), ApplyReplacement(EntersWithCounters, Instant)+]`
+        //       (Abuelo's Awakening, Perennation).
+        if let Some(next_i) = try_fuse_enters_with_counters_followup(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 3a1d. Fuse `[MutateObject(GrantKeywords([Flashback|Foretell])), ApplyContinuous(KeywordCostFormula ...)]`
+        //       (Sphinx of Forgotten Lore, Ethereal Valkyrie) and
+        //       `[ScopedDuration(GrantPlayPermission ...), BranchCondition(CastThisWay, ...)]`
+        //       (Gwenom, Nashi, Osteomancer Adept).
+        if let Some(next_i) = try_fuse_temp_cast_permission_riders(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 3a2. Fuse `[AddMana / BindVariable(AddMana), ManaRule]` into restricted/retained `EffectManaYield`.
         if let Some(next_i) = try_fuse_add_mana_with_rule(effects, i, acc, ctx)? {
             i = next_i;
@@ -1055,16 +1071,31 @@ pub(crate) fn lower_effects_into(
                 | v2::Effect::ForEach { .. }
                 | v2::Effect::StartingWith { .. }
                 | v2::Effect::Vote { .. }
+                | v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::AddManaSpendRider { .. },
+                    ..
+                }
         ) && effects
             .get(i + 1)
             .is_some_and(|next| extract_copy_retarget_player(next).is_some())
         {
             let prev_len = acc.instructions.len();
             lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            let check_start = if matches!(
+                &effects[i],
+                v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::AddManaSpendRider { .. },
+                    ..
+                }
+            ) {
+                prev_len.saturating_sub(1)
+            } else {
+                prev_len
+            };
             if is_copy_retarget_followup_matching(
                 &effects[i + 1],
                 &effects[i],
-                &acc.instructions[prev_len..],
+                &acc.instructions[check_start..],
             ) {
                 i += 2;
                 continue;
@@ -3844,6 +3875,23 @@ fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bo
             .option_branches
             .iter()
             .any(|branch| instructions_emit_retargetable_stack_copy(&branch.instructions)),
+        Instruction::MutatePlayer(spec) => matches!(
+            &spec.op,
+            spellwake_engine::toolbox::PlayerMutation::AddMana(
+                EffectManaYield::RestrictedFixed {
+                    restriction: spellwake_engine::mana::ManaRestriction::Predicate(pred),
+                    ..
+                } | EffectManaYield::RestrictedChoice {
+                    restriction: spellwake_engine::mana::ManaRestriction::Predicate(pred),
+                    ..
+                } | EffectManaYield::RestrictedCounted {
+                    restriction: spellwake_engine::mana::ManaRestriction::Predicate(pred),
+                    ..
+                }
+            ) if pred.spend_rider.as_ref().is_some_and(|r| {
+                matches!(r.kind, spellwake_engine::mana::ManaSpendRiderKind::CastCopySpell)
+            })
+        ),
         _ => false,
     })
 }
@@ -4517,6 +4565,43 @@ fn try_fuse_add_mana_with_rule(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
+    if let Some(v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseBranch(branches),
+    }) = effects.get(i + 1)
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AddMana(spec),
+            duration: v2::Duration::Instant,
+        } = &effects[i]
+        && let Some(ManaOutputRestriction::Fixed(restriction)) =
+            cost::try_lower_mana_spend_choice_branches(branches, ctx)
+    {
+        let yield_kind = atoms::lower_mana_spec(spec, ctx)?;
+        let restricted = match yield_kind {
+            EffectManaYield::Fixed(bundle) => Some(EffectManaYield::RestrictedFixed {
+                bundle,
+                restriction,
+            }),
+            EffectManaYield::Choice { colors, amount } => Some(EffectManaYield::RestrictedChoice {
+                colors,
+                amount,
+                restriction,
+            }),
+            EffectManaYield::Counted { kind, amount } => Some(EffectManaYield::RestrictedCounted {
+                kind,
+                amount,
+                restriction,
+            }),
+            _ => None,
+        };
+        if let Some(restricted) = restricted {
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::add_mana(ResolvingPlayer::Controller, restricted),
+            )));
+            return Ok(Some(i + 2));
+        }
+    }
     let Some(v2::Effect::MutatePlayer {
         player: rule_player,
         mutation: v2::PlayerMutation::ManaRule(rule),
@@ -18758,17 +18843,31 @@ fn try_fuse_enters_tapped_followup(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
-    let Some(v2::Effect::ApplyReplacement {
-        replacement,
-        duration: v2::Duration::Instant,
-    }) = effects.get(i + 1)
-    else {
-        return Ok(None);
+    let is_enters_tapped_followup = match effects.get(i + 1) {
+        Some(v2::Effect::ApplyReplacement {
+            replacement,
+            duration: v2::Duration::Instant,
+        }) => matches!(
+            replacement.as_ref(),
+            v2::Replacement::EntersTapped { unless: None }
+        ),
+        Some(v2::Effect::ApplyContinuous {
+            effect,
+            duration: v2::Duration::Instant,
+        }) => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::SubjectRule {
+                subject: v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                    | v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::Them | v2::AnaphoraRef::It | v2::AnaphoraRef::ThoseCards,
+                    ),
+                rule: v2::SubjectStaticRule::EntersTapped,
+                condition: None,
+            }
+        ),
+        _ => false,
     };
-    if !matches!(
-        replacement.as_ref(),
-        v2::Replacement::EntersTapped { unless: None }
-    ) {
+    if !is_enters_tapped_followup {
         return Ok(None);
     }
     let fused = match &effects[i] {
@@ -18834,6 +18933,420 @@ fn try_fuse_enters_tapped_followup(
     };
     lower_step_with_target_dispatch(&fused, acc, ctx)?;
     Ok(Some(i + 2))
+}
+
+fn try_fuse_enters_with_counters_followup(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Move,
+        subject: move_subject,
+        to: Some(dest),
+        ..
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if dest.zone != v2::ZoneKind::Battlefield {
+        return Ok(None);
+    }
+    let mut end = i + 1;
+    let mut extra_counters = Vec::new();
+    while let Some(v2::Effect::ApplyReplacement {
+        replacement,
+        duration: v2::Duration::Instant,
+    }) = effects.get(end)
+    {
+        let v2::Replacement::EntersWithCounters {
+            subject,
+            kind,
+            count,
+            ..
+        } = replacement.as_ref()
+        else {
+            break;
+        };
+        let subject_matches = match subject {
+            None => true,
+            Some(s) if s == move_subject => true,
+            Some(v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThoseCards,
+            )) => true,
+            _ => false,
+        };
+        if !subject_matches {
+            break;
+        }
+        let ek = atoms::lower_counter_kind(kind)?;
+        let ec = value::lower_value_expr(count, ctx)?;
+        extra_counters.push((ek, Box::new(ec)));
+        end += 1;
+    }
+    if extra_counters.is_empty() {
+        return Ok(None);
+    }
+    let prev_len = acc.instructions.len();
+    lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+    let mut attached = false;
+    for ins in &mut acc.instructions[prev_len..] {
+        if let Instruction::ZoneOp(spec) = ins
+            && let spellwake_engine::toolbox::ZoneDest::Battlefield {
+                entering_counters, ..
+            } = &mut spec.destination
+        {
+            entering_counters.extend(extra_counters.clone());
+            attached = true;
+        }
+    }
+    if attached {
+        Ok(Some(end))
+    } else {
+        Ok(Some(i + 1))
+    }
+}
+
+fn try_fuse_temp_cast_permission_riders(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    // 1. `[MutateObject(GrantKeywords([Flashback])), ApplyContinuous(KeywordCostFormula { keyword: Flashback, extra_cost: None })]`
+    //    (Sphinx of Forgotten Lore).
+    if let v2::Effect::MutateObject {
+        mutation: v2::ObjectMutation::GrantKeywords(kws),
+        ..
+    } = &effects[i]
+        && let [kw] = kws.as_slice()
+        && kw.param.is_none()
+        && let Some(v2::Effect::ApplyContinuous {
+            effect: next_st, ..
+        }) = effects.get(i + 1)
+    {
+        let redundant_formula = match (kw.kind, next_st.as_ref()) {
+            (
+                v2::KeywordKind::Flashback,
+                v2::StaticAbility::KeywordCostFormula {
+                    keyword: v2::KeywordKind::Flashback,
+                    extra_cost: None,
+                },
+            ) => true,
+            (v2::KeywordKind::Foretell, v2::StaticAbility::Compound(parts))
+                if matches!(
+                    parts.as_slice(),
+                    [
+                        v2::StaticAbility::KeywordCostFormula {
+                            keyword: v2::KeywordKind::Foretell,
+                            extra_cost: None,
+                        },
+                        v2::StaticAbility::CostModifier {
+                            less: true,
+                            delta,
+                            scale: None,
+                            condition: None,
+                            ..
+                        },
+                    ] if delta.symbols == [v2::ManaSymbol::Generic(2)]
+                ) =>
+            {
+                true
+            }
+            _ => false,
+        };
+        if redundant_formula {
+            lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            return Ok(Some(i + 2));
+        }
+    }
+
+    // 2. `[ScopedDuration(UntilEndOfTurn, body), BranchCondition(PriorActionMatched(CastThisWay), then_body)]`
+    //    (Gwenom, Nashi, Osteomancer Adept).
+    if let v2::Effect::ScopedDuration {
+        duration: v2::Duration::UntilEndOfTurn,
+        body: scoped_body,
+    } = &effects[i]
+        && let Some(v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PriorActionMatched {
+                    action: v2::PriorActionKind::CastThisWay,
+                    ..
+                },
+            then_body,
+            else_body,
+        }) = effects.get(i + 1)
+        && else_body.is_empty()
+    {
+        // 2a. Osteomancer Adept: `Optional([GrantPlayPermission(cast_only, Group(flt in your GY)), AdditionalCost([cost])])`
+        //     + `CastThisWay => EntersWithCounters(Finality, 1)`.
+        if let [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            },
+        ] = scoped_body.as_slice()
+            && let [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation:
+                        v2::PlayerMutation::GrantPlayPermission {
+                            cast_only,
+                            subject,
+                            free: false,
+                        },
+                    ..
+                },
+                v2::Effect::ApplyContinuous {
+                    effect: extra_cost_st,
+                    duration: v2::Duration::Instant,
+                },
+            ] = opt_body.as_slice()
+            && let v2::SubjectRef::Group(flt) = subject.as_ref()
+            && let [
+                v2::ZoneRef {
+                    zone: v2::ZoneKind::Graveyard,
+                    owner: v2::ZoneOwner::You,
+                },
+            ] = flt.zones.as_slice()
+            && let v2::StaticAbility::AdditionalCost {
+                costs,
+                optional: false,
+                spell_filter: None,
+            } = extra_cost_st.as_ref()
+            && let [single_cost] = costs.as_slice()
+            && let [
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration: v2::Duration::UntilEndOfTurn | v2::Duration::Instant,
+                },
+            ] = then_body.as_slice()
+            && let v2::Replacement::EntersWithCounters {
+                kind,
+                count: v2::ValueExpr::Const(1),
+                ..
+            } = replacement.as_ref()
+        {
+            let mut cleaned = (**flt).clone();
+            cleaned.zones.clear();
+            let ef = filter::lower_object_filter(&cleaned, ctx)?;
+            let extra = cost::lower_extra_cost_atom(single_cost, ctx)?;
+            let counter_kind = atoms::lower_counter_kind(kind)?;
+            let spec = spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
+                filter: Box::new(ef),
+                lands_allowed: !*cast_only,
+                once_each_turn: false,
+                own_turn_only: false,
+                without_paying_mana_cost: false,
+                pay_life_equal_to_mv: false,
+                spend_mana_as_any_color: false,
+                linked_to_source: false,
+                exiled_this_turn: false,
+                additional_cost: Some(Box::new(extra)),
+                max_mv: None,
+                enters_tapped: false,
+                entry_counter: None,
+                grant_haste_eot: false,
+                put_into_gy_this_turn_non_bf: false,
+                milled_this_turn: false,
+                from_library_this_turn: false,
+                any_player: false,
+                snow_mana_as_any_color: false,
+                on_cast_trigger: None,
+                alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
+                enters_with_counter: Some(counter_kind),
+                exile_on_gy: false,
+                any_type: false,
+                bound_zone_owner: false,
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission:
+                            spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                Box::new(spec),
+                            ),
+                    }),
+                    ResolvedDuration::UntilEndOfTurn,
+                ),
+            )));
+            return Ok(Some(i + 2));
+        }
+
+        // 2b. Gwenom / Nashi: `... GrantPlayPermission(...)` + `CastThisWay => AlternativeCost([PayLife(MV)])`.
+        if let [
+            v2::Effect::ApplyContinuous {
+                effect: alt_st,
+                duration: v2::Duration::Instant,
+            },
+        ] = then_body.as_slice()
+            && let v2::StaticAbility::AlternativeCost(costs) = alt_st.as_ref()
+            && static_ability::is_pay_life_equal_to_mv_cost(costs)
+        {
+            // Nashi: `Optional([GrantPlayPermission { cast_only: false, subject: OneOfThem(Const(1)), free: false }])`
+            if let [
+                v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body: opt_body,
+                },
+            ] = scoped_body.as_slice()
+                && let [
+                    v2::Effect::MutatePlayer {
+                        player: v2::PlayerRef::You,
+                        mutation:
+                            v2::PlayerMutation::GrantPlayPermission {
+                                cast_only,
+                                subject,
+                                free: false,
+                            },
+                        ..
+                    },
+                ] = opt_body.as_slice()
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))
+                )
+            {
+                let spec = spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                    zones: vec![spellwake_engine::characteristics::CastPermissionZone::Exile],
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                    lands_allowed: !*cast_only,
+                    once_each_turn: true,
+                    own_turn_only: false,
+                    without_paying_mana_cost: false,
+                    pay_life_equal_to_mv: true,
+                    spend_mana_as_any_color: false,
+                    linked_to_source: false,
+                    exiled_this_turn: true,
+                    additional_cost: None,
+                    max_mv: None,
+                    enters_tapped: false,
+                    entry_counter: None,
+                    grant_haste_eot: false,
+                    put_into_gy_this_turn_non_bf: false,
+                    milled_this_turn: false,
+                    from_library_this_turn: false,
+                    any_player: false,
+                    snow_mana_as_any_color: false,
+                    on_cast_trigger: None,
+                    alt_cost:
+                        spellwake_engine::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue,
+                    enters_with_counter: None,
+                    exile_on_gy: false,
+                    any_type: false,
+                    bound_zone_owner: false,
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(
+                            StaticContinuousAbility::CastPermission {
+                                id: ctx.alloc_static_id(),
+                                permission:
+                                    spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                        Box::new(spec),
+                                    ),
+                            },
+                        ),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                )));
+                return Ok(Some(i + 2));
+            }
+
+            // Gwenom: `[Optional(LookTop(1)), Optional(GrantPlayPermission(library of You))]`
+            if let [
+                look_eff,
+                v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body: play_body,
+                },
+            ] = scoped_body.as_slice()
+                && let [
+                    v2::Effect::MutatePlayer {
+                        player: v2::PlayerRef::You,
+                        mutation:
+                            v2::PlayerMutation::GrantPlayPermission {
+                                cast_only,
+                                subject,
+                                free: false,
+                            },
+                        ..
+                    },
+                ] = play_body.as_slice()
+                && let v2::SubjectRef::Group(flt) = subject.as_ref()
+                && let [
+                    v2::ZoneRef {
+                        zone: v2::ZoneKind::Library,
+                        owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                    },
+                ] = flt.zones.as_slice()
+                && try_lower_scoped_library_top_look(
+                    look_eff,
+                    &v2::Duration::UntilEndOfTurn,
+                    acc,
+                    ctx,
+                )?
+            {
+                let mut cleaned = (**flt).clone();
+                cleaned.zones.clear();
+                let ef = filter::lower_object_filter(&cleaned, ctx)?;
+                let zspec = spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                    zones: vec![spellwake_engine::characteristics::CastPermissionZone::LibraryTop],
+                    filter: Box::new(ef),
+                    lands_allowed: !*cast_only,
+                    once_each_turn: false,
+                    own_turn_only: false,
+                    without_paying_mana_cost: false,
+                    pay_life_equal_to_mv: true,
+                    spend_mana_as_any_color: false,
+                    linked_to_source: false,
+                    exiled_this_turn: false,
+                    additional_cost: None,
+                    max_mv: None,
+                    enters_tapped: false,
+                    entry_counter: None,
+                    grant_haste_eot: false,
+                    put_into_gy_this_turn_non_bf: false,
+                    milled_this_turn: false,
+                    from_library_this_turn: false,
+                    any_player: false,
+                    snow_mana_as_any_color: false,
+                    on_cast_trigger: None,
+                    alt_cost:
+                        spellwake_engine::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue,
+                    enters_with_counter: None,
+                    exile_on_gy: false,
+                    any_type: false,
+                    bound_zone_owner: false,
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(
+                            StaticContinuousAbility::CastPermission {
+                                id: ctx.alloc_static_id(),
+                                permission:
+                                    spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                        Box::new(zspec),
+                                    ),
+                            },
+                        ),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                )));
+                return Ok(Some(i + 2));
+            }
+            return Ok(None);
+        }
+    }
+    Ok(None)
 }
 
 fn try_lower_scoped_library_top_look(

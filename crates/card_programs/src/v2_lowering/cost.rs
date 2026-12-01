@@ -163,9 +163,21 @@ pub(crate) fn lower_activated_ability(
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
     let mut x_cant_be_zero = false;
+    let mut only_spend_entry_chosen_color = false;
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
+        } else if matches!(
+            eff,
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
+                    v2::ManaSpendPurpose::ActivateThisAbilityWithColor,
+                )),
+                ..
+            }
+        ) {
+            only_spend_entry_chosen_color = true;
         } else if matches!(
             eff,
             v2::Effect::MutatePlayer {
@@ -448,6 +460,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::XNonZero,
+            ));
+        }
+        if only_spend_entry_chosen_color {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::OnlySpendEntryChosenColor,
             ));
         }
 
@@ -2616,9 +2634,31 @@ fn try_lower_pure_mana_abilities(
     let mut mana_restriction: Option<ManaOutputRestriction> = None;
     let mut spend_effect: Option<spellwake_engine::mana::ManaSpendEffect> = None;
     let mut side_effect: Option<ManaSideEffect> = None;
+    let mut makes_uncounterable = false;
 
     for eff in body {
         match eff {
+            v2::Effect::ApplyContinuous { effect, .. }
+                if matches!(
+                    effect.as_ref(),
+                    v2::StaticAbility::RuleRestriction {
+                        subject: Some(v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It
+                        )),
+                        rule: v2::RuleRestrictionKind::CantBeCountered,
+                        condition: None,
+                    }
+                ) =>
+            {
+                makes_uncounterable = true;
+            }
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It),
+                mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCountered),
+                ..
+            } => {
+                makes_uncounterable = true;
+            }
             v2::Effect::MutatePlayer {
                 player: v2::PlayerRef::You,
                 mutation: v2::PlayerMutation::AddMana(spec),
@@ -2701,9 +2741,32 @@ fn try_lower_pure_mana_abilities(
         }
     }
 
+    if makes_uncounterable {
+        match &mut mana_restriction {
+            Some(ManaOutputRestriction::ChosenCreatureType(
+                scope @ ChosenTypeManaScope::CreatureSpell,
+            )) => {
+                *scope = ChosenTypeManaScope::CreatureSpellUncounterable;
+            }
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(pred))) => {
+                pred.makes_spell_uncounterable = true;
+            }
+            _ => return Ok(None),
+        }
+    }
+
     let Some(spec) = mana_spec else {
         return Ok(None);
     };
+    if matches!(spec, v2::ManaSpec::ChosenColor(_))
+        && !matches!(
+            (spec, &mana_restriction),
+            (v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1)), None)
+                | (_, Some(ManaOutputRestriction::MonocoloredOfChosenColor))
+        )
+    {
+        return Ok(None);
+    }
 
     // Analyze cost structure for ManaAbility compatibility.
     let mut tap_self = false;
@@ -3030,6 +3093,13 @@ fn try_lower_mana_spec_outputs(
                     amount: amt,
                     colors,
                 },
+            )]))
+        }
+        v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(n))
+            if *n > 1 && *n <= i32::from(u8::MAX) =>
+        {
+            Ok(Some(vec![ManaOutput::SpecialColor(
+                SpecialColorYield::EntryChosenColorOnly { amount: *n as u8 },
             )]))
         }
         v2::ManaSpec::DifferentColors(v2::ValueExpr::Const(2)) => {
@@ -3612,6 +3682,33 @@ fn is_chosen_creature_type_only_filter(flt: &v2::ObjectFilter) -> bool {
         && flt.predicates == [v2::FilterPredicate::OfChosenCreatureType]
 }
 
+fn is_monocolored_of_chosen_color_filter(flt: &v2::ObjectFilter) -> bool {
+    flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity == Some(ColorArity::Monocolored)
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && matches!(
+            flt.predicates.as_slice(),
+            [v2::FilterPredicate::OfThatColor | v2::FilterPredicate::OfChosenColor]
+        )
+}
+
 fn lower_spell_mana_restriction(
     flt: &v2::ObjectFilter,
     ctx: &LowerCtx<'_>,
@@ -3620,6 +3717,9 @@ fn lower_spell_mana_restriction(
         return Some(ManaOutputRestriction::ChosenCreatureType(
             ChosenTypeManaScope::CreatureSpell,
         ));
+    }
+    if is_monocolored_of_chosen_color_filter(flt) {
+        return Some(ManaOutputRestriction::MonocoloredOfChosenColor);
     }
     if flt.flags == v2::FilterFlags::IS_COMMANDER
         && flt.all_types.is_empty()
@@ -3918,9 +4018,20 @@ fn lower_spell_mana_clauses(
     }
 
     // Predicates
+    let mut any_of_branches: Option<&[v2::ObjectFilter]> = None;
     for pred in &flt.predicates {
         if is_no_abilities_predicate(pred) {
             base.no_abilities = true;
+            continue;
+        }
+        if let v2::FilterPredicate::AnyOf(branches) = pred
+            && !branches.is_empty()
+            && any_of_branches.is_none()
+            && flt.all_types.is_empty()
+            && flt.any_types.is_empty()
+            && flt.subtypes.is_empty()
+        {
+            any_of_branches = Some(branches.as_slice());
             continue;
         }
         let cm = match pred {
@@ -3932,6 +4043,31 @@ fn lower_spell_mana_clauses(
         if base.cast_mode.replace(cm).is_some() {
             return None;
         }
+    }
+    if let Some(branches) = any_of_branches {
+        let mut all_clauses = Vec::new();
+        for branch in branches {
+            let mut sub_clauses = lower_spell_mana_clauses(branch, base.cast_mode, ctx)?;
+            for c in &mut sub_clauses {
+                if base.supertype.is_some() {
+                    c.supertype = c.supertype.or(base.supertype);
+                }
+                if base.exclude_card_type.is_some() {
+                    c.exclude_card_type = c.exclude_card_type.or(base.exclude_card_type);
+                }
+                if base.color_rule.is_some() {
+                    c.color_rule = c.color_rule.or(base.color_rule);
+                }
+                if base.keyword.is_some() {
+                    c.keyword = c.keyword.or(base.keyword);
+                }
+                if base.no_abilities {
+                    c.no_abilities = true;
+                }
+            }
+            all_clauses.extend(sub_clauses);
+        }
+        return Some(all_clauses);
     }
 
     // Stat bounds (min mana value)
@@ -3973,7 +4109,37 @@ fn lower_spell_mana_clauses(
     };
 
     // Subtypes (single subtype or disjunctive `subtypes_match_any`)
+    // When `any_types` only contains non-creature spell types (e.g. instant/sorcery) alongside
+    // creature subtypes (e.g. "instant, sorcery, Demon, and Spirit spells" on Séance Board),
+    // treat card types and subtypes as disjunctive alternatives rather than an impossible intersection.
+    let disjunctive_type_or_creature_subtype = flt.all_types.is_empty()
+        && !flt.any_types.is_empty()
+        && !flt.subtypes.is_empty()
+        && (flt.subtypes.len() == 1 || flt.subtypes_match_any)
+        && (flt.any_types.0 & AstCardTypeMask::CREATURE.0) == 0
+        && flt
+            .subtypes
+            .iter()
+            .all(|raw| expand_mana_creature_subtypes(raw, ctx).is_some());
+
     let mut clauses = Vec::new();
+    if disjunctive_type_or_creature_subtype {
+        for ct_opt in &type_variants {
+            let mut with_type = base;
+            with_type.card_type = *ct_opt;
+            clauses.push(with_type);
+        }
+        for raw in &flt.subtypes {
+            if let Some(cts) = expand_mana_creature_subtypes(raw, ctx) {
+                for ct in cts {
+                    let mut c = base;
+                    c.creature_type = Some(ct);
+                    clauses.push(c);
+                }
+            }
+        }
+        return Some(clauses);
+    }
     for ct_opt in &type_variants {
         let mut with_type = base;
         with_type.card_type = *ct_opt;
@@ -4112,7 +4278,7 @@ fn expand_mana_creature_subtypes(raw: &str, ctx: &LowerCtx<'_>) -> Option<Vec<Cr
     ctx.lookup_creature_type(raw).map(|ct| vec![ct])
 }
 
-fn try_lower_mana_spend_choice_branches(
+pub(crate) fn try_lower_mana_spend_choice_branches(
     branches: &[Vec<v2::Effect>],
     ctx: &LowerCtx<'_>,
 ) -> Option<ManaOutputRestriction> {

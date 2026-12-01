@@ -246,7 +246,8 @@ native!(StaticContinuousAbility, self, {
         | Self::Companion { .. }
         | Self::ZoneEntryProhibition { .. }
         | Self::PlayerKeywordGrant { .. }
-        | Self::ControlChangeProhibition { .. } => false,
+        | Self::ControlChangeProhibition { .. }
+        | Self::IgnoreOpponentsPlayerHexproof { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

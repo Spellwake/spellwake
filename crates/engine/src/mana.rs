@@ -1260,6 +1260,8 @@ pub enum SpecialColorYield {
     },
     /// Add the optional fixed color or the color selected as this permanent entered.
     EntryChosenColor { fixed: Option<ManaType> },
+    /// Add `amount` mana of the color selected as this permanent entered (e.g. Throne of Eldraine).
+    EntryChosenColorOnly { amount: u8 },
     /// Tap, choose a player, and that player chooses one color for their mana.
     ChosenPlayerColor,
     /// Pay one of two colors and tap to add any two-mana bundle of those colors.
@@ -1518,6 +1520,7 @@ impl ManaOutput {
                 SpecialColorYield::EntryChosenColor { fixed } => {
                     fixed.is_none_or(|f| f != ManaType::Colourless)
                 }
+                SpecialColorYield::EntryChosenColorOnly { amount } => *amount > 0,
                 SpecialColorYield::HybridFilter { colors } => {
                     colors[0] != colors[1] && !colors.contains(&ManaType::Colourless)
                 }

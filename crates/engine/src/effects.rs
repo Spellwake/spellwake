@@ -6184,6 +6184,54 @@ impl EffectWindow {
             entry,
             &payment.restricted_mana,
         )?;
+        if let Some((x_allowed, x_symbols, chosen_x)) = self
+            .window
+            .entries()
+            .iter()
+            .find(|e| e.id() == entry)
+            .and_then(|e| {
+                let id = self.window.spell_object(e)?;
+                let prog = self.copiable_program(id)?;
+                let crate::program::ProgramKind::Spell(spell_def) = &prog.kind else {
+                    return None;
+                };
+                if spell_def.x_mana_allowed_types.is_empty() || prog.x_mana_symbols == 0 {
+                    return None;
+                }
+                let chosen_x = e.chosen_x().cloned().unwrap_or_else(|| 0.into());
+                Some((
+                    spell_def.x_mana_allowed_types.clone(),
+                    prog.x_mana_symbols,
+                    chosen_x,
+                ))
+            })
+            && chosen_x.is_positive()
+        {
+            let x_total = chosen_x.times(&i64::from(x_symbols).into());
+            let x_needed = if x_total < unpaid_mana.generic {
+                x_total
+            } else {
+                unpaid_mana.generic.clone()
+            };
+            let mut spend_allowed: RulesInteger = 0.into();
+            for unit in &spend {
+                if x_allowed.contains(&unit.mana_type) {
+                    spend_allowed = spend_allowed.plus(&unit.amount);
+                }
+            }
+            let mut required_allowed: RulesInteger = 0.into();
+            for (mt, amt) in &unpaid_mana.required {
+                if x_allowed.contains(mt) {
+                    required_allowed = required_allowed.plus(amt);
+                }
+            }
+            let available_for_x = spend_allowed.minus(&required_allowed);
+            if available_for_x < x_needed {
+                return Err(EffectError::InvalidManaPayment(
+                    ManaPaymentError::MissingRequired,
+                ));
+            }
+        }
         if payment
             .restricted_mana
             .iter()
@@ -14146,7 +14194,8 @@ impl EffectWindow {
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ColorsAmong(_)
                 | SpecialColorYield::ExiledWithSource
-                | SpecialColorYield::ChosenPlayerColor,
+                | SpecialColorYield::ChosenPlayerColor
+                | SpecialColorYield::EntryChosenColorOnly { .. },
             )
             | ManaOutput::Dynamic(
                 DynamicManaYield::GreatestCreaturePower
@@ -14367,6 +14416,25 @@ impl EffectWindow {
                 .combat_rules
                 .opponents(self.window.participants(), controller)
                 .is_ok_and(|opponents| opponents.contains(&player))
+                && !evaluated.objects.values().any(|perm| {
+                    perm.zone == ObjectZone::Battlefield
+                        && perm.controller == Some(controller)
+                        && perm.active_battlefield_rules().any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                            )
+                        })
+                })
+                && !self.temporary_rules.iter().any(|active| {
+                    active.controller == controller
+                        && self.active_temporary_static(active, evaluated).is_some_and(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                            )
+                        })
+                })
                 && (evaluated.objects.values().any(|perm| {
                     perm.zone == ObjectZone::Battlefield
                         && perm.controller == Some(player)

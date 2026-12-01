@@ -1869,8 +1869,20 @@ impl EffectWindow {
             adjusted
         };
         let mut only_spend_mana_types = Vec::new();
+        let entry_chosen_color = self.entry_color_choices.get(&source).copied().or_else(|| {
+            self.characteristics
+                .entry_color_choices
+                .get(&source)
+                .map(|c| match c {
+                    crate::characteristics::Color::White => ManaType::White,
+                    crate::characteristics::Color::Blue => ManaType::Blue,
+                    crate::characteristics::Color::Black => ManaType::Black,
+                    crate::characteristics::Color::Red => ManaType::Red,
+                    crate::characteristics::Color::Green => ManaType::Green,
+                })
+        });
         if let Some(ref res) = restriction {
-            collect_only_spend_mana_types(res, &mut only_spend_mana_types);
+            collect_only_spend_mana_types(res, entry_chosen_color, &mut only_spend_mana_types);
         }
         let ability_spend_kind = if restriction
             .as_ref()
@@ -3423,6 +3435,7 @@ impl EffectWindow {
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers
             | ActivationRestriction::OnlySpendManaType(_)
+            | ActivationRestriction::OnlySpendEntryChosenColor
             | ActivationRestriction::MaxPerTurn(_)
             | ActivationRestriction::DuringYourTurn
             | ActivationRestriction::Exhaust
@@ -3435,13 +3448,19 @@ impl EffectWindow {
 
 fn collect_only_spend_mana_types(
     restriction: &crate::activated::ActivationRestriction,
+    entry_chosen_color: Option<ManaType>,
     out: &mut Vec<ManaType>,
 ) {
     match restriction {
         crate::activated::ActivationRestriction::OnlySpendManaType(mt) => out.push(*mt),
+        crate::activated::ActivationRestriction::OnlySpendEntryChosenColor => {
+            if let Some(mt) = entry_chosen_color {
+                out.push(mt);
+            }
+        }
         crate::activated::ActivationRestriction::All(items) => {
             for item in items {
-                collect_only_spend_mana_types(item, out);
+                collect_only_spend_mana_types(item, entry_chosen_color, out);
             }
         }
         _ => {}

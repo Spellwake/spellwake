@@ -1813,7 +1813,6 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::DieRollMatchingCount { .. }
         | v2::ValueExpr::LifeTotalAtTurnStart(_)
         | v2::ValueExpr::LifeLostWhenEntered(_)
-        | v2::ValueExpr::LastNotedLifeTotal
         | v2::ValueExpr::ManaProducedBySubject(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
@@ -1827,6 +1826,14 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
         }
+        v2::ValueExpr::LastNotedLifeTotal => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "noted_life_total".to_string(),
+            },
+        ))),
         v2::ValueExpr::TimesRegeneratedThisTurn(subj) => {
             let obj_ref = lower_value_object_ref(subj, ctx)?;
             Ok(EngineValueExpr::ObjectStat {
