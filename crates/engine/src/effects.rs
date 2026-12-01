@@ -1397,6 +1397,7 @@ pub struct EffectWindow {
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
+    prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
     prospective_entry_copies: BTreeMap<ObjectId, entry_copy::EntryCopyResult>,
     copy_entry_counters: BTreeMap<ObjectId, usize>,
     resolution_aura_choices: BTreeMap<ObjectId, TargetRef>,
@@ -2462,6 +2463,7 @@ impl EffectWindow {
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
+            prospective_as_enters_counters: BTreeMap::new(),
             prospective_entry_copies: BTreeMap::new(),
             copy_entry_counters: BTreeMap::new(),
             resolution_aura_choices: BTreeMap::new(),
@@ -8659,6 +8661,31 @@ impl EffectWindow {
         }
         if let Some(count) = self.prospective_devour_counters.remove(&old) {
             self.prospective_devour_counters.insert(new, count);
+        }
+        if let Some(staged) = self.prospective_as_enters_counters.remove(&old) {
+            self.prospective_as_enters_counters.insert(new, staged);
+        }
+        if let Some(num) = self.characteristics.entry_chosen_numbers.remove(&old) {
+            self.characteristics.entry_chosen_numbers.insert(new, num);
+        }
+        if let Some(name) = self.characteristics.named_cards.remove(&old) {
+            self.characteristics.named_cards.insert(new, name);
+        }
+        if let Some(color) = self.characteristics.entry_color_choices.remove(&old) {
+            self.characteristics.entry_color_choices.insert(new, color);
+        }
+        if let Some(player) = self.characteristics.entry_player_choices.remove(&old) {
+            self.characteristics
+                .entry_player_choices
+                .insert(new, player);
+        }
+        if let Some(opt) = self.characteristics.entry_option_choices.remove(&old) {
+            self.characteristics.entry_option_choices.insert(new, opt);
+        }
+        if let Some(perm) = self.characteristics.entry_chosen_permanents.remove(&old) {
+            self.characteristics
+                .entry_chosen_permanents
+                .insert(new, perm);
         }
         if let Some(choice) = self.resolution_entry_choices.remove(&old) {
             match choice {

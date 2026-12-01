@@ -2219,6 +2219,7 @@ impl EffectWindow {
                 self.prospective_entry_copies.remove(&frame.object);
                 self.prospective_entry_controllers.remove(&frame.object);
                 self.prospective_devour_counters.remove(&frame.object);
+                self.prospective_as_enters_counters.remove(&frame.object);
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }

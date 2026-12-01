@@ -9825,11 +9825,7 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::BasicLandType => PromptDomain::basic_land_type(),
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),
-                v2::CharacteristicKind::NonbasicLandCardName => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice-nonbasic-land-card-name",
-                    ));
-                }
+                v2::CharacteristicKind::NonbasicLandCardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::LandType => {
                     return Err(LoweringError::Unsupported("v2:choice-land-type"));
                 }
