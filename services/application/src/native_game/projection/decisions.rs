@@ -246,6 +246,7 @@ impl Projection<'_, '_> {
         rule: spellwake_engine::land::EntryTap,
         candidates: &[ObjectId],
         names: &[spellwake_contracts::names::EnglishCardName],
+        program_labels: &[String],
     ) -> Result<(DecisionKind, PlayerDomain), NativeProjectionError> {
         Ok(match rule {
             spellwake_engine::land::EntryTap::ReadAhead { final_chapter } => (
@@ -413,6 +414,35 @@ impl Projection<'_, '_> {
                         options,
                         query: None,
                     },
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseProgramOptions { .. } => {
+                let options = program_labels
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, label)| {
+                        let idx_u8 = u8::try_from(idx)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        self.option(NativeReference::OptionIndex(idx_u8), label.clone())
+                    })
+                    .collect::<Result<_, _>>()?;
+                (
+                    DecisionKind::Modes,
+                    PlayerDomain::Options {
+                        options,
+                        query: None,
+                    },
+                )
+            }
+            spellwake_engine::land::EntryTap::ChoosePermanent { optional, .. } => {
+                let min = if optional || candidates.is_empty() {
+                    0
+                } else {
+                    1
+                };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
                 )
             }
             spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
@@ -2121,15 +2151,24 @@ impl Projection<'_, '_> {
                     },
                 )
             }
-            RuleFrame::EntryChoice(frame) => self.entry_choice_domain(
-                frame.rule(),
-                frame.eligible_reveals(),
-                frame.card_names(),
-            )?,
+            RuleFrame::EntryChoice(frame) => {
+                let program_labels = source
+                    .execution()
+                    .copiable_program(frame.object())
+                    .or_else(|| source.execution().base_program(frame.object()))
+                    .map_or(&[][..], |p| p.entry_choice_labels.as_slice());
+                self.entry_choice_domain(
+                    frame.rule(),
+                    frame.eligible_reveals(),
+                    frame.card_names(),
+                    program_labels,
+                )?
+            }
             RuleFrame::TokenEntryChoice(frame) => self.entry_choice_domain(
                 frame.rule(),
                 frame.eligible_reveals(),
                 frame.card_names(),
+                frame.preview().definition.entry_choice_labels.as_slice(),
             )?,
             RuleFrame::CastRecovery(frame) => {
                 let cost = frame.mana_cost();

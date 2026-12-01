@@ -149,6 +149,8 @@ fn can_seed_directly_on_battlefield(prog: &Program) -> bool {
                     | EntryTap::ChooseOddOrEven
                     | EntryTap::ChooseKhansOrDragons
                     | EntryTap::ChooseOptions(_)
+                    | EntryTap::ChooseProgramOptions { .. }
+                    | EntryTap::ChoosePermanent { .. }
                     | EntryTap::Unleash
                     | EntryTap::Riot
                     | EntryTap::Tribute(_)
@@ -189,6 +191,8 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChooseOddOrEven
         | EntryTap::ChooseKhansOrDragons
         | EntryTap::ChooseOptions(_)
+        | EntryTap::ChooseProgramOptions { .. }
+        | EntryTap::ChoosePermanent { .. }
         | EntryTap::Unleash
         | EntryTap::Riot
         | EntryTap::Tribute(_)
@@ -330,7 +334,8 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
         }
     }
     for costs in program
-        .activation_tables.extra_costs
+        .activation_tables
+        .extra_costs
         .values()
         .chain(std::iter::once(&program.extra_cast_costs))
     {

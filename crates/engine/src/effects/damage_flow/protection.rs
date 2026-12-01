@@ -102,7 +102,7 @@ impl EffectWindow {
         batch: &ActiveDamageBatch,
     ) -> BTreeMap<DamageApplication, Vec<DamageAttemptId>> {
         let mut applications = BTreeMap::<_, Vec<_>>::new();
-        for component in batch.components() {
+        for component in batch.components().filter(|c| c.can_prevent_damage()) {
             let attempt = component.attempt();
             let colors = self.source_colors_for_damage(evaluated, &attempt.source);
             let id = match attempt.target {
