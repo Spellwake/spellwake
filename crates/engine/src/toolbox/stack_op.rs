@@ -126,7 +126,13 @@ pub enum StackOpKind {
     },
     /// Change targets of a targeted stack object.
     /// When `single_target_only` is true, only applies if the stack object has a single target.
-    Retarget { single_target_only: bool },
+    /// When `new_target` is `Some(query)`:
+    /// - A concrete selector (`Source`, `AttachedHost`, etc.) deterministically retargets to that object if legal.
+    /// - A `ZoneScan` selector constrains interactive retargeting to legal objects matching that filter.
+    Retarget {
+        single_target_only: bool,
+        new_target: Option<Box<crate::toolbox::ObjectQuery>>,
+    },
     /// Controller of the resolving effect gains control of the targeted spell on the stack.
     GainControl,
     /// Encore (CR 702.141): create attacking token copies for each opponent.
@@ -363,7 +369,49 @@ impl StackOpSpec {
     pub fn retarget(single_target_only: bool) -> Self {
         Self {
             target: StackTargetSelector::Targeted,
-            op: StackOpKind::Retarget { single_target_only },
+            op: StackOpKind::Retarget {
+                single_target_only,
+                new_target: None,
+            },
+        }
+    }
+
+    /// Change target(s) of target spell or ability with a fixed or filtered new target.
+    #[must_use]
+    pub fn retarget_to(single_target_only: bool, new_target: crate::toolbox::ObjectQuery) -> Self {
+        Self {
+            target: StackTargetSelector::Targeted,
+            op: StackOpKind::Retarget {
+                single_target_only,
+                new_target: Some(Box::new(new_target)),
+            },
+        }
+    }
+
+    /// True if this `StackOp` is a deterministic fixed-object retarget (no interactive prompt).
+    #[must_use]
+    pub fn is_deterministic_retarget(&self) -> bool {
+        matches!(
+            &self.op,
+            StackOpKind::Retarget {
+                new_target: Some(query),
+                ..
+            } if !matches!(query.as_ref(), crate::toolbox::ObjectQuery::ZoneScan { .. })
+        )
+    }
+
+    /// Optional filter constraining interactive retarget candidates (from `ZoneScan` new target).
+    #[must_use]
+    pub fn interactive_retarget_filter(&self) -> Option<crate::program::ObjectFilter> {
+        match &self.op {
+            StackOpKind::Retarget {
+                new_target: Some(query),
+                ..
+            } => match query.as_ref() {
+                crate::toolbox::ObjectQuery::ZoneScan { filter, .. } => Some(**filter),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -379,6 +427,9 @@ impl StackOpSpec {
     /// True if this `StackOp` uses the interactive `CopyResolution` target-reselection frame.
     #[must_use]
     pub fn is_interactive_copy_or_retarget(&self) -> bool {
+        if self.is_deterministic_retarget() {
+            return false;
+        }
         matches!(
             (&self.target, &self.op),
             (

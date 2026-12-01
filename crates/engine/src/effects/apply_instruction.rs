@@ -237,14 +237,35 @@ impl EffectWindow {
                             after: controller,
                         })
                     }
-                    StackOpKind::Retarget { .. } => {
-                        let (actor, changes) =
-                            copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
-                        if actor != entry.controller() {
-                            return Err(EffectError::WrongChooser);
-                        }
+                    StackOpKind::Retarget {
+                        single_target_only,
+                        new_target,
+                    } => {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
+                        };
+                        let changes = if let Some(query) = new_target
+                            && !matches!(
+                                query.as_ref(),
+                                crate::toolbox::ObjectQuery::ZoneScan { .. }
+                            ) {
+                            let Some(fixed_changes) = self.resolve_fixed_retarget(
+                                &entry,
+                                original,
+                                *single_target_only,
+                                query,
+                            )?
+                            else {
+                                return Ok(());
+                            };
+                            fixed_changes
+                        } else {
+                            let (actor, changes) =
+                                copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
+                            if actor != entry.controller() {
+                                return Err(EffectError::WrongChooser);
+                            }
+                            changes
                         };
                         if changes.is_empty() {
                             return Ok(());

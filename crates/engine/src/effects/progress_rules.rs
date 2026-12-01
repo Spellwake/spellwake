@@ -2235,9 +2235,11 @@ impl EffectWindow {
                 let is_change_only = matches!(
                     spec.op,
                     crate::toolbox::StackOpKind::Retarget {
-                        single_target_only: true
+                        single_target_only: true,
+                        ..
                     }
                 );
+                let required_filter = spec.interactive_retarget_filter();
                 let TargetRef::Stack(original) = target else {
                     return Err(EffectError::InconsistentProgram);
                 };
@@ -2247,7 +2249,9 @@ impl EffectWindow {
                     .iter()
                     .find(|spell| spell.id() == original)
                     .ok_or(EffectError::InconsistentProgram)?;
-                if is_change_only && !self.can_change_only_target(source)? {
+                if is_change_only
+                    && !self.can_change_only_target(source, required_filter, entry.controller())?
+                {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
