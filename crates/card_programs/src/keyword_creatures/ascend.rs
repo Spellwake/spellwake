@@ -55,7 +55,7 @@ pub(super) fn compile(
                     )],
                 ),
             });
-            land.activation_restrictions.insert(
+            land.activation_tables.restrictions.insert(
                 id,
                 ActivationRestriction::condition(
                     spellwake_engine::toolbox::ConditionExpr::has_city_blessing(),

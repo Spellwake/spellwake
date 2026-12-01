@@ -190,7 +190,10 @@ pub(super) fn compile(
             body,
         });
         if let Some(restriction) = restriction {
-            program.activation_restrictions.insert(id, restriction);
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, restriction);
         }
         next = next.checked_add(1)?;
     }

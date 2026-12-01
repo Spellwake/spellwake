@@ -403,13 +403,16 @@ pub(crate) fn lower_activated_ability(
             }
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             if let Some(red) = inline_cost_reduction {
-                program.activation_cost_reductions.insert(id, red);
+                program.activation_tables.cost_reductions.insert(id, red);
             }
             let with_sorcery =
                 combine_restrictions(restriction, EngineActivationRestriction::Sorcery);
@@ -419,7 +422,7 @@ pub(crate) fn lower_activated_ability(
                     spellwake_engine::toolbox::ConditionExpr::source_class_level_exact(*lvl - 1),
                 ),
             );
-            program.activation_restrictions.insert(id, full_res);
+            program.activation_tables.restrictions.insert(id, full_res);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost,
@@ -501,21 +504,27 @@ pub(crate) fn lower_activated_ability(
                 let first = lowered_modes.remove(0);
                 let id = ctx.alloc_activated_id();
                 if !hybrids.is_empty() {
-                    program.activation_hybrid_symbols.insert(id, hybrids);
+                    program.activation_tables.hybrid_symbols.insert(id, hybrids);
                 }
                 if !extra_costs.is_empty() {
-                    program.extra_activation_costs.insert(id, extra_costs);
+                    program
+                        .activation_tables
+                        .extra_costs
+                        .insert(id, extra_costs);
                 }
                 if let Some(red) = inline_cost_reduction {
-                    program.activation_cost_reductions.insert(id, red);
+                    program.activation_tables.cost_reductions.insert(id, red);
                 }
                 if let Some(tred) = inline_target_cost_reduction {
-                    program.activation_target_cost_reductions.insert(id, tred);
+                    program
+                        .activation_tables
+                        .target_cost_reductions
+                        .insert(id, tred);
                 }
                 if let Some(res) = restriction {
-                    program.activation_restrictions.insert(id, res);
+                    program.activation_tables.restrictions.insert(id, res);
                 }
-                program.activation_modes.insert(
+                program.activation_tables.modes.insert(
                     id,
                     SpellModes {
                         minimum: modal_spec.min,
@@ -559,25 +568,34 @@ pub(crate) fn lower_activated_ability(
         );
         let id = ctx.alloc_activated_id();
         if !hybrids.is_empty() {
-            program.activation_hybrid_symbols.insert(id, hybrids);
+            program.activation_tables.hybrid_symbols.insert(id, hybrids);
         }
         if !extra_costs.is_empty() {
-            program.extra_activation_costs.insert(id, extra_costs);
+            program
+                .activation_tables
+                .extra_costs
+                .insert(id, extra_costs);
         }
         if let Some(red) = inline_cost_reduction {
-            program.activation_cost_reductions.insert(id, red);
+            program.activation_tables.cost_reductions.insert(id, red);
         }
         if let Some(inc) = inline_cost_increase {
-            program.activation_cost_increases.insert(id, inc);
+            program.activation_tables.cost_increases.insert(id, inc);
         }
         if !put_zone_costs.is_empty() {
-            program.put_zone_activation_costs.insert(id, put_zone_costs);
+            program
+                .activation_tables
+                .put_zone_costs
+                .insert(id, put_zone_costs);
         }
         if let Some(tred) = inline_target_cost_reduction {
-            program.activation_target_cost_reductions.insert(id, tred);
+            program
+                .activation_tables
+                .target_cost_reductions
+                .insert(id, tred);
         }
         if let Some(res) = restriction {
-            program.activation_restrictions.insert(id, res);
+            program.activation_tables.restrictions.insert(id, res);
         }
         program.activated.push(ActivatedAbility {
             id,

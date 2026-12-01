@@ -263,7 +263,7 @@ fn compile_face(
                     NoTarget,
                     vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 );
-                program.activation_restrictions.insert(
+                program.activation_tables.restrictions.insert(
                     ability.id,
                     spellwake_engine::activated::ActivationRestriction::Sorcery,
                 );
@@ -428,7 +428,7 @@ fn compile_face(
                     vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 );
                 ability.id = ActivatedAbilityId(program.activated.len() as u64);
-                program.activation_restrictions.insert(
+                program.activation_tables.restrictions.insert(
                     ability.id,
                     ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::controls_subtype(vocabulary.resolve_label("Vampire")?, u16::from(std::num::NonZeroU8::new(5)?.get()))),
                 );
@@ -497,7 +497,7 @@ fn compile_face(
                         ),
                     ],
                 );
-                program.activation_restrictions.insert(
+                program.activation_tables.restrictions.insert(
                     ability.id,
                     spellwake_engine::activated::ActivationRestriction::once_each_turn(),
                 );

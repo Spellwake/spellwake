@@ -393,8 +393,9 @@ pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter, ControllerFilter,
     DynamicStatAnchor, EffectSubject, ExactNameKey, KeywordTag, ManaValueFilter, ObjectClause,
-    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, PowerFilter, SingleSubtype,
-    SourceRelation, SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
+    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, ObjectTurnHistory,
+    PowerFilter, SingleSubtype, SourceRelation, SubtypeFilter, SubtypeList, SupertypeMask,
+    ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -407,8 +408,9 @@ pub use trigger_spec::{
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
-    OpponentTurnStat, PhaseCheck, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
-    SourceZoneKind, StatAggregate, TrackedPlayerStat, ValueExpr, ValueObjectRef, ValueZone,
+    OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp,
+    SourceStateExpr, SourceZoneKind, StatAggregate, TrackedPlayerStat, ValueExpr, ValueObjectRef,
+    ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -3410,8 +3412,8 @@ impl SplitCard {
                 // Gate Left activated abilities and shift + gate Right activated abilities.
                 let left_act_ids: Vec<_> = combined.activated.iter().map(|a| a.id).collect();
                 for id in left_act_ids {
-                    let prev = combined.activation_restrictions.remove(&id);
-                    combined.activation_restrictions.insert(
+                    let prev = combined.activation_tables.restrictions.remove(&id);
+                    combined.activation_tables.restrictions.insert(
                         id,
                         gate_activation(
                             prev,
@@ -3433,8 +3435,13 @@ impl SplitCard {
                     next_act = next_act.saturating_add(1);
                     act.id = new_id;
                     combined.activated.push(act);
-                    let prev = self.right.activation_restrictions.get(&old_id).cloned();
-                    combined.activation_restrictions.insert(
+                    let prev = self
+                        .right
+                        .activation_tables
+                        .restrictions
+                        .get(&old_id)
+                        .cloned();
+                    combined.activation_tables.restrictions.insert(
                         new_id,
                         gate_activation(
                             prev,
@@ -3443,36 +3450,63 @@ impl SplitCard {
                             ),
                         ),
                     );
-                    if let Some(v) = self.right.activation_modes.get(&old_id) {
-                        combined.activation_modes.insert(new_id, v.clone());
+                    if let Some(v) = self.right.activation_tables.modes.get(&old_id) {
+                        combined.activation_tables.modes.insert(new_id, v.clone());
                     }
-                    if let Some(v) = self.right.activation_hybrid_symbols.get(&old_id) {
-                        combined.activation_hybrid_symbols.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.extra_activation_costs.get(&old_id) {
-                        combined.extra_activation_costs.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.activation_cost_reductions.get(&old_id) {
+                    if let Some(v) = self.right.activation_tables.hybrid_symbols.get(&old_id) {
                         combined
-                            .activation_cost_reductions
+                            .activation_tables
+                            .hybrid_symbols
                             .insert(new_id, v.clone());
                     }
-                    if let Some(v) = self.right.activation_cost_increases.get(&old_id) {
-                        combined.activation_cost_increases.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.put_zone_activation_costs.get(&old_id) {
-                        combined.put_zone_activation_costs.insert(new_id, v.clone());
-                    }
-                    if let Some(v) = self.right.activation_target_cost_reductions.get(&old_id) {
+                    if let Some(v) = self.right.activation_tables.extra_costs.get(&old_id) {
                         combined
-                            .activation_target_cost_reductions
+                            .activation_tables
+                            .extra_costs
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.activation_tables.cost_reductions.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .cost_reductions
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.activation_tables.cost_increases.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .cost_increases
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.activation_tables.put_zone_costs.get(&old_id) {
+                        combined
+                            .activation_tables
+                            .put_zone_costs
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .target_cost_reductions
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .target_cost_reductions
                             .insert(new_id, *v);
                     }
-                    if let Some(v) = self.right.loyalty_costs.get(&old_id) {
-                        combined.loyalty_costs.insert(new_id, *v);
+                    if let Some(v) = self.right.activation_tables.loyalty_costs.get(&old_id) {
+                        combined.activation_tables.loyalty_costs.insert(new_id, *v);
                     }
-                    if self.right.variable_loyalty_costs.contains(&old_id) {
-                        combined.variable_loyalty_costs.insert(new_id);
+                    if self
+                        .right
+                        .activation_tables
+                        .variable_loyalty_costs
+                        .contains(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .variable_loyalty_costs
+                            .insert(new_id);
                     }
                 }
 
@@ -3500,10 +3534,11 @@ impl SplitCard {
                     });
                     if !hybrids.is_empty() {
                         combined
-                            .activation_hybrid_symbols
+                            .activation_tables
+                            .hybrid_symbols
                             .insert(unlock_id, hybrids.clone());
                     }
-                    combined.activation_restrictions.insert(
+                    combined.activation_tables.restrictions.insert(
                         unlock_id,
                         crate::activated::ActivationRestriction::All(vec![
                             crate::activated::ActivationRestriction::Sorcery,
@@ -10415,6 +10450,39 @@ pub enum SelfFlashPermission {
 }
 
 /// Authored partial definition. Only validated definitions enter EffectWindow.
+/// Per-activated-ability side tables keyed by [`crate::activated::ActivatedAbilityId`],
+/// consolidated out of [`Program`] and [`crate::characteristics::PrintedText`] to avoid
+/// parallel `BTreeMap` field sprawl.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActivationTables {
+    /// Restrictions keyed by the printed activated ability instance.
+    pub restrictions:
+        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ActivationRestriction>,
+    /// Modal selection specs keyed by the printed activated ability instance.
+    pub modes: BTreeMap<crate::activated::ActivatedAbilityId, SpellModes>,
+    /// Hybrid and Phyrexian symbols in printed order for activated abilities.
+    pub hybrid_symbols:
+        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
+    /// Additional composable non-mana activation costs keyed by activated ability identity.
+    pub extra_costs:
+        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
+    /// World-evaluable generic mana cost reductions keyed by activated ability identity.
+    pub cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// World-evaluable generic mana cost increases keyed by activated ability identity.
+    pub cost_increases: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// Non-mana zone-movement activation costs (hand/graveyard/linked-exile/self -> library/graveyard).
+    pub put_zone_costs: BTreeMap<
+        crate::activated::ActivatedAbilityId,
+        Vec<crate::activated::PutZoneActivationCost>,
+    >,
+    /// Generic mana cost reduction when activating an ability targeting a permanent matching `ObjectFilter`.
+    pub target_cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, (ObjectFilter, u8)>,
+    /// Signed loyalty costs keyed by activated ability; represented but admission is gated.
+    pub loyalty_costs: BTreeMap<crate::activated::ActivatedAbilityId, i32>,
+    /// Loyalty abilities whose printed cost is −X, keyed by ability identity.
+    pub variable_loyalty_costs: BTreeSet<crate::activated::ActivatedAbilityId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub splice: Option<SpliceAbility>,
@@ -10468,37 +10536,12 @@ pub struct Program {
     pub printed_keywords: BTreeSet<KeywordAbility>,
     /// Printed permissions for face-down casting and special-action costs.
     pub face_up_abilities: Vec<crate::face_down::FaceUpAbility>,
-    /// Restrictions keyed by the printed activated ability instance.
-    pub activation_restrictions:
-        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ActivationRestriction>,
-    /// Modal selection specs keyed by the printed activated ability instance.
-    pub activation_modes: BTreeMap<crate::activated::ActivatedAbilityId, SpellModes>,
-    /// Hybrid and Phyrexian symbols in printed order for activated abilities.
-    pub activation_hybrid_symbols:
-        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
-    /// Additional composable non-mana activation costs keyed by activated ability identity.
-    pub extra_activation_costs:
-        BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
-    /// World-evaluable generic mana cost reductions keyed by activated ability identity.
-    pub activation_cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
-    /// World-evaluable generic mana cost increases keyed by activated ability identity.
-    pub activation_cost_increases: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
-    /// Non-mana zone-movement activation costs (hand/graveyard/linked-exile/self -> library/graveyard).
-    pub put_zone_activation_costs: BTreeMap<
-        crate::activated::ActivatedAbilityId,
-        Vec<crate::activated::PutZoneActivationCost>,
-    >,
-    /// Generic mana cost reduction when activating an ability targeting a permanent matching `ObjectFilter`.
-    pub activation_target_cost_reductions:
-        BTreeMap<crate::activated::ActivatedAbilityId, (ObjectFilter, u8)>,
+    /// Consolidated per-activated-ability side tables (restrictions, modes, costs, loyalty).
+    pub activation_tables: ActivationTables,
     /// Optional extra side effects (exile counters, follow-up body) keyed by zone replacement identity.
     pub zone_replacement_extras: BTreeMap<ZoneReplacementAbilityId, ZoneReplacementExtra>,
     /// Additional composable non-mana mandatory casting costs.
     pub extra_cast_costs: Vec<crate::activated::ExtraActivationCost>,
-    /// Signed loyalty costs keyed by activated ability; represented but admission is gated.
-    pub loyalty_costs: BTreeMap<crate::activated::ActivatedAbilityId, i32>,
-    /// Loyalty abilities whose printed cost is −X, keyed by ability identity.
-    pub variable_loyalty_costs: BTreeSet<crate::activated::ActivatedAbilityId>,
     /// Sum of printed toxic instances. A printed toxic 0 remains distinguishable from absence.
     pub printed_toxic: Option<RulesInteger>,
     /// Copiable printed starting loyalty, distinct from physical loyalty counters.
@@ -10807,18 +10850,9 @@ impl Program {
             prototype: None,
             printed_keywords: BTreeSet::new(),
             face_up_abilities: Vec::new(),
-            activation_restrictions: BTreeMap::new(),
-            activation_modes: BTreeMap::new(),
-            activation_hybrid_symbols: BTreeMap::new(),
-            extra_activation_costs: BTreeMap::new(),
-            activation_cost_reductions: BTreeMap::new(),
-            activation_cost_increases: BTreeMap::new(),
-            put_zone_activation_costs: BTreeMap::new(),
-            activation_target_cost_reductions: BTreeMap::new(),
+            activation_tables: ActivationTables::default(),
             zone_replacement_extras: BTreeMap::new(),
             extra_cast_costs: Vec::new(),
-            loyalty_costs: BTreeMap::new(),
-            variable_loyalty_costs: BTreeSet::new(),
             printed_toxic: None,
             x_mana_symbols: 0,
             hybrid_symbols: Vec::new(),
@@ -11355,13 +11389,14 @@ impl Program {
             || (!planeswalker
                 && (self.printed_loyalty.is_some()
                     || self.loyalty_is_x
-                    || !self.loyalty_costs.is_empty()
+                    || !self.activation_tables.loyalty_costs.is_empty()
                     || !self.planeswalker_subtypes.is_empty()))
             || self
+                .activation_tables
                 .variable_loyalty_costs
                 .iter()
-                .any(|id| self.loyalty_costs.get(id) != Some(&0))
-            || self.loyalty_costs.keys().any(|id| {
+                .any(|id| self.activation_tables.loyalty_costs.get(id) != Some(&0))
+            || self.activation_tables.loyalty_costs.keys().any(|id| {
                 !self.activated.iter().any(|ability| {
                     ability.id == *id
                         && ability.source_cost == crate::activated::SourceCost::None
@@ -11716,7 +11751,7 @@ impl Program {
                 return Err(DefinitionError::CastingCost);
             }
         }
-        for (ability_id, extra_costs) in &self.extra_activation_costs {
+        for (ability_id, extra_costs) in &self.activation_tables.extra_costs {
             let Some(ability) = self.activated.iter().find(|ab| ab.id == *ability_id) else {
                 return Err(DefinitionError::InvalidInstruction);
             };
@@ -12479,7 +12514,8 @@ impl Program {
                     !ability.source_cost.discards_source()
                         && !ability.source_cost.is_from_graveyard()
                         && !self
-                            .extra_activation_costs
+                            .activation_tables
+                            .extra_costs
                             .get(&ability.id)
                             .is_some_and(|costs| {
                                 costs
@@ -12533,19 +12569,23 @@ impl Program {
             return Err(DefinitionError::DuplicateAbility);
         }
         if self
-            .activation_restrictions
+            .activation_tables
+            .restrictions
             .keys()
             .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_modes
+                .activation_tables
+                .modes
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_cost_reductions
+                .activation_tables
+                .cost_reductions
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
-                .activation_target_cost_reductions
+                .activation_tables
+                .target_cost_reductions
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
@@ -12555,20 +12595,20 @@ impl Program {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        for expr in self.activation_cost_reductions.values() {
+        for expr in self.activation_tables.cost_reductions.values() {
             expr.validate_world_expr(vocabulary)?;
         }
-        for expr in self.activation_cost_increases.values() {
+        for expr in self.activation_tables.cost_increases.values() {
             expr.validate_world_expr(vocabulary)?;
         }
-        for costs in self.put_zone_activation_costs.values() {
+        for costs in self.activation_tables.put_zone_costs.values() {
             for c in costs {
                 if let Some(f) = &c.filter {
                     f.validate_vocabulary(vocabulary)?;
                 }
             }
         }
-        for (filter, discount) in self.activation_target_cost_reductions.values() {
+        for (filter, discount) in self.activation_tables.target_cost_reductions.values() {
             if *discount == 0 {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -12660,7 +12700,7 @@ impl Program {
             }) {
                 return Err(DefinitionError::InvalidInstruction);
             }
-            if let Some(restriction) = self.activation_restrictions.get(&ability.id) {
+            if let Some(restriction) = self.activation_tables.restrictions.get(&ability.id) {
                 restriction.validate(vocabulary)?;
                 if (restriction.is_any_player() || restriction.is_only_opponents())
                     && (!matches!(
@@ -12698,7 +12738,10 @@ impl Program {
                                 ..
                             }
                             | SourceCost::Sacrifice
-                    ) || self.loyalty_costs.contains_key(&ability.id))
+                    ) || self
+                        .activation_tables
+                        .loyalty_costs
+                        .contains_key(&ability.id))
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -12742,7 +12785,8 @@ impl Program {
                 return Err(DefinitionError::InvalidInstruction);
             }
             let extra_costs = self
-                .extra_activation_costs
+                .activation_tables
+                .extra_costs
                 .get(&ability.id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -12765,7 +12809,10 @@ impl Program {
                         ..
                     }
             ) && !has_counter_removal_extra
-                && !self.loyalty_costs.contains_key(&ability.id)
+                && !self
+                    .activation_tables
+                    .loyalty_costs
+                    .contains_key(&ability.id)
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -12972,7 +13019,7 @@ impl Program {
                 _ => BodyContext::ACTIVATED,
             };
             ability.body.validate_in(vocabulary, context)?;
-            if let Some(modes) = self.activation_modes.get(&ability.id) {
+            if let Some(modes) = self.activation_tables.modes.get(&ability.id) {
                 if modes.maximum < modes.minimum
                     || modes.additional.is_empty()
                     || (!modes.allow_repeat
@@ -13052,7 +13099,7 @@ impl Program {
                             ..
                         }
                     )
-                    || self.activation_restrictions.get(&ability.id)
+                    || self.activation_tables.restrictions.get(&ability.id)
                         != Some(&crate::activated::ActivationRestriction::Sorcery)
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -13068,14 +13115,15 @@ impl Program {
             ) {
                 continue;
             }
-            let extra_from_graveyard =
-                self.extra_activation_costs
-                    .get(&ability.id)
-                    .is_some_and(|costs| {
-                        costs
-                            .iter()
-                            .any(crate::activated::ExtraActivationCost::is_from_graveyard)
-                    });
+            let extra_from_graveyard = self
+                .activation_tables
+                .extra_costs
+                .get(&ability.id)
+                .is_some_and(|costs| {
+                    costs
+                        .iter()
+                        .any(crate::activated::ExtraActivationCost::is_from_graveyard)
+                });
             if (ability.source_cost.is_from_graveyard() || extra_from_graveyard)
                 && !matches!(
                     ability.source_cost,
@@ -13137,7 +13185,7 @@ impl Program {
                 |op| matches!(op, Instruction::SearchLibrary { filter } if filter.is_transfigure()),
             ) {
                 if ability.source_cost != SourceCost::Sacrifice
-                    || self.activation_restrictions.get(&ability.id)
+                    || self.activation_tables.restrictions.get(&ability.id)
                         != Some(&crate::activated::ActivationRestriction::Sorcery)
                     || ability.body.target != BodyTarget::None
                     || !matches!(
@@ -13184,7 +13232,7 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-            } else if self.activation_restrictions.get(&ability.id)
+            } else if self.activation_tables.restrictions.get(&ability.id)
                 == Some(&crate::activated::ActivationRestriction::PowerUp)
             {
                 if ability.body.target != BodyTarget::None
@@ -13198,7 +13246,10 @@ impl Program {
                 }
             } else if ability.body.target == BodyTarget::None
                 && !has_fixed_clauses
-                && !self.loyalty_costs.contains_key(&ability.id)
+                && !self
+                    .activation_tables
+                    .loyalty_costs
+                    .contains_key(&ability.id)
                 && !(self.permanent().is_some()
                     && matches!(
                         ability.body.instructions.as_slice(),
@@ -13206,7 +13257,8 @@ impl Program {
                     ))
                 && !((self.permanent().is_some()
                     || self
-                        .extra_activation_costs
+                        .activation_tables
+                        .extra_costs
                         .get(&ability.id)
                         .is_some_and(|costs| {
                             costs.contains(&crate::activated::ExtraActivationCost::RevealSource)
@@ -13628,7 +13680,8 @@ mod stage_a_validation_and_jump_tests {
                 ))],
             ),
         });
-        p.extra_activation_costs
+        p.activation_tables
+            .extra_costs
             .insert(ActivatedAbilityId(0), vec![ExtraActivationCost::Forage]);
         assert!(p.validate(&vocab).is_err());
     }

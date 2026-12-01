@@ -229,12 +229,12 @@ fn lower_granted_face_inner(
 
     // Fail closed if any lowered keyword/ability/static relied on auxiliary Program maps that
     // the caller's granted-ability carrier does not support.
-    if (!allow_activation_restrictions && !scratch.activation_restrictions.is_empty())
-        || !scratch.activation_modes.is_empty()
-        || !scratch.activation_hybrid_symbols.is_empty()
-        || !scratch.extra_activation_costs.is_empty()
-        || !scratch.activation_cost_reductions.is_empty()
-        || !scratch.activation_target_cost_reductions.is_empty()
+    if (!allow_activation_restrictions && !scratch.activation_tables.restrictions.is_empty())
+        || !scratch.activation_tables.modes.is_empty()
+        || !scratch.activation_tables.hybrid_symbols.is_empty()
+        || !scratch.activation_tables.extra_costs.is_empty()
+        || !scratch.activation_tables.cost_reductions.is_empty()
+        || !scratch.activation_tables.target_cost_reductions.is_empty()
         || !scratch.static_conditions.is_empty()
         || !scratch.zone_replacements.is_empty()
         || !scratch.entry_counter_abilities.is_empty()
@@ -266,8 +266,11 @@ fn lower_granted_face_inner(
     let mut activated_restricted = Vec::new();
     for mut ab in scratch.activated {
         let ab_id = ab.id;
-        if let Some(loyalty_delta) = scratch.loyalty_costs.remove(&ab_id) {
-            let variable_loyalty = scratch.variable_loyalty_costs.remove(&ab_id);
+        if let Some(loyalty_delta) = scratch.activation_tables.loyalty_costs.remove(&ab_id) {
+            let variable_loyalty = scratch
+                .activation_tables
+                .variable_loyalty_costs
+                .remove(&ab_id);
             ab.id = ActivatedAbilityId(0);
             scratch
                 .additional_battlefield_abilities
@@ -289,13 +292,13 @@ fn lower_granted_face_inner(
                 });
             continue;
         }
-        if let Some(res) = scratch.activation_restrictions.remove(&ab_id) {
+        if let Some(res) = scratch.activation_tables.restrictions.remove(&ab_id) {
             activated_restricted.push((ab, res));
         } else {
             activated.push(ab);
         }
     }
-    if !scratch.activation_restrictions.is_empty() {
+    if !scratch.activation_tables.restrictions.is_empty() {
         return Err(LoweringError::Unsupported(
             "v2:granted:auxiliary-program-state",
         ));
@@ -1648,7 +1651,7 @@ fn promote_modal_reflexive_triggers_in_program(program: &mut Program) {
     for ab in &mut program.activated {
         promote_modal_reflexive_triggers_in_body(&mut ab.body);
     }
-    for modes in program.activation_modes.values_mut() {
+    for modes in program.activation_tables.modes.values_mut() {
         if let Some(p) = &mut modes.prefix {
             promote_modal_reflexive_triggers_in_body(p);
         }
@@ -2485,8 +2488,8 @@ fn lower_face_v2_inner(
                 lower_activated_ability(cost, &fused_body, restrictions, &mut program, &mut ctx)?;
                 if is_class && let Some(lvl) = current_class_level {
                     for added in &program.activated[prev_act_len..] {
-                        let existing = program.activation_restrictions.remove(&added.id);
-                        program.activation_restrictions.insert(
+                        let existing = program.activation_tables.restrictions.remove(&added.id);
+                        program.activation_tables.restrictions.insert(
                             added.id,
                             combine_restrictions(
                                 existing,
@@ -3854,18 +3857,21 @@ fn lower_loyalty_ability(
     let id = ctx.alloc_activated_id();
     match delta {
         v2::LoyaltyDelta::Fixed(n) => {
-            program.loyalty_costs.insert(id, i32::from(n));
+            program
+                .activation_tables
+                .loyalty_costs
+                .insert(id, i32::from(n));
         }
         v2::LoyaltyDelta::MinusX => {
-            program.loyalty_costs.insert(id, 0);
-            program.variable_loyalty_costs.insert(id);
+            program.activation_tables.loyalty_costs.insert(id, 0);
+            program.activation_tables.variable_loyalty_costs.insert(id);
         }
     }
     if let Some(res) = restriction {
-        program.activation_restrictions.insert(id, res);
+        program.activation_tables.restrictions.insert(id, res);
     }
     if let Some(m) = modes {
-        program.activation_modes.insert(id, m);
+        program.activation_tables.modes.insert(id, m);
     }
     program.activated.push(ActivatedAbility {
         id,
@@ -4145,7 +4151,7 @@ fn lower_case_solved(
         program.triggered.extend(parts.extra_triggers);
         for (ab, res) in parts.extra_activated {
             if let Some(r) = res {
-                program.activation_restrictions.insert(ab.id, r);
+                program.activation_tables.restrictions.insert(ab.id, r);
             }
             program.activated.push(ab);
         }
@@ -4225,8 +4231,8 @@ fn lower_case_solved(
 
     // Gate every newly added activated ability with `ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::source_is_solved())`.
     for added in &program.activated[prev_act_len..] {
-        let existing = program.activation_restrictions.remove(&added.id);
-        program.activation_restrictions.insert(
+        let existing = program.activation_tables.restrictions.remove(&added.id);
+        program.activation_tables.restrictions.insert(
             added.id,
             combine_restrictions(
                 existing,

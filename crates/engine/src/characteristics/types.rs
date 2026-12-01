@@ -2660,33 +2660,12 @@ pub struct PowerToughnessEvaluation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrintedText {
     pub face_up_abilities: Vec<crate::face_down::FaceUpAbility>,
-    pub activation_restrictions:
-        std::collections::BTreeMap<ActivatedAbilityId, crate::activated::ActivationRestriction>,
-    pub activation_modes:
-        std::collections::BTreeMap<ActivatedAbilityId, crate::program::SpellModes>,
-    pub activation_hybrid_symbols:
-        std::collections::BTreeMap<ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
-    pub extra_activation_costs:
-        std::collections::BTreeMap<ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
-    pub activation_cost_reductions:
-        std::collections::BTreeMap<ActivatedAbilityId, crate::program::ValueExpr>,
-    pub activation_cost_increases:
-        std::collections::BTreeMap<ActivatedAbilityId, crate::program::ValueExpr>,
-    pub put_zone_activation_costs: std::collections::BTreeMap<
-        ActivatedAbilityId,
-        Vec<crate::activated::PutZoneActivationCost>,
-    >,
-    pub activation_target_cost_reductions:
-        std::collections::BTreeMap<ActivatedAbilityId, (crate::program::ObjectFilter, u8)>,
+    pub activation_tables: crate::program::ActivationTables,
     pub zone_replacement_extras: std::collections::BTreeMap<
         crate::program::ZoneReplacementAbilityId,
         crate::program::ZoneReplacementExtra,
     >,
     pub extra_cast_costs: Vec<crate::activated::ExtraActivationCost>,
-    /// Printed loyalty costs for surviving activated abilities.
-    pub loyalty_costs: std::collections::BTreeMap<ActivatedAbilityId, i32>,
-    /// Activated loyalty costs whose value is announced as X.
-    pub variable_loyalty_costs: BTreeSet<ActivatedAbilityId>,
     /// Copiable keyword abilities, including those suppressed in the current world.
     pub printed_keywords: BTreeSet<KeywordAbility>,
     pub printed_toxic: Option<RulesInteger>,
@@ -2737,18 +2716,9 @@ pub struct PrintedText {
 impl PrintedText {
     pub(crate) fn from_program(program: &Program) -> Self {
         Self {
-            activation_restrictions: program.activation_restrictions.clone(),
-            activation_modes: program.activation_modes.clone(),
-            activation_hybrid_symbols: program.activation_hybrid_symbols.clone(),
-            extra_activation_costs: program.extra_activation_costs.clone(),
-            activation_cost_reductions: program.activation_cost_reductions.clone(),
-            activation_cost_increases: program.activation_cost_increases.clone(),
-            put_zone_activation_costs: program.put_zone_activation_costs.clone(),
-            activation_target_cost_reductions: program.activation_target_cost_reductions.clone(),
+            activation_tables: program.activation_tables.clone(),
             zone_replacement_extras: program.zone_replacement_extras.clone(),
             extra_cast_costs: program.extra_cast_costs.clone(),
-            loyalty_costs: program.loyalty_costs.clone(),
-            variable_loyalty_costs: program.variable_loyalty_costs.clone(),
             face_up_abilities: program.face_up_abilities.clone(),
             printed_keywords: program.printed_keywords.clone(),
             printed_toxic: program.printed_toxic.clone(),

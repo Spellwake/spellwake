@@ -8307,13 +8307,8 @@ pub fn decode_for_owner(
         cannot_be_copied: false,
         any_number_in_deck: false,
         conditional_flash: None,
-        activation_cost_reductions: BTreeMap::new(),
-        activation_cost_increases: BTreeMap::new(),
-        put_zone_activation_costs: BTreeMap::new(),
-        activation_target_cost_reductions: BTreeMap::new(),
         zone_replacement_extras: BTreeMap::new(),
         cast_timing: None,
-        activation_modes: Default::default(),
         entry_copy: raw.entry_copy.map(|rule| match rule.as_str() {
             "GraveyardCreature" => Ok(spellwake_engine::program::EntryCopyRule::GraveyardCreature),
             "ControlledCreatureOrPlaneswalker" => Ok(spellwake_engine::program::EntryCopyRule::ControlledCreatureOrPlaneswalker),
@@ -8518,10 +8513,9 @@ pub fn decode_for_owner(
         graveyard_exile_x_cost: raw.graveyard_exile_x_cost,
         graveyard_self_cast: None,
         reveal_colorless_creature_cast_cost:raw.reveal_colorless_creature_cast_cost,
-        activation_hybrid_symbols: BTreeMap::new(),
-        extra_activation_costs: BTreeMap::new(),
         extra_cast_costs: Vec::new(),
-        activation_restrictions: raw
+        activation_tables: spellwake_engine::program::ActivationTables {
+            restrictions: raw
             .activation_restrictions
             .into_iter()
             .map(|(id, rule)| {
@@ -8548,13 +8542,15 @@ pub fn decode_for_owner(
                 ))
             })
             .collect::<Result<_, String>>()?,
+            loyalty_costs: raw.loyalty_costs.into_iter().map(|(id, value)| (ActivatedAbilityId(id), value)).collect(),
+            variable_loyalty_costs: raw.variable_loyalty_costs.into_iter().map(ActivatedAbilityId).collect(),
+            ..Default::default()
+        },
         face_up_abilities: raw
             .face_up_abilities
             .into_iter()
             .map(FaceUpWire::native)
             .collect::<Result<_, _>>()?,
-        loyalty_costs: raw.loyalty_costs.into_iter().map(|(id, value)| (ActivatedAbilityId(id), value)).collect(),
-        variable_loyalty_costs: raw.variable_loyalty_costs.into_iter().map(ActivatedAbilityId).collect(),
         printed_keywords: keyword_set(raw.printed_keywords)?,
         printed_toxic: raw.printed_toxic,
         x_mana_symbols: raw.x_mana_symbols,
@@ -13695,19 +13691,21 @@ pub fn printed_text(value: &PrintedText) -> Value {
     if let Some(amount) = &value.printed_toxic {
         result["printed_toxic"] = json!(amount);
     }
-    if !value.loyalty_costs.is_empty() {
+    if !value.activation_tables.loyalty_costs.is_empty() {
         result["loyalty_costs"] = json!(
             value
+                .activation_tables
                 .loyalty_costs
                 .iter()
                 .map(|(id, cost)| (id.0, cost))
                 .collect::<BTreeMap<_, _>>()
         );
     }
-    if !value.activation_restrictions.is_empty() {
+    if !value.activation_tables.restrictions.is_empty() {
         result["activation_restrictions"] = json!(
             value
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .iter()
                 .map(|(id, rule)| (id.0, format_activation_restriction(rule)))
                 .collect::<BTreeMap<_, _>>()
@@ -13889,9 +13887,10 @@ pub fn view(value: &Program) -> Value {
     if value.cannot_be_countered {
         result["cannot_be_countered"] = json!(true);
     }
-    if !value.variable_loyalty_costs.is_empty() {
+    if !value.activation_tables.variable_loyalty_costs.is_empty() {
         result["variable_loyalty_costs"] = json!(
             value
+                .activation_tables
                 .variable_loyalty_costs
                 .iter()
                 .map(|id| id.0)
@@ -14081,19 +14080,21 @@ pub fn view(value: &Program) -> Value {
     if let Some(amount) = &value.printed_toxic {
         result["printed_toxic"] = json!(amount);
     }
-    if !value.loyalty_costs.is_empty() {
+    if !value.activation_tables.loyalty_costs.is_empty() {
         result["loyalty_costs"] = json!(
             value
+                .activation_tables
                 .loyalty_costs
                 .iter()
                 .map(|(id, cost)| (id.0, cost))
                 .collect::<BTreeMap<_, _>>()
         );
     }
-    if !value.activation_restrictions.is_empty() {
+    if !value.activation_tables.restrictions.is_empty() {
         result["activation_restrictions"] = json!(
             value
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .iter()
                 .map(|(id, rule)| (id.0, format!("{rule:?}")))
                 .collect::<BTreeMap<_, _>>()

@@ -1511,7 +1511,7 @@ fn creature(
                     ),
                 ))],
             ));
-            program.activation_restrictions.insert(
+            program.activation_tables.restrictions.insert(
                 ActivatedAbilityId(0),
                 spellwake_engine::activated::ActivationRestriction::Sorcery,
             );

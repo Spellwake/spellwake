@@ -904,11 +904,12 @@ pub(crate) fn rewrite_program(
     program.additional_cast_costs = text.additional_cast_costs;
     program.graveyard_self_cast = text.graveyard_self_cast;
     program.cast_reductions = text.cast_reductions;
-    program.extra_activation_costs = text.extra_activation_costs;
-    program.activation_cost_reductions = text.activation_cost_reductions;
-    program.activation_cost_increases = text.activation_cost_increases;
-    program.put_zone_activation_costs = text.put_zone_activation_costs;
-    program.activation_target_cost_reductions = text.activation_target_cost_reductions;
+    program.activation_tables.extra_costs = text.activation_tables.extra_costs;
+    program.activation_tables.cost_reductions = text.activation_tables.cost_reductions;
+    program.activation_tables.cost_increases = text.activation_tables.cost_increases;
+    program.activation_tables.put_zone_costs = text.activation_tables.put_zone_costs;
+    program.activation_tables.target_cost_reductions =
+        text.activation_tables.target_cost_reductions;
     program.extra_cast_costs = text.extra_cast_costs;
     program.zone_replacements = text.zone_replacements;
     program.zone_replacement_extras = text.zone_replacement_extras;
@@ -1122,15 +1123,15 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         }
         body(change, &mut ability.body);
     }
-    for costs in text.extra_activation_costs.values_mut() {
+    for costs in text.activation_tables.extra_costs.values_mut() {
         for cost in costs {
             cost.rewrite_creature_type(change.from, change.to);
         }
     }
-    for expr in text.activation_cost_reductions.values_mut() {
+    for expr in text.activation_tables.cost_reductions.values_mut() {
         expr.rewrite_creature_type(change.from, change.to);
     }
-    for (filter, _) in text.activation_target_cost_reductions.values_mut() {
+    for (filter, _) in text.activation_tables.target_cost_reductions.values_mut() {
         filter.rewrite_creature_type(change.from, change.to);
     }
     for cost in &mut text.extra_cast_costs {

@@ -2429,7 +2429,7 @@ impl EffectWindow {
                         });
                     }
                     if let Some(prog) = self.copiable_program(source.id())
-                        && let Some(extras) = prog.extra_activation_costs.get(ability)
+                        && let Some(extras) = prog.activation_tables.extra_costs.get(ability)
                     {
                         if extras.iter().any(|c| {
                             matches!(c, crate::activated::ExtraActivationCost::Waterbend(_))

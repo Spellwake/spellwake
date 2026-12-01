@@ -14,7 +14,7 @@
 //! - `ExileLibraryTopLinked` + `CastPermissionRule::ExileMatchingExt` (Nightveil Specter flow)
 //! - `ZoneOpSpec::look_top_choose_instructions` (`keep_dest: LibraryTop` and `rest_dest: Hand`) and `ZoneOpSpec::reveal_until_match_instructions`
 //! - `CreateTokenCopyExt` (nonlegendary, override P/T, extra keywords, extra colors)
-//! - `Program.activation_cost_reductions`, `ActivationRestriction::{XNonZero, OnlySpendManaType}`,
+//! - `Program.activation_tables.cost_reductions`, `ActivationRestriction::{XNonZero, OnlySpendManaType}`,
 //!   and `ExtraActivationCost::{PaySnowMana, ExileTopLibrary, RevealSource, SacrificeAnyNumber}`
 //! - `StaticModifierRule::{CrewAndSaddlePowerBonus, ModifyMaxHandSize, ConvertUnspentMana}` and
 //!   `StaticRestriction::SkipStep`
@@ -1324,7 +1324,7 @@ fn create_token_copy_ext_applies_nonlegendary_pt_keywords_and_colors() {
 }
 
 // ============================================================================
-// 11. activation_cost_reductions, ActivationRestrictions & ExtraActivationCosts
+// 11. activation_tables.cost_reductions, ActivationRestrictions & ExtraActivationCosts
 // ============================================================================
 
 // ============================================================================

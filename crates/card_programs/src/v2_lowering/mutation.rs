@@ -7422,7 +7422,10 @@ fn build_empower_jace_token_def(vocab: &CreatureTypeVocabulary) -> LowerResult<T
 
     // [-1]: Surveil 1.
     let surveil_id = ActivatedAbilityId(1);
-    tok_prog.loyalty_costs.insert(surveil_id, -1);
+    tok_prog
+        .activation_tables
+        .loyalty_costs
+        .insert(surveil_id, -1);
     tok_prog.activated.push(ActivatedAbility {
         id: surveil_id,
         mana_cost: ManaCost::free(),
@@ -7440,7 +7443,7 @@ fn build_empower_jace_token_def(vocab: &CreatureTypeVocabulary) -> LowerResult<T
 
     // [-3]: Draw a card.
     let draw_id = ActivatedAbilityId(2);
-    tok_prog.loyalty_costs.insert(draw_id, -3);
+    tok_prog.activation_tables.loyalty_costs.insert(draw_id, -3);
     tok_prog.activated.push(ActivatedAbility {
         id: draw_id,
         mana_cost: ManaCost::free(),
@@ -8176,7 +8179,7 @@ fn try_fold_aura_token_keywords(
             act.id = id;
             program.activated.push(act);
             if let Some(res) = restriction {
-                program.activation_restrictions.insert(id, res);
+                program.activation_tables.restrictions.insert(id, res);
             }
         }
     }
@@ -8233,7 +8236,10 @@ fn try_fold_aura_token_ability(
     for (ab, restriction) in restricted {
         let id = ab.id;
         program.activated.push(ab);
-        program.activation_restrictions.insert(id, restriction);
+        program
+            .activation_tables
+            .restrictions
+            .insert(id, restriction);
     }
     program.triggered.extend(granted.triggered);
     program.mana.extend(granted.mana);

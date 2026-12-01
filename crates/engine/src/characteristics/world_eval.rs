@@ -681,7 +681,10 @@ pub(crate) fn object_can_produce_colorless_mana(p: &ObjectCharacteristics) -> bo
         })
 }
 
-fn object_has_keyword_tag(p: &ObjectCharacteristics, tag: crate::program::KeywordTag) -> bool {
+pub(super) fn object_has_keyword_tag(
+    p: &ObjectCharacteristics,
+    tag: crate::program::KeywordTag,
+) -> bool {
     use super::KeywordAbility;
     use crate::{
         activated::{HandDiscardKeyword, PowerAbility, SourceCost},
@@ -837,7 +840,6 @@ fn object_has_keyword_tag(p: &ObjectCharacteristics, tag: crate::program::Keywor
                         AdditionalCastCost::Kicker(_)
                             | AdditionalCastCost::KickerX(_)
                             | AdditionalCastCost::KickerExtra { .. }
-                            | AdditionalCastCost::BuybackExtra { .. }
                             | AdditionalCastCost::Multikicker(_)
                     )
                 })
@@ -2806,70 +2808,15 @@ fn matches_world_clause_with_loop(
     {
         return false;
     }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER)
-        && ctx.state.declared_as_attacker_this_turn(id)
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP)
-        && !ctx.state.attacked_or_blocked_since_last_upkeep(id)
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN)
-        && ctx.state.times_tapped_this_turn(id) != 1
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
-        && ctx.state.times_counters_put_on_object_this_turn(id) != 1
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
-        && ctx.state.times_counters_put_on_object_this_turn(id) == 0
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
-        && ctx
-            .state
-            .counters_put_by_kind_this_turn
-            .get(&(id, crate::effects::CounterKind::PlusOne))
-            .copied()
-            .unwrap_or(0)
-            == 0
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
-        && ctx.state.regenerated_this_turn(id) == 0
-    {
-        return false;
-    }
-    if clause
-        .flags
-        .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
-        && !ctx
-            .state
-            .battle_protectors
-            .get(&id)
-            .is_some_and(|&prot| prot != ctx.controller)
-    {
+    if !matches_object_filter_state_flags(
+        clause.flags,
+        clause.turn_history,
+        id,
+        p,
+        ctx.controller,
+        Some(ctx.state),
+        ctx.combat,
+    ) {
         return false;
     }
     if clause
@@ -6812,6 +6759,81 @@ pub(crate) fn matches_selector_extra_flags(
     matches_selector_state_flags(flags, id, p, source, controller, objects, state)
 }
 
+/// Shared evaluator for `ObjectFilterFlags` turn-history/state bits and parameterized
+/// [`crate::program::ObjectTurnHistory`] predicates, called by resolution filtering (`effects.rs`),
+/// world-clause matching (`matches_world_clause_with_loop`), and static selectors
+/// (`matches_selector_state_flags`).
+pub(crate) fn matches_object_filter_state_flags(
+    flags: ObjectFilterFlags,
+    turn_history: Option<crate::program::ObjectTurnHistory>,
+    id: ObjectId,
+    p: &ObjectCharacteristics,
+    controller: SeatId,
+    state: Option<&CharacteristicState>,
+    combat: Option<&crate::combat::CombatState>,
+) -> bool {
+    if flags.contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER) {
+        let declared_attacker = p.attacked_this_turn
+            || state.is_some_and(|st| {
+                st.declared_as_attacker_this_turn(id)
+                    || st.attacked_objects_this_turn.contains(&id)
+                    || st.times_attacked_this_turn(id) > 0
+            });
+        if declared_attacker {
+            return false;
+        }
+    }
+    if flags.contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP) {
+        let acted_in_combat = p.attacked_this_turn
+            || state.is_some_and(|st| {
+                st.attacked_or_blocked_since_last_upkeep(id)
+                    || st.attacked_objects_this_turn.contains(&id)
+                    || st.blocked_objects_this_turn.contains(&id)
+                    || st.attacked_objects_last_turn.contains(&id)
+            })
+            || combat.is_some_and(|c| c.attacker(id).is_some() || c.blocker(id).is_some());
+        if !acted_in_combat {
+            return false;
+        }
+    }
+    if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
+        && !state.is_some_and(|st| {
+            st.battle_protectors
+                .get(&id)
+                .is_some_and(|&prot| prot != controller)
+        })
+    {
+        return false;
+    }
+    if let Some(history) = turn_history {
+        let matched = state.is_some_and(|st| match history {
+            crate::program::ObjectTurnHistory::CountersPutThisTurn { kind, exact_once } => {
+                let total = st.times_counters_put_on_object_this_turn(id);
+                let total_ok = if exact_once { total == 1 } else { total >= 1 };
+                let kind_ok = kind.is_none_or(|k| {
+                    st.counters_put_by_kind_this_turn
+                        .get(&(id, k))
+                        .copied()
+                        .unwrap_or(0)
+                        >= 1
+                });
+                total_ok && kind_ok
+            }
+            crate::program::ObjectTurnHistory::TappedThisTurn { exact_once } => {
+                let count = st.times_tapped_this_turn(id);
+                if exact_once { count == 1 } else { count >= 1 }
+            }
+            crate::program::ObjectTurnHistory::RegeneratedThisTurn => {
+                st.regenerated_this_turn(id) >= 1
+            }
+        });
+        if !matched {
+            return false;
+        }
+    }
+    true
+}
+
 fn matches_selector_state_flags(
     flags: ObjectFilterFlags,
     id: ObjectId,
@@ -6892,54 +6914,7 @@ fn matches_selector_state_flags(
     {
         return false;
     }
-    if flags.contains(ObjectFilterFlags::NOT_DECLARED_AS_ATTACKER)
-        && state.is_some_and(|st| st.declared_as_attacker_this_turn(id))
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP)
-        && !state.is_some_and(|st| st.attacked_or_blocked_since_last_upkeep(id))
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN)
-        && !state.is_some_and(|st| st.times_tapped_this_turn(id) == 1)
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
-        && !state.is_some_and(|st| st.times_counters_put_on_object_this_turn(id) == 1)
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
-        && !state.is_some_and(|st| st.times_counters_put_on_object_this_turn(id) >= 1)
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
-        && !state.is_some_and(|st| {
-            st.counters_put_by_kind_this_turn
-                .get(&(id, crate::effects::CounterKind::PlusOne))
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        })
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
-        && !state.is_some_and(|st| st.regenerated_this_turn(id) >= 1)
-    {
-        return false;
-    }
-    if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
-        && !state.is_some_and(|st| {
-            st.battle_protectors
-                .get(&id)
-                .is_some_and(|&prot| prot != controller)
-        })
-    {
+    if !matches_object_filter_state_flags(flags, None, id, p, controller, state, None) {
         return false;
     }
     if flags.contains(ObjectFilterFlags::CONTROLLER_DEALT_COMBAT_DAMAGE_BY_SOURCE)
@@ -7584,56 +7559,37 @@ pub(crate) fn eval_tracked_player_stat(
                 .unwrap_or(0),
         )
         .into(),
-        TrackedPlayerStat::OpponentsWithHandAtLeast(min) => {
-            let count = participants
-                .iter()
-                .filter(|&&p| {
-                    p != seat
-                        && cards
-                            .iter()
-                            .filter(|o| o.zone() == ObjectZone::Hand(p))
-                            .count()
-                            >= usize::from(min)
-                })
-                .count();
-            RulesInteger::from_usize(count)
-        }
-        TrackedPlayerStat::OpponentsWithHandAtMost(max) => {
-            let count = participants
-                .iter()
-                .filter(|&&p| {
-                    p != seat
-                        && cards
-                            .iter()
-                            .filter(|o| o.zone() == ObjectZone::Hand(p))
-                            .count()
-                            <= usize::from(max)
-                })
-                .count();
-            RulesInteger::from_usize(count)
-        }
-        TrackedPlayerStat::PlayersWithGraveyardAtLeast {
+        TrackedPlayerStat::CountPlayersMatching {
             opponents_only,
-            min,
+            metric,
+            comparison,
+            threshold,
         } => {
+            let rhs = RulesInteger::from(i64::from(threshold));
             let count = participants
                 .iter()
                 .filter(|&&p| {
-                    (!opponents_only || p != seat) && cards.graveyard(p).len() >= usize::from(min)
-                })
-                .count();
-            RulesInteger::from_usize(count)
-        }
-        TrackedPlayerStat::OpponentsWithPoisonAtLeast(min) => {
-            let count = participants
-                .iter()
-                .filter(|&&p| {
-                    p != seat
-                        && state
+                    if opponents_only && p == seat {
+                        return false;
+                    }
+                    let lhs = match metric {
+                        crate::program::PlayerCountMetric::HandSize => RulesInteger::from_usize(
+                            cards
+                                .iter()
+                                .filter(|o| o.zone() == ObjectZone::Hand(p))
+                                .count(),
+                        ),
+                        crate::program::PlayerCountMetric::GraveyardSize => {
+                            RulesInteger::from_usize(cards.graveyard(p).len())
+                        }
+                        crate::program::PlayerCountMetric::Counter(kind) => state
                             .player_counters
-                            .get(&crate::effects::CounterKind::Poison)
+                            .get(&kind)
                             .and_then(|m| m.get(&p))
-                            .is_some_and(|c| *c >= RulesInteger::from(i64::from(min)))
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()),
+                    };
+                    comparison.evaluate(&lhs, &rhs)
                 })
                 .count();
             RulesInteger::from_usize(count)

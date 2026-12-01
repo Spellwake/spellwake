@@ -1496,10 +1496,13 @@ pub(crate) fn apply_face_keyword(
                 lower_activation_cost_parts(costs, false, ctx)?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -1656,10 +1659,13 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:cycling-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::cycling(id, mana));
             Ok(())
@@ -1674,10 +1680,13 @@ pub(crate) fn apply_face_keyword(
             )?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::typecycling(
                 id,
@@ -1699,10 +1708,13 @@ pub(crate) fn apply_face_keyword(
             let matcher = lower_typecycling_search_matcher(flt, ctx)?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::typecycling(
                 id,
@@ -1867,14 +1879,18 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:unearth-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::unearth(id, mana));
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2128,7 +2144,8 @@ pub(crate) fn apply_face_keyword(
                 u64::from(n),
             ));
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2140,7 +2157,8 @@ pub(crate) fn apply_face_keyword(
                 0,
             ));
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2776,10 +2794,13 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:outlast-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2797,7 +2818,8 @@ pub(crate) fn apply_face_keyword(
                 ),
             });
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2806,10 +2828,13 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:level-up-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2827,7 +2852,8 @@ pub(crate) fn apply_face_keyword(
                 ),
             });
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2848,13 +2874,17 @@ pub(crate) fn apply_face_keyword(
             };
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             program.activated.push(ActivatedAbility {
                 id,
@@ -2881,16 +2911,20 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:transmute-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program
                 .activated
                 .push(ActivatedAbility::transmute(id, mana, program.mana_value()));
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2899,10 +2933,13 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:transfigure-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2926,7 +2963,8 @@ pub(crate) fn apply_face_keyword(
                 ),
             });
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -2939,10 +2977,13 @@ pub(crate) fn apply_face_keyword(
                     extract_keyword_activation_cost(costs, ctx, "v2:kw:reinforce-cost")?;
                 let id = ctx.alloc_activated_id();
                 if !hybrids.is_empty() {
-                    program.activation_hybrid_symbols.insert(id, hybrids);
+                    program.activation_tables.hybrid_symbols.insert(id, hybrids);
                 }
                 if !extra_costs.is_empty() {
-                    program.extra_activation_costs.insert(id, extra_costs);
+                    program
+                        .activation_tables
+                        .extra_costs
+                        .insert(id, extra_costs);
                 }
                 program
                     .activated
@@ -2997,9 +3038,12 @@ pub(crate) fn apply_face_keyword(
                 }
                 let id = ctx.alloc_activated_id();
                 if !hybrids.is_empty() {
-                    program.activation_hybrid_symbols.insert(id, hybrids);
+                    program.activation_tables.hybrid_symbols.insert(id, hybrids);
                 }
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
                 program.activated.push(ActivatedAbility {
                     id,
                     mana_cost: mana,
@@ -3027,10 +3071,13 @@ pub(crate) fn apply_face_keyword(
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:encore-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -3045,7 +3092,8 @@ pub(crate) fn apply_face_keyword(
                 ),
             });
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             Ok(())
         }
@@ -3062,13 +3110,17 @@ pub(crate) fn apply_face_keyword(
             let is_eternalize = spec.kind == v2::KeywordKind::Eternalize;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             program.activated.push(ActivatedAbility {
                 id,
@@ -3627,13 +3679,17 @@ pub(crate) fn apply_face_keyword(
             }
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
-                program.activation_hybrid_symbols.insert(id, hybrids);
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
             if !extra_costs.is_empty() {
-                program.extra_activation_costs.insert(id, extra_costs);
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
             }
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(id, ActivationRestriction::Sorcery);
             program.activated.push(ActivatedAbility {
                 id,

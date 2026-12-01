@@ -793,7 +793,10 @@ fn build_custom_token_definition(
                     ab.id = id;
                     program.activated.push(ab);
                     if let Some(restriction) = restriction {
-                        program.activation_restrictions.insert(id, restriction);
+                        program
+                            .activation_tables
+                            .restrictions
+                            .insert(id, restriction);
                     }
                 }
                 if let Some(toxic) = parts.ability_change.granted_toxic {
@@ -849,7 +852,10 @@ fn build_custom_token_definition(
         for (ab, restriction) in restricted {
             let id = ab.id;
             program.activated.push(ab);
-            program.activation_restrictions.insert(id, restriction);
+            program
+                .activation_tables
+                .restrictions
+                .insert(id, restriction);
         }
         program.triggered.extend(granted.triggered);
         program.mana.extend(granted.mana);
@@ -1559,7 +1565,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Map);
             p.effect_defined_colors = Some(BTreeSet::new());
@@ -1691,7 +1698,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Junk);
             p.effect_defined_colors = Some(BTreeSet::new());
@@ -1789,7 +1797,8 @@ fn build_predefined_token_program(
                     ),
                 }],
             );
-            p.activation_restrictions
+            p.activation_tables
+                .restrictions
                 .insert(act_id, ActivationRestriction::Sorcery);
             p.artifact_subtypes.insert(ArtifactSubtype::Mutagen);
             p.effect_defined_colors = Some(BTreeSet::new());

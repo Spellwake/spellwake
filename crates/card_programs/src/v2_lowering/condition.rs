@@ -6374,16 +6374,23 @@ fn lower_subject_check_condition(
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any()
-                    .with_flags(ObjectFilterFlags::FIRST_TIME_TAPPED_THIS_TURN),
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::TappedThisTurn {
+                        exact_once: true,
+                    },
+                ),
             )))
         }
         v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(None) => {
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any()
-                    .with_flags(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN),
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                        kind: None,
+                        exact_once: true,
+                    },
+                ),
             )))
         }
         v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(Some(
@@ -6392,9 +6399,11 @@ fn lower_subject_check_condition(
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any().with_flags(
-                    ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN
-                        .union(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN),
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                        kind: Some(spellwake_engine::effects::CounterKind::PlusOne),
+                        exact_once: true,
+                    },
                 ),
             )))
         }
@@ -6529,28 +6538,44 @@ fn lower_subject_check_condition(
             if matches!(kind, Some(v2::CounterKind::PlusOnePlusOne))
                 && matches!(by, None | Some(v2::PlayerRef::You))
             {
+                let plus_one_hist =
+                    spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                        kind: Some(spellwake_engine::effects::CounterKind::PlusOne),
+                        exact_once: false,
+                    };
                 if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
-                    return Ok(rc_ge_u16(
-                        lower_group_zone_count_expr(
-                            subj_flt,
-                            ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN,
-                            ctx,
-                        )?,
-                        min_count,
-                    ));
+                    let count_expr =
+                        match lower_group_zone_count_expr(subj_flt, ObjectFilterFlags::EMPTY, ctx)?
+                        {
+                            EngineValueExpr::Count {
+                                zone,
+                                filter,
+                                controller_scope,
+                            } => EngineValueExpr::Count {
+                                zone,
+                                filter: Box::new(filter.with_turn_history(plus_one_hist)),
+                                controller_scope,
+                            },
+                            other => other,
+                        };
+                    return Ok(rc_ge_u16(count_expr, min_count));
                 }
                 let subj = lower_match_object_ref(subject, ctx)?;
                 return Ok(rc_ge_one(EngineValueExpr::object_matches(
                     subj,
-                    EngineObjectFilter::any()
-                        .with_flags(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN),
+                    EngineObjectFilter::any().with_turn_history(plus_one_hist),
                 )));
             }
             if kind.is_none() && by.is_none() {
                 let subj = lower_match_object_ref(subject, ctx)?;
                 return Ok(rc_ge_one(EngineValueExpr::object_matches(
                     subj,
-                    EngineObjectFilter::any().with_flags(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN),
+                    EngineObjectFilter::any().with_turn_history(
+                        spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                            kind: None,
+                            exact_once: false,
+                        },
+                    ),
                 )));
             }
             Err(LoweringError::Unsupported(
@@ -6561,7 +6586,9 @@ fn lower_subject_check_condition(
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any().with_flags(ObjectFilterFlags::REGENERATED_THIS_TURN),
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::RegeneratedThisTurn,
+                ),
             )))
         }
         v2::SubjectConditionKind::WasCrewedByCount { .. }

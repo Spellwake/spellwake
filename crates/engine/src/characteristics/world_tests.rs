@@ -251,3 +251,39 @@ fn world_history_mismatch_is_not_hidden_by_the_singleton_early_return() {
             .is_empty()
     );
 }
+
+#[test]
+fn buyback_extra_matches_buyback_not_kicker() {
+    let mut prog = Program::sorcery(
+        crate::mana::ManaCost::generic(1.into()),
+        crate::program::ExecutableBody::new(
+            crate::program::BodyTarget::None,
+            vec![crate::program::Instruction::AdjustLife(Box::new(
+                crate::toolbox::AdjustLifeSpec::gain(
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ),
+                    crate::program::ValueExpr::literal(1),
+                ),
+            ))],
+        ),
+    );
+    prog.additional_cast_costs
+        .push(crate::program::AdditionalCastCost::BuybackExtra {
+            mana: crate::mana::ManaCost::free(),
+            extra: vec![crate::activated::ExtraActivationCost::PayLife(
+                crate::activated::LifeCostAmount::Fixed(2),
+            )],
+        });
+    let f = Fixture::new(vocabulary(), vec![("a", bf(), prog)], &["a"]);
+    let eval = evaluate(f.world()).unwrap();
+    let obj = &eval.objects[&f.object("a")];
+    assert!(super::world_eval::object_has_keyword_tag(
+        obj,
+        crate::program::KeywordTag::Buyback
+    ));
+    assert!(!super::world_eval::object_has_keyword_tag(
+        obj,
+        crate::program::KeywordTag::Kicker
+    ));
+}

@@ -291,6 +291,14 @@ pub enum OpponentTurnStat {
 }
 
 /// Turn- and game-history scalar statistic read for a resolved player via [`PlayerStatExpr::TrackedStat`].
+/// Scalar player metric evaluated per participant by [`TrackedPlayerStat::CountPlayersMatching`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerCountMetric {
+    HandSize,
+    GraveyardSize,
+    Counter(crate::effects::CounterKind),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackedPlayerStat {
     CreaturesLeftBattlefieldThisTurn,
@@ -302,7 +310,9 @@ pub enum TrackedPlayerStat {
     WasMonarchAtTurnStart,
     SpellsCastThisGame,
     CurrentTurnNumber,
-    AttackedControllerThisTurn { include_planeswalkers: bool },
+    AttackedControllerThisTurn {
+        include_planeswalkers: bool,
+    },
     AttackedControllerLastTurn,
     IsOpponentOfController,
     OpponentsAttackedThisTurn,
@@ -311,10 +321,13 @@ pub enum TrackedPlayerStat {
     DestroyedByControllerThisTurn,
     ReturnedToHandFromBattlefieldThisTurn,
     EnteredUnderControlLastTurn,
-    OpponentsWithHandAtLeast(u8),
-    OpponentsWithHandAtMost(u8),
-    PlayersWithGraveyardAtLeast { opponents_only: bool, min: u8 },
-    OpponentsWithPoisonAtLeast(u8),
+    /// Count participants (`!opponents_only || p != seat`) whose `metric` satisfies `comparison` `threshold`.
+    CountPlayersMatching {
+        opponents_only: bool,
+        metric: PlayerCountMetric,
+        comparison: super::Comparison,
+        threshold: u8,
+    },
     PlayersLostGame,
     OpponentMaxTurnStat(OpponentTurnStat),
     MaxDamageDealtBySingleSourceThisTurn,
