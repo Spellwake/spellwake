@@ -1208,6 +1208,26 @@ impl EffectWindow {
                     seen_names.push(names);
                 }
             }
+            if filter.pair_constraint == Some(SearchPairConstraint::DifferentPowers)
+                && selected.len() > 1
+            {
+                let evaluated = self.evaluated_characteristics()?;
+                let mut seen_powers: Vec<spellwake_contracts::RulesInteger> = Vec::new();
+                for &id in &selected {
+                    let Some(pt) = evaluated
+                        .get(id)
+                        .ok_or(EffectError::InconsistentProgram)?
+                        .power_toughness
+                        .as_ref()
+                    else {
+                        return Err(EffectError::InvalidLibraryPartition);
+                    };
+                    if seen_powers.iter().any(|prev| prev == &pt.derived.power) {
+                        return Err(EffectError::InvalidLibraryPartition);
+                    }
+                    seen_powers.push(pt.derived.power.clone());
+                }
+            }
             if filter.destination == SearchDestination::BindOnly {
                 return self.commit_bind_only_search(
                     revision,
@@ -1329,9 +1349,32 @@ impl EffectWindow {
                 seen_names.push(names);
             }
         }
+        if selected.len() > 1
+            && filter.pair_constraint == Some(SearchPairConstraint::DifferentPowers)
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut seen_powers: Vec<spellwake_contracts::RulesInteger> = Vec::new();
+            for &id in &selected {
+                let Some(pt) = evaluated
+                    .get(id)
+                    .ok_or(EffectError::InconsistentProgram)?
+                    .power_toughness
+                    .as_ref()
+                else {
+                    return Err(EffectError::InvalidLibraryPartition);
+                };
+                if seen_powers.iter().any(|prev| prev == &pt.derived.power) {
+                    return Err(EffectError::InvalidLibraryPartition);
+                }
+                seen_powers.push(pt.derived.power.clone());
+            }
+        }
         if selected.len() == 2
             && let Some(constraint) = filter.pair_constraint
-            && constraint != SearchPairConstraint::DifferentNames
+            && !matches!(
+                constraint,
+                SearchPairConstraint::DifferentNames | SearchPairConstraint::DifferentPowers
+            )
         {
             let evaluated = self.evaluated_characteristics()?;
             let left = &evaluated
@@ -1348,7 +1391,9 @@ impl EffectWindow {
                     (left.contains(&first) && right.contains(&second))
                         || (left.contains(&second) && right.contains(&first))
                 }
-                SearchPairConstraint::DifferentNames => true,
+                SearchPairConstraint::DifferentNames | SearchPairConstraint::DifferentPowers => {
+                    true
+                }
             };
             if !valid {
                 return Err(EffectError::InvalidLibraryPartition);

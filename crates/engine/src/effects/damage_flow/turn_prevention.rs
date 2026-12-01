@@ -35,6 +35,8 @@ impl EffectWindow {
                     || clause.token.is_some()
                     || !clause.flags.is_empty()
                     || clause.turn_history.is_some()
+                    || clause.dynamic_stat_bound.is_some()
+                    || clause.relation_predicate.is_some()
                     || clause.required_counter_kind.is_some()
                     || clause.forbidden_counter_kind.is_some()
                     || clause.exact_name.is_some()
@@ -193,6 +195,8 @@ impl EffectWindow {
                                     || clause.token.is_some()
                                     || !clause.flags.is_empty()
                                     || clause.turn_history.is_some()
+                                    || clause.dynamic_stat_bound.is_some()
+                                    || clause.relation_predicate.is_some()
                                     || clause.keyword.is_some()
                                     || clause.forbidden_keyword.is_some()
                                     || clause.subtypes != crate::program::SubtypeFilter::Any

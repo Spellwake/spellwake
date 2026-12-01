@@ -3993,12 +3993,40 @@ fn lower_search_matcher<'a>(
     };
 
     let mut cleaned = raw_f.clone();
-    let pair_constraint = if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+    let mut pair_constraint = if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
         cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
         Some(SearchPairConstraint::DifferentNames)
+    } else if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_POWERS) {
+        cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_POWERS.0;
+        Some(SearchPairConstraint::DifferentPowers)
     } else {
         None
     };
+    if pair_constraint.is_none() {
+        let mut extracted_share_land = false;
+        cleaned.predicates.retain(|pred| {
+            if !extracted_share_land
+                && let v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::LandType,
+                    reference,
+                    negated: false,
+                } = pred
+                && matches!(
+                    reference.as_ref(),
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatLand)
+                )
+            {
+                extracted_share_land = true;
+                false
+            } else {
+                true
+            }
+        });
+        if extracted_share_land {
+            pair_constraint = Some(SearchPairConstraint::ShareLandType);
+        }
+    }
     let f = &cleaned;
 
     if f.is_empty() || is_any_card_only_filter(f) {

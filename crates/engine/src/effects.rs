@@ -10241,13 +10241,11 @@ impl EffectWindow {
         {
             return false;
         }
-        if let Some(kind) = clause.required_counter_kind
-            && !self
-                .characteristics
-                .permanent_counter_count(id, kind)
-                .is_positive()
-        {
-            return false;
+        if let Some(kind) = clause.required_counter_kind {
+            let min_needed = RulesInteger::from(i64::from(clause.required_counter_min.max(1)));
+            if self.characteristics.permanent_counter_count(id, kind) < min_needed {
+                return false;
+            }
         }
         if let Some(kind) = clause.forbidden_counter_kind
             && self
@@ -13550,6 +13548,218 @@ impl EffectWindow {
             })
         {
             return false;
+        }
+        if let Some(bound) = clause.dynamic_stat_bound {
+            use crate::characteristics::world_eval::{
+                eval_object_stat, program_color_mana_symbols,
+            };
+            use crate::program::DynamicBoundValue;
+            let obj_mv = |oid: ObjectId, proj: &crate::characteristics::ObjectCharacteristics| {
+                if proj.zone == ObjectZone::Battlefield {
+                    self.permanent_mana_value(oid)
+                } else {
+                    self.copiable_program(oid).map(Program::mana_value)
+                }
+            };
+            let cand_val = eval_object_stat(p, bound.stat, || obj_mv(id, p));
+            let rhs_val: Option<RulesInteger> = match bound.value {
+                DynamicBoundValue::Devotion(colors) => {
+                    let mut total: usize = 0;
+                    for (oid, o) in &evaluated.objects {
+                        if o.zone != ObjectZone::Battlefield || o.controller != Some(controller) {
+                            continue;
+                        }
+                        if let Some(prog) = self.copiable_program(*oid) {
+                            total = total.saturating_add(program_color_mana_symbols(prog, colors));
+                        }
+                    }
+                    Some(RulesInteger::from_usize(total))
+                }
+                DynamicBoundValue::ControllerDomain => {
+                    let mut basic_types = BTreeSet::new();
+                    for o in evaluated.objects.values() {
+                        if o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(controller)
+                            && o.has_type(CardType::Land)
+                        {
+                            for sub in &o.current_land_subtypes {
+                                if let Some(basic) = sub.basic() {
+                                    basic_types.insert(basic);
+                                }
+                            }
+                        }
+                    }
+                    Some(RulesInteger::from_usize(basic_types.len()))
+                }
+                DynamicBoundValue::ObjectControllerHandSize => {
+                    let owner_or_ctrl = p.controller.unwrap_or(p.owner);
+                    Some(RulesInteger::from_usize(
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|o| o.zone() == ObjectZone::Hand(owner_or_ctrl))
+                            .count(),
+                    ))
+                }
+                DynamicBoundValue::CandidateCounters(kind) => {
+                    Some(self.characteristics.permanent_counter_count(id, kind))
+                }
+                DynamicBoundValue::OpponentsLifeLostThisTurn => {
+                    let mut total: RulesInteger = 0.into();
+                    for (seat, amount) in &self.characteristics.life_lost_this_turn {
+                        if *seat != controller {
+                            total = total.plus(amount);
+                        }
+                    }
+                    Some(total)
+                }
+                DynamicBoundValue::AttachedHostStat(stat) => ability_source
+                    .and_then(|src| evaluated.get(src))
+                    .and_then(|s| match s.attached_to {
+                        Some(TargetRef::Object(host_id)) => {
+                            evaluated.get(host_id).map(|h| (host_id, h))
+                        }
+                        _ => None,
+                    })
+                    .and_then(|(hid, host)| eval_object_stat(host, stat, || obj_mv(hid, host))),
+                DynamicBoundValue::ControllerSubtypeUnionCount(first, second) => {
+                    let count = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && (o.current_creature_subtypes.contains(&first)
+                                    || second
+                                        .is_some_and(|s| o.current_creature_subtypes.contains(&s)))
+                        })
+                        .count();
+                    Some(RulesInteger::from_usize(count))
+                }
+                DynamicBoundValue::LastMovedStatOffset { stat, offset } => {
+                    let base = self.resolution_cursor().and_then(|c| {
+                        let lki = c.results.last_action_lki.last()?;
+                        eval_object_stat(lki, stat, || Some(lki.defined.mana_value.clone()))
+                    });
+                    base.map(|v| v.plus(&RulesInteger::from(i64::from(offset))))
+                }
+                DynamicBoundValue::TriggerSubjectStat(stat) => self
+                    .window
+                    .resolving()
+                    .and_then(|e| self.execution_bindings(e.id()))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|c| c.subject_object_id())
+                    .and_then(|tid| {
+                        evaluated
+                            .get(tid)
+                            .and_then(|to| eval_object_stat(to, stat, || obj_mv(tid, to)))
+                    }),
+                DynamicBoundValue::CandidateColorManaSymbols(colors) => self
+                    .copiable_program(id)
+                    .map(|prog| RulesInteger::from_usize(program_color_mana_symbols(prog, colors))),
+            };
+            if !cand_val
+                .zip(rhs_val)
+                .is_some_and(|(lhs, rhs)| bound.op.evaluate(&lhs, &rhs))
+            {
+                return false;
+            }
+        }
+        if let Some(rel_pred) = clause.relation_predicate {
+            use crate::characteristics::world_eval::eval_relation_predicate;
+            use crate::program::RelationReference;
+            let mut refs: Vec<&crate::characteristics::ObjectCharacteristics> = Vec::new();
+            match rel_pred.reference {
+                RelationReference::Source => {
+                    if let Some(o) = ability_source.and_then(|src| evaluated.get(src)) {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::TriggerSubject => {
+                    if let Some(o) = self
+                        .window
+                        .resolving()
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|c| c.subject_object_id())
+                        .and_then(|tid| evaluated.get(tid))
+                    {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::Target => {
+                    if let Some(o) = self
+                        .window
+                        .resolving()
+                        .and_then(|e| self.instruction_target(e).ok())
+                        .and_then(|t| match t.choice().target {
+                            TargetRef::Object(tid) => evaluated.get(tid),
+                            _ => None,
+                        })
+                    {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::AttachedHost => {
+                    if let Some(o) =
+                        ability_source
+                            .and_then(|src| evaluated.get(src))
+                            .and_then(|s| match s.attached_to {
+                                Some(TargetRef::Object(host_id)) => evaluated.get(host_id),
+                                _ => None,
+                            })
+                    {
+                        refs.push(o);
+                    }
+                }
+                RelationReference::LastMoved => {
+                    if let Some(cursor) = self.resolution_cursor() {
+                        if !cursor.results.last_action_lki.is_empty() {
+                            for lki in &cursor.results.last_action_lki {
+                                refs.push(lki);
+                            }
+                        } else {
+                            for &mid in &cursor.results.last_moved_objects {
+                                if let Some(o) = evaluated.get(mid) {
+                                    refs.push(o);
+                                }
+                            }
+                        }
+                    }
+                }
+                RelationReference::Bound(bid) => {
+                    if let Some(cursor) = self.resolution_cursor() {
+                        for &bid_obj in cursor.env.objects(bid) {
+                            if let Some(o) = evaluated.get(bid_obj) {
+                                refs.push(o);
+                            }
+                        }
+                    }
+                }
+                RelationReference::AnotherBattlefieldPermanent => {
+                    for (oid, o) in &evaluated.objects {
+                        if *oid != id && o.zone == ObjectZone::Battlefield {
+                            refs.push(o);
+                        }
+                    }
+                }
+                RelationReference::AnotherSameControllerPermanent => {
+                    for (oid, o) in &evaluated.objects {
+                        if *oid != id
+                            && o.zone == ObjectZone::Battlefield
+                            && p.controller.is_some()
+                            && o.controller == p.controller
+                        {
+                            refs.push(o);
+                        }
+                    }
+                }
+            }
+            if !eval_relation_predicate(p, &refs, rel_pred, &self.name_rules) {
+                return false;
+            }
         }
         // Exact-name matching already ran above with NameRules (interchangeable names).
         let mut static_clause = clause;

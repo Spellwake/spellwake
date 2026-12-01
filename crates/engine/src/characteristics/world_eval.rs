@@ -10,9 +10,10 @@ use crate::{
     priority::SeatId,
     program::{
         AttachedCountKind, CardType, CombatFilter, ControllerFilter, CounterSubjectRef,
-        DynamicStatAnchor, EventValueKind, ManaValueFilter, MatchObjectRef, ObjectClause,
-        ObjectFilter, ObjectFilterFlags, ObjectStatKind, PlayerStatExpr, PowerFilter, Program,
-        ResolutionCondition, ResolvingPlayer, SourceRelation, SourceStateExpr, ToughnessFilter,
+        DynamicBoundValue, DynamicStatAnchor, EventValueKind, FilterStatKind, ManaValueFilter,
+        MatchObjectRef, ObjectClause, ObjectFilter, ObjectFilterFlags, ObjectStatKind,
+        PlayerStatExpr, PowerFilter, Program, RelationReference, ResolutionCondition,
+        ResolvingPlayer, SharedObjectProperty, SourceRelation, SourceStateExpr, ToughnessFilter,
         ValueExpr, ValueObjectRef, ValueZone,
     },
     targets::TargetRef,
@@ -1354,10 +1355,11 @@ fn matches_world_clause_with_loop(
     {
         return false;
     }
-    if let Some(kind) = clause.required_counter_kind
-        && !ctx.state.permanent_counter_count(id, kind).is_positive()
-    {
-        return false;
+    if let Some(kind) = clause.required_counter_kind {
+        let min_needed = RulesInteger::from(i64::from(clause.required_counter_min.max(1)));
+        if ctx.state.permanent_counter_count(id, kind) < min_needed {
+            return false;
+        }
     }
     if let Some(kind) = clause.forbidden_counter_kind
         && ctx.state.permanent_counter_count(id, kind).is_positive()
@@ -3395,6 +3397,162 @@ fn matches_world_clause_with_loop(
         })
     {
         return false;
+    }
+    if let Some(bound) = clause.dynamic_stat_bound {
+        let cand_val = eval_object_stat(p, bound.stat, || object_mana_value(ctx, p));
+        let rhs_val: Option<RulesInteger> = match bound.value {
+            DynamicBoundValue::Devotion(colors) => {
+                let mut total: usize = 0;
+                for o in ctx.objects.values() {
+                    if o.zone != ObjectZone::Battlefield || o.controller != Some(ctx.controller) {
+                        continue;
+                    }
+                    if let Some(phys) = ctx.cards.get(o.object)
+                        && let Some((prog, _)) =
+                            ctx.state
+                                .copiable_definition_in_world(phys, ctx.cards, ctx.programs)
+                    {
+                        total = total.saturating_add(program_color_mana_symbols(prog, colors));
+                    }
+                }
+                Some(RulesInteger::from_usize(total))
+            }
+            DynamicBoundValue::ControllerDomain => {
+                let mut basic_types = BTreeSet::new();
+                for o in ctx.objects.values() {
+                    if o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.has_type(CardType::Land)
+                    {
+                        for sub in &o.current_land_subtypes {
+                            if let Some(basic) = sub.basic() {
+                                basic_types.insert(basic);
+                            }
+                        }
+                    }
+                }
+                Some(RulesInteger::from_usize(basic_types.len()))
+            }
+            DynamicBoundValue::ObjectControllerHandSize => {
+                let owner_or_ctrl = p.controller.unwrap_or(p.owner);
+                Some(RulesInteger::from_usize(
+                    ctx.cards
+                        .iter()
+                        .filter(|o| o.zone() == ObjectZone::Hand(owner_or_ctrl))
+                        .count(),
+                ))
+            }
+            DynamicBoundValue::CandidateCounters(kind) => {
+                Some(ctx.state.permanent_counter_count(id, kind))
+            }
+            DynamicBoundValue::OpponentsLifeLostThisTurn => {
+                let mut total: RulesInteger = 0.into();
+                for seat in ctx.participants {
+                    if *seat != ctx.controller {
+                        total = total.plus(
+                            ctx.state
+                                .life_lost_this_turn
+                                .get(seat)
+                                .unwrap_or(&RulesInteger::from(0)),
+                        );
+                    }
+                }
+                Some(total)
+            }
+            DynamicBoundValue::AttachedHostStat(stat) => ctx
+                .objects
+                .get(&ctx.source)
+                .and_then(|s| match s.attached_to {
+                    Some(TargetRef::Object(host_id)) => ctx.objects.get(&host_id),
+                    _ => None,
+                })
+                .and_then(|host| eval_object_stat(host, stat, || object_mana_value(ctx, host))),
+            DynamicBoundValue::ControllerSubtypeUnionCount(first, second) => {
+                let count = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && (o.current_creature_subtypes.contains(&first)
+                                || second.is_some_and(|s| o.current_creature_subtypes.contains(&s)))
+                    })
+                    .count();
+                Some(RulesInteger::from_usize(count))
+            }
+            DynamicBoundValue::TriggerSubjectStat(stat) => ctx
+                .trigger_subject
+                .and_then(|tid| ctx.objects.get(&tid))
+                .and_then(|to| eval_object_stat(to, stat, || object_mana_value(ctx, to))),
+            DynamicBoundValue::CandidateColorManaSymbols(colors) => {
+                ctx.cards.get(id).and_then(|phys| {
+                    ctx.state
+                        .copiable_definition_in_world(phys, ctx.cards, ctx.programs)
+                        .map(|(prog, _)| {
+                            RulesInteger::from_usize(program_color_mana_symbols(prog, colors))
+                        })
+                })
+            }
+            DynamicBoundValue::LastMovedStatOffset { .. } => None,
+        };
+        if !cand_val
+            .zip(rhs_val)
+            .is_some_and(|(lhs, rhs)| bound.op.evaluate(&lhs, &rhs))
+        {
+            return false;
+        }
+    }
+    if let Some(rel_pred) = clause.relation_predicate {
+        let mut refs: Vec<&ObjectCharacteristics> = Vec::new();
+        match rel_pred.reference {
+            RelationReference::Source => {
+                if let Some(o) = ctx.objects.get(&ctx.source) {
+                    refs.push(o);
+                }
+            }
+            RelationReference::TriggerSubject => {
+                if let Some(o) = ctx.trigger_subject.and_then(|tid| ctx.objects.get(&tid)) {
+                    refs.push(o);
+                }
+            }
+            RelationReference::AttachedHost => {
+                if let Some(o) = ctx
+                    .objects
+                    .get(&ctx.source)
+                    .and_then(|s| match s.attached_to {
+                        Some(TargetRef::Object(host_id)) => ctx.objects.get(&host_id),
+                        _ => None,
+                    })
+                {
+                    refs.push(o);
+                }
+            }
+            RelationReference::AnotherBattlefieldPermanent => {
+                for (oid, o) in ctx.objects {
+                    if *oid != id && o.zone == ObjectZone::Battlefield {
+                        refs.push(o);
+                    }
+                }
+            }
+            RelationReference::AnotherSameControllerPermanent => {
+                for (oid, o) in ctx.objects {
+                    if *oid != id
+                        && o.zone == ObjectZone::Battlefield
+                        && p.controller.is_some()
+                        && o.controller == p.controller
+                    {
+                        refs.push(o);
+                    }
+                }
+            }
+            RelationReference::Target
+            | RelationReference::LastMoved
+            | RelationReference::Bound(_) => {}
+        }
+        let matched = eval_relation_predicate(p, &refs, rel_pred, ctx.name_rules);
+        if !matched {
+            return false;
+        }
     }
     let excluded = BTreeSet::new();
     // Exact-name matching already ran above with NameRules (interchangeable names).
@@ -8112,4 +8270,123 @@ fn turn_damage_record_matches_filter(
         }
         true
     })
+}
+
+pub(crate) fn eval_object_stat(
+    p: &ObjectCharacteristics,
+    stat: FilterStatKind,
+    mana_value: impl FnOnce() -> Option<RulesInteger>,
+) -> Option<RulesInteger> {
+    match stat {
+        FilterStatKind::Power => p
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.clone()),
+        FilterStatKind::Toughness => p
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.toughness.clone()),
+        FilterStatKind::ManaValue => mana_value(),
+        FilterStatKind::TotalPowerAndToughness => p
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.plus(&pt.derived.toughness)),
+    }
+}
+
+pub(crate) fn program_color_mana_symbols(
+    program: &Program,
+    colors: crate::program::ColorMask,
+) -> usize {
+    let matches_mana = |mt: crate::mana::ManaType| match mt {
+        crate::mana::ManaType::White => colors.contains(Color::White),
+        crate::mana::ManaType::Blue => colors.contains(Color::Blue),
+        crate::mana::ManaType::Black => colors.contains(Color::Black),
+        crate::mana::ManaType::Red => colors.contains(Color::Red),
+        crate::mana::ManaType::Green => colors.contains(Color::Green),
+        crate::mana::ManaType::Colourless => false,
+    };
+    let mut total: usize = 0;
+    let cost = program.printed_mana_cost();
+    if let Some(cost) = cost {
+        for (mt, cnt) in &cost.required {
+            if matches_mana(*mt) {
+                total = total.saturating_add(cnt.to_usize().unwrap_or(0));
+            }
+        }
+    }
+    for hybrid in &program.hybrid_symbols {
+        let first_match = matches_mana(hybrid.first);
+        let second_match = matches!(
+            hybrid.alternative,
+            crate::mana::HybridAlternative::Mana(mt)
+                | crate::mana::HybridAlternative::ManaOrTwoLife(mt)
+                if matches_mana(mt)
+        );
+        if first_match || second_match {
+            total = total.saturating_add(1);
+        }
+    }
+    total
+}
+
+pub(crate) fn objects_share_property(
+    cand: &ObjectCharacteristics,
+    reference: &ObjectCharacteristics,
+    property: SharedObjectProperty,
+    name_rules: &NameRules,
+) -> bool {
+    match property {
+        SharedObjectProperty::Color => cand
+            .current_colors
+            .iter()
+            .any(|c| reference.current_colors.contains(c)),
+        SharedObjectProperty::CardType => cand
+            .current_types
+            .iter()
+            .any(|t| reference.current_types.contains(t)),
+        SharedObjectProperty::PermanentType => cand.current_types.iter().any(|t| {
+            crate::program::CardTypeMask::PERMANENT.contains(*t)
+                && reference.current_types.contains(t)
+        }),
+        SharedObjectProperty::CreatureType => cand
+            .current_creature_subtypes
+            .iter()
+            .any(|t| reference.current_creature_subtypes.contains(t)),
+        SharedObjectProperty::LandType => !cand
+            .current_land_subtypes
+            .is_disjoint(&reference.current_land_subtypes),
+        SharedObjectProperty::Name => {
+            !cand.current_names.is_empty()
+                && name_rules.shares_name(&cand.current_names, &reference.current_names)
+        }
+        SharedObjectProperty::ManaValue => cand.defined.mana_value == reference.defined.mana_value,
+        SharedObjectProperty::Controller => {
+            cand.controller.is_some() && cand.controller == reference.controller
+        }
+    }
+}
+
+pub(crate) fn eval_relation_predicate(
+    cand: &ObjectCharacteristics,
+    refs: &[&ObjectCharacteristics],
+    pred: crate::program::ObjectRelationPredicate,
+    name_rules: &NameRules,
+) -> bool {
+    if refs.is_empty() {
+        return false;
+    }
+    if pred.match_all {
+        refs.iter().all(|r| {
+            let shared = objects_share_property(cand, r, pred.property, name_rules);
+            if pred.negated { !shared } else { shared }
+        })
+    } else if pred.negated {
+        // Negated existential: does NOT share `property` with any reference object.
+        refs.iter()
+            .all(|r| !objects_share_property(cand, r, pred.property, name_rules))
+    } else {
+        refs.iter()
+            .any(|r| objects_share_property(cand, r, pred.property, name_rules))
+    }
 }

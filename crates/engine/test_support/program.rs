@@ -6028,7 +6028,7 @@ fn battlefield_filter_from_label(
         "CreatureOrPlaneswalker" => ObjectFilter::creature_or_planeswalker(),
         "LargeCreature" => ObjectFilter::creature().with_power(PowerFilter::AtLeast(4)),
         label if label.starts_with("OtherCreaturePowerAtMost(") => {
-            let max: u16 = label
+            let max: i16 = label
                 .strip_prefix("OtherCreaturePowerAtMost(")
                 .and_then(|s| s.strip_suffix(')'))
                 .and_then(|s| s.parse().ok())
@@ -7259,7 +7259,7 @@ impl Condition {
             }
             Self::CreaturePowerAtMostToOwnGraveyard { power } => {
                 TriggerSpec::new(TriggerEvent::Dies {
-                    subject: ObjectFilter::creature().with_power(PowerFilter::AtMost(power as u16)),
+                    subject: ObjectFilter::creature().with_power(PowerFilter::AtMost(power)),
                     mode: DiesTriggerMode::ToControllerGraveyard,
                 })
             }
@@ -11567,6 +11567,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "second": second.wire_label()
                     }),
                     SearchPairConstraint::DifferentNames => json!({"tag":"DifferentNames"}),
+                    SearchPairConstraint::DifferentPowers => json!({"tag":"DifferentPowers"}),
                 });
                 let destination = match filter.destination {
                     SearchDestination::Hand => json!({"tag":"Hand"}),
@@ -12874,7 +12875,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
             _,
             _,
         ) if let PowerFilter::AtMost(power) = c.power => {
-            json!({"tag":"CreaturePowerAtMostToOwnGraveyard","power":power as i16})
+            json!({"tag":"CreaturePowerAtMostToOwnGraveyard","power":power})
         }
         (
             TriggerEvent::Dies {
