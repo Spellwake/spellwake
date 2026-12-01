@@ -269,6 +269,10 @@ pub enum ObjectStateMarkerOp {
     SolveCase,
     /// Mark the resolving permanent prepared.
     SetPrepared,
+    /// Mark each selected permanent saddled until cleanup (CR 702.171).
+    BecomeSaddled,
+    /// Clear the prepared state on each selected permanent.
+    ClearPrepared,
     /// Monstrosity N on the resolving permanent (CR 701.31).
     BecomeMonstrous { amount: ValueExpr },
     /// Unlock (or lock when `allow_lock` is true) a Room door on each selected permanent (CR 709.5).
@@ -445,6 +449,8 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::BecomeSaddled
+                | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_),
             )
@@ -578,6 +584,8 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
+                | ObjectStateMarkerOp::BecomeSaddled
+                | ObjectStateMarkerOp::ClearPrepared
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget,

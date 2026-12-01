@@ -7450,6 +7450,13 @@ fn lower_offer_any_player(
     let players = match actor {
         v2::PlayerRef::AnyPlayer => AffectedPlayers::EachPlayer,
         v2::PlayerRef::AnyOpponent => AffectedPlayers::EachOpponent,
+        v2::PlayerRef::AnyOtherPlayer => {
+            if ctx.in_trigger && ctx.trigger_has_participant {
+                AffectedPlayers::OpponentsOf(ResolvingPlayer::UniqueRelatedPlayer)
+            } else {
+                AffectedPlayers::EachOtherPlayer
+            }
+        }
         _ => return Err(LoweringError::Unsupported("v2:player:any-player")),
     };
     if ctx.last_moved_binding.is_none()
@@ -7978,15 +7985,21 @@ fn lower_optional_mana_payment(
 }
 
 fn can_record_optional_succeeded(actor: v2::PlayerRef, ctx: &LowerCtx<'_>) -> bool {
-    !matches!(actor, v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent)
-        && (ctx.in_loop_player
-            || !matches!(
-                actor,
-                v2::PlayerRef::EachPlayer
-                    | v2::PlayerRef::EachOpponent
-                    | v2::PlayerRef::EachOtherPlayer
-                    | v2::PlayerRef::EachOtherOpponent
-            ))
+    !matches!(
+        actor,
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyOtherPlayer
+    ) && (ctx.in_loop_player
+        || !matches!(
+            actor,
+            v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::EachOtherPlayer
+                | v2::PlayerRef::EachOtherOpponent
+                | v2::PlayerRef::Targeted {
+                    count: v2::PlayerTargetCount::AnyNumber,
+                    ..
+                }
+        ))
 }
 
 fn lower_optional_with_if_previous(
@@ -8247,6 +8260,34 @@ fn lower_one_effect(
             except,
             count,
         } => {
+            if !ctx.in_loop_player
+                && matches!(
+                    actor,
+                    v2::PlayerRef::Targeted {
+                        count: v2::PlayerTargetCount::AnyNumber,
+                        ..
+                    }
+                )
+            {
+                let selector = lower_player_selector(*actor, acc, ctx)?;
+                let mut rewritten = eff.clone();
+                rewrite_loop_effect(&mut rewritten, *actor);
+                let prev = ctx.in_loop_player;
+                ctx.in_loop_player = true;
+                let sub_res = (|| {
+                    let mut sub_acc = BodyAcc::new();
+                    lower_one_effect(&rewritten, &mut sub_acc, ctx)?;
+                    sub_acc.into_body()
+                })();
+                ctx.in_loop_player = prev;
+                let sub_body = sub_res?;
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(selector),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(sub_body),
+                });
+                return Ok(());
+            }
             if matches!(subject, v2::SubjectRef::SelfObject) {
                 ctx.self_antecedent = true;
             } else if subject_is_attached_host(subject) {
@@ -8984,7 +9025,9 @@ fn lower_one_effect(
             mark_prompts_secret(&mut acc.instructions[prev_len..]);
             Ok(())
         }
-        v2::Effect::Guess { .. } => Err(LoweringError::Unsupported("v2:effect-guess")),
+        v2::Effect::Guess { guesser, condition } => {
+            lower_guess_effect(*guesser, condition, acc, ctx)
+        }
         v2::Effect::ExchangeStat { .. } => {
             Err(LoweringError::Unsupported("v2:effect-exchange-stat"))
         }
@@ -9053,9 +9096,70 @@ fn lower_one_effect(
             })));
             Ok(())
         }
-        v2::Effect::OnlyFilterCanAttack { .. } => Err(LoweringError::Unsupported(
-            "v2:effect-only-filter-can-attack",
-        )),
+        v2::Effect::OnlyFilterCanAttack {
+            filter: f,
+            duration,
+        } => {
+            let dur = if *duration == v2::Duration::DuringThatCombat {
+                ResolvedDuration::UntilEndOfTurn
+            } else {
+                atoms::lower_duration_with_ctx(duration, ctx)?
+            };
+            let has_prior_pred = f.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AmongPriorCards
+                        | v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::ChosenThisWay
+                        )
+                )
+            });
+            let allowed = if has_prior_pred {
+                let mut f_clean = f.clone();
+                f_clean.predicates.retain(|p| {
+                    !matches!(
+                        p,
+                        v2::FilterPredicate::AmongPriorCards
+                            | v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ChosenThisWay
+                            )
+                    )
+                });
+                let ef = filter::lower_object_filter(&f_clean, ctx)?;
+                if let Some(binding) = ctx.last_moved_binding {
+                    ObjectQuery::BoundFiltered {
+                        binding,
+                        filter: Box::new(ef),
+                    }
+                } else if let Some(prior) = resolve_prior_objects_fallback(acc, ctx) {
+                    ObjectQuery::Filtered {
+                        source: Box::new(prior),
+                        filter: Box::new(ef),
+                    }
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:effect-only-filter-can-attack",
+                    ));
+                }
+            } else {
+                let ef = filter::lower_object_filter(f, ctx)?;
+                ObjectQuery::zone(QueryZone::Battlefield, ef)
+            };
+            let restricted = ObjectQuery::difference(
+                ObjectQuery::zone(QueryZone::Battlefield, EngineObjectFilter::creature()),
+                allowed,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    restricted,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
+                        BlockingRestriction::CannotAttack,
+                    )]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::Effect::AbilityCounterCap { .. } => {
             Err(LoweringError::Unsupported("v2:effect-ability-counter-cap"))
         }
@@ -12399,7 +12503,10 @@ fn lower_optional_core(
     {
         return lower_effects_into(body, acc, ctx);
     }
-    if matches!(actor, v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent) {
+    if matches!(
+        actor,
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyOtherPlayer
+    ) {
         if record_succeeded {
             return Err(LoweringError::Unsupported(
                 "v2:optional-nested-control-flow",
@@ -12414,6 +12521,10 @@ fn lower_optional_core(
                 | v2::PlayerRef::EachOpponent
                 | v2::PlayerRef::EachOtherPlayer
                 | v2::PlayerRef::EachOtherOpponent
+                | v2::PlayerRef::Targeted {
+                    count: v2::PlayerTargetCount::AnyNumber,
+                    ..
+                }
         )
     {
         if record_succeeded {
@@ -12434,7 +12545,16 @@ fn lower_optional_core(
                 sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
-            lower_optional(v2::PlayerRef::ThatPlayer, body, &mut sub_acc, ctx)?;
+            let mut rewritten_body = body.to_vec();
+            for sub in &mut rewritten_body {
+                rewrite_loop_effect(sub, actor);
+            }
+            lower_optional(
+                v2::PlayerRef::ThatPlayer,
+                &rewritten_body,
+                &mut sub_acc,
+                ctx,
+            )?;
             if inherit_outer_target {
                 sub_acc.target = BodyTarget::None;
                 sub_acc.target_set = false;
@@ -13292,6 +13412,7 @@ fn rewrite_loop_effect(eff: &mut v2::Effect, from: v2::PlayerRef) {
             subject,
             from: from_zones,
             to,
+            count,
             ..
         } => {
             rewrite_loop_player_ref(actor, from);
@@ -13304,6 +13425,9 @@ fn rewrite_loop_effect(eff: &mut v2::Effect, from: v2::PlayerRef) {
                 if let Some(uc) = &mut dest.under_control {
                     rewrite_loop_zone_owner(uc, from);
                 }
+            }
+            if let Some(cs) = count {
+                rewrite_loop_value_expr(&mut cs.count, from);
             }
         }
         v2::Effect::AdjustLife { player, .. }
@@ -13434,6 +13558,32 @@ fn try_fuse_for_each_player_who_cant(
             chooser,
             kind: v2::ChoiceKind::ChooseBranch(_),
         } if first_player_matches(*chooser) => (*chooser, vec![effects[i].clone()]),
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::ChooseBranch(branches),
+        } if branches.len() == 2
+            && matches!(
+                branches[0].as_slice(),
+                [v2::Effect::Optional { actor, body }]
+                    if first_player_matches(*actor) && !body.is_empty()
+            ) =>
+        {
+            let (actor, b0) = match branches[0].as_slice() {
+                [v2::Effect::Optional { actor, body }] => (*actor, body.clone()),
+                _ => unreachable!(),
+            };
+            let b1 = branches[1].clone();
+            (
+                actor,
+                vec![v2::Effect::Optional {
+                    actor,
+                    body: vec![v2::Effect::PromptChoice {
+                        chooser: actor,
+                        kind: v2::ChoiceKind::ChooseBranch(vec![b0, b1]),
+                    }],
+                }],
+            )
+        }
         _ => return Ok(None),
     };
 
@@ -14699,7 +14849,7 @@ fn lower_branch_condition(
 
     register_condition_player_targets(cond, acc, ctx)?;
     let lowered_cond = {
-        let raw = condition::lower_condition_expr(cond, ctx);
+        let raw = lower_condition_with_guess(cond, ctx);
         ctx.attached_host_antecedent = prev_attached_host_antecedent;
         ctx.self_antecedent = prev_self_antecedent;
         let raw = raw?;
@@ -20326,16 +20476,20 @@ fn lower_starting_with(
     if matches!(player, v2::PlayerRef::ActivePlayer | v2::PlayerRef::You) {
         return lower_effects_into(body, acc, ctx);
     }
-    if player == v2::PlayerRef::NextOpponentInTurnOrder
-        && !body.is_empty()
+    if matches!(
+        player,
+        v2::PlayerRef::NextOpponentInTurnOrder | v2::PlayerRef::EachOpponent
+    ) && !body.is_empty()
         && body.iter().all(|e| {
             matches!(
                 e,
                 v2::Effect::ForEach {
-                    over: v2::ForEachDomain::Player(v2::PlayerRef::EachOpponent),
+                    over: v2::ForEachDomain::Player(
+                        v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer
+                    ),
                     ..
                 } | v2::Effect::PromptChoice {
-                    chooser: v2::PlayerRef::EachOpponent,
+                    chooser: v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer,
                     ..
                 }
             )
@@ -27525,4 +27679,108 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
     });
     ctx.last_moved_binding = Some(keep_slot);
     Ok(Some(i + 2))
+}
+
+fn lower_condition_with_guess(
+    cond: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineConditionExpr> {
+    match cond {
+        v2::ConditionExpr::PlayerCheck {
+            kind: v2::PlayerConditionKind::GuessedCorrectly,
+            ..
+        } => {
+            let slot = ctx.last_guess_binding.ok_or(LoweringError::Unsupported(
+                "v2:cond:flag:unsupported-pillar5",
+            ))?;
+            Ok(EngineConditionExpr::BoundBool(slot))
+        }
+        v2::ConditionExpr::Not(inner)
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::PlayerCheck {
+                    kind: v2::PlayerConditionKind::GuessedCorrectly,
+                    ..
+                }
+            ) =>
+        {
+            let slot = ctx.last_guess_binding.ok_or(LoweringError::Unsupported(
+                "v2:cond:flag:unsupported-pillar5",
+            ))?;
+            Ok(EngineConditionExpr::Not(Box::new(
+                EngineConditionExpr::BoundBool(slot),
+            )))
+        }
+        v2::ConditionExpr::And(a, b) => Ok(EngineConditionExpr::And(vec![
+            lower_condition_with_guess(a, ctx)?,
+            lower_condition_with_guess(b, ctx)?,
+        ])),
+        v2::ConditionExpr::Or(a, b) => Ok(EngineConditionExpr::Or(vec![
+            lower_condition_with_guess(a, ctx)?,
+            lower_condition_with_guess(b, ctx)?,
+        ])),
+        other => condition::lower_condition_expr(other, ctx),
+    }
+}
+
+fn lower_guess_effect(
+    guesser: v2::PlayerRef,
+    condition: &v2::ConditionExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let chooser = lower_player_selector(guesser, acc, ctx)?;
+    let cond_expr = condition::lower_condition_expr(condition, ctx)?;
+    let result_slot = ctx.alloc_binding()?;
+    let prompt_slot = ctx.alloc_binding()?;
+
+    let build_branch = |expect_true: bool, cond: EngineConditionExpr| -> ExecutableBody {
+        let check = if expect_true {
+            cond
+        } else {
+            EngineConditionExpr::Not(Box::new(cond))
+        };
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![
+                Instruction::BranchCondition {
+                    condition: Box::new(check),
+                    destination: 3,
+                },
+                Instruction::BindEnv {
+                    binding: result_slot,
+                    value: Box::new(ExecValue::Bool(true)),
+                },
+                Instruction::Jump { destination: 4 },
+                Instruction::BindEnv {
+                    binding: result_slot,
+                    value: Box::new(ExecValue::Bool(false)),
+                },
+            ],
+        )
+    };
+
+    let yes_branch = build_branch(true, cond_expr.clone());
+    let no_branch = build_branch(false, cond_expr);
+
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Options {
+            labels: vec!["yes".to_string(), "no".to_string()],
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: prompt_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: vec![yes_branch, no_branch],
+    })));
+    ctx.last_guess_binding = Some(result_slot);
+    Ok(())
 }

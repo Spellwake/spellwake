@@ -2537,6 +2537,39 @@ pub(crate) fn lower_affected_players(
             )?;
             Ok(AffectedPlayers::BoundSlot(bind))
         }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::AnyPlayer,
+            count: v2::PlayerTargetCount::AnyNumber,
+            filter: v2::PlayerTargetFilter::OtherThanThatPlayer,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            acc.register_filtered_player_slot(
+                spellwake_engine::program::PlayerTargetFilter::ExcludeRelated,
+                spellwake_engine::program::TargetBound::Fixed(0),
+                spellwake_engine::program::TargetBound::AnyNumber,
+                bind,
+            )?;
+            Ok(AffectedPlayers::BoundSlot(bind))
+        }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::Opponent,
+            count: count @ (v2::PlayerTargetCount::One | v2::PlayerTargetCount::UpToOne),
+            filter: v2::PlayerTargetFilter::WhoseTurnItIs,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            let min = if count == v2::PlayerTargetCount::One {
+                spellwake_engine::program::TargetBound::Fixed(1)
+            } else {
+                spellwake_engine::program::TargetBound::Fixed(0)
+            };
+            acc.register_filtered_player_slot(
+                spellwake_engine::program::PlayerTargetFilter::OpponentWhoseTurnItIs,
+                min,
+                spellwake_engine::program::TargetBound::Fixed(1),
+                bind,
+            )?;
+            Ok(AffectedPlayers::BoundSlot(bind))
+        }
         v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
             if let Some(slot) = find_multi_target_player_slot(acc) {
                 Ok(AffectedPlayers::BoundSlot(slot))
@@ -2590,6 +2623,39 @@ pub(crate) fn lower_player_ref(
             let bind = alloc_player_target_binding(acc);
             acc.register_any_number_of_target_players_slot(
                 scope == v2::PlayerTargetScope::Opponent,
+                bind,
+            )?;
+            Ok(PlayerSelector::Bound(bind))
+        }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::AnyPlayer,
+            count: v2::PlayerTargetCount::AnyNumber,
+            filter: v2::PlayerTargetFilter::OtherThanThatPlayer,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            acc.register_filtered_player_slot(
+                spellwake_engine::program::PlayerTargetFilter::ExcludeRelated,
+                spellwake_engine::program::TargetBound::Fixed(0),
+                spellwake_engine::program::TargetBound::AnyNumber,
+                bind,
+            )?;
+            Ok(PlayerSelector::Bound(bind))
+        }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::Opponent,
+            count: count @ (v2::PlayerTargetCount::One | v2::PlayerTargetCount::UpToOne),
+            filter: v2::PlayerTargetFilter::WhoseTurnItIs,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            let min = if count == v2::PlayerTargetCount::One {
+                spellwake_engine::program::TargetBound::Fixed(1)
+            } else {
+                spellwake_engine::program::TargetBound::Fixed(0)
+            };
+            acc.register_filtered_player_slot(
+                spellwake_engine::program::PlayerTargetFilter::OpponentWhoseTurnItIs,
+                min,
+                spellwake_engine::program::TargetBound::Fixed(1),
                 bind,
             )?;
             Ok(PlayerSelector::Bound(bind))

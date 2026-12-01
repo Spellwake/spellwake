@@ -296,6 +296,67 @@ pub(crate) fn lower_object_mutation(
             }
             if kws.len() == 1
                 && kws[0].kind == v2::KeywordKind::Protection
+                && let Some(v2::KeywordParam::Filter(flt)) = &kws[0].param
+                && flt.predicates.len() == 1
+                && let v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::Color,
+                    reference,
+                    negated: false,
+                } = &flt.predicates[0]
+            {
+                let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+                let ref_query = atoms::lower_subject_to_query(reference, acc, ctx)?;
+                let target_query = lower_mutation_subject_query(subject, acc, ctx)?;
+                let resolved_target = resolved_parts_query(target_query, acc);
+                for (color, prot_kw) in [
+                    (
+                        spellwake_engine::characteristics::Color::White,
+                        KeywordAbility::ProtectionFromWhite,
+                    ),
+                    (
+                        spellwake_engine::characteristics::Color::Blue,
+                        KeywordAbility::ProtectionFromBlue,
+                    ),
+                    (
+                        spellwake_engine::characteristics::Color::Black,
+                        KeywordAbility::ProtectionFromBlack,
+                    ),
+                    (
+                        spellwake_engine::characteristics::Color::Red,
+                        KeywordAbility::ProtectionFromRed,
+                    ),
+                    (
+                        spellwake_engine::characteristics::Color::Green,
+                        KeywordAbility::ProtectionFromGreen,
+                    ),
+                ] {
+                    let has_color = spellwake_engine::toolbox::ConditionExpr::NonEmpty(Box::new(
+                        ObjectQuery::Filtered {
+                            source: Box::new(ref_query.clone()),
+                            filter: Box::new(EngineObjectFilter::any().with_color(
+                                spellwake_engine::program::ObjectColorFilter::has(color),
+                            )),
+                        },
+                    ));
+                    let branch_idx = acc.instructions.len();
+                    acc.push(Instruction::BranchCondition {
+                        condition: Box::new(has_color),
+                        destination: branch_idx + 2,
+                    });
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            resolved_target.clone(),
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
+                                AbilityChange::grant_keywords([prot_kw]),
+                            )]),
+                            dur.clone(),
+                        ),
+                    )));
+                }
+                return Ok(());
+            }
+            if kws.len() == 1
+                && kws[0].kind == v2::KeywordKind::Protection
                 && matches!(kws[0].param, Some(v2::KeywordParam::ChosenColor))
             {
                 let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
@@ -2361,6 +2422,17 @@ fn lower_player_mutation_inner(
                 v2::ManaRuleKind::SpendOnlyColorOnX(_) => None,
                 other => match cost::try_lower_mana_spend_rule(other, ctx) {
                     Some(ManaOutputRestriction::Fixed(r)) => Some(r),
+                    Some(ManaOutputRestriction::ChosenCreatureType(scope)) => Some(match scope {
+                        spellwake_engine::mana::ChosenTypeManaScope::CreatureSpell => {
+                            ManaRestriction::CreatureSpellOfType(None)
+                        }
+                        spellwake_engine::mana::ChosenTypeManaScope::CreatureSpellUncounterable => {
+                            ManaRestriction::CreatureSpellOfTypeUncounterable(None)
+                        }
+                        spellwake_engine::mana::ChosenTypeManaScope::CreatureSpellOrAbility => {
+                            ManaRestriction::CreatureSpellOrAbilityOfType(None)
+                        }
+                    }),
                     _ => None,
                 },
             };
@@ -2514,14 +2586,8 @@ fn lower_player_mutation_inner(
                     v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::TheCopies)
                 )
             {
-                for ins in acc.instructions.iter_mut().rev().take(4) {
-                    if let Instruction::StackOp(spec) = ins
-                        && let StackOpKind::Copy {
-                            interactive_retarget,
-                            ..
-                        } = &mut spec.op
-                    {
-                        *interactive_retarget = true;
+                for ins in acc.instructions.iter_mut().rev().take(12) {
+                    if try_enable_copy_retarget(ins) {
                         return Ok(());
                     }
                 }
@@ -4084,6 +4150,24 @@ fn lower_apply_rule_mutation(
             )]
         }
         v2::RuleRestrictionKind::CantPhaseIn => {
+            if matches!(
+                duration,
+                v2::Duration::UntilSourceLeaves | v2::Duration::ForAsLongAs(_)
+            ) {
+                for ins in acc.instructions.iter_mut().rev().take(4) {
+                    if let Instruction::MutateObject(spec) = ins
+                        && let EngineObjectMutation::Orientation(OrientationOp::PhaseOut) =
+                            &mut spec.op
+                    {
+                        spec.op = EngineObjectMutation::Orientation(
+                            OrientationOp::PhaseOutUntilSourceLeaves {
+                                tap_on_phase_in: false,
+                            },
+                        );
+                        return Ok(());
+                    }
+                }
+            }
             return Err(LoweringError::Unsupported("v2:rule-cant-phase-in"));
         }
         v2::RuleRestrictionKind::CantBeSacrificed => {
@@ -4615,7 +4699,21 @@ fn lower_object_state_action(
             lower_unlock_or_lock_door(subject, true, duration, acc, ctx)
         }
         v2::ObjectStateAction::BecomeSaddled => {
-            Err(LoweringError::Unsupported("v2:state-action-become-saddled"))
+            if !matches!(
+                duration,
+                v2::Duration::Instant | v2::Duration::UntilEndOfTurn
+            ) {
+                return Err(LoweringError::Unsupported("v2:state-action-become-saddled"));
+            }
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::with_selection(
+                    source,
+                    selection,
+                    EngineObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled),
+                ),
+            )));
+            Ok(())
         }
         v2::ObjectStateAction::BecomeUnprepared => {
             if !matches!(duration, v2::Duration::Instant | v2::Duration::Permanent) {
@@ -4624,8 +4722,14 @@ fn lower_object_state_action(
                 ));
             }
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
-            let _ = (source, selection, acc, ctx);
-            Err(LoweringError::Unsupported("v2:state-action-clear-prepared"))
+            acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::with_selection(
+                    source,
+                    selection,
+                    EngineObjectMutation::StateMarker(ObjectStateMarkerOp::ClearPrepared),
+                ),
+            )));
+            Ok(())
         }
         v2::ObjectStateAction::BecomeUnblocked => Err(LoweringError::Unsupported(
             "v2:state-action-become-unblocked",
@@ -9416,4 +9520,22 @@ pub(crate) fn lower_for_each_kind_of_counter_on(
         acc,
         ctx,
     )
+}
+
+fn try_enable_copy_retarget(ins: &mut Instruction) -> bool {
+    match ins {
+        Instruction::StackOp(spec) => {
+            if let StackOpKind::Copy {
+                interactive_retarget,
+                ..
+            } = &mut spec.op
+            {
+                *interactive_retarget = true;
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
 }

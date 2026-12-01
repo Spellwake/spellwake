@@ -25517,5 +25517,207 @@ fn lane_b_wave_b8_champion_behold_exile_and_ltb_return() {
     );
 }
 
+#[test]
+fn wave_c10_guidelight_matrix_saddles_target_mount_end_to_end() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Horse", "Mount"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let matrix = compile_card(
+        &vocab,
+        "Guidelight Matrix",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "When this artifact enters, draw a card.\n{2}, {T}: Target Mount you control becomes saddled until end of turn. Activate only as a sorcery.\n{2}, {T}: Target Vehicle you control becomes an artifact creature until end of turn.",
+    );
+    let mount = compile_card(
+        &vocab,
+        "Trained Steed",
+        "Creature — Horse Mount",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: matrix,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mount,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        20,
+    );
+
+    let matrix_id = object(&game, 1).id();
+    let mount_id = object(&game, 2).id();
+    let before = game
+        .execution()
+        .current_characteristics(mount_id)
+        .expect("chars")
+        .expect("present");
+    assert!(!before.saddled, "Mount should not start saddled");
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: matrix_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(mount_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "unexpected pending decision: {:?}",
+        game.pending_decision()
+    );
+    let after = game
+        .execution()
+        .current_characteristics(mount_id)
+        .expect("chars")
+        .expect("present");
+    assert!(
+        after.saddled,
+        "Guidelight Matrix must mark target Mount saddled until end of turn"
+    );
+}
+
+#[test]
+fn wave_c10_samite_elder_grants_protection_from_each_of_targets_colors() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Human", "Cleric", "Knight", "Bear"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let elder = compile_card(
+        &vocab,
+        "Samite Elder",
+        "Creature — Human Cleric",
+        Some("{2}{W}"),
+        Some(("1", "2")),
+        "Haste\n{T}: Choose target permanent you control. Creatures you control gain protection from each of that permanent's colors until end of turn.",
+    );
+    let boros_knight = compile_card(
+        &vocab,
+        "Boros Knight",
+        "Creature — Human Knight",
+        Some("{R}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elder,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boros_knight,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+        ],
+        &[],
+        20,
+    );
+
+    let elder_id = object(&game, 1).id();
+    let knight_id = object(&game, 2).id();
+    let bears_id = object(&game, 3).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: elder_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(knight_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "unexpected pending decision: {:?}",
+        game.pending_decision()
+    );
+    let bears_chars = game
+        .execution()
+        .current_characteristics(bears_id)
+        .expect("chars")
+        .expect("present");
+    use spellwake_engine::characteristics::KeywordAbility;
+    assert!(
+        bears_chars
+            .keywords
+            .contains(&KeywordAbility::ProtectionFromWhite),
+        "Samite Elder must grant Protection from White from R/W target"
+    );
+    assert!(
+        bears_chars
+            .keywords
+            .contains(&KeywordAbility::ProtectionFromRed),
+        "Samite Elder must grant Protection from Red from R/W target"
+    );
+    assert!(
+        !bears_chars
+            .keywords
+            .contains(&KeywordAbility::ProtectionFromBlue)
+            && !bears_chars
+                .keywords
+                .contains(&KeywordAbility::ProtectionFromBlack)
+            && !bears_chars
+                .keywords
+                .contains(&KeywordAbility::ProtectionFromGreen),
+        "Samite Elder must not grant protection from colors the target does not have"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
