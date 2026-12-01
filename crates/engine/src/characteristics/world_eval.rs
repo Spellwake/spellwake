@@ -2831,6 +2831,19 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
+        .contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
+        && ctx
+            .state
+            .counters_put_by_kind_this_turn
+            .get(&(id, crate::effects::CounterKind::PlusOne))
+            .copied()
+            .unwrap_or(0)
+            == 0
+    {
+        return false;
+    }
+    if clause
+        .flags
         .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
         && !ctx
             .state
@@ -4566,10 +4579,8 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .and_then(|l| l.get(ctx.controller))
                 .cloned()
                 .unwrap_or_else(|| 0.into()),
-            PlayerStatExpr::ControllerStartingLife => ctx
-                .life
-                .and_then(|l| l.starting_total(ctx.controller))
-                .cloned()
+            PlayerStatExpr::StartingLife(role) => resolve_world_player(ctx, *role)
+                .and_then(|seat| ctx.life.and_then(|l| l.starting_total(seat)).cloned())
                 .unwrap_or_else(|| 0.into()),
             PlayerStatExpr::ControllerLifeAboveStarting => ctx
                 .life
@@ -4688,6 +4699,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             .unwrap_or(0)
                             > 0
                     }
+                    OpponentTurnStat::SearchedLibrary => {
+                        ctx.state.searched_library_this_turn.contains(&opp)
+                    }
+                    OpponentTurnStat::DealtNoncombatDamageLastTurn => {
+                        ctx.state.dealt_noncombat_damage_last_turn.contains(&opp)
+                    }
+                    OpponentTurnStat::AttackedControllerLastTurn => ctx
+                        .state
+                        .attacked_player_last_turn
+                        .contains(&(opp, ctx.controller)),
                 });
                 i64::from(any_opp).into()
             }
@@ -4786,8 +4807,18 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             PlayerStatExpr::PlayerIsActivePlayer(role) => {
                 i64::from(resolve_world_player(ctx, *role) == Some(ctx.active_player)).into()
             }
-            PlayerStatExpr::ControllerIsActivePlayer => {
-                i64::from(ctx.active_player == ctx.controller).into()
+            PlayerStatExpr::TrackedStat(role, stat) => {
+                let Some(seat) = resolve_world_player(ctx, *role) else {
+                    return 0.into();
+                };
+                eval_tracked_player_stat(
+                    ctx.state,
+                    ctx.cards,
+                    ctx.participants,
+                    ctx.controller,
+                    seat,
+                    *stat,
+                )
             }
             PlayerStatExpr::ControllerIsAttacking => i64::from(
                 ctx.active_player == ctx.controller
@@ -6860,6 +6891,17 @@ fn matches_selector_state_flags(
     {
         return false;
     }
+    if flags.contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
+        && !state.is_some_and(|st| {
+            st.counters_put_by_kind_this_turn
+                .get(&(id, crate::effects::CounterKind::PlusOne))
+                .copied()
+                .unwrap_or(0)
+                >= 1
+        })
+    {
+        return false;
+    }
     if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
         && !state.is_some_and(|st| {
             st.battle_protectors
@@ -7379,6 +7421,191 @@ fn eval_world_query_aggregate_op(
                 }
             }
             total
+        }
+    }
+}
+
+pub(crate) fn eval_tracked_player_stat(
+    state: &crate::characteristics::CharacteristicState,
+    cards: &GameObjects,
+    participants: &[crate::priority::SeatId],
+    controller: crate::priority::SeatId,
+    seat: crate::priority::SeatId,
+    stat: crate::program::TrackedPlayerStat,
+) -> RulesInteger {
+    use crate::mana::ManaType;
+    use crate::program::TrackedPlayerStat;
+    match stat {
+        TrackedPlayerStat::CreaturesLeftBattlefieldThisTurn => i64::from(
+            state
+                .creatures_left_bf_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::OpponentsCreaturesExiledThisTurn => i64::from(
+            state
+                .opponents_creatures_exiled_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::EnergyPaidOrLostThisTurn => i64::from(
+            state
+                .energy_paid_or_lost_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::UnspentMana(color) => {
+            let Some(pool) = state.unspent_mana_by_seat.get(&seat) else {
+                return 0.into();
+            };
+            let total: u32 = match color {
+                None => pool.values().copied().sum(),
+                Some(c) => {
+                    let mt = match c {
+                        crate::characteristics::Color::White => ManaType::White,
+                        crate::characteristics::Color::Blue => ManaType::Blue,
+                        crate::characteristics::Color::Black => ManaType::Black,
+                        crate::characteristics::Color::Red => ManaType::Red,
+                        crate::characteristics::Color::Green => ManaType::Green,
+                    };
+                    pool.get(&mt).copied().unwrap_or(0)
+                }
+            };
+            i64::from(total).into()
+        }
+        TrackedPlayerStat::ScriedOrSurveilledThisTurn => {
+            i64::from(state.scried_or_surveilled_this_turn.contains(&seat)).into()
+        }
+        TrackedPlayerStat::EmptyHandAtTurnStart => {
+            i64::from(state.empty_hand_at_turn_start.contains(&seat)).into()
+        }
+        TrackedPlayerStat::WasMonarchAtTurnStart => {
+            i64::from(state.monarch_at_turn_start == Some(seat)).into()
+        }
+        TrackedPlayerStat::SpellsCastThisGame => i64::from(state.spells_cast_this_game).into(),
+        TrackedPlayerStat::CurrentTurnNumber => {
+            RulesInteger::from(state.current_turn_number.min(i64::MAX as u64) as i64)
+        }
+        TrackedPlayerStat::AttackedControllerThisTurn {
+            include_planeswalkers,
+        } => {
+            let direct = state
+                .attacked_player_this_turn
+                .contains(&(seat, controller));
+            let pw = include_planeswalkers
+                && state
+                    .attacked_planeswalker_controller_this_turn
+                    .contains(&(seat, controller));
+            i64::from(direct || pw).into()
+        }
+        TrackedPlayerStat::AttackedControllerLastTurn => i64::from(
+            state
+                .attacked_player_last_turn
+                .contains(&(seat, controller)),
+        )
+        .into(),
+        TrackedPlayerStat::IsOpponentOfController => i64::from(seat != controller).into(),
+        TrackedPlayerStat::OpponentsAttackedThisTurn => {
+            let count = state
+                .attacked_player_this_turn
+                .iter()
+                .filter(|&&(atk, def)| atk == seat && def != seat)
+                .count();
+            RulesInteger::from_usize(count)
+        }
+        TrackedPlayerStat::AnyCounterPutOnControlledPermanentThisTurn(kind) => {
+            let any = state
+                .counters_put_by_controller_this_turn
+                .iter()
+                .any(|(&(_, s, k), &cnt)| s == seat && k == kind && cnt > 0);
+            i64::from(any).into()
+        }
+        TrackedPlayerStat::CastSpellOrPutPermanentLastTurn => {
+            i64::from(state.cast_spell_or_put_permanent_last_turn.contains(&seat)).into()
+        }
+        TrackedPlayerStat::DestroyedByControllerThisTurn => i64::from(
+            state
+                .destroyed_by_controller_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::ReturnedToHandFromBattlefieldThisTurn => i64::from(
+            state
+                .returned_to_hand_from_bf_this_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::EnteredUnderControlLastTurn => i64::from(
+            state
+                .entered_under_control_last_turn
+                .get(&seat)
+                .copied()
+                .unwrap_or(0),
+        )
+        .into(),
+        TrackedPlayerStat::OpponentsWithHandAtLeast(min) => {
+            let count = participants
+                .iter()
+                .filter(|&&p| {
+                    p != seat
+                        && cards
+                            .iter()
+                            .filter(|o| o.zone() == ObjectZone::Hand(p))
+                            .count()
+                            >= usize::from(min)
+                })
+                .count();
+            RulesInteger::from_usize(count)
+        }
+        TrackedPlayerStat::OpponentsWithHandAtMost(max) => {
+            let count = participants
+                .iter()
+                .filter(|&&p| {
+                    p != seat
+                        && cards
+                            .iter()
+                            .filter(|o| o.zone() == ObjectZone::Hand(p))
+                            .count()
+                            <= usize::from(max)
+                })
+                .count();
+            RulesInteger::from_usize(count)
+        }
+        TrackedPlayerStat::PlayersWithGraveyardAtLeast {
+            opponents_only,
+            min,
+        } => {
+            let count = participants
+                .iter()
+                .filter(|&&p| {
+                    (!opponents_only || p != seat) && cards.graveyard(p).len() >= usize::from(min)
+                })
+                .count();
+            RulesInteger::from_usize(count)
+        }
+        TrackedPlayerStat::OpponentsWithPoisonAtLeast(min) => {
+            let count = participants
+                .iter()
+                .filter(|&&p| {
+                    p != seat
+                        && state
+                            .player_counters
+                            .get(&crate::effects::CounterKind::Poison)
+                            .and_then(|m| m.get(&p))
+                            .is_some_and(|c| *c >= RulesInteger::from(i64::from(min)))
+                })
+                .count();
+            RulesInteger::from_usize(count)
         }
     }
 }

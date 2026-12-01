@@ -12531,6 +12531,19 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN)
+            && self
+                .characteristics
+                .counters_put_by_kind_this_turn
+                .get(&(id, crate::effects::CounterKind::PlusOne))
+                .copied()
+                .unwrap_or(0)
+                == 0
+        {
+            return false;
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
             && !self
                 .characteristics

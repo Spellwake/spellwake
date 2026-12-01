@@ -7560,6 +7560,38 @@ fn lower_one_effect(
             )
         }
         v2::Effect::ApplyContinuous { effect, duration } => {
+            if let v2::StaticAbility::PlayerRestriction {
+                player,
+                restriction,
+                condition: Some(cond),
+            } = effect.as_ref()
+            {
+                let uncond = v2::Effect::ApplyContinuous {
+                    effect: Box::new(v2::StaticAbility::PlayerRestriction {
+                        player: *player,
+                        restriction: *restriction,
+                        condition: None,
+                    }),
+                    duration: duration.clone(),
+                };
+                return lower_branch_condition(cond, &[uncond], &[], acc, ctx);
+            }
+            if let v2::StaticAbility::CantCastSpellsMatching {
+                player,
+                filter,
+                condition: Some(cond),
+            } = effect.as_ref()
+            {
+                let uncond = v2::Effect::ApplyContinuous {
+                    effect: Box::new(v2::StaticAbility::CantCastSpellsMatching {
+                        player: *player,
+                        filter: filter.clone(),
+                        condition: None,
+                    }),
+                    duration: duration.clone(),
+                };
+                return lower_branch_condition(cond, &[uncond], &[], acc, ctx);
+            }
             if let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) =
                 effect.as_ref()
                 && *lvl >= 2
@@ -9970,6 +10002,22 @@ fn lower_prompt_choice(
                         },
                         *count,
                     )?;
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                    return Ok(());
+                }
+                v2::SubjectRef::PlayerWithCondition { player, condition }
+                    if matches!(
+                        player,
+                        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                    ) && (!acc.target_set
+                        || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                        && let Some(ptf) = atoms::extract_oath_player_target_filter(condition) =>
+                {
+                    let slot = ctx.alloc_binding()?;
+                    acc.register_multi_slot(TargetSlotSpec::single(
+                        SingleTargetKind::PlayerFiltered(ptf),
+                        slot,
+                    ))?;
                     ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
                     return Ok(());
                 }
@@ -12556,7 +12604,8 @@ fn lower_branch_condition(
     let prev_moved = ctx.last_moved_binding;
     let prev_unchosen = ctx.last_unchosen_binding;
     let prev_succeeded = ctx.last_succeeded_binding;
-    ctx.inside_control_flow_depth += 1;
+    let prev_cf_depth = ctx.inside_control_flow_depth;
+    ctx.inside_control_flow_depth = prev_cf_depth + 1;
     let res: LowerResult<()> = (|| {
         if effective_then.is_empty() {
             let negated = EngineConditionExpr::Not(Box::new(lowered_cond));
@@ -12798,7 +12847,7 @@ fn lower_branch_condition(
         }
         Ok(())
     })();
-    ctx.inside_control_flow_depth -= 1;
+    ctx.inside_control_flow_depth = prev_cf_depth;
     ctx.prior_compare_diff = prev_prior_compare_diff;
     ctx.self_antecedent = prev_self;
     ctx.attached_host_antecedent = prev_attached_host;

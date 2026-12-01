@@ -2547,11 +2547,30 @@ impl EffectWindow {
                     };
                     Ok(i64::from(self.window.active_player() == seat).into())
                 }
-                PlayerStatExpr::ControllerStartingLife => self
-                    .life
-                    .starting_total(controller)
-                    .cloned()
-                    .ok_or(EffectError::InvalidResolvingPlayer),
+                PlayerStatExpr::StartingLife(role) => {
+                    let seat = self.resolving_player_at(*role, cursor)?;
+                    self.life
+                        .starting_total(seat)
+                        .cloned()
+                        .ok_or(EffectError::InvalidResolvingPlayer)
+                }
+                PlayerStatExpr::TrackedStat(role, stat) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(
+                        crate::characteristics::world_eval::eval_tracked_player_stat(
+                            &self.characteristics,
+                            self.window.cards(),
+                            self.window.participants(),
+                            controller,
+                            seat,
+                            *stat,
+                        ),
+                    )
+                }
                 PlayerStatExpr::CreaturesDiedThisTurn => Ok(self.creatures_died_this_turn.clone()),
                 PlayerStatExpr::LandsEnteredThisTurn(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {

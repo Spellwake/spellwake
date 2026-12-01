@@ -124,8 +124,21 @@ fn lower_granted_face_inner(
     for kw in &face.keywords {
         apply_face_keyword(kw, &mut scratch, ctx)?;
     }
-    for st in &face.statics {
-        lower_static_into_program(st, &mut scratch, ctx)?;
+    let mut st_idx = 0usize;
+    while st_idx < face.statics.len() {
+        if st_idx + 1 < face.statics.len()
+            && let Some(reduction) = super::static_ability::try_lower_optional_cost_reduction_pair(
+                &face.statics[st_idx],
+                &face.statics[st_idx + 1],
+                ctx,
+            )?
+        {
+            scratch.cast_reductions.push(reduction);
+            st_idx += 2;
+            continue;
+        }
+        lower_static_into_program(&face.statics[st_idx], &mut scratch, ctx)?;
+        st_idx += 1;
     }
     for ab in &face.abilities {
         match ab {
@@ -2069,6 +2082,52 @@ fn lower_face_v2_inner(
                     &mut program,
                     &mut ctx,
                 )?;
+            } else if let v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } = eff
+                && else_body.is_empty()
+                && let [v2::Effect::ApplyContinuous { effect, .. }] = then_body.as_slice()
+                && let v2::StaticAbility::CostModifier {
+                    subject,
+                    self_spell: true,
+                    delta,
+                    less,
+                    scale,
+                    min_mana,
+                    condition: inner_cond,
+                } = effect.as_ref()
+            {
+                let merged_cond = match inner_cond {
+                    Some(ic) => {
+                        v2::ConditionExpr::And(Box::new(condition.clone()), Box::new(ic.clone()))
+                    }
+                    None => condition.clone(),
+                };
+                let lifted = v2::StaticAbility::CostModifier {
+                    subject: subject.clone(),
+                    self_spell: true,
+                    delta: delta.clone(),
+                    less: *less,
+                    scale: scale.clone(),
+                    min_mana: *min_mana,
+                    condition: Some(merged_cond),
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+            } else if let v2::Effect::ApplyContinuous {
+                effect,
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+            } = eff
+                && matches!(
+                    effect.as_ref(),
+                    v2::StaticAbility::CostModifier {
+                        self_spell: true,
+                        ..
+                    }
+                )
+            {
+                lower_static_into_program(effect, &mut program, &mut ctx)?;
             } else if let Some(cond) = extract_spell_conditional_flash(eff) {
                 if program.conditional_flash.is_some() {
                     return Err(LoweringError::Unsupported(
