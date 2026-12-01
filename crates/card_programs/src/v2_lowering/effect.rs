@@ -9575,6 +9575,53 @@ fn lower_prevent_damage(
         .map(|expr| value::lower_value_expr(expr, ctx).map(Box::new))
         .transpose()?;
 
+    if amount.is_none()
+        && target.is_none()
+        && !acc.target_set
+        && matches!(
+            source,
+            Some(v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatSource
+            ))
+        )
+    {
+        let bound_q = if let Some(bid) = ctx.last_moved_binding {
+            Some(ObjectQuery::Bound(bid))
+        } else if ctx.in_trigger {
+            Some(ObjectQuery::EffectSubject(Box::new(
+                EffectSubject::TriggerSubject,
+            )))
+        } else {
+            None
+        };
+        if let Some(q) = bound_q {
+            let kind = if combat_only {
+                spellwake_engine::characteristics::StaticDamageKind::CombatOnly
+            } else {
+                spellwake_engine::characteristics::StaticDamageKind::Any
+            };
+            let spec = ApplyContinuousSpec::static_rule(
+                Some(q),
+                StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient: StaticDamageRecipient::Any,
+                        kind,
+                        op: spellwake_engine::characteristics::StaticDamageOp::PreventAll,
+                    },
+                },
+                dur,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+            return Ok(());
+        }
+    }
+
     let allow_prevent_it_as_self = ctx.self_antecedent
         || (!ctx.is_spell_body
             && !ctx.in_trigger
@@ -23505,6 +23552,143 @@ fn lower_next_time_replacement(
                 )));
                 return Ok(());
             }
+            // Pattern B: One-shot damage doubling or prevention for a trigger/chosen source
+            // (CR 614.1, e.g. Impulsive Maneuvers, Desperate Gambit).
+            let bound_src_query = match source.as_ref() {
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatSource,
+                )) if !ctx.has_object_target => {
+                    if let Some(bid) = ctx.last_moved_binding {
+                        Some(ObjectQuery::Bound(bid))
+                    } else if ctx.in_trigger {
+                        Some(ObjectQuery::EffectSubject(Box::new(
+                            EffectSubject::TriggerSubject,
+                        )))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            let damage_op_opt = match instead {
+                [v2::Effect::PreventDamage { amount: None, .. }] if bound_src_query.is_some() => {
+                    Some(spellwake_engine::characteristics::StaticDamageOp::PreventAll)
+                }
+                [
+                    v2::Effect::DealDamage {
+                        amount: v2::ValueExpr::Mul(lhs, rhs),
+                        ..
+                    },
+                ] => match (lhs.as_ref(), rhs.as_ref()) {
+                    (
+                        v2::ValueExpr::Const(k),
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                        ),
+                    )
+                    | (
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                        ),
+                        v2::ValueExpr::Const(k),
+                    ) => u8::try_from(*k)
+                        .ok()
+                        .filter(|&v| v >= 2)
+                        .map(spellwake_engine::characteristics::StaticDamageOp::Multiply),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(op) = damage_op_opt {
+                let recipient = match target.as_ref() {
+                    None => StaticDamageRecipient::Any,
+                    Some(v2::SubjectRef::Player(v2::PlayerRef::You)) => {
+                        StaticDamageRecipient::Controller
+                    }
+                    Some(v2::SubjectRef::SelfObject) => StaticDamageRecipient::SelfObject,
+                    Some(v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    )) => StaticDamageRecipient::Players,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:effect-next-time-replacement",
+                        ));
+                    }
+                };
+                let src_query_or_flt: Option<(
+                    Option<ObjectQuery>,
+                    Option<spellwake_engine::program::ObjectFilter>,
+                )> = if let Some(q) = bound_src_query {
+                    Some((Some(q), None))
+                } else {
+                    match source.as_ref() {
+                        None => Some((None, None)),
+                        Some(v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatSource,
+                        )) if ctx.has_object_target => Some((
+                            Some(ObjectQuery::EffectSubject(Box::new(
+                                EffectSubject::TargetObject,
+                            ))),
+                            None,
+                        )),
+                        Some(v2::SubjectRef::TargetObject { .. }) => {
+                            let (bt, tc) = atoms::lower_subject_to_target(
+                                source.as_ref().expect("matched"),
+                                ctx,
+                            )?;
+                            acc.register_target(bt, tc)?;
+                            ctx.has_object_target = true;
+                            Some((
+                                Some(ObjectQuery::EffectSubject(Box::new(
+                                    EffectSubject::TargetObject,
+                                ))),
+                                None,
+                            ))
+                        }
+                        Some(v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f))
+                            if !f
+                                .predicates
+                                .iter()
+                                .any(|p| matches!(p, v2::FilterPredicate::OfPlayerChoice(_))) =>
+                        {
+                            Some((None, Some(filter::lower_object_filter(f, ctx)?)))
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some((selector, src_flt)) = src_query_or_flt {
+                    let kind = if *combat_only {
+                        spellwake_engine::characteristics::StaticDamageKind::CombatOnly
+                    } else {
+                        spellwake_engine::characteristics::StaticDamageKind::Any
+                    };
+                    let mut spec = ApplyContinuousSpec::static_rule(
+                        selector,
+                        StaticContinuousAbility::DamageRule {
+                            id: ctx.alloc_static_id(),
+                            rule:
+                                spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                    source: src_flt,
+                                    source_controller: PlayerRelation::AnyParticipant,
+                                    recipient,
+                                    kind,
+                                    op,
+                                },
+                        },
+                        dur,
+                    );
+                    spec.one_shot = true;
+                    acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+                    return Ok(());
+                }
+            }
+
             // Pattern A: "The next time <source> would deal damage this turn, prevent that damage."
             if let [v2::Effect::PreventDamage { amount: None, .. }] = instead {
                 let (source_filter, source_is_target) = match source.as_ref() {

@@ -791,6 +791,22 @@ impl EffectWindow {
                             None,
                         )?;
                         if batch.progress(self.revision)?.is_none() {
+                            if batch.has_destruction_saves() {
+                                let before = self.rules_snapshot(None)?;
+                                let regenerated = self.apply_regenerations(Some(&batch))?;
+                                if !regenerated.is_empty() {
+                                    self.emit_from(
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        &before,
+                                        None,
+                                        ctx.append,
+                                        |_, _, _| Ok(regenerated),
+                                    )?;
+                                }
+                            }
                             to_move.retain(|(obj_id, _)| !batch.saved_from_destruction(*obj_id));
                             for (obj_id, dest) in &mut to_move {
                                 if let Ok(replaced) = batch.destination(*obj_id) {

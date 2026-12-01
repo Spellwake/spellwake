@@ -55,7 +55,9 @@ fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool
         | crate::toolbox::ObjectQuery::BoundFiltered { .. } => true,
         crate::toolbox::ObjectQuery::EffectSubject(subject) => matches!(
             subject.as_ref(),
-            EffectSubject::AbilitySource | EffectSubject::Matching(_)
+            EffectSubject::AbilitySource
+                | EffectSubject::Matching(_)
+                | EffectSubject::TriggerSubject
         ),
         crate::toolbox::ObjectQuery::ZoneScan { zone, slice, .. } => {
             is_supported_inline_query_zone(zone)
@@ -270,7 +272,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                         _
                     )) | crate::toolbox::ObjectMutation::Orientation(
                         crate::toolbox::OrientationOp::TurnFaceDown
-                    )
+                    ) | crate::toolbox::ObjectMutation::Regenerate
                 )
         }
         Instruction::ApplyContinuous(spec) => {
@@ -313,6 +315,33 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             .as_ref()
                             .is_some_and(is_supported_inline_object_query)
                 }
+                crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && !spec.one_shot
+                        && matches!(
+                            spec.duration,
+                            crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                | crate::characteristics::ResolvedDuration::NoStatedDuration
+                        )
+                        && spec
+                            .selector
+                            .as_ref()
+                            .is_some_and(is_supported_inline_object_query)
+                        && !parts_spec.0.is_empty()
+                        && parts_spec.0.iter().all(|part| {
+                            matches!(
+                                part,
+                                crate::characteristics::ResolvedPartSpec::Abilities(_)
+                                    | crate::characteristics::ResolvedPartSpec::SetPT(_)
+                                    | crate::characteristics::ResolvedPartSpec::ModifyPT(_)
+                                    | crate::characteristics::ResolvedPartSpec::Color(_)
+                                    | crate::characteristics::ResolvedPartSpec::BlockingRestriction(
+                                        _
+                                    )
+                            )
+                        })
+                }
                 _ => false,
             }
         }
@@ -340,6 +369,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 /// Local execution environment for an inline replacement body.
 #[derive(Default)]
 struct InlineReplacementEnv {
+    subject: Option<ObjectId>,
     bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
     player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
     int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
@@ -781,6 +811,17 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        self.execute_inline_replacement_body_with_subject(rep, None, event_amount, cause, append)
+    }
+
+    pub(super) fn execute_inline_replacement_body_with_subject(
+        &mut self,
+        rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
+        event_amount: Option<RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
         let key = (rep.source, rep.ability);
         if !self.active_event_replacements.insert(key) {
             return Ok(());
@@ -801,7 +842,8 @@ impl EffectWindow {
                 break;
             }
         }
-        let result = self.run_inline_replacement_body(rep, event_amount.as_ref(), cause, append);
+        let result =
+            self.run_inline_replacement_body(rep, subject, event_amount.as_ref(), cause, append);
         self.active_event_replacements.remove(&key);
         result
     }
@@ -1742,7 +1784,7 @@ impl EffectWindow {
                 })
                 .collect()),
             crate::toolbox::ObjectQuery::EffectSubject(subject) => {
-                self.inline_resolve_subject(*subject.as_ref(), rep)
+                self.inline_resolve_subject(*subject.as_ref(), rep, inline_env.subject)
             }
             crate::toolbox::ObjectQuery::ZoneScan {
                 zone,
@@ -1996,11 +2038,15 @@ impl EffectWindow {
     fn run_inline_replacement_body(
         &mut self,
         rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
         event_amount: Option<&RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        let mut inline_env = InlineReplacementEnv::default();
+        let mut inline_env = InlineReplacementEnv {
+            subject,
+            ..InlineReplacementEnv::default()
+        };
         let mut steps = 0usize;
         self.run_inline_replacement_instructions(
             &rep.body.instructions,
@@ -2934,6 +2980,76 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) => {
+                            let affected: BTreeSet<ObjectId> = if let Some(sel) = &spec.selector {
+                                self.eval_inline_object_query(sel, rep, event_amount, inline_env)?
+                                    .into_iter()
+                                    .filter(|id| {
+                                        self.window
+                                            .cards()
+                                            .get(*id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                    })
+                                    .collect()
+                            } else {
+                                BTreeSet::new()
+                            };
+                            if !affected.is_empty() {
+                                let mut parts_vec = Vec::with_capacity(parts_spec.0.len());
+                                for part in &parts_spec.0 {
+                                    match part {
+                                        crate::characteristics::ResolvedPartSpec::Abilities(ab) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::Abilities(ab.clone()));
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::SetPT(pt) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::SetPT(pt.clone()));
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::ModifyPT(pt) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::ModifyPT(pt.clone()));
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::Color(c) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::Color(c.clone()));
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::BlockingRestriction(r) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::BlockingRestriction(r.clone()));
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                let parts = crate::characteristics::ResolvedParts(parts_vec);
+                                let dur = match spec.duration {
+                                    crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
+                                        crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                    }
+                                    _ => crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                };
+                                let before = self.rules_snapshot(None)?;
+                                let effect = self.characteristics.add_effect_for_objects(
+                                    synthetic_entry,
+                                    affected,
+                                    parts,
+                                    dur,
+                                )?;
+                                self.emit_from(
+                                    cause.clone(),
+                                    &before,
+                                    None,
+                                    append,
+                                    |previous, current, _| {
+                                        let appearances =
+                                            occurrence_flow::characteristic_appearance_changes(
+                                                previous,
+                                                current,
+                                                effect.affected.iter().copied(),
+                                            )?;
+                                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                                            effect,
+                                            appearances,
+                                        }])
+                                    },
+                                )?;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -3347,6 +3463,7 @@ impl EffectWindow {
         &self,
         subject: EffectSubject,
         rep: &EventBodyReplacement,
+        event_subject: Option<ObjectId>,
     ) -> Result<Vec<ObjectId>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         match subject {
@@ -3359,6 +3476,15 @@ impl EffectWindow {
                 })
                 .into_iter()
                 .collect()),
+            EffectSubject::TriggerSubject => Ok(event_subject
+                .filter(|id| {
+                    evaluated
+                        .get(*id)
+                        .is_some_and(|p| p.zone == ObjectZone::Battlefield)
+                })
+                .into_iter()
+                .collect()),
+
             EffectSubject::Matching(filter) => {
                 let excluded = BTreeSet::new();
                 Ok(evaluated

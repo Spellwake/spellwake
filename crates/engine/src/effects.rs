@@ -1440,6 +1440,7 @@ pub struct EffectWindow {
     pending_life_replacement: Option<Box<event_replacement::PendingLifeReplacement>>,
     active_event_replacements:
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    pending_proliferates: Option<u8>,
     adventured: BTreeSet<(ObjectId, SeatId)>,
     card_play_permissions: BTreeSet<CardPlayPermission>,
     temporary_any_color_exile_cast: BTreeSet<(ObjectId, SeatId)>,
@@ -2598,6 +2599,7 @@ impl EffectWindow {
             draw_replacement: None,
             pending_life_replacement: None,
             active_event_replacements: BTreeSet::new(),
+            pending_proliferates: None,
             adventured:BTreeSet::new(),
             card_play_permissions: BTreeSet::new(),
             temporary_any_color_exile_cast:BTreeSet::new(),

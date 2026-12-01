@@ -462,6 +462,9 @@ pub enum StaticDamageOp {
         round_up: bool,
     },
     ReplaceWithMinusOneCounters,
+    /// Non-prevention damage replacement (CR 614.1 / 615.1): replaces the damage event with an inline body
+    /// (bypassing "damage can't be prevented").
+    ReplaceWithBody(Box<crate::program::ExecutableBody>),
 }
 
 /// Destination recipient for generalized damage redirection (CR 614.9).
@@ -604,6 +607,14 @@ pub enum ReplaceableEvent {
     /// Permanent untap replacement for permanents matching `filter`.
     Untap {
         filter: crate::program::ObjectFilter,
+    },
+    /// Permanent destruction replacement for permanents matching `filter` (CR 701.7 / 614.1).
+    Destroy {
+        filter: crate::program::ObjectFilter,
+    },
+    /// Proliferate replacement for matching players (CR 701.27 / 614.1).
+    Proliferate {
+        player: crate::program::AffectedPlayers,
     },
 }
 
@@ -1417,8 +1428,14 @@ impl StaticContinuousAbility {
                     {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
-                    if let StaticDamageOp::AddExpr(expr) = op {
-                        expr.rewrite_creature_type(change.from, change.to);
+                    match op {
+                        StaticDamageOp::AddExpr(expr) | StaticDamageOp::PreventUpToExpr(expr) => {
+                            expr.rewrite_creature_type(change.from, change.to);
+                        }
+                        StaticDamageOp::ReplaceWithBody(body) => {
+                            crate::characteristics::text::rewrite_executable_body(body, change);
+                        }
+                        _ => {}
                     }
                 }
                 StaticDamageRule::RedirectDamage { source, from, .. } => {
@@ -1445,7 +1462,10 @@ impl StaticContinuousAbility {
                 if let Some(cond) = condition {
                     crate::characteristics::text::static_source_condition(change, cond);
                 }
-                if let ReplaceableEvent::Explore { filter } = event {
+                if let ReplaceableEvent::Explore { filter }
+                | ReplaceableEvent::Untap { filter }
+                | ReplaceableEvent::Destroy { filter } = event
+                {
                     filter.rewrite_creature_type(change.from, change.to);
                 }
                 match action {
@@ -1785,6 +1805,27 @@ impl StaticContinuousAbility {
                                     }
                                 }
                             }
+                            StaticDamageOp::ReplaceWithBody(body) => {
+                                let rep_spec = crate::program::TriggerSpec::new(
+                                    crate::program::TriggerEvent::StepBegan {
+                                        step: crate::turn::Step::Upkeep,
+                                        player: crate::program::TriggerPlayerScope::Relation(
+                                            crate::program::PlayerRelation::AnyParticipant,
+                                        ),
+                                    },
+                                );
+                                body.validate_in(
+                                    vocabulary,
+                                    crate::program::BodyContext::TriggerBound {
+                                        condition: &rep_spec,
+                                        grouping: crate::program::TriggerGrouping::EachOccurrence,
+                                    },
+                                )
+                                .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                                if !crate::effects::event_replacement::is_inline_replacement_body_supported(body) {
+                                    return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
+                                }
+                            }
                             _ => {}
                         }
                         if matches!(
@@ -1828,7 +1869,10 @@ impl StaticContinuousAbility {
                 action,
                 ..
             } => {
-                if let ReplaceableEvent::Explore { filter } = event {
+                if let ReplaceableEvent::Explore { filter }
+                | ReplaceableEvent::Untap { filter }
+                | ReplaceableEvent::Destroy { filter } = event
+                {
                     filter
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;

@@ -1308,6 +1308,17 @@ impl EffectWindow {
                         if !src_ctrl_ok {
                             continue;
                         }
+                        if !active.resolved_objects.is_empty() {
+                            let in_resolved = match &attempt.source {
+                                crate::damage::DamageSource::Object { object, .. } => {
+                                    active.resolved_objects.contains(&object.id())
+                                }
+                                _ => false,
+                            };
+                            if !in_resolved {
+                                continue;
+                            }
+                        }
                         if let Some(filter) = source_filter {
                             let source_ok = match &attempt.source {
                                 crate::damage::DamageSource::Object { object, .. } => {
@@ -2304,6 +2315,40 @@ impl EffectWindow {
                             },
                         );
                     }
+                    crate::characteristics::StaticDamageOp::ReplaceWithBody(body) => {
+                        let dmg_src_ctrl = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .attempt()
+                            .source
+                            .controller();
+                        let replaced = work.batch.replace_static_component_all(application)?;
+                        let rule_ctrl = before
+                            .view()
+                            .evaluated
+                            .get(source)
+                            .and_then(|p| p.controller)
+                            .unwrap_or(dmg_src_ctrl);
+                        let affected_player = match target_recipient {
+                            DamageRecipient::Player(p) => p,
+                            _ => dmg_src_ctrl,
+                        };
+                        work.followups.push_back(DamageFollowup::InlineBody {
+                            replacement: Box::new(
+                                crate::effects::event_replacement::EventBodyReplacement {
+                                    source: Some(source),
+                                    ability: rule_id,
+                                    controller: rule_ctrl,
+                                    affected_player,
+                                    optional: false,
+                                    body: *body,
+                                },
+                            ),
+                            prevented: replaced,
+                        });
+                        None
+                    }
                 }
             }
             (
@@ -2339,6 +2384,7 @@ impl EffectWindow {
                         SeatId,
                         crate::characteristics::StaticAbilityId,
                         crate::characteristics::StaticDamageOp,
+                        bool,
                     ),
                     Redirect {
                         controller: SeatId,
@@ -2360,7 +2406,9 @@ impl EffectWindow {
                         }
                         match &active.rule {
                             crate::program::TemporaryRuleKind::TemporaryStatic {
-                                ability, ..
+                                ability,
+                                one_shot,
+                                ..
                             } => {
                                 if let crate::characteristics::StaticContinuousAbility::DamageRule {
                                     id: ab_id,
@@ -2382,6 +2430,7 @@ impl EffectWindow {
                                         active.controller,
                                         *ab_id,
                                         op.clone(),
+                                        *one_shot,
                                     ))
                                 } else {
                                     None
@@ -2412,7 +2461,7 @@ impl EffectWindow {
                         }
                     })
                     .ok_or(DamageError::InapplicableEffect)?;
-                let (source_obj, source_damage, source_entry, rule_ctrl, ability_id, op) =
+                let (source_obj, source_damage, source_entry, rule_ctrl, ability_id, op, one_shot) =
                     match action {
                         TempDamageAction::Redirect {
                             controller: r_ctrl,
@@ -2480,10 +2529,15 @@ impl EffectWindow {
                             }
                             return Ok(());
                         }
-                        TempDamageAction::Modify(s, sd, se, c, ab_id, op) => {
-                            (s, sd, se, c, ab_id, op)
+                        TempDamageAction::Modify(s, sd, se, c, ab_id, op, os) => {
+                            (s, sd, se, c, ab_id, op, os)
                         }
                     };
+                if one_shot
+                    && let Some(active) = self.temporary_rules.iter_mut().find(|a| a.id == rule_id)
+                {
+                    active.consumed = true;
+                }
                 let target_recipient = work
                     .batch
                     .component(attempt)
@@ -2835,6 +2889,34 @@ impl EffectWindow {
                                 }])
                             },
                         );
+                    }
+                    crate::characteristics::StaticDamageOp::ReplaceWithBody(body) => {
+                        let dmg_src_ctrl = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .attempt()
+                            .source
+                            .controller();
+                        let replaced = work.batch.replace_static_component_all(application)?;
+                        let affected_player = match target_recipient {
+                            DamageRecipient::Player(p) => p,
+                            _ => dmg_src_ctrl,
+                        };
+                        work.followups.push_back(DamageFollowup::InlineBody {
+                            replacement: Box::new(
+                                crate::effects::event_replacement::EventBodyReplacement {
+                                    source: source_obj,
+                                    ability: ability_id,
+                                    controller: rule_ctrl,
+                                    affected_player,
+                                    optional: false,
+                                    body: *body,
+                                },
+                            ),
+                            prevented: replaced,
+                        });
+                        None
                     }
                 }
             }
