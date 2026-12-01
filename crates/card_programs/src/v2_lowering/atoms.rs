@@ -394,6 +394,7 @@ pub(crate) fn lower_mana_spec(
                 Ok(EffectManaYield::AnyCombination {
                     colors: all_five_mana_colors(),
                     amount: Box::new(lowered),
+                    restriction: None,
                 })
             }
         }
@@ -442,6 +443,7 @@ pub(crate) fn lower_mana_spec(
                 Ok(EffectManaYield::AnyCombination {
                     colors: types.into_iter().collect(),
                     amount: Box::new(lowered),
+                    restriction: None,
                 })
             }
         }
@@ -508,6 +510,7 @@ pub(crate) fn lower_mana_spec(
                         return Ok(EffectManaYield::AnyCombination {
                             colors: all_five_mana_colors(),
                             amount: Box::new(total),
+                            restriction: None,
                         });
                     }
                     let total = scale_expr(lowered_scale, factor);
@@ -3273,8 +3276,13 @@ pub(crate) fn lower_zone_dest(
                 v2::ZoneOwner::DefendingPlayer => ZoneController::Player(Box::new(
                     PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
                 )),
-                v2::ZoneOwner::Opponent
-                | v2::ZoneOwner::Opponents
+                v2::ZoneOwner::Opponent => {
+                    super::effect::emit_choose_any_opponent(acc, ctx)?;
+                    ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::ChosenPlayer,
+                    )))
+                }
+                v2::ZoneOwner::Opponents
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
                 | v2::ZoneOwner::All => {
@@ -4746,7 +4754,17 @@ pub(crate) fn lower_anaphora_to_query(
             {
                 return Ok(ObjectQuery::AttachedHost);
             }
-            if ctx.self_antecedent && matches!(anaph, v2::AnaphoraRef::It) {
+            if ctx.self_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::ThatToken
+                )
+            {
                 return Ok(ObjectQuery::Source);
             }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))

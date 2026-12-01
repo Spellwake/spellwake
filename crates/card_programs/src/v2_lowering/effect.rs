@@ -10654,6 +10654,7 @@ fn lower_option_branches(
     if had_outer_target {
         ctx.inside_control_flow_depth += 1;
     }
+    let mut all_branches_self_antecedent = !branches.is_empty();
     let loop_res: LowerResult<()> = (|| {
         for (idx, branch) in branches.iter().enumerate() {
             labels.push(format!("Option {}", idx + 1));
@@ -10680,6 +10681,7 @@ fn lower_option_branches(
                 b_acc.up_to_x_target_count = acc.up_to_x_target_count;
             }
             lower_effects_into(branch, &mut b_acc, ctx)?;
+            all_branches_self_antecedent &= ctx.self_antecedent;
             let produced_ok = if ctx.last_succeeded_binding != saved_succeeded {
                 ctx.last_succeeded_binding
             } else {
@@ -10699,7 +10701,7 @@ fn lower_option_branches(
     ctx.has_object_target = saved_has_obj;
     ctx.has_spell_target = saved_has_spell;
     ctx.last_player_target = saved_player_tgt;
-    ctx.self_antecedent = saved_self;
+    ctx.self_antecedent = saved_self || all_branches_self_antecedent;
     ctx.attached_host_antecedent = saved_attached_host;
     ctx.last_damage_was_self = saved_dmg_self;
     ctx.last_zone_put = saved_zone_put;
@@ -22443,11 +22445,51 @@ fn try_fuse_deal_damage_excess(
 }
 
 fn lower_for_each_color_among(
-    _f: &v2::ObjectFilter,
-    _body: &[v2::Effect],
-    _acc: &mut BodyAcc,
-    _ctx: &mut LowerCtx<'_>,
+    f: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let [
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1))),
+            duration: v2::Duration::Instant,
+        },
+    ] = body
+    {
+        let mut cleaned = f.clone();
+        let zone = if cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
+            cleaned.flags = v2::FilterFlags(cleaned.flags.0 & !v2::FilterFlags::EXILED_WITH_SELF.0);
+            cleaned.zones.clear();
+            spellwake_engine::program::ValueZone::LinkedExile
+        } else if cleaned.zones.is_empty()
+            || matches!(
+                cleaned.zones.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Battlefield,
+                    ..
+                }]
+            )
+        {
+            cleaned.zones.clear();
+            spellwake_engine::program::ValueZone::Battlefield
+        } else {
+            return Err(LoweringError::Unsupported("v2:for-each-color-among"));
+        };
+        let ef = filter::lower_object_filter(&cleaned, ctx)?;
+        let rp = atoms::lower_resolving_player(*player, acc, ctx)?;
+        acc.push(Instruction::MutatePlayer(Box::new(
+            MutatePlayerSpec::add_mana(
+                rp,
+                EffectManaYield::OnePerColorAmong {
+                    filter: Box::new(ef),
+                    zone,
+                },
+            ),
+        )));
+        return Ok(());
+    }
     Err(LoweringError::Unsupported("v2:for-each-color-among"))
 }
 

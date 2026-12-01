@@ -1919,6 +1919,7 @@ impl EffectWindow {
                             | crate::program::AdditionalCastCost::Multikicker(_)
                             | crate::program::AdditionalCastCost::KickerX(_)
                             | crate::program::AdditionalCastCost::KickerExtra { .. }
+                            | crate::program::AdditionalCastCost::BuybackExtra { .. }
                     ) {
                         payment.additional.get(&i).and_then(RulesInteger::to_usize)
                     } else {
@@ -2429,6 +2430,7 @@ impl EffectWindow {
                     && matches!(
                         c,
                         crate::program::AdditionalCastCost::KickerExtra { extra, .. }
+                        | crate::program::AdditionalCastCost::BuybackExtra { extra, .. }
                             if extra
                                 .iter()
                                 .any(crate::activated::ExtraActivationCost::uses_chosen_x)
@@ -2565,7 +2567,10 @@ impl EffectWindow {
             {
                 return Err(EffectError::InvalidCastResource);
             }
-            if matches!(ability, AdditionalCastCost::Buyback(_)) {
+            if matches!(
+                ability,
+                AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
+            ) {
                 bought_back = true;
             } else if matches!(ability, AdditionalCastCost::Replicate(_)) {
                 replicated.insert(index, times.clone());

@@ -1133,22 +1133,56 @@ pub(crate) fn lower_value_expr(
                 .ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
             Ok(EngineValueExpr::EventValue(EventValueKind::VoteCount(idx)))
         }
+        v2::ValueExpr::PlayersWhoLostGame => {
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::PlayersLostGame,
+            )))
+        }
+        v2::ValueExpr::MaxOpponentEventThisTurn { event } => {
+            use spellwake_engine::program::OpponentTurnStat;
+            let stat = match event {
+                v2::TurnEventKind::SpellCast => OpponentTurnStat::CastSpells,
+                v2::TurnEventKind::CardDrawn => OpponentTurnStat::DrewCards,
+                v2::TurnEventKind::CardDiscarded => OpponentTurnStat::Discarded,
+                v2::TurnEventKind::LifeGained => OpponentTurnStat::GainedLife,
+                v2::TurnEventKind::LifeLost => OpponentTurnStat::LostLife,
+                v2::TurnEventKind::CreatureDied => {
+                    return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"));
+                }
+            };
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::OpponentMaxTurnStat(stat),
+            )))
+        }
+        v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn {
+            source,
+            target,
+            include_players,
+        } => {
+            if *include_players && source.is_empty() && target.is_empty() {
+                Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn,
+                )))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
-        | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::PriorDifference
         | v2::ValueExpr::HighBid
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
-        | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::ExtremeChosenNumber(_)
         | v2::ValueExpr::ManaGroupSpentToCast(_)
         | v2::ValueExpr::TimesAttackedThisTurn(_)
-        | v2::ValueExpr::PlayersWhoLostGame
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::ManaColorsSpentThisWay(_)
@@ -2709,6 +2743,78 @@ pub(crate) fn try_lower_graveyard_arrivals_count(
     }
 }
 
+fn try_lower_spells_cast_this_turn_count(
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<EngineValueExpr>> {
+    let cast_pos = filter
+        .predicates
+        .iter()
+        .position(|p| matches!(p, v2::FilterPredicate::CastByPlayerThisTurn(_)));
+    let Some(cast_pos) = cast_pos else {
+        return Ok(None);
+    };
+    let v2::FilterPredicate::CastByPlayerThisTurn(player) = filter.predicates[cast_pos] else {
+        unreachable!();
+    };
+    if !filter.any_spell && filter.any_types.is_empty() && filter.all_types.is_empty() {
+        return Ok(None);
+    }
+    if matches!(
+        player,
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+    ) {
+        return Ok(None);
+    }
+    let mut cleaned = filter.clone();
+    cleaned.predicates.remove(cast_pos);
+    let from_zone = match cleaned.zones.as_slice() {
+        [] => None,
+        [only] => {
+            let z = *only;
+            cleaned.zones.clear();
+            Some(lower_source_zone_filter(z)?)
+        }
+        _ => return Ok(None),
+    };
+    let is_other = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
+    let is_unrestricted_spell = cleaned.all_types.is_empty()
+        && cleaned.any_types.is_empty()
+        && cleaned.forbidden_types.is_empty()
+        && cleaned.required_supertypes.is_empty()
+        && cleaned.forbidden_supertypes.is_empty()
+        && cleaned.subtypes.is_empty()
+        && cleaned.forbidden_subtypes.is_empty()
+        && cleaned.any_colors.is_empty()
+        && cleaned.forbidden_colors.is_empty()
+        && cleaned.color_arity.is_none()
+        && cleaned.required_keywords.is_empty()
+        && cleaned.forbidden_keywords.is_empty()
+        && cleaned.stat_bounds.is_empty()
+        && cleaned.predicates.is_empty()
+        && from_zone.is_none();
+    if is_unrestricted_spell && player == v2::PlayerRef::You {
+        if is_other {
+            return Ok(Some(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OtherSpellsCastThisTurn,
+            )));
+        }
+        return Ok(Some(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::ControllerSpellsCastThisTurn,
+        )));
+    }
+    cleaned.controller = None;
+    let players = lower_world_affected_players(player, ctx)?;
+    let obj_filter = lower_object_filter(&cleaned, ctx)?;
+    Ok(Some(EngineValueExpr::PlayerStat(
+        PlayerStatExpr::SpellsCastMatchingThisTurn {
+            players,
+            filter: Box::new(obj_filter),
+            from_zone,
+        },
+    )))
+}
+
 fn lower_count_expr(
     raw_filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
@@ -2732,6 +2838,9 @@ fn lower_count_expr(
     }
     if let Some(drawn_expr) = try_lower_drawn_this_turn_count(filter, ctx)? {
         return Ok(drawn_expr);
+    }
+    if let Some(cast_expr) = try_lower_spells_cast_this_turn_count(filter, ctx)? {
+        return Ok(cast_expr);
     }
     if filter.zones.len() == 1
         && let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, filter.zones[0], ctx)?

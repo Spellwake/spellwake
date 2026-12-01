@@ -1018,7 +1018,9 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         }
     }
     for cost in &mut text.additional_cast_costs {
-        if let crate::program::AdditionalCastCost::KickerExtra { extra, .. } = cost {
+        if let crate::program::AdditionalCastCost::KickerExtra { extra, .. }
+        | crate::program::AdditionalCastCost::BuybackExtra { extra, .. } = cost
+        {
             for item in extra {
                 item.rewrite_creature_type(change.from, change.to);
             }

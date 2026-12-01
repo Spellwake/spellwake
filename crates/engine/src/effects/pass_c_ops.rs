@@ -232,6 +232,7 @@ impl EffectWindow {
                             let _ = self.characteristics.place_counters(id, &delta);
                         }
                         self.characteristics.monstrous.insert(id);
+                        self.characteristics.monstrous_x.insert(id, count.clone());
                         self.emit_from(
                             crate::occurrence::EventCause::Instruction {
                                 entry: entry.id(),

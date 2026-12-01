@@ -2658,7 +2658,14 @@ impl EffectWindow {
                         {
                             count += records
                                 .iter()
-                                .filter(|rec| matches_cast_spell_record(**filter, rec, *from_zone))
+                                .filter(|rec| {
+                                    matches_cast_spell_record(
+                                        **filter,
+                                        rec,
+                                        *from_zone,
+                                        resolve_ability_source(),
+                                    )
+                                })
                                 .count();
                         }
                     }
@@ -4335,6 +4342,11 @@ impl EffectWindow {
                                 chosen_x: Some(x),
                             } => {
                                 return Ok(x.clone());
+                            }
+                            crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
+                                if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                    return Ok(x.clone());
+                                }
                             }
                             _ => {}
                         }

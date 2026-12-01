@@ -7730,6 +7730,9 @@ fn additional_costs(values: &[spellwake_engine::program::AdditionalCastCost]) ->
                 AdditionalCastCost::KickerExtra { mana, extra } => {
                     json!({"tag":"KickerExtra","cost":cost(mana),"extra":format!("{extra:?}")})
                 }
+                AdditionalCastCost::BuybackExtra { mana, extra } => {
+                    json!({"tag":"BuybackExtra","cost":cost(mana),"extra":format!("{extra:?}")})
+                }
                 AdditionalCastCost::Replicate(c) => json!({"tag":"Replicate","cost":cost(c)}),
                 AdditionalCastCost::Multikicker(c) => json!({"tag":"Multikicker","cost":cost(c)}),
                 AdditionalCastCost::Buyback(c) => json!({"tag":"Buyback","cost":cost(c)}),
