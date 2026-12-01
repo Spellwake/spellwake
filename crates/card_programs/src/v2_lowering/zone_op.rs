@@ -3720,7 +3720,13 @@ fn lower_search_source(
                 Ok(SearchSource::OwnLibrary)
             }
             v2::ZoneOwner::ThatPlayer => {
-                if actor != v2::PlayerRef::ThatPlayer && !is_multi_player_ref(actor) {
+                if !matches!(
+                    actor,
+                    v2::PlayerRef::ThatPlayer
+                        | v2::PlayerRef::FirstPlayer
+                        | v2::PlayerRef::SecondPlayer
+                ) && !is_multi_player_ref(actor)
+                {
                     if ctx.in_loop_player {
                         return Ok(SearchSource::MultiZone {
                             owner: ResolvingPlayer::LoopPlayer,

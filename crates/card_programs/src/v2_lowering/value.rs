@@ -784,28 +784,36 @@ pub(crate) fn lower_value_expr(
         }
         // --- Stage 4B Pillar 5 ---
         v2::ValueExpr::StartingLifeTotal(player) => {
-            if *player == v2::PlayerRef::You {
-                Ok(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::ControllerStartingLife,
-                ))
-            } else {
-                Err(LoweringError::Unsupported("v2:value:starting-life-other"))
-            }
+            let rp = match player {
+                v2::PlayerRef::ThatPlayer if ctx.last_player_target.is_some() => {
+                    ctx.last_player_target.expect("checked is_some")
+                }
+                other => super::atoms::lower_world_resolving_player(*other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:value:starting-life-other"))?,
+            };
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                rp,
+            )))
         }
         v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
-            if *player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:half-starting-life-other",
-                ));
-            }
+            let rp = match player {
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent => {
+                    ResolvingPlayer::TargetPlayer
+                }
+                v2::PlayerRef::ThatPlayer => ctx
+                    .last_player_target
+                    .unwrap_or(ResolvingPlayer::TargetPlayer),
+                other => super::atoms::lower_world_resolving_player(*other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:value:half-starting-life-other"))?,
+            };
             const TWO: NonZeroU16 = match NonZeroU16::new(2) {
                 Some(v) => v,
                 None => unreachable!(),
             };
             Ok(EngineValueExpr::DivConst {
-                expr: Box::new(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::ControllerStartingLife,
-                )),
+                expr: Box::new(EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                    rp,
+                ))),
                 divisor: TWO,
                 round_up: matches!(rounding, ast::Rounding::Up),
             })
@@ -1130,30 +1138,92 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
-        | v2::ValueExpr::EnergyTurnCount { .. }
-        | v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::PriorDifference
         | v2::ValueExpr::HighBid
-        | v2::ValueExpr::PlayersAttackedThisTurn { .. }
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
         | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::ExtremeChosenNumber(_)
         | v2::ValueExpr::ManaGroupSpentToCast(_)
-        | v2::ValueExpr::UnspentManaCount { .. }
         | v2::ValueExpr::TimesAttackedThisTurn(_)
         | v2::ValueExpr::PlayersWhoLostGame
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::ManaColorsSpentThisWay(_)
         | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
-        | v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(_)
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize
         | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::EnergyTurnCount {
+            player,
+            paid: true,
+            lost: true,
+        } => {
+            let rp = super::atoms::lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                rp,
+                spellwake_engine::program::TrackedPlayerStat::EnergyPaidOrLostThisTurn,
+            )))
+        }
+        v2::ValueExpr::EnergyTurnCount { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(flt)
+            if is_plain_creature_filter_no_ctrl(flt) =>
+        {
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::OpponentsCreaturesExiledThisTurn,
+            )))
+        }
+        v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_) => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::PlayersAttackedThisTurn {
+            attacker: v2::PlayerRef::You,
+            opponents_only: true,
+        } => Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+            ResolvingPlayer::Controller,
+            spellwake_engine::program::TrackedPlayerStat::OpponentsAttackedThisTurn,
+        ))),
+        v2::ValueExpr::PlayersAttackedThisTurn { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::UnspentManaCount { player, color } => {
+            let rp = super::atoms::lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            let col = match color {
+                None => None,
+                Some(mask) => {
+                    use spellwake_engine::characteristics::Color;
+                    let c = match mask.0 {
+                        1 => Some(Color::White),
+                        2 => Some(Color::Blue),
+                        4 => Some(Color::Black),
+                        8 => Some(Color::Red),
+                        16 => Some(Color::Green),
+                        _ => None,
+                    };
+                    Some(c.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))?)
+                }
+            };
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                rp,
+                spellwake_engine::program::TrackedPlayerStat::UnspentMana(col),
+            )))
+        }
+        v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(player) => {
+            let rp = super::atoms::lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                rp,
+                spellwake_engine::program::TrackedPlayerStat::CreaturesLeftBattlefieldThisTurn,
+            )))
         }
         v2::ValueExpr::RingBearerPower(player) => {
             let ctrl = match player {
@@ -2018,7 +2088,9 @@ fn lower_count_players_with_condition(
             let you_below = EngineValueExpr::conditional(
                 EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
                 Comparison::Less,
-                EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerStartingLife),
+                EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                    ResolvingPlayer::Controller,
+                )),
                 EngineValueExpr::literal(1),
                 EngineValueExpr::literal(0),
             );
@@ -2169,6 +2241,101 @@ fn lower_count_players_with_condition(
                 );
                 Ok(EngineValueExpr::Add(Box::new(opp), Box::new(you)))
             }
+        }
+        (
+            true,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Ge,
+                rhs,
+            },
+        ) if matches!(
+            lhs.as_ref(),
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::ThatPlayer,
+                stat: ast::PlayerStatKind::CardsInHand,
+            }
+        ) && lower_value_const(rhs)
+            .and_then(|v| u8::try_from(v).ok())
+            .is_some() =>
+        {
+            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtLeast(min),
+            )))
+        }
+        (
+            true,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Le,
+                rhs,
+            },
+        ) if matches!(
+            lhs.as_ref(),
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::ThatPlayer,
+                stat: ast::PlayerStatKind::CardsInHand,
+            }
+        ) && lower_value_const(rhs)
+            .and_then(|v| u8::try_from(v).ok())
+            .is_some() =>
+        {
+            let max = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::OpponentsWithHandAtMost(max),
+            )))
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Ge,
+                rhs,
+            },
+        ) if matches!(
+            lhs.as_ref(),
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::ThatPlayer,
+                stat: ast::PlayerStatKind::CardsInGraveyard,
+            }
+        ) && lower_value_const(rhs)
+            .and_then(|v| u8::try_from(v).ok())
+            .is_some() =>
+        {
+            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::PlayersWithGraveyardAtLeast {
+                    opponents_only,
+                    min,
+                },
+            )))
+        }
+        (
+            true,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Ge,
+                rhs,
+            },
+        ) if matches!(
+            lhs.as_ref(),
+            v2::ValueExpr::PlayerCounterCount {
+                player: v2::PlayerRef::ThatPlayer,
+                kind: v2::CounterKind::Poison,
+            }
+        ) && lower_value_const(rhs)
+            .and_then(|v| u8::try_from(v).ok())
+            .is_some() =>
+        {
+            let min = u8::try_from(lower_value_const(rhs).expect("checked")).expect("checked");
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::OpponentsWithPoisonAtLeast(min),
+            )))
         }
         _ => Err(LoweringError::Unsupported(
             "v2:value:count-players-with-condition",

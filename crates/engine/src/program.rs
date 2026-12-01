@@ -402,7 +402,7 @@ pub use trigger_spec::{
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
     OpponentTurnStat, PhaseCheck, PlayerStatExpr, QueryAggregateOp, SourceStateExpr,
-    SourceZoneKind, StatAggregate, ValueExpr, ValueObjectRef, ValueZone,
+    SourceZoneKind, StatAggregate, TrackedPlayerStat, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
@@ -2999,9 +2999,10 @@ impl Instruction {
                 step_owner.is_some_and(is_target_player)
                     || body.instructions.iter().any(Self::uses_mode_target)
             }
-            Self::EmitReflexiveTrigger { .. } | Self::FixedTargetClause(..) | Self::Jump { .. } => {
-                false
+            Self::EmitReflexiveTrigger { body } | Self::FixedTargetClause(body) => {
+                body.instructions.iter().any(Self::uses_mode_target)
             }
+            Self::Jump { .. } => false,
         }
     }
     /// Whether this operation can be the single effect of an optional wrapper.

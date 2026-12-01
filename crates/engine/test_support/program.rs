@@ -10723,9 +10723,6 @@ pub fn resolution_condition(value: &ResolutionCondition) -> Value {
             ValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(player)) => {
                 json!({"tag":"PlayerIsActivePlayer","player":format!("{player:?}")})
             }
-            ValueExpr::PlayerStat(PlayerStatExpr::ControllerIsActivePlayer) => {
-                json!({"tag":"ControllerIsActivePlayer"})
-            }
             ValueExpr::PlayerStat(PlayerStatExpr::OwnGraveyardDistinctCardTypes) => {
                 json!({"tag":"OwnGraveyardDistinctCardTypes"})
             }

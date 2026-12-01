@@ -1403,6 +1403,8 @@ fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool 
         EngineValueExpr::PlayerStat(stat) => match stat {
             PlayerStatExpr::PlayerIsActivePlayer(p)
             | PlayerStatExpr::PlayerLife(p)
+            | PlayerStatExpr::StartingLife(p)
+            | PlayerStatExpr::TrackedStat(p, _)
             | PlayerStatExpr::PlayerHandSize(p)
             | PlayerStatExpr::PlayerLibrarySize(p)
             | PlayerStatExpr::PlayerGraveyardSize(p)
@@ -1451,21 +1453,44 @@ fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bo
             }
             c
         }
-        Instruction::MutateObject(spec) => {
-            if let spellwake_engine::toolbox::ObjectMutation::TokenAttach(
-                spellwake_engine::toolbox::TokenAttachOp::CreateCopy(copy),
-            ) = &mut spec.op
+        Instruction::SearchLibrary { filter } => {
+            let mut c = rewrite_resolving_target_player_to_loop(&mut filter.searcher);
+            if matches!(
+                filter.source,
+                spellwake_engine::program::SearchSource::TargetPlayerLibrary
+                    | spellwake_engine::program::SearchSource::TargetOpponentLibrary
+            ) && filter.searcher == ResolvingPlayer::LoopPlayer
             {
+                filter.source = spellwake_engine::program::SearchSource::OwnLibrary;
+                c = true;
+            }
+            if let spellwake_engine::program::SearchSource::MultiZone { owner, .. } =
+                &mut filter.source
+            {
+                c |= rewrite_resolving_target_player_to_loop(owner);
+            }
+            if let spellwake_engine::program::SearchCount::UpToExpr(v) = &mut filter.count {
+                c |= rewrite_value_expr_target_player_to_loop(v);
+            }
+            c
+        }
+        Instruction::MutateObject(spec) => match &mut spec.op {
+            spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                spellwake_engine::toolbox::TokenAttachOp::CreateCopy(copy),
+            ) => {
                 let mut c = false;
                 if let TokenRecipients::Player(p) = &mut copy.recipients {
                     c |= rewrite_resolving_target_player_to_loop(p);
                 }
                 c |= rewrite_value_expr_target_player_to_loop(&mut copy.count);
                 c
-            } else {
-                false
             }
-        }
+            spellwake_engine::toolbox::ObjectMutation::Counters(
+                spellwake_engine::toolbox::CounterOp::Add { amount, .. }
+                | spellwake_engine::toolbox::CounterOp::Remove { amount, .. },
+            ) => rewrite_value_expr_target_player_to_loop(amount),
+            _ => false,
+        },
         Instruction::DealDamage(spec) => {
             if let DamageAmountSpec::Expr(v) = &mut spec.amount {
                 rewrite_value_expr_target_player_to_loop(v)

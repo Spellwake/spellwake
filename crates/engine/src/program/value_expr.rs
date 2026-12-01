@@ -285,6 +285,36 @@ pub enum OpponentTurnStat {
     PlayedLand,
     CreatureEntered,
     PermanentLeft,
+    SearchedLibrary,
+    DealtNoncombatDamageLastTurn,
+    AttackedControllerLastTurn,
+}
+
+/// Turn- and game-history scalar statistic read for a resolved player via [`PlayerStatExpr::TrackedStat`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackedPlayerStat {
+    CreaturesLeftBattlefieldThisTurn,
+    OpponentsCreaturesExiledThisTurn,
+    EnergyPaidOrLostThisTurn,
+    UnspentMana(Option<crate::characteristics::Color>),
+    ScriedOrSurveilledThisTurn,
+    EmptyHandAtTurnStart,
+    WasMonarchAtTurnStart,
+    SpellsCastThisGame,
+    CurrentTurnNumber,
+    AttackedControllerThisTurn { include_planeswalkers: bool },
+    AttackedControllerLastTurn,
+    IsOpponentOfController,
+    OpponentsAttackedThisTurn,
+    AnyCounterPutOnControlledPermanentThisTurn(crate::effects::CounterKind),
+    CastSpellOrPutPermanentLastTurn,
+    DestroyedByControllerThisTurn,
+    ReturnedToHandFromBattlefieldThisTurn,
+    EnteredUnderControlLastTurn,
+    OpponentsWithHandAtLeast(u8),
+    OpponentsWithHandAtMost(u8),
+    PlayersWithGraveyardAtLeast { opponents_only: bool, min: u8 },
+    OpponentsWithPoisonAtLeast(u8),
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
@@ -292,7 +322,7 @@ pub enum OpponentTurnStat {
 pub enum PlayerStatExpr {
     ControllerLife,
     ControllerLifeAboveStarting,
-    ControllerStartingLife,
+    StartingLife(ResolvingPlayer),
     OpponentMaxLife,
     /// Minimum life total among active opponents (falls back to controller life if no opponents).
     OpponentMinLife,
@@ -312,7 +342,8 @@ pub enum PlayerStatExpr {
     OpponentIsMonarch,
     NoMonarch,
     ControlsGreatestCreature,
-    ControllerIsActivePlayer,
+    /// Turn/game-history scalar read for `ResolvingPlayer`.
+    TrackedStat(ResolvingPlayer, TrackedPlayerStat),
     /// `1` when the resolved player is the active player, otherwise `0`.
     PlayerIsActivePlayer(ResolvingPlayer),
     ControllerIsAttacking,
@@ -1128,6 +1159,8 @@ impl ValueExpr {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
                 | PlayerStatExpr::PlayerLife(p)
+                | PlayerStatExpr::StartingLife(p)
+                | PlayerStatExpr::TrackedStat(p, _)
                 | PlayerStatExpr::PlayerHandSize(p)
                 | PlayerStatExpr::PlayerLibrarySize(p)
                 | PlayerStatExpr::PlayerGraveyardSize(p)
@@ -1407,6 +1440,8 @@ impl ValueExpr {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
                 | PlayerStatExpr::PlayerLife(p)
+                | PlayerStatExpr::StartingLife(p)
+                | PlayerStatExpr::TrackedStat(p, _)
                 | PlayerStatExpr::PlayerHandSize(p)
                 | PlayerStatExpr::PlayerLibrarySize(p)
                 | PlayerStatExpr::PlayerGraveyardSize(p)
@@ -1874,6 +1909,8 @@ impl ValueExpr {
                 match stat {
                     PlayerStatExpr::PlayerIsActivePlayer(r)
                     | PlayerStatExpr::PlayerLife(r)
+                    | PlayerStatExpr::StartingLife(r)
+                    | PlayerStatExpr::TrackedStat(r, _)
                     | PlayerStatExpr::PlayerHandSize(r)
                     | PlayerStatExpr::PlayerLibrarySize(r)
                     | PlayerStatExpr::PlayerGraveyardSize(r)
@@ -2871,7 +2908,6 @@ impl ValueExpr {
                 }
                 PlayerStatExpr::ControllerLife
                 | PlayerStatExpr::ControllerLifeAboveStarting
-                | PlayerStatExpr::ControllerStartingLife
                 | PlayerStatExpr::OpponentMaxLife
                 | PlayerStatExpr::OpponentMinLife
                 | PlayerStatExpr::OpponentMaxCounter(_)
@@ -2885,7 +2921,6 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentIsMonarch
                 | PlayerStatExpr::NoMonarch
                 | PlayerStatExpr::ControlsGreatestCreature
-                | PlayerStatExpr::ControllerIsActivePlayer
                 | PlayerStatExpr::ControllerIsAttacking
                 | PlayerStatExpr::ControllerIsDefending
                 | PlayerStatExpr::ControllerSpeed
@@ -3068,6 +3103,8 @@ impl ValueExpr {
                     }
                 }
                 PlayerStatExpr::PlayerLife(role)
+                | PlayerStatExpr::StartingLife(role)
+                | PlayerStatExpr::TrackedStat(role, _)
                 | PlayerStatExpr::PlayerHandSize(role)
                 | PlayerStatExpr::PlayerLibrarySize(role)
                 | PlayerStatExpr::PlayerGraveyardSize(role)

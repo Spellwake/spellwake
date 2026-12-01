@@ -3604,6 +3604,20 @@ pub(crate) fn lower_subject_to_player_selector(
             Ok(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
         }
         v2::SubjectRef::PlayerWithCondition { player, condition } => {
+            if matches!(
+                player,
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+            ) && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && let Some(ptf) = extract_oath_player_target_filter(condition)
+            {
+                let slot = ctx.alloc_binding()?;
+                acc.register_multi_slot(TargetSlotSpec::single(
+                    SingleTargetKind::PlayerFiltered(ptf),
+                    slot,
+                ))?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                return Ok(PlayerSelector::Bound(slot));
+            }
             let base = match player {
                 v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
                     PlayerSelector::Group(AffectedPlayers::EachOpponent)
@@ -5340,6 +5354,114 @@ fn lower_duration_player_selector_simple(
             Some(PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer))
         }
 
+        _ => None,
+    }
+}
+
+/// Recognize the five Oath-style relative player target predicates (`MoreLifeThanRelated`,
+/// `MoreLandsThanRelated`, `MoreCreaturesThanRelated`, `MoreCardsInHandThanRelated`,
+/// `FewerCreaturesInGyThanRelated`) from a `PlayerWithCondition` condition.
+#[must_use]
+pub(crate) fn extract_oath_player_target_filter(
+    cond: &v2::ConditionExpr,
+) -> Option<spellwake_engine::program::PlayerTargetFilter> {
+    use spellwake_engine::program::PlayerTargetFilter;
+    let inner = match cond {
+        v2::ConditionExpr::And(a, b) => {
+            if let Some(f) = extract_oath_player_target_filter(a) {
+                return Some(f);
+            }
+            return extract_oath_player_target_filter(b);
+        }
+        other => other,
+    };
+    if let v2::ConditionExpr::SubjectMatches { filter: cond_f, .. } = inner {
+        for pred in &cond_f.predicates {
+            match pred {
+                v2::FilterPredicate::PlayerStatComparison {
+                    stat: ast::PlayerStatKind::LifeTotal,
+                    op: ast::CompareOp::Gt,
+                    ..
+                } => return Some(PlayerTargetFilter::MoreLifeThanRelated),
+                v2::FilterPredicate::PlayerStatComparison {
+                    stat: ast::PlayerStatKind::CardsInHand,
+                    op: ast::CompareOp::Gt,
+                    ..
+                } => return Some(PlayerTargetFilter::MoreCardsInHandThanRelated),
+                v2::FilterPredicate::PlayerFilterCountComparison {
+                    filter,
+                    op: ast::CompareOp::Gt,
+                    ..
+                } if filter.zones.is_empty() => {
+                    if filter.any_types == ast::CardTypeMask::LAND {
+                        return Some(PlayerTargetFilter::MoreLandsThanRelated);
+                    } else if filter.any_types == ast::CardTypeMask::CREATURE {
+                        return Some(PlayerTargetFilter::MoreCreaturesThanRelated);
+                    }
+                }
+                v2::FilterPredicate::PlayerFilterCountComparison {
+                    filter,
+                    op: ast::CompareOp::Lt,
+                    ..
+                } if filter.any_types == ast::CardTypeMask::CREATURE
+                    && filter
+                        .zones
+                        .iter()
+                        .any(|z| z.zone == v2::ZoneKind::Graveyard) =>
+                {
+                    return Some(PlayerTargetFilter::FewerCreaturesInGyThanRelated);
+                }
+                _ => {}
+            }
+        }
+    }
+    let v2::ConditionExpr::Compare { lhs, op, rhs } = inner else {
+        return None;
+    };
+    match (lhs.as_ref(), op, rhs.as_ref()) {
+        (
+            v2::ValueExpr::PlayerStat {
+                stat: ast::PlayerStatKind::LifeTotal,
+                ..
+            },
+            ast::CompareOp::Gt,
+            v2::ValueExpr::PlayerStat {
+                stat: ast::PlayerStatKind::LifeTotal,
+                ..
+            },
+        ) => Some(PlayerTargetFilter::MoreLifeThanRelated),
+        (
+            v2::ValueExpr::PlayerStat {
+                stat: ast::PlayerStatKind::CardsInHand,
+                ..
+            },
+            ast::CompareOp::Gt,
+            v2::ValueExpr::PlayerStat {
+                stat: ast::PlayerStatKind::CardsInHand,
+                ..
+            },
+        ) => Some(PlayerTargetFilter::MoreCardsInHandThanRelated),
+        (v2::ValueExpr::Count(f1), ast::CompareOp::Gt, v2::ValueExpr::Count(f2))
+            if f1.zones.is_empty() && f2.zones.is_empty() =>
+        {
+            if f1.any_types == ast::CardTypeMask::LAND && f2.any_types == ast::CardTypeMask::LAND {
+                Some(PlayerTargetFilter::MoreLandsThanRelated)
+            } else if f1.any_types == ast::CardTypeMask::CREATURE
+                && f2.any_types == ast::CardTypeMask::CREATURE
+            {
+                Some(PlayerTargetFilter::MoreCreaturesThanRelated)
+            } else {
+                None
+            }
+        }
+        (v2::ValueExpr::Count(f1), ast::CompareOp::Lt, v2::ValueExpr::Count(f2))
+            if f1.any_types == ast::CardTypeMask::CREATURE
+                && f2.any_types == ast::CardTypeMask::CREATURE
+                && f1.zones.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
+                && f2.zones.iter().any(|z| z.zone == v2::ZoneKind::Graveyard) =>
+        {
+            Some(PlayerTargetFilter::FewerCreaturesInGyThanRelated)
+        }
         _ => None,
     }
 }

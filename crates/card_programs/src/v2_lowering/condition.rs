@@ -261,7 +261,7 @@ fn try_lower_opponent_extremum(
             if !want_max {
                 return Ok(None);
             }
-            let ck = lower_counter_kind(kind)?;
+            let ck = super::atoms::lower_counter_kind(kind)?;
             Ok(Some(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentMaxCounter(ck),
             )))
@@ -1012,7 +1012,8 @@ fn try_lower_subject_to_query_for_cond(
             | v2::AnaphoraRef::ThosePermanents
             | v2::AnaphoraRef::ThoseCards
             | v2::AnaphoraRef::ThoseTokens
-            | v2::AnaphoraRef::ChosenObject,
+            | v2::AnaphoraRef::ChosenObject
+            | v2::AnaphoraRef::TheCopy,
         ) => {
             if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
                 Some(ObjectQuery::Bound(binding))
@@ -3582,6 +3583,28 @@ pub(crate) fn lower_resolution_condition(
                 Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
             }
         }
+        v2::ConditionExpr::CounterPutOnPermanentThisTurn { kind, subject }
+            if !matches!(kind, v2::CounterKind::Any)
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                        if f.any_permanent
+                            && matches!(f.controller, Some(ast::ControllerRelation::You))
+                            && f.all_types.is_empty()
+                            && f.any_types.is_empty()
+                            && f.forbidden_types.is_empty()
+                            && f.subtypes.is_empty()
+                            && f.predicates.is_empty()
+                ) =>
+        {
+            let ck = lower_counter_kind(kind)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::TrackedPlayerStat::AnyCounterPutOnControlledPermanentThisTurn(ck),
+                ),
+            )))
+        }
         v2::ConditionExpr::CounterPutOnPermanentThisTurn {
             kind: v2::CounterKind::Any,
             subject,
@@ -3612,18 +3635,14 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::DealtDamageByAnyOf { .. }
         | v2::ConditionExpr::EitherColorOtherIsnt
         | v2::ConditionExpr::DidntDiscardCountThisWay { .. }
-        | v2::ConditionExpr::CastSpellOrPutPermanentLastTurn { .. }
         | v2::ConditionExpr::CounterPutOnPermanentThisTurn { .. }
         | v2::ConditionExpr::CounterRemovedThisTurn { .. }
         | v2::ConditionExpr::DealtNoncombatDamageThisTurn(_)
         | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
         | v2::ConditionExpr::DieRollExtremeResult { .. }
         | v2::ConditionExpr::UnlockedDoorsAtLeast { .. }
-        | v2::ConditionExpr::PermanentDestroyedByControllerThisTurn { .. }
-        | v2::ConditionExpr::ReturnedToHandFromBattlefieldThisTurn { .. }
         | v2::ConditionExpr::DealtDamageByFilterCountThisTurn { .. }
         | v2::ConditionExpr::AttackedWithExactlyOneOther { .. }
-        | v2::ConditionExpr::EnteredUnderYourControlLastTurn(_)
         | v2::ConditionExpr::PutCountersOnObjectsThisWay { .. }
         | v2::ConditionExpr::FirstLandPlayedFilterThisTurn(_)
         | v2::ConditionExpr::SacrificedFilterToActivate(_)
@@ -3631,6 +3650,46 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::CastAnotherSpellNamedThisGame(_) => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
         }
+        v2::ConditionExpr::CastSpellOrPutPermanentLastTurn { player, .. } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::CastSpellOrPutPermanentLastTurn,
+                ),
+            )))
+        }
+        v2::ConditionExpr::PermanentDestroyedByControllerThisTurn { by, .. } => {
+            let rp = lower_world_resolving_player(*by, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::DestroyedByControllerThisTurn,
+                ),
+            )))
+        }
+        v2::ConditionExpr::ReturnedToHandFromBattlefieldThisTurn { hand_owner, .. } => {
+            let rp = match hand_owner {
+                v2::ZoneOwner::You | v2::ZoneOwner::Default => ResolvingPlayer::Controller,
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"));
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::ReturnedToHandFromBattlefieldThisTurn,
+                ),
+            )))
+        }
+        v2::ConditionExpr::EnteredUnderYourControlLastTurn(_) => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::EnteredUnderControlLastTurn,
+            )),
+        )),
         v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn {
             player: v2::PlayerRef::AnyOpponent,
             min_damage: 1,
@@ -3689,13 +3748,11 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
-        | v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(_)
         | v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::EachOpponentChoseOption(_)
         | v2::ConditionExpr::EntersAsFilter(_)
-        | v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(_)
         | v2::ConditionExpr::SubjectExploited(_, _)
         | v2::ConditionExpr::SubjectRegeneratedThisTurn(_)
         | v2::ConditionExpr::SubjectHasMinColoredManaSymbols { .. }
@@ -3714,6 +3771,24 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
         | v2::ConditionExpr::CantPerformAction { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:cond"))
+        }
+        v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::CreaturesLeftBattlefieldThisTurn,
+                ),
+            )))
+        }
+        v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(subj) => {
+            let mref = lower_match_object_ref(subj, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                mref,
+                EngineObjectFilter::any()
+                    .with_flags(ObjectFilterFlags::ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP),
+            )))
         }
         v2::ConditionExpr::ChosenModeLabel(label) => {
             let option_index = lower_chosen_mode_label_option(label, ctx)?;
@@ -5120,7 +5195,7 @@ fn lower_condition_flag(
             EngineObjectFilter::any().controlled(),
         ))),
         v2::ConditionFlag::IsYourTurn => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::ControllerIsActivePlayer,
+            PlayerStatExpr::PlayerIsActivePlayer(ResolvingPlayer::Controller),
         ))),
         v2::ConditionFlag::IsDay => Ok(ResolutionCondition {
             left: EngineValueExpr::PlayerStat(PlayerStatExpr::DayNightState),
@@ -5277,23 +5352,44 @@ fn lower_condition_flag(
         | v2::ConditionFlag::WonAllCoinFlips
         | v2::ConditionFlag::HasAnotherUnattackedOpponent
         | v2::ConditionFlag::HaventAddedManaWithThisAbility
-        | v2::ConditionFlag::ScriedOrSurveilledThisTurn
         | v2::ConditionFlag::PermanentEnteredFaceDownThisTurn
         | v2::ConditionFlag::TurnedPermanentFaceUpThisTurn
         | v2::ConditionFlag::YouControlAllListed
-        | v2::ConditionFlag::IsFirstSpellCastThisGame
         | v2::ConditionFlag::NotStartingPlayer
         | v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
-        | v2::ConditionFlag::OpponentSearchedLibraryThisTurn
         | v2::ConditionFlag::CastAnotherSpellWithSameNameThisGame
         | v2::ConditionFlag::AllDefendingCreaturesBlockSelf
         | v2::ConditionFlag::BentAllFourElementsThisTurn
-        | v2::ConditionFlag::WasMonarchAtTurnStart
         | v2::ConditionFlag::NotDealtCombatDamageSinceLastTurn
         | v2::ConditionFlag::StartedTurnUntapped => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
+        v2::ConditionFlag::ScriedOrSurveilledThisTurn => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::ScriedOrSurveilledThisTurn,
+            )),
+        )),
+        v2::ConditionFlag::OpponentSearchedLibraryThisTurn => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentStatThisTurn(
+                spellwake_engine::program::OpponentTurnStat::SearchedLibrary,
+            )),
+        )),
+        v2::ConditionFlag::IsFirstSpellCastThisGame => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::SpellsCastThisGame,
+            )),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(0),
+        }),
+        v2::ConditionFlag::WasMonarchAtTurnStart => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::WasMonarchAtTurnStart,
+            ),
+        ))),
         v2::ConditionFlag::PlayedOrCastOutsideHandThisTurn => Ok(rc_ge_one(EngineValueExpr::Sub(
             Box::new(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::ControllerSpellsCastThisTurn,
@@ -5567,9 +5663,9 @@ fn lower_player_check_condition(
                 ));
             }
             let threshold = EngineValueExpr::Add(
-                Box::new(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::ControllerStartingLife,
-                )),
+                Box::new(EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                    ResolvingPlayer::Controller,
+                ))),
                 Box::new(EngineValueExpr::literal(RulesInteger::from(i64::from(
                     margin,
                 )))),
@@ -5647,7 +5743,9 @@ fn lower_player_check_condition(
             v2::PlayerRef::You => Ok(ResolutionCondition {
                 left: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
                 comparison: Comparison::LessOrEqual,
-                right: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerStartingLife),
+                right: EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                    ResolvingPlayer::Controller,
+                )),
             }),
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentsBelowHalfStartingLife,
@@ -5747,7 +5845,9 @@ fn lower_player_check_condition(
             v2::PlayerRef::You => Ok(ResolutionCondition {
                 left: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
                 comparison: Comparison::Less,
-                right: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerStartingLife),
+                right: EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
+                    ResolvingPlayer::Controller,
+                )),
             }),
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentsBelowHalfStartingLife,
@@ -5758,21 +5858,97 @@ fn lower_player_check_condition(
         },
         v2::PlayerConditionKind::RolledDoubles
         | v2::PlayerConditionKind::GuessedCorrectly
-        | v2::PlayerConditionKind::HadNoCardsInHandAtTurnStart
-        | v2::PlayerConditionKind::DealtNoncombatDamageLastTurn
-        | v2::PlayerConditionKind::AttackedYouLastTurn
-        | v2::PlayerConditionKind::AttackedYouThisTurn { .. }
         | v2::PlayerConditionKind::AttackingPlayer(_)
-        | v2::PlayerConditionKind::HasUnspentMana(_)
         | v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative
         | v2::PlayerConditionKind::ReceivedNoVotes
         | v2::PlayerConditionKind::ChoseLowestNumber
-        | v2::PlayerConditionKind::IsOpponentOfYou
-        | v2::PlayerConditionKind::WithinFirstThreeTurns
         | v2::PlayerConditionKind::ExiledTwoCardsWithSameName
         | v2::PlayerConditionKind::PlayedOrCastThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:cond:player:unsupported-pillar5",
         )),
+        v2::PlayerConditionKind::HadNoCardsInHandAtTurnStart => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::EmptyHandAtTurnStart,
+                ),
+            )))
+        }
+        v2::PlayerConditionKind::DealtNoncombatDamageLastTurn => match player {
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentStatThisTurn(
+                    spellwake_engine::program::OpponentTurnStat::DealtNoncombatDamageLastTurn,
+                ),
+            ))),
+            _ => Err(LoweringError::Unsupported(
+                "v2:cond:player:unsupported-pillar5",
+            )),
+        },
+        v2::PlayerConditionKind::AttackedYouLastTurn => match player {
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentStatThisTurn(
+                    spellwake_engine::program::OpponentTurnStat::AttackedControllerLastTurn,
+                )),
+            )),
+            _ => {
+                let rp = lower_world_resolving_player(player, ctx).map_err(|_| {
+                    LoweringError::Unsupported("v2:cond:player:unsupported-pillar5")
+                })?;
+                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::TrackedStat(
+                        rp,
+                        spellwake_engine::program::TrackedPlayerStat::AttackedControllerLastTurn,
+                    ),
+                )))
+            }
+        },
+        v2::PlayerConditionKind::AttackedYouThisTurn {
+            combat_only: _,
+            include_planeswalkers,
+        } => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::AttackedControllerThisTurn {
+                        include_planeswalkers,
+                    },
+                ),
+            )))
+        }
+        v2::PlayerConditionKind::HasUnspentMana(n) => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::UnspentMana(None),
+                )),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(i64::from(n)),
+            })
+        }
+        v2::PlayerConditionKind::IsOpponentOfYou => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::IsOpponentOfController,
+                ),
+            )))
+        }
+        v2::PlayerConditionKind::WithinFirstThreeTurns => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::CurrentTurnNumber,
+            )),
+            comparison: Comparison::LessOrEqual,
+            right: EngineValueExpr::literal(3),
+        }),
         v2::PlayerConditionKind::HasMoreLifeThanAnotherOpponent => match player {
             v2::PlayerRef::AnyOpponent => Ok(ResolutionCondition {
                 left: EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife),
@@ -6087,6 +6263,18 @@ fn lower_subject_check_condition(
                     .with_flags(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN),
             )))
         }
+        v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(Some(
+            v2::CounterKind::PlusOnePlusOne,
+        )) => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_flags(
+                    ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN
+                        .union(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN),
+                ),
+            )))
+        }
         v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(Some(_)) => Err(
             LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
         ),
@@ -6213,6 +6401,26 @@ fn lower_subject_check_condition(
             {
                 return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
+                )));
+            }
+            if matches!(kind, Some(v2::CounterKind::PlusOnePlusOne))
+                && matches!(by, None | Some(v2::PlayerRef::You))
+            {
+                if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                    return Ok(rc_ge_u16(
+                        lower_group_zone_count_expr(
+                            subj_flt,
+                            ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN,
+                            ctx,
+                        )?,
+                        min_count,
+                    ));
+                }
+                let subj = lower_match_object_ref(subject, ctx)?;
+                return Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any()
+                        .with_flags(ObjectFilterFlags::PLUS_ONE_COUNTERS_PUT_THIS_TURN),
                 )));
             }
             if kind.is_none() && by.is_none() {

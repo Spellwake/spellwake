@@ -155,6 +155,11 @@ impl MultiTargetSpec {
         }
         let mut referenced = BTreeSet::new();
         collect_instructions_bindings(instructions, &mut referenced);
+        if let Some((div_idx, _)) = self.division_slot
+            && let Some(slot) = self.slots.get(usize::from(div_idx))
+        {
+            referenced.insert(slot.bind_to);
+        }
         for slot in &self.slots {
             if !slot.condition_only && !referenced.contains(&slot.bind_to) {
                 return Err(DefinitionError::PhantomTarget);
@@ -651,6 +656,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                     collect_player_selector_bindings(player, out);
                 }
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                    collect_temporary_rule_bindings(rule, out);
+                }
                 _ => {}
             }
         }
@@ -1072,6 +1080,69 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
             collect_value_expr_bindings(right, out);
             collect_value_expr_bindings(then_value, out);
             collect_value_expr_bindings(else_value, out);
+        }
+        _ => {}
+    }
+}
+
+fn collect_affected_players_bindings(
+    players: &super::AffectedPlayers,
+    out: &mut BTreeSet<BindingId>,
+) {
+    if let super::AffectedPlayers::BoundSlot(id) = players {
+        out.insert(*id);
+    }
+}
+
+fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BTreeSet<BindingId>) {
+    use super::TemporaryRuleKind;
+    match rule {
+        TemporaryRuleKind::PlayerCantGainLife { players }
+        | TemporaryRuleKind::CantPlayLands { players }
+        | TemporaryRuleKind::CantActivateAbilities { players, .. }
+        | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
+        | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
+            collect_affected_players_bindings(players, out);
+        }
+        TemporaryRuleKind::CantCastSpells {
+            players, filter, ..
+        } => {
+            collect_affected_players_bindings(players, out);
+            if let Some(f) = filter {
+                collect_object_filter_bindings(f, out);
+            }
+        }
+        TemporaryRuleKind::SpellCostModifier {
+            players,
+            filter,
+            amount,
+            ..
+        } => {
+            collect_affected_players_bindings(players, out);
+            collect_object_filter_bindings(filter, out);
+            collect_value_expr_bindings(amount, out);
+        }
+        TemporaryRuleKind::ExileReplacement {
+            players, filter, ..
+        } => {
+            collect_affected_players_bindings(players, out);
+            if let Some(f) = filter {
+                collect_object_filter_bindings(f, out);
+            }
+        }
+        TemporaryRuleKind::PreventDamageShield { amount, source, .. }
+        | TemporaryRuleKind::RedirectNextDamage { amount, source, .. } => {
+            if let Some(v) = amount {
+                collect_value_expr_bindings(v, out);
+            }
+            if let Some(f) = source {
+                collect_object_filter_bindings(f, out);
+            }
+        }
+        TemporaryRuleKind::TemporaryStatic {
+            condition: Some(c), ..
+        } => {
+            collect_condition_bindings(c, out);
         }
         _ => {}
     }

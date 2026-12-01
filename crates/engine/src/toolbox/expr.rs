@@ -203,7 +203,9 @@ impl ConditionExpr {
     #[must_use]
     pub fn controllers_turn() -> Self {
         Self::ge(
-            ValueExpr::PlayerStat(PlayerStatExpr::ControllerIsActivePlayer),
+            ValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(
+                crate::program::ResolvingPlayer::Controller,
+            )),
             1,
         )
     }
@@ -212,7 +214,9 @@ impl ConditionExpr {
     #[must_use]
     pub fn opponents_turn() -> Self {
         Self::eq_int(
-            ValueExpr::PlayerStat(PlayerStatExpr::ControllerIsActivePlayer),
+            ValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(
+                crate::program::ResolvingPlayer::Controller,
+            )),
             0,
         )
     }

@@ -1810,8 +1810,13 @@ pub(crate) fn lower_static_into_program(
             if let Some(combined_rule) = try_combine_win_lose_compound(parts, ctx)? {
                 return push_static_ability(program, combined_rule.0, combined_rule.1);
             }
-            if let Some(reduction) = try_lower_optional_cost_reduction_compound(parts, ctx)? {
+            if let Some((reduction, extras)) =
+                try_lower_optional_cost_reduction_compound(parts, ctx)?
+            {
                 program.cast_reductions.push(reduction);
+                for extra in extras {
+                    lower_static_into_program(extra, program, ctx)?;
+                }
                 return Ok(());
             }
             if let [
@@ -12861,29 +12866,45 @@ fn lower_filter_rule_into_program(
     }
 }
 
-fn try_lower_optional_cost_reduction_compound(
-    parts: &[v2::StaticAbility],
+fn is_prior_action_cost_scale(scale: &v2::ValueExpr) -> bool {
+    match scale {
+        v2::ValueExpr::PriorActionCount(_) => true,
+        v2::ValueExpr::Count(flt) => flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AffectedByPriorAction(_))),
+        _ => false,
+    }
+}
+
+pub(super) fn try_lower_optional_cost_reduction_pair(
+    first: &v2::StaticAbility,
+    second: &v2::StaticAbility,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<CastReduction>> {
-    let [
-        v2::StaticAbility::AdditionalCost {
-            costs,
-            optional: true,
-            spell_filter: None,
-        },
-        v2::StaticAbility::CostModifier {
-            self_spell: true,
-            delta,
-            less: true,
-            scale: Some(v2::ValueExpr::PriorActionCount(_)),
-            min_mana: None,
-            condition: None,
-            ..
-        },
-    ] = parts
+    let v2::StaticAbility::AdditionalCost {
+        costs,
+        optional: true,
+        spell_filter: None,
+    } = first
     else {
         return Ok(None);
     };
+    let v2::StaticAbility::CostModifier {
+        self_spell: true,
+        delta,
+        less: true,
+        scale: Some(scale_expr),
+        min_mana: None,
+        condition: None,
+        ..
+    } = second
+    else {
+        return Ok(None);
+    };
+    if !is_prior_action_cost_scale(scale_expr) {
+        return Ok(None);
+    }
     let [cost_atom] = costs.as_slice() else {
         return Ok(None);
     };
@@ -12899,8 +12920,13 @@ fn try_lower_optional_cost_reduction_compound(
             filter,
             from,
         } => {
+            let zones = if !from.is_empty() {
+                from.as_slice()
+            } else {
+                filter.zones.as_slice()
+            };
             if matches!(
-                from.as_slice(),
+                zones,
                 [v2::ZoneRef {
                     zone: v2::ZoneKind::Graveyard,
                     owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
@@ -12914,7 +12940,7 @@ fn try_lower_optional_cost_reduction_compound(
                 return Ok(Some(CastReduction::ExileGraveyardCreatures { per_card }));
             }
             if matches!(
-                from.as_slice(),
+                zones,
                 [v2::ZoneRef {
                     zone: v2::ZoneKind::Hand,
                     owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
@@ -12950,6 +12976,27 @@ fn try_lower_optional_cost_reduction_compound(
             && filter.predicates.is_empty() =>
         {
             Ok(Some(CastReduction::TapCreatures { per_card }))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn try_lower_optional_cost_reduction_compound<'a>(
+    parts: &'a [v2::StaticAbility],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(CastReduction, &'a [v2::StaticAbility])>> {
+    match parts {
+        [first, second] => {
+            if let Some(reduction) = try_lower_optional_cost_reduction_pair(first, second, ctx)? {
+                return Ok(Some((reduction, &[])));
+            }
+            if let v2::StaticAbility::Compound(inner) = second
+                && let Some((head, tail)) = inner.split_first()
+                && let Some(reduction) = try_lower_optional_cost_reduction_pair(first, head, ctx)?
+            {
+                return Ok(Some((reduction, tail)));
+            }
+            Ok(None)
         }
         _ => Ok(None),
     }
