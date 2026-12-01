@@ -6843,8 +6843,35 @@ fn try_lower_zone_replacement(
         ));
     }
 
-    let followup_body = if inner_effects.len() > 1 {
-        let body = lower_effect_body(&inner_effects[1..], ctx)?;
+    let mut exile_counters = exile_counters;
+    let mut followup_start = 1usize;
+    if replace_with == PublicZoneDestination::Exile
+        && exile_counters.is_none()
+        && let Some(v2::Effect::MutateObject {
+            subject: ctr_subj,
+            mutation: v2::ObjectMutation::PutCounters { kind, count },
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        }) = inner_effects.get(1)
+        && matches_replaced(ctr_subj)
+    {
+        let ek = lower_counter_kind(kind)?;
+        if !ek.is_permanent() {
+            return Err(LoweringError::Unsupported(
+                "v2:zone-replacement-nonpermanent-counter",
+            ));
+        }
+        let n = lower_value_const(count)
+            .and_then(|c| u8::try_from(c).ok())
+            .filter(|&c| c > 0)
+            .ok_or(LoweringError::Unsupported(
+                "v2:zone-replacement-counter-count",
+            ))?;
+        exile_counters = Some((ek, n));
+        followup_start = 2;
+    }
+
+    let followup_body = if inner_effects.len() > followup_start {
+        let body = lower_effect_body(&inner_effects[followup_start..], ctx)?;
         if body.target != BodyTarget::None {
             return Err(LoweringError::Unsupported(
                 "v2:zone-replacement-targeted-followup",

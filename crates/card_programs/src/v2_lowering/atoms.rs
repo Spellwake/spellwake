@@ -4851,6 +4851,17 @@ pub(crate) fn lower_anaphora_to_query(
                     Instruction::SearchLibrary { .. } => {
                         return Ok(ObjectQuery::LastMoved);
                     }
+                    Instruction::MutatePlayer(spec)
+                        if matches!(
+                            spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::LibraryTop(
+                                spellwake_engine::toolbox::LibraryTopAction::Surveil(_)
+                                    | spellwake_engine::toolbox::LibraryTopAction::Mill(_)
+                            )
+                        ) =>
+                    {
+                        return Ok(ObjectQuery::LastMoved);
+                    }
                     Instruction::ApplyContinuous(spec) => {
                         if let Some(sel) = &spec.selector
                             && !matches!(sel, ObjectQuery::Empty)

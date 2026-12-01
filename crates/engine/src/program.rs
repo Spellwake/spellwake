@@ -1704,6 +1704,7 @@ pub enum TemporaryRuleKind {
         ability: Box<crate::characteristics::StaticContinuousAbility>,
         condition: Option<Box<crate::toolbox::ConditionExpr>>,
         one_shot: bool,
+        players: Option<AffectedPlayers>,
     },
     /// Duration-scoped damage prevention shield (all combat damage, finite or dynamic next-N
     /// prevention, or one-shot next-time prevention per CR 615.4).
@@ -1754,6 +1755,21 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: None,
             one_shot: false,
+            players: None,
+        }
+    }
+
+    /// Construct a duration-scoped temporary static ability bound to specific players.
+    #[must_use]
+    pub fn temporary_static_for_players(
+        ability: crate::characteristics::StaticContinuousAbility,
+        players: AffectedPlayers,
+    ) -> Self {
+        Self::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: false,
+            players: Some(players),
         }
     }
 
@@ -1766,6 +1782,7 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: None,
             one_shot: true,
+            players: None,
         }
     }
 
@@ -1779,6 +1796,7 @@ impl TemporaryRuleKind {
             ability: Box::new(ability),
             condition: Some(Box::new(condition)),
             one_shot: false,
+            players: None,
         }
     }
 
@@ -2002,8 +2020,14 @@ impl TemporaryRuleKind {
             }
             Self::TemporaryZoneReplacement(ability) => ability.uses_target(),
             Self::TemporaryStatic {
-                ability, condition, ..
+                ability,
+                condition,
+                players,
+                ..
             } => {
+                if players.is_some_and(players_use_target) {
+                    return true;
+                }
                 let ability_uses_target = match ability.as_ref() {
                     crate::characteristics::StaticContinuousAbility::DamageRule {
                         rule:
@@ -9267,7 +9291,11 @@ impl ExecutableBody {
                 ability,
                 condition,
                 one_shot,
+                players,
             } => {
+                if let Some(p) = players {
+                    p.validate(context, &self.target, facts.definitely_exiled_target)?;
+                }
                 if *one_shot
                     && !matches!(
                         ability.as_ref(),

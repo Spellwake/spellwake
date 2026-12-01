@@ -177,6 +177,7 @@ impl EffectWindow {
                         ability: rule.clone(),
                         condition: None,
                         one_shot: spec.one_shot,
+                        players: None,
                     };
                     let bound_target = self
                         .instruction_target(entry)

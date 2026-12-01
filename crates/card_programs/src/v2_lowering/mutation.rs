@@ -2752,6 +2752,13 @@ fn lower_player_grant_subject_part(
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             Ok(Some(AffectedPlayers::One(ResolvingPlayer::TargetPlayer)))
         }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+            if !ctx.has_object_target
+                && ctx.last_moved_binding.is_none()
+                && let Some(rp) = ctx.last_player_target =>
+        {
+            Ok(Some(AffectedPlayers::One(rp)))
+        }
         _ => Ok(None),
     }
 }
@@ -2764,7 +2771,8 @@ fn try_lower_player_keyword_grant(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
     match subject {
-        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer) => {
+        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them) => {
             // `v2` parses `"They gain <keywords>"` for creatures/tokens/cards as
             // `Player(ThatPlayer)`. Only treat `ThatPlayer` as a player keyword grant
             // when every keyword is player-applicable AND there is an explicit player
@@ -4691,9 +4699,30 @@ fn lower_player_action(
         v2::PlayerActionKind::XCantBeZero => Err(LoweringError::Unsupported(
             "v2:player-action-x-cant-be-zero",
         )),
-        v2::PlayerActionKind::LifeTotalCantChange => Err(LoweringError::Unsupported(
-            "v2:player-action-life-total-cant-change",
-        )),
+        v2::PlayerActionKind::LifeTotalCantChange => {
+            if matches!(duration, v2::Duration::Instant) {
+                return Err(LoweringError::Unsupported(
+                    "v2:player-action-life-total-cant-change",
+                ));
+            }
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let players = atoms::lower_affected_players(player, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static_for_players(
+                        StaticContinuousAbility::Restriction {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticRestriction::ControllerLifeTotalCantChange {
+                                damage_only: false,
+                            },
+                        },
+                        players,
+                    ),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::PlayerActionKind::BecomeNight => {
             require_instant_duration(duration, "v2:become-night-duration")?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
