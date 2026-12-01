@@ -128,6 +128,7 @@ pub enum SpellCostModifier {
         free: bool,
         pay_life_mv: bool,
         discount: u8,
+        scaled_mana_discount: Option<(crate::mana::ManaCost, Box<crate::program::ValueExpr>)>,
     },
     /// Alternative mana cost (or pay life equal to mana value) for spells matching `filter` (e.g. Omniscience, Jodah, Fist of Suns, Bolas's Citadel, Aluren).
     AlternativeForMatching {
@@ -137,6 +138,8 @@ pub enum SpellCostModifier {
         own_turn_only: bool,
         pay_life_mv: bool,
         each_player: bool,
+        extra_cost: Option<Box<crate::activated::ExtraActivationCost>>,
+        grant_flash: bool,
     },
     /// Modify the generic mana cost of spells cast using `keyword`.
     KeywordCastCost {
@@ -739,6 +742,9 @@ pub enum StaticRestriction {
         non_colors: crate::program::ColorMask,
         opponent_spells_of_colors: crate::program::ColorMask,
         other_auras: bool,
+        source_filter: Option<Box<crate::program::ObjectFilter>>,
+        abilities_from_filter: Option<Box<crate::program::ObjectFilter>>,
+        only_targets_subtype: Option<CreatureTypeId>,
     },
     /// Source controller can't cast more than one spell each turn (Moderation).
     ControllerOneSpellPerTurn,

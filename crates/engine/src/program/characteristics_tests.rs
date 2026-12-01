@@ -398,6 +398,7 @@ fn keyword_components_round_trip_and_reject_unknown_duplicate_or_omitted_fields(
             suppressed_activations: None,
             doesnt_untap: false,
             suppressed_keywords: BTreeSet::new(),
+            ..AbilityChange::default()
         },
     ] {
         let program = static_program(&[], &[], vec![StaticPart::Abilities(change)]);

@@ -406,6 +406,7 @@ pub struct ZoneReplacementBatch {
     candidates: BTreeMap<ZoneEventKey, ZoneCandidate>,
     sources: BTreeMap<ZoneEffectInstance, ZoneReplacementSource>,
     matching_subjects: BTreeSet<(ZoneEffectInstance, ObjectId)>,
+    cast_from_exile_objects: BTreeSet<ObjectId>,
     applied: BTreeMap<ZoneEventKey, BTreeSet<ZoneEffectInstance>>,
     optional: BTreeMap<ZoneApplication, ZoneOptionalAnswer>,
     history: Vec<ZoneReplacementStep>,
@@ -813,10 +814,56 @@ impl ZoneReplacementBatch {
             }
         }
         let definition = &source.definition;
-        !self
-            .applied
-            .get(&application.event)
-            .is_some_and(|used| used.contains(&application.effect))
+        let from_zone_ok = match definition.from_zone {
+            None => true,
+            Some(crate::program::SourceZoneKind::Battlefield) => {
+                candidate.before.zone() == ObjectZone::Battlefield
+            }
+            Some(crate::program::SourceZoneKind::Graveyard) => {
+                matches!(candidate.before.zone(), ObjectZone::Graveyard(_))
+            }
+            Some(crate::program::SourceZoneKind::Hand) => {
+                matches!(candidate.before.zone(), ObjectZone::Hand(_))
+            }
+            Some(crate::program::SourceZoneKind::Exile) => {
+                candidate.before.zone() == ObjectZone::Exile
+            }
+            Some(crate::program::SourceZoneKind::Command) => {
+                candidate.before.zone() == ObjectZone::Command
+            }
+            Some(crate::program::SourceZoneKind::Stack) => {
+                candidate.before.zone() == ObjectZone::Stack
+            }
+            Some(crate::program::SourceZoneKind::Library) => {
+                matches!(candidate.before.zone(), ObjectZone::Library(_))
+            }
+        };
+        let cast_from_exile = self
+            .cast_from_exile_objects
+            .contains(&candidate.before.id());
+        let origin_ok = if matches!(
+            definition.subject,
+            ZoneReplacementSubject::MatchingNotCast { .. }
+        ) {
+            if definition.from_zone.is_some() {
+                from_zone_ok || (definition.cast_from_exile && cast_from_exile)
+            } else {
+                true
+            }
+        } else if definition.cast_from_exile {
+            if definition.from_zone.is_some() {
+                from_zone_ok || cast_from_exile
+            } else {
+                cast_from_exile
+            }
+        } else {
+            from_zone_ok
+        };
+        origin_ok
+            && !self
+                .applied
+                .get(&application.event)
+                .is_some_and(|used| used.contains(&application.effect))
             && !self.optional.contains_key(&application)
             && (definition.destination == candidate.current
                 || (source.instance.created == Some(CreatedZoneEffect::Commander)
@@ -858,7 +905,8 @@ impl ZoneReplacementBatch {
                 }
                 ZoneReplacementSubject::Matching { .. }
                 | ZoneReplacementSubject::MatchingNotCast { .. }
-                | ZoneReplacementSubject::DamagedBySourceThisTurn => self
+                | ZoneReplacementSubject::DamagedBySourceThisTurn
+                | ZoneReplacementSubject::DamagedByMatchingThisTurn(_) => self
                     .matching_subjects
                     .contains(&(application.effect, candidate.before.id())),
             }
@@ -1266,6 +1314,8 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1343,6 +1393,8 @@ impl EffectWindow {
                         destination: PublicZoneDestination::Graveyard,
                         replace_with: PublicZoneDestination::Exile,
                         choice: ZoneReplacementChoice::Mandatory,
+                        from_zone: None,
+                        cast_from_exile: false,
                     };
                     if sources
                         .insert(
@@ -1379,6 +1431,8 @@ impl EffectWindow {
                         objects: ZoneObjectKind::Either,
                         subject: ZoneReplacementSubject::SourceSelf,
                         choice: ZoneReplacementChoice::Mandatory,
+                        from_zone: None,
+                        cast_from_exile: false,
                     };
                     sources.insert(
                         instance,
@@ -1412,6 +1466,8 @@ impl EffectWindow {
                     objects: ZoneObjectKind::Either,
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1445,6 +1501,8 @@ impl EffectWindow {
                     objects: ZoneObjectKind::Either,
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1474,6 +1532,8 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -1518,6 +1578,8 @@ impl EffectWindow {
                             destination: PublicZoneDestination::Graveyard,
                             replace_with: PublicZoneDestination::Exile,
                             choice: ZoneReplacementChoice::Mandatory,
+                            from_zone: None,
+                            cast_from_exile: false,
                         };
                         sources.insert(
                             instance,
@@ -1555,6 +1617,8 @@ impl EffectWindow {
                     destination: PublicZoneDestination::Graveyard,
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
                 };
                 sources.insert(
                     instance,
@@ -2062,6 +2126,8 @@ impl EffectWindow {
                         destination,
                         replace_with: PublicZoneDestination::Command,
                         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+                        from_zone: None,
+                        cast_from_exile: false,
                     };
                     sources.insert(
                         instance,
@@ -2358,9 +2424,61 @@ impl EffectWindow {
                         }
                     }
                 }
+                ZoneReplacementSubject::DamagedByMatchingThisTurn(filter) => {
+                    let source_ctrl = evaluated
+                        .get(instance.source)
+                        .and_then(|v| v.controller)
+                        .or_else(|| source.before.controller())
+                        .or_else(|| match instance.created {
+                            Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => self
+                                .temporary_rules
+                                .iter()
+                                .find(|rule| rule.id == rule_id)
+                                .map(|rule| rule.controller),
+                            _ => None,
+                        });
+                    if let Some(ctrl) = source_ctrl {
+                        for candidate in candidates.values() {
+                            let cid = candidate.before.id();
+                            let damaged_by_matching = self
+                                .characteristics
+                                .creature_damage_pairs
+                                .as_ref()
+                                .is_some_and(|pairs| {
+                                    pairs.iter().any(|&(src_id, recip_id)| {
+                                        recip_id == cid
+                                            && evaluated.get(src_id).is_some_and(|src_view| {
+                                                self.matches_object_filter(
+                                                    **filter,
+                                                    src_view,
+                                                    ctrl,
+                                                    Some(instance.source),
+                                                    &empty_excluded,
+                                                    &evaluated,
+                                                )
+                                            })
+                                    })
+                                });
+                            if damaged_by_matching {
+                                matching_subjects.insert((instance, cid));
+                            }
+                        }
+                    }
+                }
                 ZoneReplacementSubject::AnyObject | ZoneReplacementSubject::SourceSelf => {}
             }
         }
+        let cast_from_exile_objects: BTreeSet<ObjectId> = candidates
+            .values()
+            .filter_map(|c| {
+                let cid = c.before.id();
+                self.characteristics
+                    .cast_summaries
+                    .get(&cid)
+                    .is_some_and(|s| s.cast_from_exile)
+                    .then_some(cid)
+            })
+            .collect();
         let mut batch = ZoneReplacementBatch {
             devour: devour::Devour::default(),
             copy_rules,
@@ -2382,6 +2500,7 @@ impl EffectWindow {
             candidates,
             sources,
             matching_subjects,
+            cast_from_exile_objects,
             applied: BTreeMap::new(),
             optional: BTreeMap::new(),
             history: vec![],

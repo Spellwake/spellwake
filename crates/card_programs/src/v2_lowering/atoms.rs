@@ -1359,6 +1359,21 @@ pub(crate) fn lower_keyword_ability(
         (v2::KeywordKind::Landwalk, Some(v2::KeywordParam::Filter(filter))) => {
             lower_landwalk_filter(filter)
         }
+        (v2::KeywordKind::Bloodthirst, Some(v2::KeywordParam::Number(n))) => u8::try_from(*n)
+            .ok()
+            .filter(|&v| v > 0)
+            .map(KeywordAbility::Bloodthirst)
+            .ok_or(LoweringError::Unsupported("v2:keyword:parameterized")),
+        (v2::KeywordKind::Modular, Some(v2::KeywordParam::Number(n))) => u8::try_from(*n)
+            .ok()
+            .filter(|&v| v > 0)
+            .map(KeywordAbility::Modular)
+            .ok_or(LoweringError::Unsupported("v2:keyword:parameterized")),
+        (v2::KeywordKind::Rampage, Some(v2::KeywordParam::Number(n))) => u8::try_from(*n)
+            .ok()
+            .filter(|&v| v > 0)
+            .map(KeywordAbility::Rampage)
+            .ok_or(LoweringError::Unsupported("v2:keyword:parameterized")),
         _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
     }
 }
@@ -1906,6 +1921,12 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
             "v2:impulse-duration:during-that-combat",
         )),
         v2::Duration::ForAsLongAs(cond) => match cond.as_ref() {
+            v2::ConditionExpr::InZone { subject, zone }
+                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                    && zone.zone == v2::ZoneKind::Battlefield =>
+            {
+                Ok(ImpulsePlayDuration::WhileSourceOnBattlefield)
+            }
             v2::ConditionExpr::SubjectCheck {
                 subject,
                 kind: v2::SubjectConditionKind::RemainsExiled,
@@ -2187,8 +2208,46 @@ pub(crate) fn lower_resolving_player(
             }
         }
         v2::PlayerRef::ChosenPlayer => Ok(ResolvingPlayer::ChosenPlayer),
-        v2::PlayerRef::AnyOpponent => Err(LoweringError::Unsupported("v2:player:any-opponent")),
-        v2::PlayerRef::AnyPlayer => Err(LoweringError::Unsupported("v2:player:any-player")),
+        v2::PlayerRef::AnyOpponent => {
+            acc.push(Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: spellwake_engine::toolbox::PromptDomain::Players {
+                        selector: PlayerSelector::Group(AffectedPlayers::EachOpponent),
+                        min: 1,
+                        max: 1,
+                        random: false,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: BindingId(0),
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                },
+            )));
+            Ok(ResolvingPlayer::ChosenPlayer)
+        }
+        v2::PlayerRef::AnyPlayer => {
+            acc.push(Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: spellwake_engine::toolbox::PromptDomain::Players {
+                        selector: PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                        min: 1,
+                        max: 1,
+                        random: false,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: BindingId(0),
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                },
+            )));
+            Ok(ResolvingPlayer::ChosenPlayer)
+        }
         v2::PlayerRef::LowestLifePlayer => Err(LoweringError::Unsupported("v2:player:lowest-life")),
         v2::PlayerRef::HighestLifePlayer => {
             Err(LoweringError::Unsupported("v2:player:highest-life"))
@@ -2215,9 +2274,27 @@ pub(crate) fn lower_resolving_player(
             Err(LoweringError::Unsupported("v2:player:opponent-most-life"))
         }
         v2::PlayerRef::TheVoter => Err(LoweringError::Unsupported("v2:player:the-voter")),
-        v2::PlayerRef::FirstPlayer
-        | v2::PlayerRef::SecondPlayer
-        | v2::PlayerRef::StartingPlayer => {
+        v2::PlayerRef::FirstPlayer => {
+            if ctx.in_trigger && ctx.trigger_has_participant {
+                Ok(ResolvingPlayer::UniqueRelatedPlayer)
+            } else {
+                Err(LoweringError::Unsupported("v2:player:turn-order-ref"))
+            }
+        }
+        v2::PlayerRef::SecondPlayer => {
+            if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer)
+                || (acc.target_set
+                    && matches!(
+                        acc.target,
+                        BodyTarget::Player { .. } | BodyTarget::MultiTarget(_)
+                    ))
+            {
+                Ok(ResolvingPlayer::TargetPlayer)
+            } else {
+                Err(LoweringError::Unsupported("v2:player:turn-order-ref"))
+            }
+        }
+        v2::PlayerRef::StartingPlayer => {
             Err(LoweringError::Unsupported("v2:player:turn-order-ref"))
         }
         v2::PlayerRef::Monarch => Err(LoweringError::Unsupported("v2:player:monarch")),

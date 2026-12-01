@@ -23,6 +23,8 @@ fn rule(id: u64, action: ZoneActionKind, from: D, to: D, optional: bool) -> Zone
         } else {
             ZoneReplacementChoice::Mandatory
         },
+        from_zone: None,
+        cast_from_exile: false,
     }
 }
 fn source(rules: Vec<ZoneReplacementAbility>) -> Program {

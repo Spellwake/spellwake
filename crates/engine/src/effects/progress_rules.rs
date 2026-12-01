@@ -1138,9 +1138,31 @@ impl EffectWindow {
                     )
                 )
         ) {
-            let Instruction::MutateObject(spec) = instruction else {
+            let Instruction::MutateObject(mut spec) = instruction else {
                 unreachable!();
             };
+            if let crate::toolbox::ObjectMutation::TokenAttach(
+                crate::toolbox::TokenAttachOp::CreateCopy(ref mut copy),
+            ) = spec.op
+                && let Some(attach_query) = copy.attach_to.take()
+            {
+                let attach_spec = crate::toolbox::MutateObjectSpec::all(
+                    crate::toolbox::ObjectQuery::CreatedTokens,
+                    crate::toolbox::ObjectMutation::Attach(crate::toolbox::AttachOp::ToObject {
+                        host: attach_query,
+                        ability: None,
+                    }),
+                );
+                self.splice_replacing_current_op(
+                    entry.id(),
+                    index,
+                    &[
+                        Instruction::MutateObject(spec),
+                        Instruction::MutateObject(Box::new(attach_spec)),
+                    ],
+                )?;
+                return Ok(StepOutcome::Continue);
+            }
             let source = spec
                 .source
                 .to_move_subject()
@@ -1170,6 +1192,10 @@ impl EffectWindow {
                 extra_mana,
                 extra_counters,
                 keep_name,
+                replace_subtypes,
+                replace_types,
+                extra_supertypes,
+                override_name,
                 ..
             } = *copy;
             let resolved_count = self
@@ -1191,16 +1217,48 @@ impl EffectWindow {
                         .supertypes
                         .remove(&crate::program::Supertype::Legendary);
                 }
+                program.supertypes.extend(extra_supertypes.iter().copied());
                 if haste {
                     program.printed_keywords.insert(KeywordAbility::Haste);
                 }
                 program
                     .printed_keywords
                     .extend(extra_keywords.iter().copied());
-                program.card_types.extend(extra_types.iter().copied());
-                program
-                    .creature_subtypes
-                    .extend(extra_subtypes.iter().copied());
+                if replace_types && !extra_types.is_empty() {
+                    program.card_types = extra_types.clone();
+                    if !program.card_types.contains(&CardType::Creature)
+                        && extra_subtypes.is_empty()
+                    {
+                        program.creature_subtypes.clear();
+                    }
+                    if !program.card_types.contains(&CardType::Artifact) {
+                        program.artifact_subtypes.clear();
+                    }
+                    if !program.card_types.contains(&CardType::Enchantment) {
+                        program.enchantment_subtypes.clear();
+                    }
+                    if !program.card_types.contains(&CardType::Land) {
+                        program.land_subtypes.clear();
+                    }
+                    if !program.card_types.contains(&CardType::Planeswalker) {
+                        program.planeswalker_subtypes.clear();
+                    }
+                } else {
+                    program.card_types.extend(extra_types.iter().copied());
+                }
+                if replace_subtypes {
+                    program.creature_subtypes = extra_subtypes.clone();
+                } else {
+                    program
+                        .creature_subtypes
+                        .extend(extra_subtypes.iter().copied());
+                }
+                if let Some(name) = override_name
+                    && let Ok(card_name) =
+                        spellwake_contracts::names::EnglishCardName::new(name.into_string())
+                {
+                    program.names = spellwake_contracts::names::ObjectNames::single(card_name);
+                }
                 if let Some((p, t)) = override_pt
                     && let crate::program::ProgramKind::Permanent(perm) = &mut program.kind
                 {

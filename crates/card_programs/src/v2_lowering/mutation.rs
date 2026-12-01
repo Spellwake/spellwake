@@ -3221,6 +3221,7 @@ fn lower_apply_rule_mutation(
                             filter: None,
                             controller_only: true,
                             next_only: true,
+                            target_spell: false,
                         },
                         dur,
                     ),

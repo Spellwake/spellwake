@@ -1588,6 +1588,7 @@ pub enum TemporaryRuleKind {
         filter: Option<ObjectFilter>,
         controller_only: bool,
         next_only: bool,
+        target_spell: bool,
     },
     PlayerCantGainLife {
         players: AffectedPlayers,
@@ -1621,6 +1622,9 @@ pub enum TemporaryRuleKind {
         keyword: Option<KeywordAbility>,
         cast_keyword: Option<NextSpellCastKeyword>,
         affinity_filter: Option<ObjectFilter>,
+        grant_ability: Option<Box<crate::characteristics::GrantedSpellKeyword>>,
+        entry_counters: Vec<(crate::effects::CounterKind, ValueExpr)>,
+        entry_tapped: bool,
     },
     /// Duration-scoped zone replacement effect (e.g. Yawgmoth's Will, Hallowed Moonlight, Cosmic Intervention).
     TemporaryZoneReplacement(Box<ZoneReplacementAbility>),
@@ -1795,6 +1799,9 @@ impl TemporaryRuleKind {
             keyword: None,
             cast_keyword: None,
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1808,6 +1815,9 @@ impl TemporaryRuleKind {
             keyword: Some(keyword),
             cast_keyword: None,
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1821,6 +1831,9 @@ impl TemporaryRuleKind {
             keyword: None,
             cast_keyword: Some(keyword),
             affinity_filter: None,
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1838,6 +1851,9 @@ impl TemporaryRuleKind {
             keyword: None,
             cast_keyword: None,
             affinity_filter: Some(affinity_filter),
+            grant_ability: None,
+            entry_counters: Vec::new(),
+            entry_tapped: false,
         }
     }
 
@@ -1873,9 +1889,11 @@ impl TemporaryRuleKind {
             Self::CantCastSpells {
                 players, filter, ..
             } => players_use_target(*players) || filter.as_ref().is_some_and(filter_uses_target),
-            Self::CantBeCountered { filter, .. } => {
-                filter.as_ref().is_some_and(filter_uses_target)
-            }
+            Self::CantBeCountered {
+                filter,
+                target_spell,
+                ..
+            } => *target_spell || filter.as_ref().is_some_and(filter_uses_target),
             Self::NextSpellModifier {
                 player,
                 filter,
@@ -1948,9 +1966,11 @@ impl TemporaryRuleKind {
                             | crate::characteristics::DamageRedirectTarget::SecondTargetObject
                     )
             }
-            Self::TemporaryStatic { .. }
-            | Self::TemporaryZoneReplacement(_)
-            | Self::DamageCantBePrevented => false,
+            Self::TemporaryZoneReplacement(ability) => ability.uses_target(),
+            Self::TemporaryStatic { condition, .. } => condition
+                .as_deref()
+                .is_some_and(crate::toolbox::ConditionExpr::uses_target),
+            Self::DamageCantBePrevented => false,
         }
     }
 }
@@ -2611,11 +2631,15 @@ pub struct CopyExceptions {
     pub keep_types: bool,
     pub override_pt: Option<crate::characteristics::PowerToughness>,
     pub extra_types: BTreeSet<CardType>,
+    pub extra_supertypes: BTreeSet<Supertype>,
     pub extra_artifact_subtypes: BTreeSet<ArtifactSubtype>,
     pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
     pub extra_keywords: BTreeSet<KeywordAbility>,
     pub extra_triggered: Vec<TriggeredAbility>,
     pub extra_activated: Vec<ActivatedAbility>,
+    pub replace_subtypes: bool,
+    pub replace_types: bool,
+    pub keep_resolving_ability: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8895,13 +8919,29 @@ impl ExecutableBody {
                 keyword,
                 cast_keyword,
                 affinity_filter,
+                grant_ability,
+                entry_counters,
+                entry_tapped,
             } => {
                 if !*free
                     && keyword.is_none()
                     && cast_keyword.is_none()
                     && affinity_filter.is_none()
+                    && grant_ability.is_none()
+                    && entry_counters.is_empty()
+                    && !*entry_tapped
                 {
                     return Err(DefinitionError::InvalidInstruction);
+                }
+                if let Some(grant) = grant_ability
+                    && let crate::characteristics::GrantedSpellKeyword::Affinity(f) = grant.as_ref()
+                {
+                    f.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                for (_, amt) in entry_counters {
+                    amt.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
                 if let Some(keyword) = keyword
                     && !matches!(

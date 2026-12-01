@@ -947,6 +947,7 @@ pub(crate) fn evaluate(
                         non_colors,
                         opponent_spells_of_colors,
                         other_auras,
+                        ..
                     } => (
                         sel.as_ref(),
                         RestrictionFlag::CantBeTargetedByExtended {
@@ -3916,9 +3917,48 @@ fn apply_part(
                 .suppressed_keywords
                 .extend(&change.suppressed_keywords);
             if !change.removed_keywords.is_empty() {
-                object
-                    .keywords
-                    .retain(|keyword| !change.removed_keywords.contains(keyword));
+                object.keywords.retain(|keyword| {
+                    if change.removed_keywords.contains(keyword) {
+                        return false;
+                    }
+                    if (change.remove_all_protection
+                        || change
+                            .remove_families
+                            .contains(&super::KeywordFamily::Protection))
+                        && matches!(
+                            keyword,
+                            KeywordAbility::ProtectionFromWhite
+                                | KeywordAbility::ProtectionFromBlue
+                                | KeywordAbility::ProtectionFromBlack
+                                | KeywordAbility::ProtectionFromRed
+                                | KeywordAbility::ProtectionFromGreen
+                                | KeywordAbility::ProtectionFromMulticolored
+                                | KeywordAbility::ProtectionFromSubtype(_)
+                                | KeywordAbility::ProtectionFrom(_)
+                                | KeywordAbility::AnyProtection
+                        )
+                    {
+                        return false;
+                    }
+                    if (change.remove_all_landwalk
+                        || change
+                            .remove_families
+                            .contains(&super::KeywordFamily::Landwalk))
+                        && matches!(
+                            keyword,
+                            KeywordAbility::Plainswalk
+                                | KeywordAbility::Islandwalk
+                                | KeywordAbility::Swampwalk
+                                | KeywordAbility::Mountainwalk
+                                | KeywordAbility::Forestwalk
+                                | KeywordAbility::NonbasicLandwalk
+                                | KeywordAbility::AnyLandwalk
+                        )
+                    {
+                        return false;
+                    }
+                    true
+                });
             }
             object.keywords.extend(&change.granted_keywords);
             object

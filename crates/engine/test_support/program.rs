@@ -2214,6 +2214,7 @@ fn ability_change(
             .collect(),
         suppressed_activations: None,
         doesnt_untap: false,
+        ..AbilityChange::default()
     })
 }
 #[derive(Deserialize)]
@@ -7599,6 +7600,8 @@ impl ZoneReplacementWire {
                 "OptionalAffectedPlayer" => ZoneReplacementChoice::OptionalAffectedPlayer,
                 _ => return Err("unknown zone choice".into()),
             },
+            from_zone: None,
+            cast_from_exile: false,
         })
     }
 }
@@ -9572,6 +9575,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     free,
                     pay_life_mv,
                     discount,
+                    ..
                 } => {
                     json!({"tag":"FirstSpellRule","id":id.0,"filter":format!("{filter:?}"),"own_turn_only":own_turn_only,"each_player":each_player,"free":free,"pay_life_mv":pay_life_mv,"discount":discount})
                 }
@@ -9582,6 +9586,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     own_turn_only,
                     pay_life_mv,
                     each_player,
+                    ..
                 } => {
                     json!({"tag":"AlternativeForMatching","id":id.0,"filter":format!("{filter:?}"),"mana":cost(mana),"once_each_turn":once_each_turn,"own_turn_only":own_turn_only,"pay_life_mv":pay_life_mv,"each_player":each_player})
                 }
@@ -9892,6 +9897,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     non_colors,
                     opponent_spells_of_colors,
                     other_auras,
+                    ..
                 } => {
                     json!({"tag":"CantBeTargetedByExtended","id":id.0,"selector":format!("{selector:?}"),"any_spell":any_spell,"non_colors":format!("{non_colors:?}"),"opponent_spells_of_colors":format!("{opponent_spells_of_colors:?}"),"other_auras":other_auras})
                 }

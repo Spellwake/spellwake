@@ -20,6 +20,8 @@ pub(super) fn exile_response(spell: u64, replacement: u64) -> [SeedCard; 2] {
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        cast_from_exile: false,
     });
     [
         SeedCard {
