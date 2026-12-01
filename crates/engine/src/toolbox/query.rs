@@ -372,6 +372,12 @@ impl ObjectQuery {
                     AffectedPlayers::EachPlayer
                         | AffectedPlayers::EachOpponent
                         | AffectedPlayers::EachOtherPlayer
+                        | AffectedPlayers::OpponentsOf(
+                            ResolvingPlayer::Controller | ResolvingPlayer::SourceOwner
+                        )
+                        | AffectedPlayers::EachPlayerExcept(
+                            ResolvingPlayer::Controller | ResolvingPlayer::SourceOwner
+                        )
                 )
             )
         };

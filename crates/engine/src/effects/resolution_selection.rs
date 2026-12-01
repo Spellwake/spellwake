@@ -540,6 +540,25 @@ impl EffectWindow {
                     .filter(|p| opponents.contains(p))
                     .collect())
             }
+            AffectedPlayers::OpponentsOf(role) => {
+                let base = self.resolving_player_at(role, cursor)?;
+                let opponents = self
+                    .combat_rules
+                    .opponents(self.window.participants(), base)?;
+                Ok(self
+                    .window
+                    .apnap_players()?
+                    .filter(|p| opponents.contains(p))
+                    .collect())
+            }
+            AffectedPlayers::EachPlayerExcept(role) => {
+                let base = self.resolving_player_at(role, cursor)?;
+                Ok(self
+                    .window
+                    .apnap_players()?
+                    .filter(|seat| *seat != base)
+                    .collect())
+            }
         }
     }
 

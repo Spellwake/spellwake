@@ -10567,6 +10567,12 @@ fn affected_players(value: AffectedPlayers) -> Value {
         AffectedPlayers::EachOtherPlayer => json!({"tag":"EachOtherPlayer"}),
         AffectedPlayers::EachOpponent => json!({"tag":"EachOpponent"}),
         AffectedPlayers::BoundSlot(b) => json!({"tag":"BoundSlot","binding":b.0}),
+        AffectedPlayers::OpponentsOf(player) => {
+            json!({"tag":"OpponentsOf","player":format!("{player:?}")})
+        }
+        AffectedPlayers::EachPlayerExcept(player) => {
+            json!({"tag":"EachPlayerExcept","player":format!("{player:?}")})
+        }
     }
 }
 fn permanent_type_filter(value: &PermanentTypeFilter) -> Value {
@@ -14678,7 +14684,9 @@ mod tests {
                         | ResolvingPlayer::RandomOpponent
                         | ResolvingPlayer::SourceOwner,
                     )
-                    | AffectedPlayers::BoundSlot(_) => {
+                    | AffectedPlayers::BoundSlot(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => {
                         unreachable!("role is not in this fixed fixture")
                     }
                 };

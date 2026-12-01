@@ -202,7 +202,9 @@ impl EffectWindow {
                                         .opponents(self.window.participants(), active.controller)?
                                         .contains(&player),
                                     crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::One(_) => true,
+                                    | crate::program::AffectedPlayers::One(_)
+                                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
                                     self.eval_static_source_condition_at(
@@ -395,7 +397,9 @@ impl EffectWindow {
                                         .opponents(self.window.participants(), source_ctrl)?
                                         .contains(&player),
                                     crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::One(_) => true,
+                                    | crate::program::AffectedPlayers::One(_)
+                                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                                 };
                                 let ctx = crate::characteristics::WorldEvalCtx {
                                     active_player: self.window.active_player(),

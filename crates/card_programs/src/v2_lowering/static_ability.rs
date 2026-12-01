@@ -8125,6 +8125,11 @@ fn lower_combat_rule_to_static_parts(
                 BlockingRestriction::MustBeBlockedByTwoOrMore,
             )])
         }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(3) => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::AtLeastThreeBlockers,
+            )])
+        }
         v2::RuleRestrictionKind::MustBeBlockedByAtLeast(_) => Err(LoweringError::Unsupported(
             "v2:static-must-be-blocked-by-at-least",
         )),

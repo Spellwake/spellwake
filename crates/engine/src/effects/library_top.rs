@@ -949,7 +949,9 @@ impl EffectWindow {
                     crate::program::AffectedPlayers::EachOpponent
                     | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
                     crate::program::AffectedPlayers::EachPlayer
-                    | crate::program::AffectedPlayers::One(_) => true,
+                    | crate::program::AffectedPlayers::One(_)
+                    | crate::program::AffectedPlayers::OpponentsOf(_)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                 };
                 if applies {
                     match action {

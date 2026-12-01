@@ -3911,6 +3911,9 @@ fn apply_predicates_to_clause(
             )) => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::ATTACKED_LAST_TURN);
             }
+            v2::FilterPredicate::LoyaltyAbility => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::HAS_LOYALTY_ABILITY);
+            }
             v2::FilterPredicate::CouldBeTargetedBy(subj)
                 if ctx.in_trigger
                     && matches!(
@@ -4152,7 +4155,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenPlaneswalkerType
             | v2::FilterPredicate::OfChosenKind
-            | v2::FilterPredicate::LoyaltyAbility
             | v2::FilterPredicate::IsOpponentOfThatPlayer
             | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
                 return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));

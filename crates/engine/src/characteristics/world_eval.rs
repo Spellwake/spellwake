@@ -517,6 +517,17 @@ fn resolve_world_affected_players(
             .filter(|&p| p != ctx.controller)
             .collect(),
         AffectedPlayers::BoundSlot(_) => Vec::new(),
+        AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role) => {
+            if let Some(base) = resolve_world_player(ctx, role) {
+                ctx.participants
+                    .iter()
+                    .copied()
+                    .filter(|&p| p != base)
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -2169,6 +2180,13 @@ fn matches_world_clause_with_loop(
         && !ctx
             .combat
             .is_some_and(|c| c.attacker(id).is_some() && c.attackers().count() == 1)
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::BLOCKING_ALONE)
+        && !ctx
+            .combat
+            .is_some_and(|c| c.blocker(id).is_some() && c.blockers().count() == 1)
     {
         return false;
     }
@@ -5951,6 +5969,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             total = total.plus(&seat_count(seat));
                         }
                     }
+                    crate::program::AffectedPlayers::OpponentsOf(role)
+                    | crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                        if let Some(base) = resolve_world_player(ctx, *role) {
+                            for &seat in ctx.participants {
+                                if seat != base {
+                                    total = total.plus(&seat_count(seat));
+                                }
+                            }
+                        }
+                    }
                 }
                 total
             }
@@ -6183,6 +6211,7 @@ fn filter_uses_unavailable_prune_state(filter: &ObjectFilter) -> bool {
             )
             || clause.flags.contains(ObjectFilterFlags::DOUBLE_FACED)
             || clause.flags.contains(ObjectFilterFlags::ATTACKING_ALONE)
+            || clause.flags.contains(ObjectFilterFlags::BLOCKING_ALONE)
             || clause
                 .flags
                 .contains(ObjectFilterFlags::ATTACKED_THIS_COMBAT)
@@ -6994,6 +7023,19 @@ fn eval_world_player_selector(
                 .copied()
                 .filter(|&s| s != ctx.controller)
                 .collect()
+        }
+        PlayerSelector::Group(
+            AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role),
+        ) => {
+            if let Some(base) = resolve_world_player(ctx, *role) {
+                ctx.participants
+                    .iter()
+                    .copied()
+                    .filter(|&s| s != base)
+                    .collect()
+            } else {
+                Vec::new()
+            }
         }
         _ => Vec::new(),
     }

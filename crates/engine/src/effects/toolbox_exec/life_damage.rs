@@ -1352,6 +1352,7 @@ impl EffectWindow {
                                     } if match rel {
                                         AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
                                         AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                        AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
                                         AffectedPlayers::EachPlayer
                                         | AffectedPlayers::One(_)
                                         | AffectedPlayers::BoundSlot(_) => true,

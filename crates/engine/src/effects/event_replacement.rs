@@ -25,6 +25,8 @@ fn is_supported_inline_player_selector(sel: &crate::toolbox::PlayerSelector) -> 
                     | AffectedPlayers::EachPlayer
                     | AffectedPlayers::EachOpponent
                     | AffectedPlayers::EachOtherPlayer
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_)
             )
             | crate::toolbox::PlayerSelector::EachOtherOpponent
     )
@@ -589,7 +591,10 @@ impl EffectWindow {
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
             }
-            AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
             AffectedPlayers::BoundSlot(_) => false,
         };
 
@@ -797,7 +802,10 @@ impl EffectWindow {
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
             }
-            AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
             AffectedPlayers::BoundSlot(_) => false,
         };
         struct LoseGameReplacementMatch {
@@ -969,7 +977,10 @@ impl EffectWindow {
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                 opponents.contains(&ctrl)
             }
-            AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
             AffectedPlayers::BoundSlot(_) => false,
         };
         let mut current_tokens: Vec<(Program, usize)> = vec![(base_program.clone(), base_count)];
@@ -1192,7 +1203,10 @@ impl EffectWindow {
                     AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
                         opponents.contains(&ctrl)
                     }
-                    AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+                    AffectedPlayers::EachPlayer
+                    | AffectedPlayers::One(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => true,
                     AffectedPlayers::BoundSlot(_) => false,
                 }),
             };
