@@ -5920,6 +5920,53 @@ impl EffectWindow {
                         0.into()
                     }
                 }
+                TurnEventMetric::TappedLandForMana => {
+                    let tapped = self
+                        .characteristics
+                        .tapped_land_for_mana_this_turn
+                        .iter()
+                        .any(|oid| {
+                            evaluated
+                                .as_ref()
+                                .and_then(|ev| ev.get(*oid))
+                                .is_some_and(|o| o.controller.unwrap_or(o.owner) == seat)
+                        });
+                    i64::from(tapped).into()
+                }
+                TurnEventMetric::VotedRelativeToController { same_choice } => {
+                    let latest_vote_turn = self
+                        .choice_history
+                        .iter()
+                        .rev()
+                        .find(|r| r.category == crate::toolbox::ChoiceCategory::Vote)
+                        .map(|r| r.turn);
+                    let your_vote = latest_vote_turn.and_then(|turn| {
+                        self.choice_history
+                            .iter()
+                            .rev()
+                            .find(|r| {
+                                r.turn == turn
+                                    && r.category == crate::toolbox::ChoiceCategory::Vote
+                                    && r.chooser == controller
+                            })
+                            .map(|r| &r.option_indices)
+                    });
+                    let their_vote = latest_vote_turn.and_then(|turn| {
+                        self.choice_history
+                            .iter()
+                            .rev()
+                            .find(|r| {
+                                r.turn == turn
+                                    && r.category == crate::toolbox::ChoiceCategory::Vote
+                                    && r.chooser == seat
+                            })
+                            .map(|r| &r.option_indices)
+                    });
+                    let matched = your_vote.is_some_and(|yv| {
+                        their_vote.is_some_and(|tv| if *same_choice { tv == yv } else { tv != yv })
+                    });
+                    i64::from(matched).into()
+                }
                 TurnEventMetric::LastActionPairShares {
                     property,
                     nonland_only,

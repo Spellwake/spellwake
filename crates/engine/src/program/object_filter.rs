@@ -1625,6 +1625,10 @@ pub enum RelationReference {
     AnotherSameControllerPermanent,
     /// Top card of the resolving controller's library (e.g. Crown of Convergence).
     ControllerTopLibraryCard,
+    /// Another object (`oid != id`) in the most recently moved/revealed/exiled set.
+    AnotherInLastMoved,
+    /// Another object (`oid != id`) in the `ExecEnv` object set bound at `BindingId`.
+    AnotherInBound(crate::toolbox::BindingId),
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
@@ -1668,20 +1672,38 @@ pub enum ObjectTurnHistory {
         required_supertypes: SupertypeMask,
         subtype: Option<CreatureTypeId>,
     },
-    /// Object is in its owner's graveyard with cards above it (CR 404.2) matching `card_types`.
-    /// When `directly_above` is true, tests the single card immediately above this card;
-    /// otherwise requires at least `min_count` matching cards above it.
-    CardsAboveInGraveyard {
-        card_types: CardTypeMask,
-        min_count: u8,
-        directly_above: bool,
-    },
     /// Creature attacked during its current controller's most recent completed turn (e.g. Halls of Mist).
     AttackedDuringControllersLastTurn,
     /// Creature blocked or was blocked by the resolving spell/ability's target creature this turn.
     BlockedOrBlockedByTargetThisTurn,
     /// Creature crewed the ability's source Vehicle this turn (e.g. Golden Argosy).
     CrewedSourceThisTurn,
+    /// Creature is currently attacking a player with the most life or tied for most life (e.g. Scourge of the Throne).
+    AttackingMostLifePlayer,
+    /// Creature was tapped this turn to pay for the ability source's activated abilities (e.g. Vodalian War Machine).
+    TappedForSourceAbilitiesThisTurn,
+}
+
+/// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StickerKindFilter {
+    Any,
+    Name,
+    Art,
+    Ability,
+    PowerToughness,
+}
+
+/// Graveyard-position predicate (CR 404.2) on an [`ObjectClause`], checking cards above
+/// the candidate card in its owner's graveyard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GraveyardPositionFilter {
+    /// Required card types on matching cards above this card (`CardTypeMask::EMPTY` matches any card).
+    pub card_types: CardTypeMask,
+    /// Minimum number of matching cards above this card when `directly_above` is false.
+    pub min_count: u8,
+    /// When true, tests only the single card immediately above this card in graveyard order.
+    pub directly_above: bool,
 }
 
 /// One conjunctive clause of orthogonal object predicates.
@@ -1738,6 +1760,10 @@ pub struct ObjectClause {
     pub controller_controls_land_type: Option<crate::land::LandType>,
     /// Optional parameterized turn-history check on the candidate object.
     pub turn_history: Option<ObjectTurnHistory>,
+    /// Optional graveyard-position check (CR 404.2) on the candidate object.
+    pub graveyard_position: Option<GraveyardPositionFilter>,
+    /// Optional sticker-kind requirement on the candidate object.
+    pub required_sticker_kind: Option<StickerKindFilter>,
     /// Optional compositional dynamic stat bound on the candidate object.
     pub dynamic_stat_bound: Option<DynamicStatBound>,
     /// Optional compositional relational property-sharing predicate on the candidate object.
@@ -1785,6 +1811,8 @@ impl ObjectClause {
             bound_relation: None,
             controller_controls_land_type: None,
             turn_history: None,
+            graveyard_position: None,
+            required_sticker_kind: None,
             dynamic_stat_bound: None,
             relation_predicate: None,
         }
@@ -2169,6 +2197,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_turn_history(mut self, history: ObjectTurnHistory) -> Self {
         self.turn_history = Some(history);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_graveyard_position(mut self, pos: GraveyardPositionFilter) -> Self {
+        self.graveyard_position = Some(pos);
         self
     }
 
@@ -3194,6 +3228,11 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn with_graveyard_position(self, pos: GraveyardPositionFilter) -> Self {
+        map_const_clauses!(self, with_graveyard_position, pos)
+    }
+
+    #[must_use]
     pub const fn with_dynamic_stat_bound(self, bound: DynamicStatBound) -> Self {
         map_const_clauses!(self, with_dynamic_stat_bound, bound)
     }
@@ -4039,6 +4078,8 @@ impl ObjectFilter {
                 || c.bound_relation.is_some()
                 || c.controller_controls_land_type.is_some()
                 || c.turn_history.is_some()
+                || c.graveyard_position.is_some()
+                || c.required_sticker_kind.is_some()
                 || c.dynamic_stat_bound.is_some()
                 || c.relation_predicate.is_some()
             {

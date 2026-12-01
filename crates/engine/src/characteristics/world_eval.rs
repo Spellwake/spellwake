@@ -2403,6 +2403,7 @@ fn matches_world_clause_with_loop(
             .flags
             .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_PRODUCED)
         || clause.flags.contains(ObjectFilterFlags::STICKERED)
+        || clause.required_sticker_kind.is_some()
     {
         return false;
     }
@@ -2910,6 +2911,7 @@ fn matches_world_clause_with_loop(
     if !matches_object_filter_state_flags(
         clause.flags,
         clause.turn_history,
+        clause.graveyard_position,
         id,
         p,
         ctx.controller,
@@ -3584,7 +3586,9 @@ fn matches_world_clause_with_loop(
             }
             RelationReference::Target
             | RelationReference::LastMoved
-            | RelationReference::Bound(_) => {}
+            | RelationReference::Bound(_)
+            | RelationReference::AnotherInLastMoved
+            | RelationReference::AnotherInBound(_) => {}
         }
         let matched = eval_relation_predicate(
             p,
@@ -7061,6 +7065,7 @@ pub(crate) fn matches_selector_extra_flags(
 pub(crate) fn matches_object_filter_state_flags(
     flags: ObjectFilterFlags,
     turn_history: Option<crate::program::ObjectTurnHistory>,
+    graveyard_position: Option<crate::program::GraveyardPositionFilter>,
     id: ObjectId,
     p: &ObjectCharacteristics,
     controller: SeatId,
@@ -7102,123 +7107,125 @@ pub(crate) fn matches_object_filter_state_flags(
     {
         return false;
     }
+    if let Some(crate::program::GraveyardPositionFilter {
+        card_types,
+        min_count,
+        directly_above,
+    }) = graveyard_position
+    {
+        let matched = if p.zone != ObjectZone::Graveyard(p.owner) {
+            false
+        } else if let (Some(cards), Some(objs)) = (cards, objects) {
+            let gy = cards.graveyard(p.owner);
+            if let Some(pos) = gy.iter().position(|&cid| cid == id) {
+                let matches_card = |cid: ObjectId| {
+                    objs.get(&cid).is_some_and(|cand| {
+                        card_types.is_empty() || card_types.matches_any(&cand.current_types)
+                    })
+                };
+                if directly_above {
+                    pos.checked_sub(1).is_some_and(|i| matches_card(gy[i]))
+                } else {
+                    gy[..pos]
+                        .iter()
+                        .copied()
+                        .filter(|&cid| matches_card(cid))
+                        .count()
+                        >= usize::from(min_count)
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !matched {
+            return false;
+        }
+    }
     if let Some(history) = turn_history {
-        let matched = match history {
-            crate::program::ObjectTurnHistory::CardsAboveInGraveyard {
-                card_types,
-                min_count,
-                directly_above,
+        let matched = state.is_some_and(|st| match history {
+            crate::program::ObjectTurnHistory::CountersPutThisTurn {
+                kind,
+                exact_once,
+                by_controller,
             } => {
-                if p.zone != ObjectZone::Graveyard(p.owner) {
-                    false
-                } else if let (Some(cards), Some(objs)) = (cards, objects) {
-                    let gy = cards.graveyard(p.owner);
-                    if let Some(pos) = gy.iter().position(|&cid| cid == id) {
-                        let matches_card = |cid: ObjectId| {
-                            objs.get(&cid).is_some_and(|cand| {
-                                card_types.is_empty() || card_types.matches_any(&cand.current_types)
-                            })
-                        };
-                        if directly_above {
-                            pos.checked_sub(1).is_some_and(|i| matches_card(gy[i]))
-                        } else {
-                            gy[..pos]
-                                .iter()
-                                .copied()
-                                .filter(|&cid| matches_card(cid))
-                                .count()
-                                >= usize::from(min_count)
-                        }
+                if by_controller {
+                    let by_ctrl_count: u16 = match kind {
+                        Some(k) => st
+                            .counters_put_by_controller_this_turn
+                            .get(&(id, controller, k))
+                            .copied()
+                            .unwrap_or(0),
+                        None => st
+                            .counters_put_by_controller_this_turn
+                            .iter()
+                            .filter(|&(&(oid, seat, _), _)| oid == id && seat == controller)
+                            .map(|(_, &c)| c)
+                            .fold(0u16, u16::saturating_add),
+                    };
+                    if exact_once {
+                        by_ctrl_count == 1
                     } else {
-                        false
+                        by_ctrl_count >= 1
                     }
                 } else {
-                    false
+                    let total = st.times_counters_put_on_object_this_turn(id);
+                    let total_ok = if exact_once { total == 1 } else { total >= 1 };
+                    let kind_ok = kind.is_none_or(|k| {
+                        st.counters_put_by_kind_this_turn
+                            .get(&(id, k))
+                            .copied()
+                            .unwrap_or(0)
+                            >= 1
+                    });
+                    total_ok && kind_ok
                 }
             }
-            other => state.is_some_and(|st| match other {
-                crate::program::ObjectTurnHistory::CountersPutThisTurn {
-                    kind,
-                    exact_once,
-                    by_controller,
-                } => {
-                    if by_controller {
-                        let by_ctrl_count: u16 = match kind {
-                            Some(k) => st
-                                .counters_put_by_controller_this_turn
-                                .get(&(id, controller, k))
-                                .copied()
-                                .unwrap_or(0),
-                            None => st
-                                .counters_put_by_controller_this_turn
-                                .iter()
-                                .filter(|&(&(oid, seat, _), _)| oid == id && seat == controller)
-                                .map(|(_, &c)| c)
-                                .fold(0u16, u16::saturating_add),
-                        };
-                        if exact_once {
-                            by_ctrl_count == 1
-                        } else {
-                            by_ctrl_count >= 1
-                        }
-                    } else {
-                        let total = st.times_counters_put_on_object_this_turn(id);
-                        let total_ok = if exact_once { total == 1 } else { total >= 1 };
-                        let kind_ok = kind.is_none_or(|k| {
-                            st.counters_put_by_kind_this_turn
-                                .get(&(id, k))
-                                .copied()
-                                .unwrap_or(0)
-                                >= 1
-                        });
-                        total_ok && kind_ok
-                    }
-                }
-                crate::program::ObjectTurnHistory::TappedThisTurn { exact_once } => {
-                    let count = st.times_tapped_this_turn(id);
-                    if exact_once { count == 1 } else { count >= 1 }
-                }
-                crate::program::ObjectTurnHistory::RegeneratedThisTurn => {
-                    st.regenerated_this_turn(id) >= 1
-                }
-                crate::program::ObjectTurnHistory::DealtDamageBy {
-                    card_types,
-                    subtype,
-                    controlled_by_you,
-                    combat_filter,
-                } => st.turn_damage_records.iter().any(|rec| {
-                    rec.target_object == Some(id)
-                        && combat_filter.is_none_or(|want| rec.combat == want)
-                        && (!controlled_by_you || rec.source_controller == Some(controller))
-                        && (card_types.is_empty()
-                            || (rec.source_types.bits() & card_types.bits()) != 0)
-                        && subtype.is_none_or(|sub| rec.source_subtypes.contains(&sub))
-                }),
-                crate::program::ObjectTurnHistory::BlockedOrBlockedByThisTurn {
-                    required_supertypes,
-                    subtype,
-                } => st.turn_block_records.iter().any(|rec| {
-                    let other = if rec.blocker == id {
-                        Some((rec.attacker_supertypes, &rec.attacker_subtypes))
-                    } else if rec.attacker == id {
-                        Some((rec.blocker_supertypes, &rec.blocker_subtypes))
-                    } else {
-                        None
-                    };
-                    other.is_some_and(|(sups, subs)| {
-                        (required_supertypes.is_empty() || sups.contains_all(required_supertypes))
-                            && subtype.is_none_or(|sub| subs.contains(&sub))
-                    })
-                }),
-                crate::program::ObjectTurnHistory::CardsAboveInGraveyard { .. } => unreachable!(),
-                crate::program::ObjectTurnHistory::AttackedDuringControllersLastTurn => p
-                    .controller
-                    .and_then(|ctrl| st.attacked_during_controllers_last_turn.get(&ctrl))
-                    .is_some_and(|set| set.contains(&id)),
-                crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
-                | crate::program::ObjectTurnHistory::CrewedSourceThisTurn => true,
+            crate::program::ObjectTurnHistory::TappedThisTurn { exact_once } => {
+                let count = st.times_tapped_this_turn(id);
+                if exact_once { count == 1 } else { count >= 1 }
+            }
+            crate::program::ObjectTurnHistory::RegeneratedThisTurn => {
+                st.regenerated_this_turn(id) >= 1
+            }
+            crate::program::ObjectTurnHistory::DealtDamageBy {
+                card_types,
+                subtype,
+                controlled_by_you,
+                combat_filter,
+            } => st.turn_damage_records.iter().any(|rec| {
+                rec.target_object == Some(id)
+                    && combat_filter.is_none_or(|want| rec.combat == want)
+                    && (!controlled_by_you || rec.source_controller == Some(controller))
+                    && (card_types.is_empty() || (rec.source_types.bits() & card_types.bits()) != 0)
+                    && subtype.is_none_or(|sub| rec.source_subtypes.contains(&sub))
             }),
-        };
+            crate::program::ObjectTurnHistory::BlockedOrBlockedByThisTurn {
+                required_supertypes,
+                subtype,
+            } => st.turn_block_records.iter().any(|rec| {
+                let other = if rec.blocker == id {
+                    Some((rec.attacker_supertypes, &rec.attacker_subtypes))
+                } else if rec.attacker == id {
+                    Some((rec.blocker_supertypes, &rec.blocker_subtypes))
+                } else {
+                    None
+                };
+                other.is_some_and(|(sups, subs)| {
+                    (required_supertypes.is_empty() || sups.contains_all(required_supertypes))
+                        && subtype.is_none_or(|sub| subs.contains(&sub))
+                })
+            }),
+            crate::program::ObjectTurnHistory::AttackedDuringControllersLastTurn => p
+                .controller
+                .and_then(|ctrl| st.attacked_during_controllers_last_turn.get(&ctrl))
+                .is_some_and(|set| set.contains(&id)),
+            crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
+            | crate::program::ObjectTurnHistory::CrewedSourceThisTurn
+            | crate::program::ObjectTurnHistory::AttackingMostLifePlayer
+            | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn => true,
+        });
         if !matched {
             return false;
         }
@@ -7313,6 +7320,7 @@ fn matches_selector_state_flags(
     }
     if !matches_object_filter_state_flags(
         flags,
+        None,
         None,
         id,
         p,
@@ -8504,6 +8512,7 @@ pub(crate) fn matches_selector_extra_filter(
         if !matches_object_filter_state_flags(
             clause.flags,
             clause.turn_history,
+            clause.graveyard_position,
             id,
             p,
             controller,
@@ -8595,7 +8604,9 @@ pub(crate) fn matches_selector_extra_filter(
                 RelationReference::TriggerSubject
                 | RelationReference::Target
                 | RelationReference::LastMoved
-                | RelationReference::Bound(_) => {}
+                | RelationReference::Bound(_)
+                | RelationReference::AnotherInLastMoved
+                | RelationReference::AnotherInBound(_) => {}
             }
             if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat) {
                 return false;
@@ -9114,7 +9125,16 @@ fn eval_world_turn_event_query(
                 };
                 RulesInteger::from_usize(vals.iter().filter(|&v| v == min_val).count())
             }
-            TurnEventMetric::LastActionPairShares { .. } => 0.into(),
+            TurnEventMetric::TappedLandForMana => {
+                let tapped = ctx.state.tapped_land_for_mana_this_turn.iter().any(|oid| {
+                    ctx.objects
+                        .get(oid)
+                        .is_some_and(|o| o.controller.unwrap_or(o.owner) == seat)
+                });
+                i64::from(tapped).into()
+            }
+            TurnEventMetric::VotedRelativeToController { .. }
+            | TurnEventMetric::LastActionPairShares { .. } => 0.into(),
         }
     };
     aggregate_turn_event_values(seats.into_iter().map(per_seat), query.aggregate)

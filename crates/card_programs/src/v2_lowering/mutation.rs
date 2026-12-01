@@ -2977,19 +2977,31 @@ fn lower_grant_play_subject_query(
             _ => true,
         });
         if from_prior && cleaned.zones.is_empty() {
-            let binding = ctx.last_moved_binding.ok_or(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ))?;
             effect::register_filter_player_targets(&cleaned, acc, ctx)?;
             let ef = filter::lower_object_filter(&cleaned, ctx)?;
-            return Ok(if ef == EngineObjectFilter::any() {
-                ObjectQuery::Bound(binding)
-            } else {
-                ObjectQuery::BoundFiltered {
-                    binding,
-                    filter: Box::new(ef),
-                }
-            });
+            if let Some(binding) = ctx.last_moved_binding {
+                return Ok(if ef == EngineObjectFilter::any() {
+                    ObjectQuery::Bound(binding)
+                } else {
+                    ObjectQuery::BoundFiltered {
+                        binding,
+                        filter: Box::new(ef),
+                    }
+                });
+            }
+            if let Some(prior_q) = effect::resolve_prior_objects_fallback(acc, ctx) {
+                return Ok(if ef == EngineObjectFilter::any() {
+                    prior_q
+                } else {
+                    ObjectQuery::Filtered {
+                        source: Box::new(prior_q),
+                        filter: Box::new(ef),
+                    }
+                });
+            }
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:among-prior-cards",
+            ));
         }
         if !from_prior && !cleaned.zones.is_empty() {
             return lower_mutation_subject_query(

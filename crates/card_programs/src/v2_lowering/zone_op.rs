@@ -2788,13 +2788,27 @@ fn build_source_and_selection(
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
             let prior_source_binding = if from_prior {
-                Some(ctx.last_moved_binding.ok_or(LoweringError::Unsupported(
-                    "v2:filter:pred:among-prior-cards",
-                ))?)
+                ctx.last_moved_binding
             } else {
                 None
             };
-            let mut source = if let Some(src_slot) = prior_source_binding {
+            let prior_source_fallback = if from_prior && prior_source_binding.is_none() {
+                Some(effect::resolve_prior_objects_fallback(acc, ctx).ok_or(
+                    LoweringError::Unsupported("v2:filter:pred:among-prior-cards"),
+                )?)
+            } else {
+                None
+            };
+            let mut source = if let Some(prior_q) = prior_source_fallback {
+                if ef == EngineObjectFilter::any() {
+                    prior_q
+                } else {
+                    ObjectQuery::Filtered {
+                        source: Box::new(prior_q),
+                        filter: Box::new(ef),
+                    }
+                }
+            } else if let Some(src_slot) = prior_source_binding {
                 let multi_union = if let BodyTarget::MultiTarget(spec) = &acc.target {
                     let qs: Vec<ObjectQuery> =
                         spec.slots

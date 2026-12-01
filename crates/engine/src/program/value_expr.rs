@@ -863,6 +863,11 @@ pub enum TurnEventMetric {
         property: crate::program::SharedObjectProperty,
         nonland_only: bool,
     },
+    /// `1` if the player tapped a land for mana this turn, else `0` (e.g. Desolation).
+    TappedLandForMana,
+    /// `1` if the player voted for the same (`same_choice == true`) or a different
+    /// (`same_choice == false`) choice as the resolving controller in the most recent vote.
+    VotedRelativeToController { same_choice: bool },
 }
 
 /// Compositional query over per-turn or cast/entry event history.
@@ -1426,7 +1431,8 @@ impl ValueExpr {
                         MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost
                     ),
                     TurnEventMetric::ObjectTargets { .. }
-                    | TurnEventMetric::LastActionPairShares { .. } => false,
+                    | TurnEventMetric::LastActionPairShares { .. }
+                    | TurnEventMetric::VotedRelativeToController { .. } => false,
                     TurnEventMetric::SamePlayer { other } => world_player(*other),
                     _ => true,
                 };
@@ -1741,7 +1747,8 @@ impl ValueExpr {
                             | MatchObjectRef::TriggerSubject
                     ),
                     TurnEventMetric::ObjectTargets { .. }
-                    | TurnEventMetric::LastActionPairShares { .. } => false,
+                    | TurnEventMetric::LastActionPairShares { .. }
+                    | TurnEventMetric::VotedRelativeToController { .. } => false,
                     TurnEventMetric::SamePlayer { other } => trig_player(*other),
                     _ => true,
                 };
