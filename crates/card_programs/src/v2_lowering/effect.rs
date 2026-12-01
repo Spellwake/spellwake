@@ -10934,12 +10934,60 @@ fn lower_optional_core(
     let prior_moved = ctx.last_moved_binding;
     let prior_unchosen = ctx.last_unchosen_binding;
     let prior_succeeded = ctx.last_succeeded_binding;
+    let deduped_body: Vec<v2::Effect>;
+    let body_to_lower: &[v2::Effect] = if matches!(
+        actor,
+        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+    ) && matches!(acc.target, BodyTarget::MultiTarget(_))
+    {
+        deduped_body = body
+            .iter()
+            .map(|e| {
+                let mut cloned = e.clone();
+                match &mut cloned {
+                    v2::Effect::ZoneOp {
+                        actor: op_actor,
+                        subject,
+                        ..
+                    } => {
+                        if *op_actor == actor {
+                            *op_actor = v2::PlayerRef::ThatPlayer;
+                        }
+                        if let v2::SubjectRef::Player(p) = subject
+                            && *p == actor
+                        {
+                            *p = v2::PlayerRef::ThatPlayer;
+                        }
+                    }
+                    v2::Effect::AdjustLife { player, .. }
+                    | v2::Effect::MutatePlayer { player, .. }
+                        if *player == actor =>
+                    {
+                        *player = v2::PlayerRef::ThatPlayer;
+                    }
+                    _ => {}
+                }
+                cloned
+            })
+            .collect();
+        &deduped_body
+    } else {
+        body
+    };
+    if allow_prompt_fallback
+        && chooser == ResolvingPlayer::TargetPlayer
+        && matches!(acc.target, BodyTarget::MultiTarget(_))
+    {
+        *acc = saved_acc;
+        saved_ctx.restore(ctx);
+        return lower_optional_as_yes_no_prompt(actor, body_to_lower, acc, ctx);
+    }
     let opt_idx = acc.instructions.len();
     acc.push(Instruction::OptionalSequence {
         chooser,
         instructions: 0,
     });
-    lower_effects_into(body, acc, ctx)?;
+    lower_effects_into(body_to_lower, acc, ctx)?;
     let raw_count = acc.instructions.len().saturating_sub(opt_idx + 1);
     if raw_count == 0 {
         return Err(LoweringError::Unsupported("v2:optional-empty-body"));
@@ -19498,7 +19546,21 @@ fn lower_optional_as_yes_no_prompt(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let chooser = atoms::lower_resolving_player(actor, acc, ctx)?;
+    let chooser_rp = atoms::lower_resolving_player(actor, acc, ctx)?;
+    let chooser_sel = if chooser_rp == ResolvingPlayer::TargetPlayer
+        && let BodyTarget::MultiTarget(spec) = &acc.target
+        && let Some(slot) = spec.slots.iter().rev().find(|s| {
+            matches!(
+                s.kind,
+                SingleTargetKind::Player { .. }
+                    | SingleTargetKind::PlayerFiltered(_)
+                    | SingleTargetKind::AnyTarget(_)
+            )
+        }) {
+        PlayerSelector::Bound(slot.bind_to)
+    } else {
+        PlayerSelector::Resolving(chooser_rp)
+    };
     let prior_moved = ctx.last_moved_binding;
     let prior_unchosen = ctx.last_unchosen_binding;
     let prior_succeeded = ctx.last_succeeded_binding;
@@ -19595,7 +19657,7 @@ fn lower_optional_as_yes_no_prompt(
     }
     let bind_to = ctx.alloc_binding()?;
     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
-        chooser: PlayerSelector::Resolving(chooser),
+        chooser: chooser_sel,
         domain: PromptDomain::Options {
             labels: vec!["Yes".to_string(), "No".to_string()],
             min: 1,

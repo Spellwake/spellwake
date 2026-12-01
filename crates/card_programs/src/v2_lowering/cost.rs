@@ -162,9 +162,19 @@ pub(crate) fn lower_activated_ability(
     let mut inline_cost_increase: Option<EngineValueExpr> = None;
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
+    let mut x_cant_be_zero = false;
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
+        } else if matches!(
+            eff,
+            v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::XCantBeZero),
+                duration: v2::Duration::Instant,
+                ..
+            }
+        ) {
+            x_cant_be_zero = true;
         } else if let v2::Effect::MutatePlayer {
             player: v2::PlayerRef::You,
             mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendOnlyColorOnX(mask)),
@@ -302,11 +312,61 @@ pub(crate) fn lower_activated_ability(
         }
     }
 
+    // Extract uniform `XCantBeZero` present inside every mode of an activated modal ability
+    // (e.g. `Marath, Will of the Wild`).
+    if !x_cant_be_zero
+        && let [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::Modal { count, modes },
+            },
+        ] = exec_effects.as_slice()
+        && !modes.is_empty()
+    {
+        let mut stripped_modes: Vec<v2::ModalMode> = Vec::with_capacity(modes.len());
+        let mut all_match = true;
+        for m in modes {
+            let mut mode_has_x_nonzero = false;
+            let mut kept = Vec::with_capacity(m.body.len());
+            for me in &m.body {
+                if matches!(
+                    me,
+                    v2::Effect::MutatePlayer {
+                        mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::XCantBeZero),
+                        duration: v2::Duration::Instant,
+                        ..
+                    }
+                ) {
+                    mode_has_x_nonzero = true;
+                } else {
+                    kept.push(me.clone());
+                }
+            }
+            if mode_has_x_nonzero && !kept.is_empty() {
+                stripped_modes.push(v2::ModalMode { body: kept });
+            } else {
+                all_match = false;
+                break;
+            }
+        }
+        if all_match {
+            x_cant_be_zero = true;
+            exec_effects = vec![v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::Modal {
+                    count: *count,
+                    modes: stripped_modes,
+                },
+            }];
+        }
+    }
+
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
         && inline_cost_increase.is_none()
         && inline_target_cost_reduction.is_none()
         && spend_only_color_on_x.is_none()
+        && !x_cant_be_zero
         && let Some(mana_outputs) =
             try_lower_pure_mana_abilities(cost, &exec_effects, &all_restrictions, ctx)?
     {
@@ -382,6 +442,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::OnlySpendManaType(only_mt),
+            ));
+        }
+        if x_cant_be_zero {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::XNonZero,
             ));
         }
 

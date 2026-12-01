@@ -35,7 +35,7 @@ use spellwake_engine::{
         EndStepCast, EntryCounterAbility, EventValueKind, ExecutableBody, ExileAction, GiftKind,
         GrowthKeyword, Instruction, LibrarySearch, LinkedExileGroup, LookTopKeepDest,
         LookTopRestDest, MiracleCost, MoveSubjectRef, ObjectColorFilter, ObjectFilter,
-        ObjectStatKind, PermanentTypeFilter, PlayerRelation, Program, ProgramKind,
+        ObjectStatKind, PermanentTypeFilter, PlayerRelation, Program, ProgramKind, RepeatLoopSpec,
         ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher,
         SearchDestination, SearchManaValue, SingleSubtype, SpliceAbility, SpliceQuality,
         SubjectDestination, TokenKeyword, TransferKeyword, TriggerEvent, TriggerFromZone,
@@ -48,9 +48,9 @@ use spellwake_engine::{
     },
     toolbox::{
         ApplyContinuousSpec, ChoiceCategory, ConditionExpr as EngineConditionExpr, CounterOp,
-        DrawCardsSpec, GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec, ObjectMutation,
-        ObjectQuery, PlayerSelector, PromptChoiceSpec, QueryZone, StackOpSpec, TapStateOp,
-        TokenCopySpec, ZoneController, ZoneDest, ZoneOpSpec, ZoneSelection,
+        DrawCardsSpec, ExecValue, GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec,
+        ObjectMutation, ObjectQuery, PlayerSelector, PromptChoiceSpec, QueryZone, StackOpSpec,
+        TapStateOp, TokenCopySpec, ZoneController, ZoneDest, ZoneOpSpec, ZoneSelection,
     },
     turn::Step,
 };
@@ -313,6 +313,145 @@ fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
     }
 }
 
+fn lower_cumulative_upkeep_repeated_trigger(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<TriggeredAbility> {
+    if costs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    }
+    let paid_all = ctx.alloc_binding()?;
+    let prev_in_trigger = ctx.in_trigger;
+    let prev_self = ctx.self_antecedent;
+    let prev_ok = ctx.last_succeeded_binding;
+    let prev_moved = ctx.last_moved_binding;
+    let prev_unchosen = ctx.last_unchosen_binding;
+    ctx.in_trigger = true;
+    ctx.self_antecedent = true;
+
+    let age_count_expr = crate::v2_lowering::value::lower_value_expr(
+        &v2::ValueExpr::CounterCount {
+            subject: Box::new(v2::SubjectRef::SelfObject),
+            kind: v2::CounterKind::Named("age".to_string()),
+        },
+        ctx,
+    );
+
+    let mut iter_acc = BodyAcc::new();
+    let mut abort_jumps: Vec<usize> = Vec::new();
+    let mut lower_res: LowerResult<()> = Ok(());
+    for cost in costs {
+        let step_prev_ok = ctx.last_succeeded_binding;
+        if let Err(err) = lower_player_mutation(
+            v2::PlayerRef::You,
+            &v2::PlayerMutation::PayCost(cost.clone()),
+            &v2::Duration::Instant,
+            &mut iter_acc,
+            ctx,
+        ) {
+            lower_res = Err(err);
+            break;
+        }
+        let step_ok = ctx.last_succeeded_binding;
+        if step_ok != step_prev_ok
+            && let Some(sub_ok) = step_ok
+        {
+            abort_jumps.push(iter_acc.instructions.len());
+            iter_acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(sub_ok)),
+                destination: 0,
+            });
+        } else {
+            abort_jumps.push(iter_acc.instructions.len());
+            iter_acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                    ResolutionCondition {
+                        left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                        comparison: Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::literal(1),
+                    },
+                ))),
+                destination: 0,
+            });
+        }
+    }
+    ctx.in_trigger = prev_in_trigger;
+    ctx.self_antecedent = prev_self;
+    ctx.last_succeeded_binding = prev_ok;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_unchosen_binding = prev_unchosen;
+
+    let age_count =
+        age_count_expr.map_err(|_| LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"))?;
+    lower_res.map_err(|_| LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"))?;
+
+    if iter_acc.target_set
+        || iter_acc.target != BodyTarget::None
+        || iter_acc.instructions.is_empty()
+    {
+        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    }
+
+    iter_acc.push(Instruction::BindEnv {
+        binding: paid_all,
+        value: Box::new(ExecValue::Bool(true)),
+    });
+    let end_of_iter = iter_acc.instructions.len();
+    for jump_idx in abort_jumps {
+        if let Instruction::BranchCondition { destination, .. } =
+            &mut iter_acc.instructions[jump_idx]
+        {
+            *destination = end_of_iter;
+        }
+    }
+
+    let mut instructions = Vec::with_capacity(5);
+    instructions.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Source,
+        ObjectMutation::Counters(CounterOp::Add {
+            kind: EngineCounterKind::Age,
+            amount: EngineValueExpr::literal(1),
+        }),
+    ))));
+    instructions.push(Instruction::BindEnv {
+        binding: paid_all,
+        value: Box::new(ExecValue::Bool(true)),
+    });
+    instructions.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+        body: ExecutableBody::new(BodyTarget::None, iter_acc.instructions),
+        count: Some(age_count),
+        continue_if: Some(EngineConditionExpr::BoundBool(paid_all)),
+        check_before_first: false,
+        optional_repeat_by: None,
+        reset_continue_slot: Some(paid_all),
+        max_iterations: 256,
+        completed_iterations: 0,
+    })));
+    let branch_idx = instructions.len();
+    instructions.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Not(Box::new(
+            EngineConditionExpr::BoundBool(paid_all),
+        ))),
+        destination: branch_idx + 2,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        ZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+
+    Ok(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::new(TriggerEvent::StepBegan {
+            step: Step::Upkeep,
+            player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
+        }),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    })
+}
+
 fn lower_cumulative_upkeep_trigger(
     costs: &[v2::Cost],
     ctx: &mut LowerCtx<'_>,
@@ -320,11 +459,11 @@ fn lower_cumulative_upkeep_trigger(
     if let Ok(mana) = extract_fixed_mana_from_costs(costs, "v2:kw:cum-upkeep-non-mana") {
         return Ok(UpkeepKeyword::CumulativeUpkeep.ability(ctx.alloc_triggered_id(), mana));
     }
-    let [single] = costs else {
-        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
-    };
-    let Some(scaled) = scale_cost_by_age_counters(single) else {
-        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    let Some(scaled) = (match costs {
+        [single] => scale_cost_by_age_counters(single),
+        _ => None,
+    }) else {
+        return lower_cumulative_upkeep_repeated_trigger(costs, ctx);
     };
 
     let prev_in_trigger = ctx.in_trigger;
