@@ -8549,6 +8549,31 @@ fn lower_deal_damage(
         return Ok(());
     }
     if divided_by.is_none()
+        && acc.target_set
+        && matches!(
+            source,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::SameTarget
+            )
+        )
+        && matches!(
+            target,
+            v2::SubjectRef::TargetObject { .. }
+                | v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::AnyTarget
+                | v2::SubjectRef::AnyTargetCounted { .. }
+        )
+        && try_lower_anaphora_source_multi_target_deal_damage(source, target, amount, acc, ctx)?
+    {
+        return Ok(());
+    }
+    if divided_by.is_none()
         && !acc.target_set
         && let v2::SubjectRef::TargetObject {
             filter: src_flt,
@@ -10857,8 +10882,9 @@ fn lower_option_branches(
         }
     }
     let mut labels = Vec::with_capacity(branches.len());
-    let mut branch_accs = Vec::with_capacity(branches.len());
+    let mut branch_accs: Vec<BodyAcc> = Vec::with_capacity(branches.len());
     let mut branch_ok_slots = Vec::with_capacity(branches.len());
+    let mut branch_moved_slots = Vec::with_capacity(branches.len());
     let saved_moved = ctx.last_moved_binding;
     let saved_unchosen = ctx.last_unchosen_binding;
     let saved_succeeded = ctx.last_succeeded_binding;
@@ -10873,22 +10899,26 @@ fn lower_option_branches(
         ctx.inside_control_flow_depth += 1;
     }
     let mut all_branches_self_antecedent = !branches.is_empty();
+    let mut first_branch_self_antecedent = false;
     let loop_res: LowerResult<()> = (|| {
         for (idx, branch) in branches.iter().enumerate() {
             labels.push(format!("Option {}", idx + 1));
             if branch.is_empty() {
                 return Err(LoweringError::Unsupported("v2:empty-effect-body"));
             }
-            ctx.last_moved_binding = saved_moved;
-            ctx.last_unchosen_binding = saved_unchosen;
-            ctx.last_succeeded_binding = saved_succeeded;
-            ctx.has_object_target = saved_has_obj;
-            ctx.has_spell_target = saved_has_spell;
-            ctx.last_player_target = saved_player_tgt;
-            ctx.self_antecedent = saved_self;
-            ctx.attached_host_antecedent = saved_attached_host;
-            ctx.last_damage_was_self = saved_dmg_self;
-            ctx.last_zone_put = saved_zone_put;
+            let reset_branch_ctx = |ctx: &mut LowerCtx<'_>| {
+                ctx.last_moved_binding = saved_moved;
+                ctx.last_unchosen_binding = saved_unchosen;
+                ctx.last_succeeded_binding = saved_succeeded;
+                ctx.has_object_target = saved_has_obj;
+                ctx.has_spell_target = saved_has_spell;
+                ctx.last_player_target = saved_player_tgt;
+                ctx.self_antecedent = saved_self;
+                ctx.attached_host_antecedent = saved_attached_host;
+                ctx.last_damage_was_self = saved_dmg_self;
+                ctx.last_zone_put = saved_zone_put;
+            };
+            reset_branch_ctx(ctx);
             let mut b_acc = BodyAcc::new();
             if had_outer_target {
                 b_acc.target = acc.target.clone();
@@ -10898,14 +10928,66 @@ fn lower_option_branches(
                 b_acc.x_target_count = acc.x_target_count;
                 b_acc.up_to_x_target_count = acc.up_to_x_target_count;
             }
-            lower_effects_into(branch, &mut b_acc, ctx)?;
+            if let Err(err) = lower_effects_into(branch, &mut b_acc, ctx) {
+                if matches!(
+                    err,
+                    LoweringError::Unsupported("v2:subject:unbound-anaphora")
+                ) && idx > 0
+                {
+                    let mut retried = false;
+                    if !had_outer_target && branch_accs[0].target_set {
+                        reset_branch_ctx(ctx);
+                        b_acc = BodyAcc::new();
+                        b_acc.target = branch_accs[0].target.clone();
+                        b_acc.target_set = true;
+                        b_acc.target_bounds = branch_accs[0].target_bounds;
+                        b_acc.up_to_one = branch_accs[0].up_to_one;
+                        b_acc.x_target_count = branch_accs[0].x_target_count;
+                        b_acc.up_to_x_target_count = branch_accs[0].up_to_x_target_count;
+                        sync_ctx_target_flags(&b_acc, ctx);
+                        if lower_effects_into(branch, &mut b_acc, ctx).is_ok() {
+                            retried = true;
+                        }
+                    }
+                    if !retried && !saved_self && first_branch_self_antecedent {
+                        reset_branch_ctx(ctx);
+                        ctx.self_antecedent = true;
+                        b_acc = BodyAcc::new();
+                        if had_outer_target {
+                            b_acc.target = acc.target.clone();
+                            b_acc.target_set = true;
+                            b_acc.target_bounds = acc.target_bounds;
+                            b_acc.up_to_one = acc.up_to_one;
+                            b_acc.x_target_count = acc.x_target_count;
+                            b_acc.up_to_x_target_count = acc.up_to_x_target_count;
+                        }
+                        if lower_effects_into(branch, &mut b_acc, ctx).is_ok() {
+                            retried = true;
+                        }
+                    }
+                    if !retried {
+                        return Err(err);
+                    }
+                } else {
+                    return Err(err);
+                }
+            }
+            if idx == 0 {
+                first_branch_self_antecedent = ctx.self_antecedent;
+            }
             all_branches_self_antecedent &= ctx.self_antecedent;
             let produced_ok = if ctx.last_succeeded_binding != saved_succeeded {
                 ctx.last_succeeded_binding
             } else {
                 None
             };
+            let produced_moved = if ctx.last_moved_binding != saved_moved {
+                ctx.last_moved_binding
+            } else {
+                None
+            };
             branch_ok_slots.push(produced_ok);
+            branch_moved_slots.push(produced_moved);
             branch_accs.push(b_acc);
         }
         Ok(())
@@ -10924,6 +11006,26 @@ fn lower_option_branches(
     ctx.last_damage_was_self = saved_dmg_self;
     ctx.last_zone_put = saved_zone_put;
     loop_res?;
+
+    let unify_moved_slot = if min == 1 && max == 1 && branch_moved_slots.iter().all(Option::is_some)
+    {
+        let shared_moved = ctx.alloc_binding()?;
+        for (b_acc, moved_opt) in branch_accs.iter_mut().zip(branch_moved_slots.iter()) {
+            if let Some(b_moved) = *moved_opt {
+                let mut bind_spec =
+                    ZoneOpSpec::move_all(ObjectQuery::Bound(b_moved), EngineZoneDest::None);
+                bind_spec.bind_moved = Some(shared_moved);
+                b_acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+            }
+        }
+        acc.push(Instruction::BindEnv {
+            binding: shared_moved,
+            value: Box::new(ExecValue::Objects(Vec::new())),
+        });
+        Some(shared_moved)
+    } else {
+        None
+    };
 
     let unify_ok_slot = if min == 1 && max == 1 && branch_ok_slots.iter().all(Option::is_some) {
         let shared_ok = ctx.alloc_binding()?;
@@ -11094,6 +11196,9 @@ fn lower_option_branches(
     if let Some(shared_ok) = unify_ok_slot {
         ctx.last_succeeded_binding = Some(shared_ok);
     }
+    if let Some(shared_moved) = unify_moved_slot {
+        ctx.last_moved_binding = Some(shared_moved);
+    }
     Ok(())
 }
 
@@ -11161,6 +11266,7 @@ fn lower_optional_core(
         let selector = lower_player_selector(actor, acc, ctx)?;
         let inherit_outer_target = acc.target_set
             && atoms::target_is_object_like(&acc.target)
+            && ctx.last_moved_binding.is_none()
             && body_uses_object_anaphora(body);
         let prev = ctx.in_loop_player;
         ctx.in_loop_player = true;
@@ -12447,9 +12553,21 @@ fn try_fuse_for_each_player_who_does(
 
         ctx.in_loop_player = true;
         ctx.last_succeeded_binding = None;
+        let inherit_first_target = acc.target_set
+            && atoms::target_is_object_like(&acc.target)
+            && ctx.last_moved_binding.is_none()
+            && body_uses_object_anaphora(&rewritten_first);
         let loop_body_res = (|| -> LowerResult<ExecutableBody> {
             let mut sub_acc = BodyAcc::new();
+            if inherit_first_target {
+                sub_acc.target = acc.target.clone();
+                sub_acc.target_set = true;
+            }
             lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+            if inherit_first_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
             let did_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
                 EngineConditionExpr::BoundBool(ok_slot)
             } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
@@ -12488,10 +12606,25 @@ fn try_fuse_for_each_player_who_does(
         ctx.last_unchosen_binding = prev_unchosen;
 
         let loop_body = loop_body_res?;
-        let repeat_body = lower_effect_body(does_body, ctx)?;
-        if repeat_body.target != BodyTarget::None {
-            return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
-        }
+        let inherit_repeat_target = acc.target_set
+            && atoms::target_is_object_like(&acc.target)
+            && ctx.last_moved_binding.is_none()
+            && body_uses_object_anaphora(does_body);
+        let repeat_body = if inherit_repeat_target {
+            let mut r_acc = BodyAcc::new();
+            r_acc.target = acc.target.clone();
+            r_acc.target_set = true;
+            lower_effects_into(does_body, &mut r_acc, ctx)?;
+            r_acc.target = BodyTarget::None;
+            r_acc.target_set = false;
+            r_acc.into_body()?
+        } else {
+            let body = lower_effect_body(does_body, ctx)?;
+            if body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
+            }
+            body
+        };
 
         acc.push(Instruction::UpdateStateTrack {
             key: Box::new(count_key.clone()),
@@ -14355,6 +14488,7 @@ fn lower_for_each(
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
             let inherit_outer_target = acc.target_set
                 && atoms::target_is_object_like(&acc.target)
+                && ctx.last_moved_binding.is_none()
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -14507,6 +14641,7 @@ fn lower_for_each(
             }
             let inherit_outer_target = acc.target_set
                 && atoms::target_is_object_like(&acc.target)
+                && ctx.last_moved_binding.is_none()
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -14709,6 +14844,7 @@ fn lower_for_each(
                 .ok_or(LoweringError::Unsupported("v2:for-each-vote-for"))?;
             let inherit_outer_target = acc.target_set
                 && atoms::target_is_object_like(&acc.target)
+                && ctx.last_moved_binding.is_none()
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -14916,6 +15052,7 @@ fn lower_for_each_players_with_condition(
     };
     let inherit_outer_target = acc.target_set
         && atoms::target_is_object_like(&acc.target)
+        && ctx.last_moved_binding.is_none()
         && body_uses_object_anaphora(std::slice::from_ref(&guarded));
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
@@ -15013,6 +15150,7 @@ fn lower_for_each_over_player_selector(
     }
     let inherit_outer_target = acc.target_set
         && atoms::target_is_object_like(&acc.target)
+        && ctx.last_moved_binding.is_none()
         && body_uses_object_anaphora(&rewritten_body);
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
@@ -15072,6 +15210,7 @@ fn lower_for_each_players_excluding(
 
     let inherit_outer_target = acc.target_set
         && atoms::target_is_object_like(&acc.target)
+        && ctx.last_moved_binding.is_none()
         && body_uses_object_anaphora(&rewritten_body);
     let mut sub_acc = BodyAcc::new();
     if inherit_outer_target {
@@ -15788,6 +15927,10 @@ fn body_uses_object_anaphora(effects: &[v2::Effect]) -> bool {
         v2::Effect::ZoneOp { subject, .. }
         | v2::Effect::MutateObject { subject, .. }
         | v2::Effect::CopyObject { subject, .. } => subject_uses_prior_objects(subject),
+        v2::Effect::CreateToken {
+            spec: v2::TokenSpec::CopyOf { source, .. },
+            ..
+        } => subject_uses_prior_objects(source),
         v2::Effect::MutatePlayer {
             mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
             ..
@@ -20011,6 +20154,14 @@ fn lower_optional_as_yes_no_prompt(
         binding: ok_slot,
         value: Box::new(ExecValue::Bool(false)),
     });
+    if let Some(mid) = ctx.last_moved_binding
+        && Some(mid) != prior_moved
+    {
+        acc.push(Instruction::BindEnv {
+            binding: mid,
+            value: Box::new(ExecValue::Objects(Vec::new())),
+        });
+    }
     if let (Some(src), Some(uid)) = (prior_moved, ctx.last_unchosen_binding)
         && Some(uid) != prior_unchosen
     {
@@ -20556,6 +20707,7 @@ fn is_inline_prevent_followup_body_supported(body: &ExecutableBody) -> bool {
                             ability,
                             condition: None,
                             one_shot: false,
+                            ..
                         } if matches!(
                             ability.as_ref(),
                             Sca::DrawRule {
@@ -21819,6 +21971,119 @@ fn try_lower_multi_target_deal_damage(
         tgt_slot = tgt_slot.with_relation(TargetSlotRelation::SameControllerAsSlot(src_idx));
     }
     acc.register_multi_slot(tgt_slot)?;
+    ctx.has_object_target = true;
+    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+        DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot_id)),
+        DamageTargetQuery::BoundTargets(tgt_slot_id),
+        dmg_amt,
+    ))));
+    ctx.last_damage_was_self = false;
+    Ok(true)
+}
+
+fn try_lower_anaphora_source_multi_target_deal_damage(
+    source: &v2::SubjectRef,
+    target: &v2::SubjectRef,
+    amount: &v2::ValueExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let (tgt_kind, tgt_count, tgt_another, same_ctrl_as_src) = match target {
+        v2::SubjectRef::TargetObject {
+            filter: tgt_flt,
+            count: tc,
+            another,
+        } => {
+            let mut cleaned_flt = (**tgt_flt).clone();
+            let same_ctrl = cleaned_flt.controller == Some(ast::ControllerRelation::ThatPlayer);
+            if same_ctrl {
+                cleaned_flt.controller = None;
+            }
+            let cleaned_subj = v2::SubjectRef::TargetObject {
+                filter: Box::new(cleaned_flt),
+                count: *tc,
+                another: *another,
+            };
+            let Ok((tbt, _)) = atoms::lower_subject_to_target(&cleaned_subj, ctx) else {
+                return Ok(false);
+            };
+            let Some(tk) = SingleTargetKind::from_body_target(&tbt) else {
+                return Ok(false);
+            };
+            (tk, *tc, *another, same_ctrl)
+        }
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: tc,
+        } => (
+            SingleTargetKind::Player {
+                opponents_only: *opponent_only,
+            },
+            *tc,
+            false,
+            false,
+        ),
+        v2::SubjectRef::AnyTarget => (
+            SingleTargetKind::SINGLE_ANY_TARGET,
+            v2::TargetCount::Exact(1),
+            false,
+            false,
+        ),
+        v2::SubjectRef::AnyTargetCounted { count: tc, another } => {
+            (SingleTargetKind::SINGLE_ANY_TARGET, *tc, *another, false)
+        }
+        _ => return Ok(false),
+    };
+
+    let (tgt_min, tgt_max) = atoms::lower_target_count_bounds(tgt_count)?;
+    let saved_acc = acc.clone();
+    let Some((src_idx, src_slot_id)) = promote_acc_to_multi_target(acc, ctx)? else {
+        return Ok(false);
+    };
+    if let BodyTarget::MultiTarget(spec) = &acc.target
+        && spec
+            .slots
+            .get(usize::from(src_idx))
+            .is_some_and(|s| matches!(s.kind, SingleTargetKind::Player { .. }))
+    {
+        *acc = saved_acc;
+        return Ok(false);
+    }
+
+    let dmg_amt = if is_power_of_source_expr(amount, source) {
+        DamageAmountSpec::SourcePower
+    } else if matches!(
+        amount,
+        v2::ValueExpr::ObjectStat {
+            subject: amt_subj,
+            stat: ast::StatKind::Toughness,
+        } if is_prior_target_anaphora(amt_subj) || amt_subj.as_ref() == source
+    ) {
+        DamageAmountSpec::SourceToughness
+    } else if let Some(bound_expr) = try_lower_source_bound_damage_expr(amount, src_slot_id, ctx) {
+        DamageAmountSpec::Expr(bound_expr)
+    } else if value::scan_value_expr_player_target(amount).is_none()
+        && let Ok(expr) = value::lower_value_expr(amount, ctx)
+        && !expr.uses_target()
+    {
+        DamageAmountSpec::Expr(expr)
+    } else {
+        *acc = saved_acc;
+        return Ok(false);
+    };
+
+    let tgt_slot_id = ctx.alloc_binding()?;
+    let mut tgt_slot = TargetSlotSpec::new(tgt_kind, tgt_min, tgt_max, tgt_slot_id);
+    if tgt_another {
+        tgt_slot = tgt_slot.with_relation(TargetSlotRelation::DistinctFromSlot(src_idx));
+    }
+    if same_ctrl_as_src {
+        tgt_slot = tgt_slot.with_relation(TargetSlotRelation::SameControllerAsSlot(src_idx));
+    }
+    if acc.register_multi_slot(tgt_slot).is_err() {
+        *acc = saved_acc;
+        return Ok(false);
+    }
     ctx.has_object_target = true;
     acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
         DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot_id)),

@@ -293,6 +293,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             ability,
                             condition: None,
                             one_shot: false,
+                            ..
                         } if matches!(
                             ability.as_ref(),
                             StaticContinuousAbility::DrawRule {
@@ -2812,6 +2813,7 @@ impl EffectWindow {
                                     ability,
                                     condition: None,
                                     one_shot: false,
+                                    ..
                                 } if matches!(
                             ability.as_ref(),
                             StaticContinuousAbility::DrawRule {

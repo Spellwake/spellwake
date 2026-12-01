@@ -1384,6 +1384,118 @@ mod tests {
     }
 
     #[test]
+    fn wave34_unbound_anaphora_cards_lower_and_validate() {
+        let mut members = vec![
+            "Assassin".to_string(),
+            "Cleric".to_string(),
+            "Eldrazi".to_string(),
+            "Human".to_string(),
+            "Kor".to_string(),
+            "Rogue".to_string(),
+        ];
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new(
+            "v2-lowering-w34-test-vocab".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("w34 vocab");
+
+        let cases = [
+            (
+                "Plague Boiler",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "At the beginning of your upkeep, put a plague counter on this artifact.\n{1}{B}{G}: Put a plague counter on this artifact or remove a plague counter from it.\nWhen this artifact has three or more plague counters on it, sacrifice it. If you do, destroy all nonland permanents.",
+            ),
+            (
+                "Lavabrink Floodgates",
+                "Artifact",
+                Some("{3}{R}"),
+                None,
+                "{T}: Add {R}{R}.\nAt the beginning of each player's upkeep, that player may put a doom counter on this artifact or remove a doom counter from it. Then if it has three or more doom counters on it, sacrifice this artifact. When you do, it deals 6 damage to each creature.",
+            ),
+            (
+                "Nature's Blessing",
+                "Enchantment",
+                Some("{2}{G}{W}"),
+                None,
+                "{G}{W}, Discard a card: Put a +1/+1 counter on target creature or that creature gains banding, first strike, or trample.",
+            ),
+            (
+                "Coax from the Blind Eternities",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "You may reveal an Eldrazi card you own from outside the game or choose a face-up Eldrazi card you own in exile. Put that card into your hand.",
+            ),
+            (
+                "Enlightened Confidant",
+                "Creature \u{2014} Kor Cleric",
+                Some("{1}{W}"),
+                Some(("2", "2")),
+                "Lifelink\nAt the beginning of your end step, if you gained life this turn, surveil 1. If you put a card with mana value less than or equal to the amount of life you gained this turn into your graveyard this way, put that card into your hand.",
+            ),
+            (
+                "Terrific Team-Up",
+                "Instant",
+                Some("{3}{G}"),
+                None,
+                "This spell costs {2} less to cast if you control a permanent with mana value 4 or greater.\nOne or two target creatures you control each get +1/+0 until end of turn. They each deal damage equal to their power to target creature an opponent controls.",
+            ),
+            (
+                "Tandem Takedown",
+                "Instant",
+                Some("{1}{G}{G}"),
+                None,
+                "Up to two target creatures you control each get +1/+0 until end of turn. They each deal damage equal to their power to another target creature, planeswalker, or battle.",
+            ),
+            (
+                "Tempt with Reflections",
+                "Sorcery",
+                Some("{3}{U}"),
+                None,
+                "Tempting offer \u{2014} Choose target creature you control. Create a token that's a copy of that creature. Each opponent may create a token that's a copy of that creature. For each opponent who does, create a token that's a copy of that creature.",
+            ),
+            (
+                "Teferi's Reproach",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Choose target opponent. Until that player's next turn, they gain protection from everything and their life total can't change. All nonland permanents they control phase out.\nExile Teferi's Reproach.",
+            ),
+            (
+                "Ravenloft Adventurer",
+                "Creature \u{2014} Human Rogue Assassin",
+                Some("{3}{B}"),
+                Some(("3", "4")),
+                "When this creature enters, you take the initiative.\nIf a creature an opponent controls would die, instead exile it and put a hit counter on it.\nWhenever this creature attacks, if you've completed a dungeon, defending player loses 1 life for each card they own in exile with a hit counter on it.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in cases {
+            let card = test_card(name, ty, cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Wave 34 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

@@ -99,7 +99,11 @@ impl EffectWindow {
                     } if include_damage_only || !*damage_only
                 )
             {
-                frozen.insert(active.controller);
+                if active.resolved_players.is_empty() {
+                    frozen.insert(active.controller);
+                } else {
+                    frozen.extend(active.resolved_players.iter().copied());
+                }
             }
         }
         for source in current

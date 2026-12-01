@@ -2569,6 +2569,7 @@ impl EffectWindow {
                     ability,
                     condition: None,
                     one_shot: false,
+                    ..
                 } if matches!(
                     ability.as_ref(),
                     crate::characteristics::StaticContinuousAbility::Battlefield { .. }
@@ -2645,6 +2646,10 @@ impl EffectWindow {
                         | TemporaryRuleKind::ExileReplacement {
                             players,
                             trigger: crate::program::TemporaryExileTrigger::SpellResolves,
+                            ..
+                        }
+                        | TemporaryRuleKind::TemporaryStatic {
+                            players: Some(players),
                             ..
                         } => self
                             .selection_players(*players, entry.controller(), cursor.as_ref())?
