@@ -3236,6 +3236,7 @@ pub(crate) fn lower_temporary_static(
                     matching,
                     mana,
                     colored_only: false,
+                    scale: None,
                 }
             } else {
                 SpellCostModifier::IncreaseMana {
@@ -7491,28 +7492,123 @@ fn lower_cost_modifier_into_program(
             }
             return Err(LoweringError::Unsupported("v2:static-self-cost-increase"));
         }
-        let generic_u8 = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")?;
+        if let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+        {
+            if let Some(tf) = self_target_filter {
+                if scale.is_some() || condition.is_some() || generic_u8 == 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-self-cost-modifier-filtered",
+                    ));
+                }
+                let ef = lower_object_filter(&tf, ctx)?;
+                program.cast_reductions.push(CastReduction::IfTargets {
+                    filter: Box::new(ef),
+                    discount: generic_u8,
+                });
+                return Ok(());
+            }
+            match (scale, condition) {
+                (
+                    None,
+                    Some(v2::ConditionExpr::TargetsFilter {
+                        subject: tgt_subj,
+                        filter,
+                    }),
+                ) if matches!(
+                    tgt_subj.as_ref(),
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatSource
+                        )
+                ) =>
+                {
+                    if generic_u8 == 0 {
+                        return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
+                    }
+                    let ef = lower_object_filter(filter, ctx)?;
+                    program.cast_reductions.push(CastReduction::IfTargets {
+                        filter: Box::new(ef),
+                        discount: generic_u8,
+                    });
+                    return Ok(());
+                }
+                (None, Some(cond)) => {
+                    if generic_u8 == 0 {
+                        return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
+                    }
+                    let rc = lower_resolution_condition(cond, ctx)?;
+                    program.cast_reductions.push(CastReduction::Conditional {
+                        condition: Box::new(rc),
+                        discount: generic_u8,
+                    });
+                    return Ok(());
+                }
+                (Some(scale_expr), None) => {
+                    let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
+                    if !ve.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-self-cost-scale-nonworld",
+                        ));
+                    }
+                    if generic_u8 > 1 {
+                        ve = EngineValueExpr::Scale {
+                            expr: Box::new(ve),
+                            factor: RulesInteger::from(i64::from(generic_u8)),
+                        };
+                    }
+                    program
+                        .cast_reductions
+                        .push(CastReduction::Dynamic(Box::new(ve)));
+                    return Ok(());
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-self-cost-modifier-shape",
+                    ));
+                }
+            }
+        }
+        let mana = lower_v2_fixed_mana_cost(delta)
+            .map_err(|_| LoweringError::Unsupported("v2:static-cost-modifier-colored"))?;
+        if mana.total() == RulesInteger::from(0) {
+            return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
+        }
         if let Some(tf) = self_target_filter {
-            if scale.is_some() || condition.is_some() || generic_u8 == 0 {
+            if scale.is_some() || condition.is_some() {
                 return Err(LoweringError::Unsupported(
                     "v2:static-self-cost-modifier-filtered",
                 ));
             }
             let ef = lower_object_filter(&tf, ctx)?;
-            program.cast_reductions.push(CastReduction::IfTargets {
-                filter: Box::new(ef),
-                discount: generic_u8,
+            program.cast_reductions.push(CastReduction::ManaDiscount {
+                mana,
+                condition: None,
+                if_targets: Some(Box::new(ef)),
+                scale: None,
+                colored_only: false,
             });
             return Ok(());
         }
-        match (scale, condition) {
-            (
-                None,
-                Some(v2::ConditionExpr::TargetsFilter {
-                    subject: tgt_subj,
-                    filter,
-                }),
-            ) if matches!(
+        let lowered_scale = match scale {
+            None => None,
+            Some(scale_expr) => {
+                let ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
+                if !ve.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-self-cost-scale-nonworld",
+                    ));
+                }
+                Some(Box::new(ve))
+            }
+        };
+        let (lowered_cond, lowered_if_targets) = match condition {
+            None => (None, None),
+            Some(v2::ConditionExpr::TargetsFilter {
+                subject: tgt_subj,
+                filter,
+            }) if matches!(
                 tgt_subj.as_ref(),
                 v2::SubjectRef::SelfObject
                     | v2::SubjectRef::Anaphora(
@@ -7522,51 +7618,19 @@ fn lower_cost_modifier_into_program(
                     )
             ) =>
             {
-                if generic_u8 == 0 {
-                    return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
-                }
                 let ef = lower_object_filter(filter, ctx)?;
-                program.cast_reductions.push(CastReduction::IfTargets {
-                    filter: Box::new(ef),
-                    discount: generic_u8,
-                });
-                return Ok(());
+                (None, Some(Box::new(ef)))
             }
-            (None, Some(cond)) => {
-                if generic_u8 == 0 {
-                    return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
-                }
-                let rc = lower_resolution_condition(cond, ctx)?;
-                program.cast_reductions.push(CastReduction::Conditional {
-                    condition: Box::new(rc),
-                    discount: generic_u8,
-                });
-                return Ok(());
-            }
-            (Some(scale_expr), None) => {
-                let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
-                if !ve.is_world_evaluable() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-self-cost-scale-nonworld",
-                    ));
-                }
-                if generic_u8 > 1 {
-                    ve = EngineValueExpr::Scale {
-                        expr: Box::new(ve),
-                        factor: RulesInteger::from(i64::from(generic_u8)),
-                    };
-                }
-                program
-                    .cast_reductions
-                    .push(CastReduction::Dynamic(Box::new(ve)));
-                return Ok(());
-            }
-            _ => {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-self-cost-modifier-shape",
-                ));
-            }
-        }
+            Some(cond) => (Some(Box::new(lower_resolution_condition(cond, ctx)?)), None),
+        };
+        program.cast_reductions.push(CastReduction::ManaDiscount {
+            mana,
+            condition: lowered_cond,
+            if_targets: lowered_if_targets,
+            scale: lowered_scale,
+            colored_only: false,
+        });
+        return Ok(());
     }
 
     // Companion discount clause of Defiler-cycle `OptionalPayLifeColorDiscount`
@@ -7709,21 +7773,29 @@ fn lower_cost_modifier_into_program(
                 amount,
             }
         } else {
-            if scale.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-cost-modifier-colored",
-                ));
-            }
             let mana = lower_v2_fixed_mana_cost(delta)
                 .map_err(|_| LoweringError::Unsupported("v2:static-cost-modifier-colored"))?;
             if mana.total() == RulesInteger::from(0) {
                 return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
             }
+            let lowered_scale = match scale {
+                None => None,
+                Some(scale_expr) => {
+                    let ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
+                    if !ve.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-cost-discount-scale-nonworld",
+                        ));
+                    }
+                    Some(Box::new(ve))
+                }
+            };
             SpellCostModifier::DiscountMana {
                 any_player,
                 matching,
                 mana,
                 colored_only: false,
+                scale: lowered_scale,
             }
         }
     } else {
@@ -16688,22 +16760,30 @@ fn lower_permanent_next_spell_modifier(
                         amount,
                     }
                 } else {
-                    if scale.is_some() {
-                        return Err(LoweringError::Unsupported(
-                            "v2:static-cost-modifier-colored",
-                        ));
-                    }
                     let mana = lower_v2_fixed_mana_cost(delta).map_err(|_| {
                         LoweringError::Unsupported("v2:static-cost-modifier-colored")
                     })?;
                     if mana.total() == RulesInteger::from(0) {
                         return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
                     }
+                    let lowered_scale = match scale {
+                        None => None,
+                        Some(scale_expr) => {
+                            let ve = lower_value_expr(scale_expr, ctx)?;
+                            if !ve.is_world_evaluable() {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-cost-discount-scale-nonworld",
+                                ));
+                            }
+                            Some(Box::new(ve))
+                        }
+                    };
                     SpellCostModifier::DiscountMana {
                         any_player,
                         matching,
                         mana,
                         colored_only: false,
+                        scale: lowered_scale,
                     }
                 }
             } else {

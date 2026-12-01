@@ -1389,7 +1389,8 @@ impl EffectWindow {
                     || matches!(
                         spec.op,
                         crate::toolbox::StackOpKind::Retarget {
-                            single_target_only: false
+                            single_target_only: false,
+                            ..
                         }
                     )
                 {

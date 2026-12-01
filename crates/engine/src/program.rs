@@ -376,6 +376,15 @@ pub enum CastReduction {
     },
     /// Reduce generic cost by a world-evaluable expression at cast time.
     Dynamic(Box<ValueExpr>),
+    /// Reduce this spell's mana cost (including colored mana per CR 118.7b) by `mana`,
+    /// optionally gated by `condition` or `if_targets`, and optionally scaled by `scale`.
+    ManaDiscount {
+        mana: crate::mana::ManaCost,
+        condition: Option<Box<ResolutionCondition>>,
+        if_targets: Option<Box<ObjectFilter>>,
+        scale: Option<Box<ValueExpr>>,
+        colored_only: bool,
+    },
 }
 mod growth;
 mod transfers;
@@ -7979,6 +7988,7 @@ impl ExecutableBody {
                             StackTargetSelector::Targeted,
                             StackOpKind::Retarget {
                                 single_target_only: false,
+                                ..
                             },
                         ) => Some(
                             if matches!(
@@ -7997,6 +8007,7 @@ impl ExecutableBody {
                             StackTargetSelector::Targeted,
                             StackOpKind::Retarget {
                                 single_target_only: true,
+                                ..
                             },
                         ) => match &self.target {
                             BodyTarget::Spell {
@@ -11999,6 +12010,31 @@ impl Program {
             if let CastReduction::Dynamic(expr) = reduction {
                 expr.validate_world_expr(vocabulary)
                     .map_err(|_| DefinitionError::CastingCost)?;
+            }
+            if let CastReduction::ManaDiscount {
+                mana,
+                condition,
+                if_targets,
+                scale,
+                ..
+            } = reduction
+            {
+                if !mana.valid() || mana.total() == 0.into() {
+                    return Err(DefinitionError::CastingCost);
+                }
+                if let Some(filter) = if_targets {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(cond) = condition {
+                    cond.validate(BodyContext::Unbound, vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(expr) = scale {
+                    expr.validate_world_expr(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
             }
             if let CastReduction::Affinity(selector) = reduction {
                 if selector.controller

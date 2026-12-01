@@ -3113,22 +3113,13 @@ impl EffectWindow {
                     }
                 }
                 crate::program::CastReduction::IfTargets { filter, discount } => {
-                    let matched = target
-                        .into_iter()
-                        .chain(payment.permanent_targets.iter().copied())
-                        .any(|t| {
-                            matches!(t, TargetRef::Object(id) if current.get(id).is_some_and(|obj| {
-                                self.matches_object_filter(
-                                    **filter,
-                                    obj,
-                                    actor,
-                                    None,
-                                    &BTreeSet::new(),
-                                    &current,
-                                )
-                            }))
-                        });
-                    if matched {
+                    if self.cast_target_matches_filter(
+                        target,
+                        &payment.permanent_targets,
+                        **filter,
+                        actor,
+                        &current,
+                    ) {
                         i64::from(*discount).into()
                     } else {
                         0.into()
@@ -3143,6 +3134,45 @@ impl EffectWindow {
                 ),
                 crate::program::CastReduction::Dynamic(expr) => {
                     self.resolve_value_expr_at(actor, expr, None)?
+                }
+                crate::program::CastReduction::ManaDiscount {
+                    mana,
+                    condition,
+                    if_targets,
+                    scale,
+                    colored_only,
+                } => {
+                    let cond_ok = match condition {
+                        None => true,
+                        Some(cond) => {
+                            let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                            let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                            cond.comparison.evaluate(&lhs, &rhs)
+                        }
+                    };
+                    let target_ok = match if_targets {
+                        None => true,
+                        Some(filter) => self.cast_target_matches_filter(
+                            target,
+                            &payment.permanent_targets,
+                            **filter,
+                            actor,
+                            &current,
+                        ),
+                    };
+                    if cond_ok && target_ok {
+                        let factor = match scale {
+                            None => RulesInteger::from(1),
+                            Some(expr) => {
+                                self.resolve_value_expr_at(actor, expr, None)?.max(0.into())
+                            }
+                        };
+                        if factor.is_positive() {
+                            let scaled = scale_mana_cost(mana, &factor);
+                            apply_mana_discount(&mut cost, &scaled, *colored_only);
+                        }
+                    }
+                    0.into()
                 }
             };
             cost.generic = cost.generic.minus(&discount).max(0.into());
@@ -3293,6 +3323,7 @@ impl EffectWindow {
                             matching,
                             mana,
                             colored_only,
+                            scale,
                         },
                 } = rule
                     && active_rule(id)
@@ -3306,27 +3337,22 @@ impl EffectWindow {
                         permanent.entry_creature_type,
                     )
                 {
-                    let mut generic_reduction = mana.generic.clone();
-                    for (mana_type, red_qty) in &mana.required {
-                        let mut rem = red_qty.clone();
-                        if let Some(req_qty) = cost.required.get_mut(mana_type) {
-                            let used = if *req_qty <= rem {
-                                req_qty.clone()
-                            } else {
-                                rem.clone()
-                            };
-                            *req_qty = req_qty.minus(&used);
-                            rem = rem.minus(&used);
-                            if !req_qty.is_positive() {
-                                cost.required.remove(mana_type);
-                            }
+                    let factor = match scale {
+                        None => RulesInteger::from(1),
+                        Some(expr) => {
+                            let controller = permanent.controller.unwrap_or(actor);
+                            self.resolve_value_expr_with_source(
+                                controller,
+                                expr,
+                                None,
+                                Some(permanent.object),
+                            )?
+                            .max(0.into())
                         }
-                        if !*colored_only && rem.is_positive() {
-                            generic_reduction = generic_reduction.plus(&rem);
-                        }
-                    }
-                    if generic_reduction.is_positive() {
-                        cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                    };
+                    if factor.is_positive() {
+                        let scaled = scale_mana_cost(mana, &factor);
+                        apply_mana_discount(&mut cost, &scaled, *colored_only);
                     }
                 }
                 if let StaticContinuousAbility::CostModifier {
@@ -3505,6 +3531,7 @@ impl EffectWindow {
                         matching,
                         mana,
                         colored_only,
+                        scale,
                     },
                 ..
             } = rule
@@ -3518,27 +3545,13 @@ impl EffectWindow {
                     None,
                 )
             {
-                let mut generic_reduction = mana.generic.clone();
-                for (mana_type, red_qty) in &mana.required {
-                    let mut rem = red_qty.clone();
-                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
-                        let used = if *req_qty <= rem {
-                            req_qty.clone()
-                        } else {
-                            rem.clone()
-                        };
-                        *req_qty = req_qty.minus(&used);
-                        rem = rem.minus(&used);
-                        if !req_qty.is_positive() {
-                            cost.required.remove(mana_type);
-                        }
-                    }
-                    if !*colored_only && rem.is_positive() {
-                        generic_reduction = generic_reduction.plus(&rem);
-                    }
-                }
-                if generic_reduction.is_positive() {
-                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                let factor = match scale {
+                    None => RulesInteger::from(1),
+                    Some(expr) => self.resolve_value_expr_at(*seat, expr, None)?.max(0.into()),
+                };
+                if factor.is_positive() {
+                    let scaled = scale_mana_cost(mana, &factor);
+                    apply_mana_discount(&mut cost, &scaled, *colored_only);
                 }
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
@@ -3568,6 +3581,7 @@ impl EffectWindow {
                         matching,
                         mana,
                         colored_only,
+                        scale,
                     },
                 ..
             } = rule
@@ -3581,27 +3595,15 @@ impl EffectWindow {
                     None,
                 )
             {
-                let mut generic_reduction = mana.generic.clone();
-                for (mana_type, red_qty) in &mana.required {
-                    let mut rem = red_qty.clone();
-                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
-                        let used = if *req_qty <= rem {
-                            req_qty.clone()
-                        } else {
-                            rem.clone()
-                        };
-                        *req_qty = req_qty.minus(&used);
-                        rem = rem.minus(&used);
-                        if !req_qty.is_positive() {
-                            cost.required.remove(mana_type);
-                        }
-                    }
-                    if !*colored_only && rem.is_positive() {
-                        generic_reduction = generic_reduction.plus(&rem);
-                    }
-                }
-                if generic_reduction.is_positive() {
-                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                let factor = match scale {
+                    None => RulesInteger::from(1),
+                    Some(expr) => self
+                        .resolve_value_expr_at(active.controller, expr, None)?
+                        .max(0.into()),
+                };
+                if factor.is_positive() {
+                    let scaled = scale_mana_cost(mana, &factor);
+                    apply_mana_discount(&mut cost, &scaled, *colored_only);
                 }
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
@@ -5406,6 +5408,83 @@ impl EffectWindow {
             segments,
             targets,
         })
+    }
+
+    fn cast_target_matches_filter(
+        &self,
+        target: Option<TargetRef>,
+        permanent_targets: &[TargetRef],
+        filter: crate::program::ObjectFilter,
+        actor: SeatId,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        target
+            .into_iter()
+            .chain(permanent_targets.iter().copied())
+            .any(|t| match t {
+                TargetRef::Object(id) => current.get(id).is_some_and(|obj| {
+                    self.matches_object_filter(filter, obj, actor, None, &BTreeSet::new(), current)
+                }),
+                TargetRef::Stack(stack_id) => self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == stack_id)
+                    .and_then(|e| match e.kind() {
+                        StackKind::CardSpell(obj_id) => current.get(*obj_id),
+                        _ => None,
+                    })
+                    .is_some_and(|obj| {
+                        self.matches_object_filter(
+                            filter,
+                            obj,
+                            actor,
+                            None,
+                            &BTreeSet::new(),
+                            current,
+                        )
+                    }),
+                TargetRef::Player(_) => false,
+            })
+    }
+}
+
+fn scale_mana_cost(mana: &ManaCost, factor: &RulesInteger) -> ManaCost {
+    let mut out = ManaCost {
+        generic: mana.generic.times(factor),
+        required: std::collections::BTreeMap::new(),
+    };
+    for (mana_type, qty) in &mana.required {
+        let scaled = qty.times(factor);
+        if scaled.is_positive() {
+            out.required.insert(*mana_type, scaled);
+        }
+    }
+    out
+}
+
+fn apply_mana_discount(cost: &mut ManaCost, mana: &ManaCost, colored_only: bool) {
+    let mut generic_reduction = mana.generic.clone();
+    for (mana_type, red_qty) in &mana.required {
+        let mut rem = red_qty.clone();
+        if let Some(req_qty) = cost.required.get_mut(mana_type) {
+            let used = if *req_qty <= rem {
+                req_qty.clone()
+            } else {
+                rem.clone()
+            };
+            *req_qty = req_qty.minus(&used);
+            rem = rem.minus(&used);
+            if !req_qty.is_positive() {
+                cost.required.remove(mana_type);
+            }
+        }
+        if !colored_only && rem.is_positive() {
+            generic_reduction = generic_reduction.plus(&rem);
+        }
+    }
+    if generic_reduction.is_positive() {
+        cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
     }
 }
 

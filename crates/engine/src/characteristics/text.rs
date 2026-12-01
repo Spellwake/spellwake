@@ -1095,6 +1095,23 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
             crate::program::CastReduction::Dynamic(expr) => {
                 expr.rewrite_creature_type(change.from, change.to);
             }
+            crate::program::CastReduction::ManaDiscount {
+                condition,
+                if_targets,
+                scale,
+                ..
+            } => {
+                if let Some(filter) = if_targets {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(cond) = condition {
+                    cond.left.rewrite_creature_type(change.from, change.to);
+                    cond.right.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(expr) = scale {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+            }
             _ => {}
         }
     }

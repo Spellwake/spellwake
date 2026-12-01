@@ -1361,10 +1361,15 @@ impl EffectWindow {
                         if matches!(
                             spec.op,
                             crate::toolbox::StackOpKind::Retarget {
-                                single_target_only: true
+                                single_target_only: true,
+                                ..
                             }
                         )
                 );
+                let required_filter = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_filter(),
+                    _ => None,
+                };
                 let selected = if is_copy_ability {
                     let source =
                         next.capture_ability(bound.original, &next.evaluated_characteristics()?)?;
@@ -1375,6 +1380,7 @@ impl EffectWindow {
                         bound.original,
                         choice,
                         is_change_only,
+                        required_filter,
                     )?
                 } else {
                     let source = next.capture_copy_source(bound.original, 0.into())?;

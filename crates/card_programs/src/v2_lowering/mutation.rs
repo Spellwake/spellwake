@@ -2130,9 +2130,32 @@ fn lower_player_mutation_inner(
             if player != v2::PlayerRef::You {
                 return Err(LoweringError::Unsupported("v2:retarget-non-controller"));
             }
-            if new_target.is_some() {
-                return Err(LoweringError::Unsupported("v2:retarget-fixed-new-target"));
-            }
+            let (lowered_new_target, force_change_other) = match new_target.as_deref() {
+                None => (None, false),
+                Some(v2::SubjectRef::SelfObject) => (Some(Box::new(ObjectQuery::Source)), false),
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedPermanent | v2::AnaphoraRef::EquippedCreature,
+                )) => (Some(Box::new(ObjectQuery::AttachedHost)), false),
+                Some(
+                    v2::SubjectRef::Group(f)
+                    | v2::SubjectRef::All(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::Counted { filter: f, .. },
+                ) => {
+                    let is_other = f.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
+                    let mut cleaned = f.clone();
+                    cleaned.flags =
+                        v2::FilterFlags(cleaned.flags.0 & !v2::FilterFlags::EXCLUDE_SELF.0);
+                    let ef = filter::lower_object_filter(&cleaned, ctx)?;
+                    (
+                        Some(Box::new(ObjectQuery::zone(QueryZone::Battlefield, ef))),
+                        is_other,
+                    )
+                }
+                Some(_) => {
+                    return Err(LoweringError::Unsupported("v2:retarget-fixed-new-target"));
+                }
+            };
             if matches!(
                 subject.as_ref(),
                 v2::SubjectRef::Anaphora(
@@ -2147,13 +2170,21 @@ fn lower_player_mutation_inner(
                 && !acc.x_target_count
                 && !acc.up_to_x_target_count
             {
-                acc.push(Instruction::StackOp(Box::new(StackOpSpec::retarget(false))));
+                acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                    target: StackTargetSelector::Targeted,
+                    op: StackOpKind::Retarget {
+                        single_target_only: force_change_other,
+                        new_target: lowered_new_target,
+                    },
+                })));
                 return Ok(());
             }
-            if matches!(
-                subject.as_ref(),
-                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::TheCopies)
-            ) {
+            if lowered_new_target.is_none()
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::TheCopies)
+                )
+            {
                 for ins in acc.instructions.iter_mut().rev().take(4) {
                     if let Instruction::StackOp(spec) = ins
                         && let StackOpKind::Copy {
@@ -2175,7 +2206,8 @@ fn lower_player_mutation_inner(
                 acc.push(Instruction::StackOp(Box::new(StackOpSpec {
                     target: StackTargetSelector::Triggering,
                     op: StackOpKind::Retarget {
-                        single_target_only: false,
+                        single_target_only: force_change_other,
+                        new_target: lowered_new_target,
                     },
                 })));
                 return Ok(());
@@ -2196,7 +2228,9 @@ fn lower_player_mutation_inner(
                         opponents_only,
                     },
                     op: StackOpKind::Retarget {
-                        single_target_only: f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
+                        single_target_only: force_change_other
+                            || f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
+                        new_target: lowered_new_target,
                     },
                 })));
                 return Ok(());
@@ -2217,7 +2251,9 @@ fn lower_player_mutation_inner(
                         opponents_only,
                     },
                     op: StackOpKind::Retarget {
-                        single_target_only: f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
+                        single_target_only: force_change_other
+                            || f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
+                        new_target: lowered_new_target,
                     },
                 })));
                 return Ok(());
@@ -2225,11 +2261,12 @@ fn lower_player_mutation_inner(
             if !matches!(subject.as_ref(), v2::SubjectRef::TargetObject { .. }) {
                 return Err(LoweringError::Unsupported("v2:retarget-non-target-subject"));
             }
-            let single_target_only = matches!(
-                subject.as_ref(),
-                v2::SubjectRef::TargetObject { filter, .. }
-                    if filter.flags.contains(v2::FilterFlags::SINGLE_TARGET)
-            );
+            let single_target_only = force_change_other
+                || matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::TargetObject { filter, .. }
+                        if filter.flags.contains(v2::FilterFlags::SINGLE_TARGET)
+                );
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
             if t_count != v2::TargetCount::Exact(1)
                 || !matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
@@ -2237,9 +2274,13 @@ fn lower_player_mutation_inner(
                 return Err(LoweringError::Unsupported("v2:retarget-non-single-spell"));
             }
             acc.register_target(target, t_count)?;
-            acc.push(Instruction::StackOp(Box::new(StackOpSpec::retarget(
-                single_target_only,
-            ))));
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                target: StackTargetSelector::Targeted,
+                op: StackOpKind::Retarget {
+                    single_target_only,
+                    new_target: lowered_new_target,
+                },
+            })));
             Ok(())
         }
         v2::PlayerMutation::RollDie { sides, count } => {

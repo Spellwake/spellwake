@@ -32,6 +32,74 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)
             }
+            (
+                StackTargetSelector::Triggering,
+                StackOpKind::Retarget {
+                    single_target_only,
+                    new_target: Some(query),
+                },
+            ) if !matches!(query.as_ref(), crate::toolbox::ObjectQuery::ZoneScan { .. }) => {
+                let target_id = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|m| match &m.related {
+                        TriggerRelated::TargetingEntry(id)
+                        | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                        TriggerRelated::SpellCast(cast) => Some(cast.entry()),
+                        _ => None,
+                    });
+                let mut changed = false;
+                if let Some(original) = target_id
+                    && let Some(changes) =
+                        self.resolve_fixed_retarget(entry, original, *single_target_only, query)?
+                {
+                    let before_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.window.change_targets(original, changes)?;
+                    let after_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    if before_targets != after_targets {
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_snap,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                        entry: original,
+                                        before: before_targets.clone(),
+                                        after: after_targets.clone(),
+                                    },
+                                ])
+                            },
+                        )?;
+                        changed = true;
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from(if changed { 1 } else { 0 }));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
             (StackTargetSelector::Bound(binding), StackOpKind::Counter { .. }) => {
                 let target_ids = self
                     .resolution_cursor()

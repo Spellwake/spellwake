@@ -20132,5 +20132,257 @@ fn wave33_fight_with_fire_and_razia_multi_target_gameplay() {
     assert!(object(&game_opus, 4).tapped() == Some(true));
 }
 
+#[test]
+fn wave36_colored_cost_reductions_and_fixed_retarget() {
+    let vocab = test_vocab();
+
+    // 1. Scaled colored self-spell cost reduction: Khalni Hydra ({G}{G}{G}{G}{G}{G}{G}{G},
+    //    costs {G} less to cast for each green creature you control).
+    //    With 2 green creatures on the battlefield, it casts for 6 green mana.
+    let khalni = compile_card(
+        &vocab,
+        "Khalni Hydra",
+        "Creature \u{2014} Beast",
+        Some("{G}{G}{G}{G}{G}{G}{G}{G}"),
+        Some(("8", "8")),
+        "This spell costs {G} less to cast for each green creature you control.\nTrample",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g_hydra = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: khalni,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 6)],
+    );
+    g_hydra = advance(
+        &g_hydra,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_hydra, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_hydra = resolve_top(&g_hydra);
+    assert_eq!(object(&g_hydra, 1).zone(), ObjectZone::Battlefield);
+
+    // 2. Conditional colored self-spell cost reduction: Discontinuity ({3}{U}{U}{U},
+    //    "During your turn, this spell costs {2}{U}{U} less to cast.") casts for {1}{U} on Alice's turn.
+    let discontinuity = compile_card(
+        &vocab,
+        "Discontinuity",
+        "Instant",
+        Some("{3}{U}{U}{U}"),
+        None,
+        "During your turn, this spell costs {2}{U}{U} less to cast.\nEnd the turn.",
+    );
+    let mut g_disc = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: discontinuity,
+        }],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+    g_disc = advance(
+        &g_disc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_disc, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert!(!g_disc.execution().window().entries().is_empty());
+
+    // 3. Target-gated colored self-spell cost reduction: Brush Off ({1}{U}{U},
+    //    "This spell costs {1}{U} less to cast if it targets an instant or sorcery spell.")
+    //    casts for {U} when targeting an instant on the stack.
+    let brush_off = compile_card(
+        &vocab,
+        "Brush Off",
+        "Instant",
+        Some("{1}{U}{U}"),
+        None,
+        "This spell costs {1}{U} less to cast if it targets an instant or sorcery spell.\nCounter target spell.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let mut g_brush = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: brush_off,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (BOB, ManaType::Blue, 1)],
+    );
+    g_brush = advance(
+        &g_brush,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_brush, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let shock_entry = g_brush
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("shock on stack")
+        .id();
+    g_brush = advance(&g_brush, ALICE, GameCommand::Pass).into_state();
+    g_brush = advance(
+        &g_brush,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g_brush, 2).id(),
+            target: Some(TargetRef::Stack(shock_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_brush = resolve_top(&g_brush);
+    assert_eq!(object(&g_brush, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // 4. Deterministic fixed retarget: Spellskite redirects Shock from Grizzly Bears onto itself.
+    let spellskite = compile_card(
+        &vocab,
+        "Spellskite",
+        "Artifact Creature \u{2014} Construct",
+        Some("{2}"),
+        Some(("0", "4")),
+        "{U/P}: Change a target of target spell or ability to this creature.",
+    );
+    let mut g_skite = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: spellskite,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (BOB, ManaType::Blue, 1)],
+    );
+    let bear_id = object(&g_skite, 2).id();
+    let skite_id = object(&g_skite, 3).id();
+    g_skite = advance(
+        &g_skite,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_skite, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let shock_on_stack = g_skite
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("shock on stack")
+        .id();
+    g_skite = advance(&g_skite, ALICE, GameCommand::Pass).into_state();
+    let skite_ability = first_activated_id(&g_skite, 3);
+    g_skite = advance(
+        &g_skite,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: skite_id,
+            ability: skite_ability,
+            target: TargetRef::Stack(shock_on_stack),
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    // Resolve Spellskite's ability, then resolve Shock.
+    g_skite = resolve_top(&g_skite);
+    g_skite = resolve_top(&g_skite);
+    // Grizzly Bears survived; Spellskite absorbed the 2 damage (0/4 survives with 2 damage marked).
+    assert_eq!(object(&g_skite, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g_skite, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g_skite.execution().battlefield_marked_damage(skite_id),
+        Some(2.into())
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

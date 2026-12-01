@@ -438,9 +438,14 @@ impl EffectWindow {
             .ok_or(EffectError::UnexpectedCopyChoice)
     }
 
-    pub(super) fn can_change_only_target(&self, entry: &StackEntry) -> Result<bool, EffectError> {
+    pub(super) fn can_change_only_target(
+        &self,
+        entry: &StackEntry,
+        required_filter: Option<crate::program::ObjectFilter>,
+        controller: SeatId,
+    ) -> Result<bool, EffectError> {
         let [bound] = entry.targets().targets() else {
-            return Err(EffectError::InconsistentProgram);
+            return Ok(false);
         };
         let original = bound.choice();
         let current = self.evaluated_characteristics()?;
@@ -465,18 +470,113 @@ impl EffectWindow {
                     .map(|entry| TargetRef::Stack(entry.id())),
             );
         for target in domain {
-            if target != original.target
-                && self.existing_entry_target_legal(
-                    entry,
-                    TargetChoice { target, ..original },
-                    &current,
-                    &source,
-                )?
-            {
+            if target == original.target {
+                continue;
+            }
+            if let Some(filter) = required_filter {
+                let matches_filter = match target {
+                    TargetRef::Object(id) => current.get(id).is_some_and(|obj| {
+                        self.matches_object_filter(
+                            filter,
+                            obj,
+                            controller,
+                            None,
+                            &BTreeSet::new(),
+                            &current,
+                        )
+                    }),
+                    _ => false,
+                };
+                if !matches_filter {
+                    continue;
+                }
+            }
+            if self.existing_entry_target_legal(
+                entry,
+                TargetChoice { target, ..original },
+                &current,
+                &source,
+            )? {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Deterministically change a target of `original` on the stack to the concrete object
+    /// resolved by `new_target_query`, respecting CR 115.7a/d (no-op if no legal replacement).
+    pub(super) fn resolve_fixed_retarget(
+        &self,
+        resolving: &StackEntry,
+        original: StackEntryId,
+        single_target_only: bool,
+        new_target_query: &crate::toolbox::ObjectQuery,
+    ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        let Some(target_entry) = self.window.entries().iter().find(|s| s.id() == original) else {
+            return Ok(None);
+        };
+        let bound_targets = target_entry.targets().targets();
+        if bound_targets.is_empty() || (single_target_only && bound_targets.len() != 1) {
+            return Ok(None);
+        }
+        let candidates = self.eval_object_query_at(
+            resolving.controller(),
+            Some(resolving),
+            new_target_query,
+            self.resolution_cursor(),
+        )?;
+        let Some(&new_obj_id) = candidates.first() else {
+            return Ok(None);
+        };
+        let new_ref = TargetRef::Object(new_obj_id);
+        let evaluated = self.evaluated_characteristics()?;
+        let source = self.spell_or_ability_source(target_entry, &evaluated);
+
+        let mut chosen_slot: Option<(usize, TargetChoice)> = None;
+        for (slot_idx, bound) in bound_targets.iter().enumerate() {
+            let current = bound.choice();
+            if current.target == new_ref {
+                continue;
+            }
+            let proposed = TargetChoice {
+                target: new_ref,
+                ..current
+            };
+            let primary = if current.clause == TargetClauseId(1)
+                && self
+                    .stack_body(target_entry.id())
+                    .and_then(ExecutableBody::dependent_targets)
+                    .is_some()
+            {
+                bound_targets.first().map(|b| b.choice().target)
+            } else {
+                None
+            };
+            if self.existing_entry_target_legal_with_primary(
+                target_entry,
+                proposed,
+                &evaluated,
+                &source,
+                primary,
+            )? {
+                chosen_slot = Some((slot_idx, proposed));
+                break;
+            }
+        }
+        let Some((slot_idx, proposed)) = chosen_slot else {
+            return Ok(None);
+        };
+        let mut changes: Vec<TargetChoice> = bound_targets.iter().map(|b| b.choice()).collect();
+        changes[slot_idx] = proposed;
+        match self.validate_dependent_retarget(
+            target_entry,
+            self.stack_body(target_entry.id()),
+            Some(changes),
+        ) {
+            Ok(Some(valid_changes)) => Ok(Some(valid_changes)),
+            Ok(None) | Err(EffectError::IllegalTarget) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     pub(super) fn collect_existing_target(
@@ -485,7 +585,13 @@ impl EffectWindow {
         original: StackEntryId,
         choice: CopyTargetChoice,
         mandatory: bool,
+        required_filter: Option<crate::program::ObjectFilter>,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        let resolving_controller = self
+            .window
+            .resolving()
+            .filter(|e| e.id() == resolving)
+            .map(StackEntry::controller);
         let entry = self
             .window
             .entries()
@@ -502,6 +608,25 @@ impl EffectWindow {
                 }
                 let proposed = TargetChoice { target, ..current };
                 let evaluated = self.evaluated_characteristics()?;
+                if let Some(filter) = required_filter {
+                    let controller = resolving_controller.unwrap_or_else(|| entry.controller());
+                    let matches_filter = match target {
+                        TargetRef::Object(id) => evaluated.get(id).is_some_and(|obj| {
+                            self.matches_object_filter(
+                                filter,
+                                obj,
+                                controller,
+                                None,
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        }),
+                        _ => false,
+                    };
+                    if !matches_filter {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                }
                 let source = self.spell_or_ability_source(entry, &evaluated);
                 let primary = if current.clause == TargetClauseId(1)
                     && self

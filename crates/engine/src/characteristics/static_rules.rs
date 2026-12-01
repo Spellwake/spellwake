@@ -99,6 +99,7 @@ pub enum SpellCostModifier {
         matching: SpellFilter,
         mana: crate::mana::ManaCost,
         colored_only: bool,
+        scale: Option<Box<crate::program::ValueExpr>>,
     },
     /// Reduce cost of other spells of `subtype` from battlefield or command zone (eminence).
     SubtypeDiscountFromCommandOrBattlefield {
@@ -1342,9 +1343,16 @@ impl StaticContinuousAbility {
                     }
                 }
                 SpellCostModifier::Increase { matching, .. }
-                | SpellCostModifier::IncreaseMana { matching, .. }
-                | SpellCostModifier::DiscountMana { matching, .. } => {
+                | SpellCostModifier::IncreaseMana { matching, .. } => {
                     matching.rewrite_creature_type(change.from, change.to);
+                }
+                SpellCostModifier::DiscountMana {
+                    matching, scale, ..
+                } => {
+                    matching.rewrite_creature_type(change.from, change.to);
+                    if let Some(expr) = scale {
+                        expr.rewrite_creature_type(change.from, change.to);
+                    }
                 }
                 SpellCostModifier::FirstSpellRule { filter, .. }
                 | SpellCostModifier::AlternativeForMatching { filter, .. } => {
@@ -1566,10 +1574,26 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                SpellCostModifier::IncreaseMana { matching, mana, .. }
-                | SpellCostModifier::DiscountMana { matching, mana, .. } => {
+                SpellCostModifier::IncreaseMana { matching, mana, .. } => {
                     if !mana.valid() || mana.total() == 0.into() {
                         return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    return matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
+                SpellCostModifier::DiscountMana {
+                    matching,
+                    mana,
+                    scale,
+                    ..
+                } => {
+                    if !mana.valid() || mana.total() == 0.into() {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    if let Some(expr) = scale {
+                        expr.validate_world_expr(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     return matching
                         .validate_vocabulary(vocabulary)
