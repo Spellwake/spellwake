@@ -296,8 +296,8 @@ impl NativeScope<'_> {
                         spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } => usize::from(index) < allowed.len(),
                         _ => false,
                     })
-                    || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
-                    || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()))
+                    || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()) || (matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }) && self.source.execution().copiable_program(frame.object()).or_else(|| self.source.execution().base_program(frame.object())).is_some_and(|p| usize::from(index) < p.entry_choice_labels.len())))
+                    || matches!(self.frame()?, RuleFrame::TokenEntryChoice(frame) if frame.rule().option_labels().is_some_and(|labels| usize::from(index) < labels.len()) || (matches!(frame.rule(), spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }) && usize::from(index) < frame.preview().definition.entry_choice_labels.len()))
             }
             NativeReference::Mulligan(choice) => {
                 matches!(self.frame()?, RuleFrame::Opening(OpeningDecision::Declare { can_mulligan, .. }) if choice == MulliganChoice::Keep || *can_mulligan)

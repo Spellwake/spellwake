@@ -2742,7 +2742,11 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2792,6 +2796,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2854,7 +2859,11 @@ impl NativeScope<'_> {
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::TokenEntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2868,6 +2877,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;

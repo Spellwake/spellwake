@@ -1307,11 +1307,16 @@ impl Projection<'_, '_> {
                 self.display.ability(physical, &current, ability)?
             };
             if let NativeAbilityReference::Activated(number) = ability
-                && let Some(cost) = current.printed_text.activation_tables.loyalty_costs.get(&number)
+                && let Some(cost) = current
+                    .printed_text
+                    .activation_tables
+                    .loyalty_costs
+                    .get(&number)
             {
                 label = if current
                     .printed_text
-                    .activation_tables.variable_loyalty_costs
+                    .activation_tables
+                    .variable_loyalty_costs
                     .contains(&number)
                 {
                     format!("−X: {label}")
@@ -1331,7 +1336,11 @@ impl Projection<'_, '_> {
                 NativeAbilityReference::Activated(number)
                     if current.zone == ObjectZone::Battlefield
                         && current.abilities.activated.contains(&number)
-                        && current.printed_text.activation_tables.restrictions.get(&number)
+                        && current
+                            .printed_text
+                            .activation_tables
+                            .restrictions
+                            .get(&number)
                             == Some(
                                 &spellwake_engine::activated::ActivationRestriction::PowerUp,
                             ) =>
