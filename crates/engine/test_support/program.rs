@@ -7756,6 +7756,15 @@ fn additional_costs(values: &[spellwake_engine::program::AdditionalCastCost]) ->
                 AdditionalCastCost::Replicate(c) => json!({"tag":"Replicate","cost":cost(c)}),
                 AdditionalCastCost::Multikicker(c) => json!({"tag":"Multikicker","cost":cost(c)}),
                 AdditionalCastCost::Buyback(c) => json!({"tag":"Buyback","cost":cost(c)}),
+                AdditionalCastCost::EntwineExtra { mana, extra } => {
+                    json!({"tag":"EntwineExtra","cost":cost(mana),"extra":format!("{extra:?}")})
+                }
+                AdditionalCastCost::MultikickerExtra { mana, extra } => {
+                    json!({"tag":"MultikickerExtra","cost":cost(mana),"extra":format!("{extra:?}")})
+                }
+                AdditionalCastCost::ReplicateExtra { mana, extra } => {
+                    json!({"tag":"ReplicateExtra","cost":cost(mana),"extra":format!("{extra:?}")})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -7809,6 +7818,9 @@ fn entry_counters(values: &[spellwake_engine::program::EntryCounterAbility]) -> 
             .iter()
             .map(|v| match v {
                 ChosenXPlusOne => json!({"tag":"ChosenXPlusOne"}),
+                DevourFiltered { filter, multiplier } => {
+                    json!({"tag":"DevourFiltered","filter":format!("{filter:?}"),"multiplier":multiplier})
+                }
                 SuspectForGreatestCreatureCount => json!({"tag":"SuspectForGreatestCreatureCount"}),
                 KickedOpposingNonbasicLands(index) =>
                     json!({"tag":"KickedOpposingNonbasicLands","index":index}),
@@ -13703,6 +13715,14 @@ pub fn printed_text(value: &PrintedText) -> Value {
             } => {
                 json!({"tag":"Alternative","condition":format!("{condition:?}"),"cost":cost(mana),"extra":format!("{extra:?}")})
             }
+            ConditionalCastCost::EndStepExtra {
+                kind,
+                mana,
+                extra_costs,
+                x_symbols,
+            } => {
+                json!({"tag":"EndStepExtra","kind":format!("{kind:?}"),"cost":cost(mana),"extra":format!("{extra_costs:?}"),"x":x_symbols})
+            }
         };
     }
     if let Some(action) = &value.exile_action {
@@ -13712,6 +13732,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
             }
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
+            }
+            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
+                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
             }
         };
     }
@@ -14089,6 +14112,14 @@ pub fn view(value: &Program) -> Value {
             } => {
                 json!({"tag":"Alternative","condition":format!("{condition:?}"),"cost":cost(mana),"extra":format!("{extra:?}")})
             }
+            ConditionalCastCost::EndStepExtra {
+                kind,
+                mana,
+                extra_costs,
+                x_symbols,
+            } => {
+                json!({"tag":"EndStepExtra","kind":format!("{kind:?}"),"cost":cost(mana),"extra":format!("{extra_costs:?}"),"x":x_symbols})
+            }
         };
     }
     if let Some(action) = &value.exile_action {
@@ -14098,6 +14129,9 @@ pub fn view(value: &Program) -> Value {
             }
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
+            }
+            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
+                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
             }
         };
     }

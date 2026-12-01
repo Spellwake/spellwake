@@ -2630,6 +2630,9 @@ fn project_mana_keyword(
                 ProtectionFromQuality::Clause(clause) => PlayerProtectionQuality::Clause {
                     clause: Box::new(project_protection_clause(clause, vocabulary)?),
                 },
+                ProtectionFromQuality::WithCounter(_) => {
+                    return Err(NativeProjectionError::InvalidSnapshot);
+                }
             },
         }),
         KeywordAbility::HexproofFrom(quality) => Ok(PlayerManaKeyword::HexproofFrom {
@@ -2648,6 +2651,8 @@ fn project_mana_keyword(
                 HexproofQuality::ActivatedOrTriggeredAbility => {
                     PlayerHexproofQuality::ActivatedOrTriggeredAbility
                 }
+                HexproofQuality::EachOfItsColors => PlayerHexproofQuality::EachOfItsColors,
+                HexproofQuality::ChosenColor => PlayerHexproofQuality::ChosenColor,
             },
         }),
         KeywordAbility::EscapeEqualToManaCost { exile } => {

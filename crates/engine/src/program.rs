@@ -28,6 +28,11 @@ pub struct MiracleCost {
 pub enum AdditionalCastCost {
     /// If paid once, select every printed mode.
     Entwine(ManaCost),
+    /// Entwine with non-mana extra costs (e.g. sacrifice lands) and optional mana.
+    EntwineExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Kicker(ManaCost),
     /// An optional kicker cost with one generic X in addition to its fixed component.
     KickerX(ManaCost),
@@ -37,7 +42,17 @@ pub enum AdditionalCastCost {
         extra: Vec<crate::activated::ExtraActivationCost>,
     },
     Multikicker(ManaCost),
+    /// Repeatable multikicker/squad cost with non-mana extra costs and optional mana.
+    MultikickerExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Replicate(ManaCost),
+    /// Repeatable replicate cost with non-mana extra costs and optional mana.
+    ReplicateExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
     Buyback(ManaCost),
     /// Optional buyback cost with non-mana extra costs (e.g. sacrifice/discard/pay life) and optional mana.
     BuybackExtra {
@@ -49,11 +64,14 @@ impl AdditionalCastCost {
     pub(crate) fn mana(&self) -> &ManaCost {
         match self {
             Self::Entwine(cost)
+            | Self::EntwineExtra { mana: cost, .. }
             | Self::KickerX(cost)
             | Self::Kicker(cost)
             | Self::KickerExtra { mana: cost, .. }
             | Self::Multikicker(cost)
+            | Self::MultikickerExtra { mana: cost, .. }
             | Self::Replicate(cost)
+            | Self::ReplicateExtra { mana: cost, .. }
             | Self::Buyback(cost)
             | Self::BuybackExtra { mana: cost, .. } => cost,
         }
@@ -82,12 +100,15 @@ pub enum ExileAction {
     Foretell(ManaCost),
     /// CR 702.62. Pay the printed price to suspend with this many time counters.
     Suspend { counters: u16, price: ManaCost },
+    /// CR 702.62. Suspend X — pay `price` plus `x_symbols * X` generic mana to exile with X time counters.
+    SuspendX { price: ManaCost, x_symbols: u8 },
 }
 impl ExileAction {
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Foretell(cost) => cost.valid(),
             Self::Suspend { counters, price } => *counters > 0 && price.valid(),
+            Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
         }
     }
 }
@@ -157,6 +178,13 @@ pub enum ConditionalCastCost {
     Emerge { mana: ManaCost, from: CardType },
     /// A permanent cast this way is tracked for a delayed ability at the next end step.
     EndStep { kind: EndStepCast, mana: ManaCost },
+    /// End-step alternative cast (Dash/Blitz/Warp) with non-mana extra costs, hybrid choices, or X symbols.
+    EndStepExtra {
+        kind: EndStepCast,
+        mana: ManaCost,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+        x_symbols: u8,
+    },
     /// An opponent of the caster has lost life this turn.
     Spectacle(ManaCost),
     /// CR 702.138. Pay mana and exile other cards to cast from the owner's graveyard.
@@ -202,6 +230,7 @@ impl ConditionalCastCost {
             Self::ExileHandCards { mana: price, .. }
             | Self::TapPermanents { mana: price, .. }
             | Self::EndStep { mana: price, .. }
+            | Self::EndStepExtra { mana: price, .. }
             | Self::Emerge { mana: price, .. }
             | Self::Overload { mana: price, .. }
             | Self::Cleave { mana: price, .. }
@@ -258,6 +287,13 @@ pub enum EntryOptionEffect {
 pub enum EntryCounterAbility {
     /// Sacrifice any number of controlled creatures as this permanent enters.
     Devour(u8),
+    /// Generalized devour: sacrifice any number of controlled permanents matching `filter`.
+    /// When `multiplier` is `Some(k)`, enters with `k * N` +1/+1 counters; when `None`,
+    /// enters with `N * N` +1/+1 counters (e.g. Thromok the Insatiable).
+    DevourFiltered {
+        filter: Box<ObjectFilter>,
+        multiplier: Option<u8>,
+    },
     /// Put the value chosen for X on the resolving spell in +1/+1 counters.
     ChosenXPlusOne,
     /// Unconditional +1/+1 counters from a printed modular or graft instance.
@@ -10635,6 +10671,8 @@ pub struct ActivationTables {
     /// Hybrid and Phyrexian symbols in printed order for activated abilities.
     pub hybrid_symbols:
         BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::mana::HybridSymbol>>,
+    /// Printed generic `{X}` symbols in the mana cost of activated abilities (e.g. Cycling {X}{1}{U}).
+    pub x_mana_symbols: BTreeMap<crate::activated::ActivatedAbilityId, u8>,
     /// Additional composable non-mana activation costs keyed by activated ability identity.
     pub extra_costs:
         BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
@@ -11726,21 +11764,30 @@ impl Program {
         }
         for (i, cost) in self.additional_cast_costs.iter().enumerate() {
             if !checking_mode
-                && matches!(cost, AdditionalCastCost::Entwine(_))
+                && matches!(
+                    cost,
+                    AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
+                )
                 && (!matches!(&self.kind,ProgramKind::Spell(spell) if spell.modes.as_ref().is_some_and(|modes|!modes.allow_repeat))
-                    || self.additional_cast_costs[..i]
-                        .iter()
-                        .any(|cost| matches!(cost, AdditionalCastCost::Entwine(_))))
+                    || self.additional_cast_costs[..i].iter().any(|cost| {
+                        matches!(
+                            cost,
+                            AdditionalCastCost::Entwine(_)
+                                | AdditionalCastCost::EntwineExtra { .. }
+                        )
+                    }))
             {
                 return Err(DefinitionError::CastingCost);
             }
-            if matches!(cost, AdditionalCastCost::Replicate(_))
-                && self
-                    .triggered
-                    .iter()
-                    .filter(|t| t.cast_copy_keyword() == Some(CastCopyKeyword::Replicate(i)))
-                    .count()
-                    != 1
+            if matches!(
+                cost,
+                AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. }
+            ) && self
+                .triggered
+                .iter()
+                .filter(|t| t.cast_copy_keyword() == Some(CastCopyKeyword::Replicate(i)))
+                .count()
+                != 1
             {
                 return Err(DefinitionError::CastingCost);
             }
@@ -11758,7 +11805,7 @@ impl Program {
                     self.has_type(CardType::Land)
                 }
                 _ => !matches!(self.kind, ProgramKind::Spell(_)),
-            }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_))))
+            }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. })))
             {
                 return Err(DefinitionError::TriggeredSource);
             }
@@ -11827,7 +11874,9 @@ impl Program {
                                 | AdditionalCastCost::KickerExtra { .. }
                                 | AdditionalCastCost::BuybackExtra { .. }
                                 | AdditionalCastCost::Multikicker(_)
+                                | AdditionalCastCost::MultikickerExtra { .. }
                                 | AdditionalCastCost::Replicate(_)
+                                | AdditionalCastCost::ReplicateExtra { .. }
                         )
                 }
             };
@@ -11962,7 +12011,7 @@ impl Program {
             cost.validate(vocabulary)?;
         }
         if self.entry_counter_abilities.iter().any(|ability| matches!(ability,EntryCounterAbility::ChargePerKicker(index) | EntryCounterAbility::KickedOpposingNonbasicLands(index)
-            if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_))))) {return Err(DefinitionError::InvalidInstruction);}
+            if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_) | AdditionalCastCost::MultikickerExtra { .. })))) {return Err(DefinitionError::InvalidInstruction);}
         if self.entry_counter_abilities.iter().any(|ability| {
             matches!(ability,
                 EntryCounterAbility::ControlledAndGraveyardSubtypePlusOne(subtype)
@@ -12256,26 +12305,33 @@ impl Program {
             {
                 return Err(DefinitionError::CastingCost);
             }
-            Some(ConditionalCastCost::EndStep { kind, .. })
-                if !permanent
-                    || (*kind == EndStepCast::Blitz
-                        && !self.triggered.iter().any(|a| {
-                            matches!(
-                                a.condition.event,
-                                TriggerEvent::Dies {
-                                    mode: DiesTriggerMode::Blitz,
-                                    ..
-                                }
-                            ) && a.body.instructions
-                                == [Instruction::DrawCards(Box::new(
-                                    crate::toolbox::DrawCardsSpec::simple(
-                                        crate::toolbox::PlayerSelector::Resolving(
-                                            ResolvingPlayer::Controller,
-                                        ),
-                                        ValueExpr::Literal(1.into()),
+            Some(ConditionalCastCost::EndStepExtra { extra_costs, .. })
+                if extra_costs.iter().any(|c| c.validate(vocabulary).is_err()) =>
+            {
+                return Err(DefinitionError::CastingCost);
+            }
+            Some(
+                ConditionalCastCost::EndStep { kind, .. }
+                | ConditionalCastCost::EndStepExtra { kind, .. },
+            ) if !permanent
+                || (*kind == EndStepCast::Blitz
+                    && !self.triggered.iter().any(|a| {
+                        matches!(
+                            a.condition.event,
+                            TriggerEvent::Dies {
+                                mode: DiesTriggerMode::Blitz,
+                                ..
+                            }
+                        ) && a.body.instructions
+                            == [Instruction::DrawCards(Box::new(
+                                crate::toolbox::DrawCardsSpec::simple(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
                                     ),
-                                ))]
-                        })) =>
+                                    ValueExpr::Literal(1.into()),
+                                ),
+                            ))]
+                    })) =>
             {
                 return Err(DefinitionError::CastingCost);
             }

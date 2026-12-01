@@ -2300,4 +2300,97 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn wave_c2_parameterized_and_non_static_keywords_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            // Hexproof filter & chosen color
+            "Niv-Mizzet, Guildpact",
+            "Niv-Mizzet, Supreme",
+            "Sphinx of the Guildpact",
+            "General Ferrous Rokiric",
+            "Tam, Mindful First-Year",
+            "Skrelv, Defector Mite",
+            "Mondo Gecko",
+            // Protection param (ChooseKeywordAndGrant + ChosenColor expansion)
+            "Angelic Intervention",
+            "Giver of Runes",
+            "Razor Barrier",
+            "Jeweled Spirit",
+            "Apostle's Blessing",
+            // Complex protection clauses
+            "Earnest Fellowship",
+            "Geyadrone Dihada",
+            "Empty-Shrine Kannushi",
+            "Pledge of Loyalty",
+            // Keyword family removal
+            "Shay Cormac",
+            "Hammerheim",
+            // Suspend X
+            "Benalish Commander",
+            "Fungal Behemoth",
+            "Aeon Chronicler",
+            // End-step extra/hybrid/X cast costs
+            "Timeline Culler",
+            "Pinnacle Emissary",
+            "Tenacious Underdog",
+            "Sabin, Master Monk",
+            "Broodguard Elite",
+            // Generalized Devour
+            "Caprichrome",
+            "Feasting Hobbit",
+            "Famished Worldsire",
+            "Thromok the Insatiable",
+            // Escalate / Echo / Entwine / Replicate / Squad / Harmonize / Cycling X
+            "Collective Brutality",
+            "Collective Effort",
+            "Deepcavern Imp",
+            "Rakdos Headliner",
+            "Skizzik Surger",
+            "Solar Tide",
+            "Betrayal of Flesh",
+            "Reiterating Bolt",
+            "Exterminate!",
+            "Ruthless Radrat",
+            "Thrill-Kill Disciple",
+            "Nature's Rhythm",
+            "Zenith Festival",
+            "Rampaging War Mammoth",
+            "Webstrike Elite",
+            "Shark Typhoon",
+            "Valor's Flagship",
+            // Epic & Paradigm
+            "Neverending Torment",
+            "Undying Flames",
+            "Endless Swarm",
+            "Enduring Ideal",
+            "Eternal Dominion",
+            "Germination Practicum",
+            "Echocasting Symposium",
+            "Decorum Dissertation",
+            "Restoration Seminar",
+            "Improvisation Capstone",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in inventory"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {} ({err:?})", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Wave C2 cards failed lowering/validation:
+{}",
+            failures.join(
+                "
+"
+            )
+        );
+    }
 }

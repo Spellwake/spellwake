@@ -219,6 +219,19 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Everything => {
                                         true
                                     }
+                                    crate::characteristics::ProtectionFromQuality::WithCounter(
+                                        kind,
+                                    ) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        prot_source.is_permanent
+                                            && prot_source.object_id.is_some_and(|sid| {
+                                                self.counters_of_kind(sid, *kind).is_positive()
+                                            })
+                                    }
                                     crate::characteristics::ProtectionFromQuality::Clause(
                                         clause,
                                     ) => {
@@ -398,6 +411,14 @@ impl EffectWindow {
                     };
                     let source_is_creature = source_card_types.contains(&CardType::Creature);
                     let matched = match quality {
+                        crate::characteristics::ProtectionFromQuality::WithCounter(kind) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            prot_source.is_permanent
+                                && prot_source.object_id.is_some_and(|sid| {
+                                    self.counters_of_kind(sid, *kind).is_positive()
+                                })
+                        }
                         crate::characteristics::ProtectionFromQuality::Clause(clause) => {
                             let prot_source =
                                 self.damage_protection_source(evaluated, &attempt.source, &colors);

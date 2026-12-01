@@ -561,6 +561,9 @@ impl EffectWindow {
                                 cost,
                                 crate::program::AdditionalCastCost::KickerExtra { extra, .. }
                                 | crate::program::AdditionalCastCost::BuybackExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::EntwineExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::MultikickerExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::ReplicateExtra { extra, .. }
                                     if !extra.is_empty()
                             )
                         })
@@ -569,6 +572,10 @@ impl EffectWindow {
                             Some(
                                 crate::program::ConditionalCastCost::Alternative { extra, .. }
                                     | crate::program::ConditionalCastCost::EvokeExtra {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                                    | crate::program::ConditionalCastCost::EndStepExtra {
                                         extra_costs: extra,
                                         ..
                                     }
@@ -1288,7 +1295,10 @@ impl EffectWindow {
                 Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) => {
                     supplementary.extend(extra.iter().cloned());
                 }
-                Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) => {
+                Some(
+                    crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
+                    | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. },
+                ) => {
                     supplementary.extend(
                         extra_costs
                             .iter()
@@ -1299,11 +1309,37 @@ impl EffectWindow {
                 _ => {}
             }
         }
-        for &index in stack_entry.kicker_choices().keys() {
-            if let Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) =
+        for (&index, times) in stack_entry.kicker_choices() {
+            match program.additional_cast_costs.get(index) {
+                Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) => {
+                    supplementary.extend(extra.iter().cloned());
+                }
+                Some(crate::program::AdditionalCastCost::MultikickerExtra { extra, .. }) => {
+                    for _ in 0..times.to_usize().unwrap_or(0) {
+                        supplementary.extend(extra.iter().cloned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (&index, times) in stack_entry.replicate_choices() {
+            if let Some(crate::program::AdditionalCastCost::ReplicateExtra { extra, .. }) =
                 program.additional_cast_costs.get(index)
             {
-                supplementary.extend(extra.iter().cloned());
+                for _ in 0..times.to_usize().unwrap_or(0) {
+                    supplementary.extend(extra.iter().cloned());
+                }
+            }
+        }
+        if let ProgramKind::Spell(spell) = &program.kind
+            && let Some(modes) = &spell.modes
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
+            && payload.modes.len() > usize::from(modes.maximum)
+        {
+            for cost in &program.additional_cast_costs {
+                if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
+                    supplementary.extend(extra.iter().cloned());
+                }
             }
         }
         if stack_entry.bought_back() {

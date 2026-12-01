@@ -119,6 +119,15 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let mut created = Vec::new();
                 for seat in seats {
+                    if let EmblemDefinition::Authored { label, .. } = &definition
+                        && label.starts_with("Paradigm: ")
+                        && self.characteristics.emblems.values().any(|e| {
+                            e.controller == seat
+                                && matches!(&e.definition, EmblemDefinition::Authored { label: existing, .. } if existing.as_str() == label.as_str())
+                        })
+                    {
+                        continue;
+                    }
                     let emblem = self
                         .characteristics
                         .create_emblem(seat, definition.clone())?;

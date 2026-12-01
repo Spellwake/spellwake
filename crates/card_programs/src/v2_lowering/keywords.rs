@@ -248,6 +248,100 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
     ))
 }
 
+fn lower_non_mana_echo_trigger(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<TriggeredAbility> {
+    if costs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:kw:echo-cost"));
+    }
+    let mut mana_cost: Option<ManaCost> = None;
+    let mut non_mana_costs: Vec<&v2::Cost> = Vec::new();
+    for c in costs {
+        if let v2::Cost::Mana(mc) = c {
+            let fixed = lower_v2_fixed_mana_cost(mc)
+                .map_err(|_| LoweringError::Unsupported("v2:kw:echo-cost"))?;
+            match &mut mana_cost {
+                Some(existing) => merge_mana_cost(existing, &fixed),
+                None => mana_cost = Some(fixed),
+            }
+        } else {
+            non_mana_costs.push(c);
+        }
+    }
+    if non_mana_costs.is_empty() {
+        let mc = mana_cost.ok_or(LoweringError::Unsupported("v2:kw:echo-cost"))?;
+        return Ok(UpkeepKeyword::Echo.ability(ctx.alloc_triggered_id(), mc));
+    }
+    let mut cost_acc = BodyAcc::new();
+    for c in non_mana_costs {
+        lower_player_mutation(
+            v2::PlayerRef::You,
+            &v2::PlayerMutation::PayCost(c.clone()),
+            &v2::Duration::Instant,
+            &mut cost_acc,
+            ctx,
+        )
+        .map_err(|_| LoweringError::Unsupported("v2:kw:echo-cost"))?;
+    }
+    if cost_acc.target_set
+        || cost_acc.target != BodyTarget::None
+        || cost_acc.instructions.is_empty()
+        || cost_acc.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::BranchCondition { .. }
+                    | Instruction::Jump { .. }
+                    | Instruction::OptionalSequence { .. }
+            )
+        })
+    {
+        return Err(LoweringError::Unsupported("v2:kw:echo-cost"));
+    }
+    let non_mana_ops = cost_acc.instructions;
+    let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
+    if let Some(mc) = mana_cost {
+        let sac_idx = 1 + 1 + non_mana_ops.len() + 1;
+        instructions.push(Instruction::PromptChoice(Box::new(
+            PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                mc,
+                EngineValueExpr::Literal(0.into()),
+                1,
+                sac_idx,
+            ),
+        )));
+    }
+    instructions.push(Instruction::OptionalSequence {
+        chooser: ResolvingPlayer::Controller,
+        instructions: non_mana_ops.len(),
+    });
+    instructions.extend(non_mana_ops);
+    let branch_idx = instructions.len();
+    instructions.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+            ResolutionCondition {
+                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                comparison: Comparison::Less,
+                right: EngineValueExpr::Literal(1.into()),
+            },
+        ))),
+        destination: branch_idx + 2,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        spellwake_engine::toolbox::ZoneDest::Graveyard {
+            semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+        },
+    ))));
+    Ok(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::Echo),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    })
+}
+
 fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
     let age_count = || {
         Box::new(v2::ValueExpr::CounterCount {
@@ -1768,20 +1862,41 @@ pub(crate) fn apply_face_keyword(
 
         // Entwine <cost>
         v2::KeywordKind::Entwine => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:entwine-cost")?;
+            if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:entwine-cost") {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::Entwine(mana));
+                return Ok(());
+            }
+            let (mana, hybrids, extra) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:entwine-cost")?;
+            if !hybrids.is_empty() || extra.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:entwine-cost"));
+            }
             program
                 .additional_cast_costs
-                .push(AdditionalCastCost::Entwine(mana));
+                .push(AdditionalCastCost::EntwineExtra { mana, extra });
             Ok(())
         }
 
         // Replicate <cost>
         v2::KeywordKind::Replicate if !program.has_type(CardType::Land) => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:replicate-cost")?;
+            let cost =
+                if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:replicate-cost") {
+                    AdditionalCastCost::Replicate(mana)
+                } else {
+                    let (mana, hybrids, extra) = extract_keyword_activation_cost_param(
+                        &spec.param,
+                        ctx,
+                        "v2:kw:replicate-cost",
+                    )?;
+                    if !hybrids.is_empty() || extra.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:kw:replicate-cost"));
+                    }
+                    AdditionalCastCost::ReplicateExtra { mana, extra }
+                };
             let idx = program.additional_cast_costs.len();
-            program
-                .additional_cast_costs
-                .push(AdditionalCastCost::Replicate(mana));
+            program.additional_cast_costs.push(cost);
             program.triggered.push(TriggeredAbility::spell_copies(
                 ctx.alloc_triggered_id(),
                 CastCopyKeyword::Replicate(idx),
@@ -1794,9 +1909,18 @@ pub(crate) fn apply_face_keyword(
 
         // Cycling <cost>
         v2::KeywordKind::Cycling => {
-            let (mana, hybrids, extra_costs) =
-                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:cycling-cost")?;
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:cycling-cost"));
+            };
+            let (mana, x_symbols, hybrids, extra_costs) =
+                extract_keyword_activation_cost_with_x(costs, ctx, "v2:kw:cycling-cost")?;
             let id = ctx.alloc_activated_id();
+            if x_symbols > 0 {
+                program
+                    .activation_tables
+                    .x_mana_symbols
+                    .insert(id, x_symbols);
+            }
             if !hybrids.is_empty() {
                 program.activation_tables.hybrid_symbols.insert(id, hybrids);
             }
@@ -1863,23 +1987,33 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Suspend N - <cost>
+        // Suspend N - <cost> or Suspend X - <cost>
         v2::KeywordKind::Suspend => {
-            let Some(v2::KeywordParam::NumberAndCost(counters, costs)) = &spec.param else {
-                return Err(LoweringError::Unsupported("v2:kw:suspend-param"));
+            let action = match &spec.param {
+                Some(v2::KeywordParam::NumberAndCost(counters, costs)) => {
+                    if *counters == 0 {
+                        return Err(LoweringError::Unsupported("v2:kw:suspend-zero"));
+                    }
+                    let price = extract_fixed_mana_from_costs(costs, "v2:kw:suspend-cost")?;
+                    ExileAction::Suspend {
+                        counters: *counters,
+                        price,
+                    }
+                }
+                Some(v2::KeywordParam::Cost(costs)) => {
+                    let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                        return Err(LoweringError::Unsupported("v2:kw:suspend-cost"));
+                    };
+                    let (price, x_symbols, hybrids, snow) = lower_v2_mana_cost(mc)
+                        .map_err(|_| LoweringError::Unsupported("v2:kw:suspend-cost"))?;
+                    if x_symbols == 0 || !hybrids.is_empty() || snow != 0 {
+                        return Err(LoweringError::Unsupported("v2:kw:suspend-cost"));
+                    }
+                    ExileAction::SuspendX { price, x_symbols }
+                }
+                _ => return Err(LoweringError::Unsupported("v2:kw:suspend-param")),
             };
-            if *counters == 0 {
-                return Err(LoweringError::Unsupported("v2:kw:suspend-zero"));
-            }
-            let price = extract_fixed_mana_from_costs(costs, "v2:kw:suspend-cost")?;
-            if program
-                .exile_action
-                .replace(ExileAction::Suspend {
-                    counters: *counters,
-                    price,
-                })
-                .is_some()
-            {
+            if program.exile_action.replace(action).is_some() {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-exile-action"));
             }
             Ok(())
@@ -1909,7 +2043,6 @@ pub(crate) fn apply_face_keyword(
 
         // Dash / Blitz / Warp <cost>
         v2::KeywordKind::Dash | v2::KeywordKind::Blitz | v2::KeywordKind::Warp => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:endstep-cast-cost")?;
             if program.conditional_cost.is_some() {
                 return Err(LoweringError::Unsupported(
                     "v2:kw:duplicate-conditional-cost",
@@ -1920,9 +2053,32 @@ pub(crate) fn apply_face_keyword(
                 v2::KeywordKind::Blitz => EndStepCast::Blitz,
                 _ => EndStepCast::Warp,
             };
+            if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:endstep-cast-cost") {
+                let tid = ctx.alloc_triggered_id();
+                let owned = std::mem::replace(program, Program::enchantment(None));
+                *program = owned.with_end_step_cast(kind, mana, tid);
+                return Ok(());
+            }
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:endstep-cast-cost"));
+            };
+            let (mut mana, x_symbols, hybrids, mut extra_costs) =
+                extract_keyword_activation_cost_with_x(costs, ctx, "v2:kw:endstep-cast-cost")?;
+            lower_hybrids_into_extra_costs(
+                &mut mana,
+                hybrids,
+                &mut extra_costs,
+                "v2:kw:endstep-cast-cost",
+            )?;
             let tid = ctx.alloc_triggered_id();
             let owned = std::mem::replace(program, Program::enchantment(None));
-            *program = owned.with_end_step_cast(kind, mana, tid);
+            *program = owned.with_end_step_cast(kind, ManaCost::free(), tid);
+            program.conditional_cost = Some(ConditionalCastCost::EndStepExtra {
+                kind,
+                mana,
+                extra_costs,
+                x_symbols,
+            });
             Ok(())
         }
 
@@ -2111,7 +2267,20 @@ pub(crate) fn apply_face_keyword(
             set_conditional_cost(program, ConditionalCastCost::WebSlinging(mana))
         }
         v2::KeywordKind::Harmonize => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:harmonize-cost")?;
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:harmonize-cost"));
+            };
+            let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:kw:harmonize-cost"));
+            };
+            let (mana, x_symbols, hybrids, snow) = lower_v2_mana_cost(mc)
+                .map_err(|_| LoweringError::Unsupported("v2:kw:harmonize-cost"))?;
+            if !hybrids.is_empty()
+                || snow != 0
+                || (x_symbols != 0 && x_symbols != program.x_mana_symbols)
+            {
+                return Err(LoweringError::Unsupported("v2:kw:harmonize-cost"));
+            }
             set_conditional_cost(program, ConditionalCastCost::Harmonize(mana))
         }
 
@@ -2597,13 +2766,49 @@ pub(crate) fn apply_face_keyword(
                 .push(EntryCounterAbility::Sunburst);
             Ok(())
         }
-        v2::KeywordKind::Devour => {
-            let n = extract_positive_u8(&spec.param, "v2:kw:devour-param")?;
-            program
-                .entry_counter_abilities
-                .push(EntryCounterAbility::Devour(n));
-            Ok(())
-        }
+        v2::KeywordKind::Devour => match &spec.param {
+            Some(v2::KeywordParam::FilterAndNumber(flt, v2::ValueExpr::Const(n))) if *n > 0 => {
+                let mult = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:kw:devour-param"))?;
+                let eng_flt = super::filter::lower_object_filter(flt, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:kw:devour-param"))?;
+                program
+                    .entry_counter_abilities
+                    .push(EntryCounterAbility::DevourFiltered {
+                        filter: Box::new(eng_flt),
+                        multiplier: Some(mult),
+                    });
+                Ok(())
+            }
+            Some(v2::KeywordParam::VariableXBound(val)) => {
+                if let v2::ValueExpr::Count(flt) = val.as_ref()
+                    && flt.predicates.iter().any(|p| {
+                        matches!(
+                            p,
+                            v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::SacrificedThisWay
+                            )
+                        )
+                    })
+                {
+                    program
+                        .entry_counter_abilities
+                        .push(EntryCounterAbility::DevourFiltered {
+                            filter: Box::new(ObjectFilter::creature()),
+                            multiplier: None,
+                        });
+                    return Ok(());
+                }
+                Err(LoweringError::Unsupported("v2:kw:devour-param"))
+            }
+            _ => {
+                let n = extract_positive_u8(&spec.param, "v2:kw:devour-param")?;
+                program
+                    .entry_counter_abilities
+                    .push(EntryCounterAbility::Devour(n));
+                Ok(())
+            }
+        },
         v2::KeywordKind::Amplify if !is_spell => {
             let n = extract_positive_u8(&spec.param, "v2:kw:amplify-param")?;
             program
@@ -3316,19 +3521,32 @@ pub(crate) fn apply_face_keyword(
         }
 
         // Echo / CumulativeUpkeep / Recover / Ripple / Demonstrate
-        v2::KeywordKind::Echo => {
-            let mana = match &spec.param {
-                None => program
+        v2::KeywordKind::Echo => match &spec.param {
+            None => {
+                let mana = program
                     .printed_mana_cost()
                     .cloned()
-                    .ok_or(LoweringError::Unsupported("v2:kw:echo-no-cost"))?,
-                Some(_) => extract_single_fixed_mana(&spec.param, "v2:kw:echo-cost")?,
-            };
-            program
-                .triggered
-                .push(UpkeepKeyword::Echo.ability(ctx.alloc_triggered_id(), mana));
-            Ok(())
-        }
+                    .ok_or(LoweringError::Unsupported("v2:kw:echo-no-cost"))?;
+                program
+                    .triggered
+                    .push(UpkeepKeyword::Echo.ability(ctx.alloc_triggered_id(), mana));
+                Ok(())
+            }
+            Some(_) if extract_single_fixed_mana(&spec.param, "v2:kw:echo-cost").is_ok() => {
+                let mana = extract_single_fixed_mana(&spec.param, "v2:kw:echo-cost")?;
+                program
+                    .triggered
+                    .push(UpkeepKeyword::Echo.ability(ctx.alloc_triggered_id(), mana));
+                Ok(())
+            }
+            Some(v2::KeywordParam::Cost(costs)) => {
+                program
+                    .triggered
+                    .push(lower_non_mana_echo_trigger(costs, ctx)?);
+                Ok(())
+            }
+            Some(_) => Err(LoweringError::Unsupported("v2:kw:echo-cost")),
+        },
         v2::KeywordKind::CumulativeUpkeep => {
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
@@ -3502,11 +3720,19 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Squad if !is_spell => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:squad-cost")?;
+            let cost = if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:squad-cost")
+            {
+                AdditionalCastCost::Multikicker(mana)
+            } else {
+                let (mana, hybrids, extra) =
+                    extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:squad-cost")?;
+                if !hybrids.is_empty() || extra.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:squad-cost"));
+                }
+                AdditionalCastCost::MultikickerExtra { mana, extra }
+            };
             let idx = program.additional_cast_costs.len();
-            program
-                .additional_cast_costs
-                .push(AdditionalCastCost::Multikicker(mana));
+            program.additional_cast_costs.push(cost);
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),
                 condition: TriggerSpec::new(TriggerEvent::Enters {
@@ -3633,14 +3859,23 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Escalate if is_spell => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:escalate-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:escalate-cost")?;
+            if !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:escalate-cost"));
+            }
             let ProgramKind::Spell(spell) = &mut program.kind else {
                 return Err(LoweringError::Unsupported("v2:kw:escalate-non-spell"));
             };
             let Some(modes) = spell.modes.as_mut() else {
                 return Err(LoweringError::Unsupported("v2:kw:escalate-no-modes"));
             };
-            modes.escalate_mana = Some(mana);
+            if mana != ManaCost::free() || extra_costs.is_empty() {
+                modes.escalate_mana = Some(mana);
+            }
+            if !extra_costs.is_empty() {
+                modes.escalate_extra_costs = extra_costs;
+            }
             Ok(())
         }
         v2::KeywordKind::Spree | v2::KeywordKind::Tiered if is_spell => {
@@ -3954,7 +4189,50 @@ pub(crate) fn apply_face_keyword(
             }
             Ok(())
         }
-        v2::KeywordKind::Paradigm => Err(LoweringError::Unsupported("v2:kw:paradigm")),
+        v2::KeywordKind::Paradigm if is_spell && spec.param.is_none() => {
+            let label = format!("Paradigm: {}", ctx.face_name);
+            let ProgramKind::Spell(spell) = &mut program.kind else {
+                return Err(LoweringError::Unsupported("v2:kw:paradigm"));
+            };
+            let copy_body = spell.body.clone();
+            let emblem_def = spellwake_engine::emblem::EmblemDefinition::Authored {
+                label,
+                continuous: Vec::new(),
+                static_conditions: std::collections::BTreeMap::new(),
+                triggered: vec![TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::new(TriggerEvent::StepBegan {
+                        step: Step::PrecombatMain,
+                        player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
+                    }),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: copy_body,
+                }],
+            };
+            spell
+                .body
+                .instructions
+                .push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    ObjectQuery::Source,
+                    ZoneDest::Exile {
+                        face_down: false,
+                        viewer: None,
+                        link_to_source: false,
+                        delayed_return: None,
+                        link_group: None,
+                    },
+                ))));
+            spell
+                .body
+                .instructions
+                .push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::emblem(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        emblem_def,
+                    ),
+                )));
+            Ok(())
+        }
         v2::KeywordKind::Haunt if spec.param.is_none() => {
             let condition = if is_spell {
                 TriggerSpec::keyword(
@@ -3998,7 +4276,43 @@ pub(crate) fn apply_face_keyword(
             );
             Ok(())
         }
-        v2::KeywordKind::Epic => Err(LoweringError::Unsupported("v2:kw:epic")),
+        v2::KeywordKind::Epic if is_spell && spec.param.is_none() => {
+            let ProgramKind::Spell(spell) = &mut program.kind else {
+                return Err(LoweringError::Unsupported("v2:kw:epic"));
+            };
+            let copy_body = spell.body.clone();
+            let emblem_def = spellwake_engine::emblem::EmblemDefinition::Authored {
+                label: format!("Epic: {}", ctx.face_name),
+                continuous: vec![StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::StaticRestriction::ProhibitCasting {
+                        player: PlayerRelation::Controller,
+                        filter: Box::new(spellwake_engine::program::SpellFilter::any()),
+                        player_condition: None,
+                    },
+                }],
+                static_conditions: std::collections::BTreeMap::new(),
+                triggered: vec![TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::new(TriggerEvent::StepBegan {
+                        step: Step::Upkeep,
+                        player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
+                    }),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: copy_body,
+                }],
+            };
+            spell
+                .body
+                .instructions
+                .push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::emblem(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        emblem_def,
+                    ),
+                )));
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-keyword")),
     }
 }
@@ -4040,16 +4354,14 @@ fn build_token_attach_keyword_trigger(
     })
 }
 
-fn has_no_extra_kw_filter_fields(flt: &v2::ObjectFilter) -> bool {
+fn has_no_extra_kw_filter_fields_except_color(flt: &v2::ObjectFilter) -> bool {
     !flt.any_permanent
         && !flt.any_card
         && !flt.any_spell
         && !flt.is_ability
         && flt.forbidden_types.is_empty()
         && flt.forbidden_subtypes.is_empty()
-        && flt.any_colors.is_empty()
         && flt.forbidden_colors.is_empty()
-        && flt.color_arity.is_none()
         && flt.controller.is_none()
         && flt.owner.is_none()
         && flt.zones.is_empty()
@@ -4060,6 +4372,12 @@ fn has_no_extra_kw_filter_fields(flt: &v2::ObjectFilter) -> bool {
         && flt.forbidden_keywords.is_empty()
         && flt.stat_bounds.is_empty()
         && flt.flags.is_empty()
+}
+
+fn has_no_extra_kw_filter_fields(flt: &v2::ObjectFilter) -> bool {
+    has_no_extra_kw_filter_fields_except_color(flt)
+        && flt.any_colors.is_empty()
+        && flt.color_arity.is_none()
 }
 
 pub(crate) fn lower_bands_with_other_filter(flt: &v2::ObjectFilter) -> LowerResult<BandQuality> {
@@ -4372,6 +4690,42 @@ fn extract_keyword_activation_cost(
     Ok((mana, hybrids, extra_costs))
 }
 
+fn lower_hybrids_into_extra_costs(
+    mana: &mut ManaCost,
+    hybrids: Vec<spellwake_engine::mana::HybridSymbol>,
+    extra_costs: &mut Vec<ExtraActivationCost>,
+    err: &'static str,
+) -> LowerResult<()> {
+    for sym in hybrids {
+        let Some(slot) = mana.required.get_mut(&sym.first) else {
+            return Err(LoweringError::Unsupported(err));
+        };
+        if !slot.is_positive() {
+            return Err(LoweringError::Unsupported(err));
+        }
+        *slot = slot.minus(&1.into());
+        if !slot.is_positive() {
+            mana.required.remove(&sym.first);
+        }
+        let alt = match sym.alternative {
+            HybridAlternative::Mana(c) => ExtraActivationCost::PayMana(ManaCost::one(c)),
+            HybridAlternative::TwoGeneric => {
+                ExtraActivationCost::PayMana(ManaCost::generic(2.into()))
+            }
+            HybridAlternative::TwoLife => ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)),
+            HybridAlternative::ManaOrTwoLife(c) => ExtraActivationCost::Either(
+                Box::new(ExtraActivationCost::PayMana(ManaCost::one(c))),
+                Box::new(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))),
+            ),
+        };
+        extra_costs.push(ExtraActivationCost::Either(
+            Box::new(ExtraActivationCost::PayMana(ManaCost::one(sym.first))),
+            Box::new(alt),
+        ));
+    }
+    Ok(())
+}
+
 fn extract_keyword_activation_cost_param(
     param: &Option<v2::KeywordParam>,
     ctx: &mut LowerCtx<'_>,
@@ -4648,6 +5002,22 @@ pub(crate) fn lower_protection_param(
             }),
         )]),
         v2::KeywordParam::Filter(flt) => lower_protection_filter(flt, ctx),
+        v2::KeywordParam::ColorsAmong(flt)
+            if flt.controller == Some(ControllerRelation::You)
+                && flt.any_permanent
+                && flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.predicates.is_empty() =>
+        {
+            Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Clause(ProtectionClause {
+                    flags: ProtectionClause::FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL,
+                    ..ProtectionClause::default()
+                }),
+            )])
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-protection")),
     }
 }
@@ -5159,6 +5529,10 @@ fn lower_protection_clause(
         flags |= PC::FLAG_NONCOMMANDER;
         rem_flags &= !v2::FilterFlags::NOT_COMMANDER.0;
     }
+    if (rem_flags & v2::FilterFlags::WITH_ANY_COUNTER.0) != 0 {
+        flags |= PC::FLAG_WITH_ANY_COUNTER;
+        rem_flags &= !v2::FilterFlags::WITH_ANY_COUNTER.0;
+    }
     if rem_flags != 0 {
         return Err(fail());
     }
@@ -5250,6 +5624,7 @@ fn lower_protection_clause(
         0
     };
 
+    let mut counter_kind: Option<spellwake_engine::effects::CounterKind> = None;
     for pred in &flt.predicates {
         match pred {
             v2::FilterPredicate::ManaValueParity { odd: true } => flags |= PC::FLAG_ODD_MV,
@@ -5278,8 +5653,56 @@ fn lower_protection_clause(
             } if is_commander_color_reference(reference) => {
                 flags |= PC::FLAG_COMMANDER_COLOR;
             }
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::Color,
+                reference,
+                negated: false,
+            } if matches!(reference.as_ref(), v2::SubjectRef::SelfObject) => {
+                flags |= PC::FLAG_EACH_OF_ITS_COLORS;
+            }
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::CardType,
+                reference,
+                negated: false,
+            } if matches!(
+                reference.as_ref(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard)
+            ) =>
+            {
+                flags |= PC::FLAG_EXILED_CARD_TYPES;
+            }
+            v2::FilterPredicate::CastThisTurn => {
+                flags |= PC::FLAG_CAST_THIS_TURN;
+            }
+            v2::FilterPredicate::MinCreatureTypes(2) => {
+                flags |= PC::FLAG_TWO_OR_MORE_CREATURE_TYPES;
+            }
+            v2::FilterPredicate::HasCounterKind(ck) if counter_kind.is_none() => {
+                counter_kind = Some(super::atoms::lower_counter_kind(ck).map_err(|_| fail())?);
+            }
             _ => return Err(fail()),
         }
+    }
+
+    if let Some(ck) = counter_kind {
+        let only_perm_counter = flt.any_permanent
+            && flt.any_types.is_empty()
+            && flt.all_types.is_empty()
+            && flt.forbidden_types.is_empty()
+            && required_supertypes.is_empty()
+            && forbidden_supertypes.is_empty()
+            && color == ObjectColorFilter::Any
+            && flt.subtypes.is_empty()
+            && flt.forbidden_subtypes.is_empty()
+            && mv_min == 0
+            && mv_max.is_none()
+            && (flags & !(PC::FLAG_IS_PERMANENT | PC::FLAG_WITH_ANY_COUNTER)) == 0;
+        if only_perm_counter {
+            return Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::WithCounter(ck),
+            )]);
+        }
+        return Err(fail());
     }
 
     let base = ProtectionClause {
@@ -5346,6 +5769,7 @@ pub(crate) fn lower_hexproof_from_param(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<Vec<HexproofQuality>> {
     match param {
+        v2::KeywordParam::ChosenColor => Ok(vec![HexproofQuality::ChosenColor]),
         v2::KeywordParam::Color(mask) => {
             let mut out = Vec::new();
             if (mask.0 & (ColorMask::WHITE).0) != 0 {
@@ -5387,7 +5811,24 @@ pub(crate) fn lower_hexproof_from_param(
             if flt.is_ability {
                 return Ok(vec![HexproofQuality::ActivatedOrTriggeredAbility]);
             }
-            let plain_extras = has_no_extra_kw_filter_fields(flt)
+            if has_no_extra_kw_filter_fields(flt)
+                && flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.required_supertypes.is_empty()
+                && flt.forbidden_supertypes.is_empty()
+                && matches!(
+                    flt.predicates.as_slice(),
+                    [v2::FilterPredicate::SharesPropertyWith {
+                        property: v2::SharedProperty::Color,
+                        reference,
+                        negated: false,
+                    }] if matches!(reference.as_ref(), v2::SubjectRef::SelfObject)
+                )
+            {
+                return Ok(vec![HexproofQuality::EachOfItsColors]);
+            }
+            let plain_extras = has_no_extra_kw_filter_fields_except_color(flt)
                 && flt.required_supertypes.is_empty()
                 && flt.forbidden_supertypes.is_empty()
                 && flt.predicates.is_empty();

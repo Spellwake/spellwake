@@ -818,7 +818,7 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.exile_action,
-                    Some(ExileAction::Suspend { .. })
+                    Some(ExileAction::Suspend { .. } | ExileAction::SuspendX { .. })
                 )
         }
         KeywordTag::Escape => {
@@ -865,30 +865,45 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Dash,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Dash,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Dash,
+                            ..
+                        },
+                    )
                 )
         }
         KeywordTag::Blitz => {
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Blitz,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Blitz,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Blitz,
+                            ..
+                        },
+                    )
                 )
         }
         KeywordTag::Warp => {
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Warp,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Warp,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Warp,
+                            ..
+                        },
+                    )
                 )
         }
         KeywordTag::Prowl => {
@@ -921,6 +936,7 @@ pub(super) fn object_has_keyword_tag(
                             | AdditionalCastCost::KickerX(_)
                             | AdditionalCastCost::KickerExtra { .. }
                             | AdditionalCastCost::Multikicker(_)
+                            | AdditionalCastCost::MultikickerExtra { .. }
                     )
                 })
         }

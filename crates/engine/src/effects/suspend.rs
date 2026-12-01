@@ -644,7 +644,13 @@ impl EffectWindow {
                 let entwine_index = program
                     .additional_cast_costs
                     .iter()
-                    .position(|cost| matches!(cost, crate::program::AdditionalCastCost::Entwine(_)))
+                    .position(|cost| {
+                        matches!(
+                            cost,
+                            crate::program::AdditionalCastCost::Entwine(_)
+                                | crate::program::AdditionalCastCost::EntwineExtra { .. }
+                        )
+                    })
                     .map(u16::try_from)
                     .transpose()
                     .map_err(|_| EffectError::InconsistentProgram)?;

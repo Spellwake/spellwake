@@ -1521,6 +1521,9 @@ fn lower_hexproof_from(
             }
             Err(LoweringError::Unsupported("v2:keyword:hexproof-filter"))
         }
+        v2::KeywordParam::ChosenColor => {
+            Ok(KeywordAbility::HexproofFrom(HexproofQuality::ChosenColor))
+        }
         _ => Err(LoweringError::Unsupported("v2:keyword:hexproof-param")),
     }
 }

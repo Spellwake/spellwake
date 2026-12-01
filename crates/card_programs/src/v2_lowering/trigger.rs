@@ -4663,6 +4663,23 @@ fn lower_counter_event_trigger(
             Ok((specs, grouping))
         }
         v2::CounterTriggerKind::Removed {
+            while_exiled: true,
+            last_counter: false,
+        } if matches!(subject, v2::SubjectRef::SelfObject) => Ok((
+            vec![
+                EngineTriggerSpec::counters_changed(
+                    ObjectFilter::self_object(),
+                    EngineCounterTriggerKind::CounterChanged {
+                        kind: Some(ek),
+                        added: false,
+                        by_controller_only: false,
+                    },
+                )
+                .in_zone(TriggerZone::Exile),
+            ],
+            TriggerGrouping::EachOccurrence,
+        )),
+        v2::CounterTriggerKind::Removed {
             while_exiled: true, ..
         } => Err(LoweringError::Unsupported(
             "v2:trigger-counter-removed-exiled",

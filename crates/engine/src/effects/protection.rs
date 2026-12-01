@@ -384,6 +384,70 @@ impl EffectWindow {
                 return false;
             }
         }
+        if (clause.flags & PC::FLAG_WITH_ANY_COUNTER) != 0 && !source.has_any_counter {
+            return false;
+        }
+
+        if (clause.flags & PC::FLAG_CAST_THIS_TURN) != 0 {
+            let cast_this_turn = source.is_spell
+                || (source.is_permanent
+                    && source.object_id.is_some_and(|sid| {
+                        let entered_this_turn = current
+                            .objects
+                            .get(&sid)
+                            .is_some_and(|o| o.entered_this_turn);
+                        let was_cast = window.is_some_and(|w| {
+                            w.characteristics.cast_summaries.contains_key(&sid)
+                                || w.characteristics.cast_by_controller_objects.contains(&sid)
+                                || w.characteristics.cast_from_hand_objects.contains(&sid)
+                        });
+                        entered_this_turn && was_cast
+                    }));
+            if !cast_this_turn {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_EACH_OF_ITS_COLORS) != 0 {
+            let shares = defender_object
+                .is_some_and(|def| def.current_colors.iter().any(|c| source.colors.contains(c)));
+            if !shares {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL) != 0 {
+            let shares = defender_controller.is_some_and(|def| {
+                current.objects.values().any(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(def)
+                        && o.current_colors.iter().any(|c| source.colors.contains(c))
+                })
+            });
+            if !shares {
+                return false;
+            }
+        }
+        if (clause.flags & PC::FLAG_TWO_OR_MORE_CREATURE_TYPES) != 0
+            && source.creature_subtypes.len() < 2
+        {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_EXILED_CARD_TYPES) != 0 {
+            let shares = window.is_some_and(|w| {
+                defender_object.is_some_and(|def| {
+                    current.objects.values().any(|ex| {
+                        ex.zone == ObjectZone::Exile
+                            && w.is_linked_exile_of(def.object, ex.object)
+                            && ex
+                                .current_types
+                                .iter()
+                                .any(|ct| source.card_types.contains(ct))
+                    })
+                })
+            });
+            if !shares {
+                return false;
+            }
+        }
         true
     }
     /// CR 702.16c/d: Whether protection prevents `source` from remaining attached to `host`
@@ -417,6 +481,11 @@ impl EffectWindow {
                                 current,
                                 None,
                             )
+                        ) || matches!(
+                            kw,
+                            KeywordAbility::ProtectionFrom(
+                                crate::characteristics::ProtectionFromQuality::WithCounter(_)
+                            ) if source.is_permanent && source.has_any_counter
                         )
                     }))
             }),
@@ -490,6 +559,9 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Opponents => {
                                         source.controller.is_some_and(|ctrl| ctrl != player)
                                     }
+                                    crate::characteristics::ProtectionFromQuality::WithCounter(
+                                        _,
+                                    ) => source.is_permanent && source.has_any_counter,
                                     crate::characteristics::ProtectionFromQuality::Clause(
                                         clause,
                                     ) => Self::protection_clause_matches(
@@ -633,6 +705,10 @@ impl EffectWindow {
                                             crate::characteristics::HexproofQuality::ActivatedOrTriggeredAbility => {
                                                 source.is_ability
                                             }
+                                            crate::characteristics::HexproofQuality::EachOfItsColors
+                                            | crate::characteristics::HexproofQuality::ChosenColor => {
+                                                false
+                                            }
                                         }
                                 }
                                 KeywordAbility::ProtectionFromWhite => {
@@ -696,6 +772,9 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Opponents => {
                                         source.controller.is_some_and(|ctrl| ctrl != player)
                                     }
+                                    crate::characteristics::ProtectionFromQuality::WithCounter(
+                                        _,
+                                    ) => source.is_permanent && source.has_any_counter,
                                     crate::characteristics::ProtectionFromQuality::Clause(
                                         clause,
                                     ) => Self::protection_clause_matches(

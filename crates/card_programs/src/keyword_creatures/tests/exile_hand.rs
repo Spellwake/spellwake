@@ -126,6 +126,7 @@ fn real_foretell_and_suspend_cards_pay_and_cast_from_actual_exile() {
                 assert_eq!(price, &fixed_cost(symbols).unwrap(), "{}", row.name);
                 (price.clone(), ManaCost::free(), Some(*counters))
             }
+            ExileAction::SuspendX { .. } => continue,
         };
         let funding = |cost: &ManaCost| {
             let mut pool = cost.required.clone();

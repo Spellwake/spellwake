@@ -10720,9 +10720,9 @@ fn lower_prompt_choice(
             let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
             let mut labels = Vec::with_capacity(keywords.len());
             let mut option_branches = Vec::with_capacity(keywords.len());
-            for kw in keywords {
-                let engine_kw = atoms::lower_keyword_ability(kw, ctx)?;
-                labels.push(format!("{:?}", kw.kind));
+            use spellwake_engine::characteristics::KeywordAbility;
+            let mut push_kw_branch = |label: String, engine_kw: KeywordAbility| {
+                labels.push(label);
                 option_branches.push(ExecutableBody::new(
                     BodyTarget::None,
                     vec![Instruction::ApplyContinuous(Box::new(
@@ -10735,6 +10735,24 @@ fn lower_prompt_choice(
                         ),
                     ))],
                 ));
+            };
+            for kw in keywords {
+                if kw.kind == v2::KeywordKind::Protection
+                    && matches!(kw.param, Some(v2::KeywordParam::ChosenColor))
+                {
+                    for (label, engine_kw) in [
+                        ("ProtectionFromWhite", KeywordAbility::ProtectionFromWhite),
+                        ("ProtectionFromBlue", KeywordAbility::ProtectionFromBlue),
+                        ("ProtectionFromBlack", KeywordAbility::ProtectionFromBlack),
+                        ("ProtectionFromRed", KeywordAbility::ProtectionFromRed),
+                        ("ProtectionFromGreen", KeywordAbility::ProtectionFromGreen),
+                    ] {
+                        push_kw_branch(label.to_string(), engine_kw);
+                    }
+                    continue;
+                }
+                let engine_kw = atoms::lower_keyword_ability(kw, ctx)?;
+                push_kw_branch(format!("{:?}", kw.kind), engine_kw);
             }
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
