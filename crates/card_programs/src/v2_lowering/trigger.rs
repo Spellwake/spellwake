@@ -1209,6 +1209,15 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         v2::ConditionExpr::Compare { lhs, rhs, .. } => {
             value_sole_object_antecedent(lhs).join(value_sole_object_antecedent(rhs))
         }
+        v2::ConditionExpr::DealtDamageByAnyOf { target, source, .. } => {
+            if source.flags.contains(v2::FilterFlags::EQUIPPED)
+                || source.flags.contains(v2::FilterFlags::ENCHANTED)
+            {
+                CondAntecedent::AttachedHost
+            } else {
+                subject_sole_object_antecedent(target)
+            }
+        }
         v2::ConditionExpr::ValueParity { expr, .. } | v2::ConditionExpr::ValueIsPrime(expr) => {
             value_sole_object_antecedent(expr)
         }
@@ -1253,7 +1262,6 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         v2::ConditionExpr::SubjectCombatWith { .. }
         | v2::ConditionExpr::SubjectAttachedTo { .. }
         | v2::ConditionExpr::TargetsFilter { .. }
-        | v2::ConditionExpr::DealtDamageByAnyOf { .. }
         | v2::ConditionExpr::SubjectHadFilter(_, _) => CondAntecedent::Ambiguous,
         v2::ConditionExpr::Not(inner) => cond_sole_object_antecedent(inner),
         v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {

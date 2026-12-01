@@ -15,7 +15,7 @@ use crate::{
     },
     toolbox::{
         env::BindingId,
-        query::ObjectQuery,
+        query::{ObjectQuery, PlayerSelector},
         tags::{TagKey, TagValue},
     },
     turn::Step,
@@ -93,6 +93,16 @@ pub enum ConditionExpr {
     AnyOpponentLostLifeAtLeast(u8),
     /// True when the resolving spell or ability's chosen target is a player.
     TargetIsPlayer,
+    /// True when at least `min_count` distinct damage sources matching `source_filter` dealt
+    /// damage (combat-only when `combat_only`) this turn to the specified recipient(s).
+    /// When both `recipient_player` and `recipient_object` are `None`, any recipient qualifies.
+    TurnDamageSources {
+        source_filter: Box<ObjectFilter>,
+        recipient_player: Option<Box<PlayerSelector>>,
+        recipient_object: Option<Box<ObjectQuery>>,
+        combat_only: bool,
+        min_count: u16,
+    },
 }
 
 impl ConditionExpr {
@@ -656,6 +666,18 @@ impl ConditionExpr {
             Self::ControlsSameNameCount { filter, .. } => filter.uses_target_permanent(),
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_target),
             Self::Not(c) => c.uses_target(),
+            Self::TurnDamageSources {
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                recipient_player
+                    .as_deref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || recipient_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
+            }
         }
     }
 
@@ -687,6 +709,11 @@ impl ConditionExpr {
             | Self::HasTag { .. } => true,
             Self::And(cs) | Self::Or(cs) => cs.iter().any(Self::uses_source),
             Self::Not(c) => c.uses_source(),
+            Self::TurnDamageSources {
+                source_filter,
+                recipient_object,
+                ..
+            } => source_filter.references_source() || recipient_object.is_some(),
         }
     }
 
@@ -716,6 +743,38 @@ impl ConditionExpr {
             | Self::HasTag { .. } => false,
             Self::And(cs) | Self::Or(cs) => cs.iter().all(Self::is_world_evaluable),
             Self::Not(c) => c.is_world_evaluable(),
+            Self::TurnDamageSources {
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                let player_ok = recipient_player.as_deref().is_none_or(|sel| {
+                    matches!(
+                        sel,
+                        PlayerSelector::Resolving(
+                            crate::program::ResolvingPlayer::Controller
+                                | crate::program::ResolvingPlayer::ActivePlayer
+                                | crate::program::ResolvingPlayer::UniqueRelatedPlayer
+                        ) | PlayerSelector::Group(
+                            crate::program::AffectedPlayers::EachOpponent
+                                | crate::program::AffectedPlayers::EachPlayer
+                        )
+                    )
+                });
+                let object_ok = recipient_object.as_deref().is_none_or(|q| {
+                    matches!(
+                        q,
+                        ObjectQuery::Source
+                            | ObjectQuery::AttachedHost
+                            | ObjectQuery::TriggerSubject
+                            | ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Battlefield,
+                                ..
+                            }
+                    )
+                });
+                player_ok && object_ok
+            }
         }
     }
 
@@ -923,6 +982,9 @@ impl ConditionExpr {
             | Self::TriggeringAbilityNotMana
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => {}
+            Self::TurnDamageSources { source_filter, .. } => {
+                source_filter.rewrite_creature_type(from, to);
+            }
         }
     }
 
@@ -978,6 +1040,17 @@ impl ConditionExpr {
                 Ok(())
             }
             Self::Not(c) => c.validate_vocabulary(vocabulary),
+            Self::TurnDamageSources {
+                source_filter,
+                recipient_object,
+                ..
+            } => {
+                source_filter.validate_vocabulary(vocabulary)?;
+                if let Some(q) = recipient_object.as_deref() {
+                    q.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1037,6 +1110,13 @@ impl ConditionExpr {
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
             | Self::HasTag { .. } => Err(CharacteristicDefinitionError::ContradictorySelector),
+            Self::TurnDamageSources { .. } => {
+                if self.is_world_evaluable() {
+                    Ok(())
+                } else {
+                    Err(CharacteristicDefinitionError::ContradictorySelector)
+                }
+            }
         }
     }
 
@@ -1088,6 +1168,13 @@ impl ConditionExpr {
             | Self::AllMatch { .. }
             | Self::AnyMatch { .. }
             | Self::HasTag { .. } => Err(DefinitionError::InvalidInstruction),
+            Self::TurnDamageSources { .. } => {
+                if self.is_world_evaluable() {
+                    Ok(())
+                } else {
+                    Err(DefinitionError::InvalidInstruction)
+                }
+            }
         }
     }
 

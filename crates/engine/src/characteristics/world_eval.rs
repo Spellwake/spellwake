@@ -229,6 +229,85 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 .iter()
                 .any(|(&seat, amount)| seat != ctx.controller && amount >= &target)
         }
+        ConditionExpr::TurnDamageSources {
+            source_filter,
+            recipient_player,
+            recipient_object,
+            combat_only,
+            min_count,
+        } => {
+            let allowed_players: Option<BTreeSet<SeatId>> =
+                recipient_player.as_deref().map(|sel| match sel {
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::Controller,
+                    ) => BTreeSet::from([ctx.controller]),
+                    crate::toolbox::PlayerSelector::Group(
+                        crate::program::AffectedPlayers::EachOpponent,
+                    ) => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .filter(|&p| p != ctx.controller)
+                        .collect(),
+                    crate::toolbox::PlayerSelector::Group(
+                        crate::program::AffectedPlayers::EachPlayer,
+                    ) => ctx.participants.iter().copied().collect(),
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::ActivePlayer,
+                    ) => BTreeSet::from([ctx.active_player]),
+                    crate::toolbox::PlayerSelector::Resolving(
+                        crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                    ) => ctx.related_player.into_iter().collect(),
+                    _ => BTreeSet::new(),
+                });
+            let allowed_objects: Option<BTreeSet<ObjectId>> =
+                recipient_object.as_deref().map(|q| match q {
+                    crate::toolbox::ObjectQuery::Source => {
+                        if ctx.source != ObjectId::SENTINEL {
+                            BTreeSet::from([ctx.source])
+                        } else {
+                            BTreeSet::new()
+                        }
+                    }
+                    crate::toolbox::ObjectQuery::AttachedHost => ctx
+                        .objects
+                        .get(&ctx.source)
+                        .and_then(|o| o.attached_to)
+                        .and_then(|target| match target {
+                            crate::targets::TargetRef::Object(oid) => Some(oid),
+                            _ => None,
+                        })
+                        .into_iter()
+                        .collect(),
+                    crate::toolbox::ObjectQuery::TriggerSubject => {
+                        ctx.trigger_subject.into_iter().collect()
+                    }
+                    crate::toolbox::ObjectQuery::ZoneScan {
+                        zone: crate::toolbox::QueryZone::Battlefield,
+                        filter,
+                        ..
+                    } => ctx
+                        .objects
+                        .iter()
+                        .filter(|&(_, obj)| {
+                            obj.zone == ObjectZone::Battlefield
+                                && matches_world_object_filter(ctx, **filter, obj)
+                        })
+                        .map(|(&oid, _)| oid)
+                        .collect(),
+                    _ => BTreeSet::new(),
+                });
+            count_matching_turn_damage_sources(
+                ctx.state,
+                ctx.objects,
+                ctx.controller,
+                ctx.source,
+                source_filter,
+                allowed_players.as_ref(),
+                allowed_objects.as_ref(),
+                *combat_only,
+            ) >= usize::from(*min_count)
+        }
         ConditionExpr::BoundBool(_)
         | ConditionExpr::TargetIsPlayer
         | ConditionExpr::NonEmpty(_)
@@ -6826,6 +6905,18 @@ pub(crate) fn matches_object_filter_state_flags(
             crate::program::ObjectTurnHistory::RegeneratedThisTurn => {
                 st.regenerated_this_turn(id) >= 1
             }
+            crate::program::ObjectTurnHistory::DealtDamageBy {
+                card_types,
+                subtype,
+                controlled_by_you,
+                combat_only,
+            } => st.turn_damage_records.iter().any(|rec| {
+                rec.target_object == Some(id)
+                    && (!combat_only || rec.combat)
+                    && (!controlled_by_you || rec.source_controller == Some(controller))
+                    && (card_types.is_empty() || (rec.source_types.bits() & card_types.bits()) != 0)
+                    && subtype.is_none_or(|sub| rec.source_subtypes.contains(&sub))
+            }),
         });
         if !matched {
             return false;
@@ -7712,4 +7803,142 @@ pub(crate) fn eval_tracked_player_stat(
             RulesInteger::from_usize(doors)
         }
     }
+}
+
+/// Count distinct source objects in `state.turn_damage_records` matching `source_filter`
+/// that dealt damage (combat-only when `combat_only`) this turn to the allowed recipient(s).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count_matching_turn_damage_sources(
+    state: &CharacteristicState,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    controller: SeatId,
+    source_obj: ObjectId,
+    source_filter: &ObjectFilter,
+    allowed_players: Option<&BTreeSet<SeatId>>,
+    allowed_objects: Option<&BTreeSet<ObjectId>>,
+    combat_only: bool,
+) -> usize {
+    let mut distinct_sources: BTreeSet<ObjectId> = BTreeSet::new();
+    for rec in &state.turn_damage_records {
+        if combat_only && !rec.combat {
+            continue;
+        }
+        if let Some(players) = allowed_players {
+            let Some(tp) = rec.target_player else {
+                continue;
+            };
+            if !players.contains(&tp) {
+                continue;
+            }
+        }
+        if let Some(objs) = allowed_objects {
+            let Some(to) = rec.target_object else {
+                continue;
+            };
+            if !objs.contains(&to) {
+                continue;
+            }
+        }
+        if turn_damage_record_matches_filter(rec, objects, controller, source_obj, source_filter) {
+            distinct_sources.insert(rec.source);
+        }
+    }
+    distinct_sources.len()
+}
+
+fn turn_damage_record_matches_filter(
+    rec: &crate::characteristics::TurnDamageRecord,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    controller: SeatId,
+    source_obj: ObjectId,
+    filter: &ObjectFilter,
+) -> bool {
+    filter.iter_clauses().any(|clause| {
+        if !clause.any_types.is_empty() && (rec.source_types.bits() & clause.any_types.bits()) == 0
+        {
+            return false;
+        }
+        if !clause.required_types.is_empty()
+            && (rec.source_types.bits() & clause.required_types.bits())
+                != clause.required_types.bits()
+        {
+            return false;
+        }
+        if !clause.forbidden_types.is_empty()
+            && (rec.source_types.bits() & clause.forbidden_types.bits()) != 0
+        {
+            return false;
+        }
+        match clause.controller {
+            ControllerFilter::Any => {}
+            ControllerFilter::You => {
+                if rec.source_controller != Some(controller) {
+                    return false;
+                }
+            }
+            ControllerFilter::Opponent => {
+                if rec.source_controller.is_none_or(|c| c == controller) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        match clause.source_relation {
+            SourceRelation::Any => {}
+            SourceRelation::SelfObject => {
+                if rec.source != source_obj {
+                    return false;
+                }
+            }
+            SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                if rec.source == source_obj {
+                    return false;
+                }
+            }
+            SourceRelation::AttachedToSelf => {
+                let host = objects
+                    .get(&source_obj)
+                    .and_then(|o| o.attached_to)
+                    .and_then(|t| match t {
+                        crate::targets::TargetRef::Object(oid) => Some(oid),
+                        _ => None,
+                    });
+                if Some(rec.source) != host {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        if clause.color != crate::program::ObjectColorFilter::Any {
+            let mut cset = BTreeSet::new();
+            for c in [
+                Color::White,
+                Color::Blue,
+                Color::Black,
+                Color::Red,
+                Color::Green,
+            ] {
+                if rec.source_colors.contains(c) {
+                    cset.insert(c);
+                }
+            }
+            if !clause.color.matches(&cset) {
+                return false;
+            }
+        }
+        if clause.subtypes != crate::program::SubtypeFilter::Any
+            && clause.subtypes.matches_sets(
+                &rec.source_subtypes,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                false,
+            ) != Some(true)
+        {
+            return false;
+        }
+        true
+    })
 }

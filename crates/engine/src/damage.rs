@@ -241,7 +241,7 @@ pub enum TurnPreventionFilter {
 }
 
 /// Source restriction when choosing a source of damage at resolution (CR 609.7a).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DamageSourceChoiceFilter {
     /// Any legal public damage source (permanent, spell/copy on stack, ability source, face-up command-zone object/emblem).
     Any,
@@ -249,6 +249,9 @@ pub enum DamageSourceChoiceFilter {
     Colors(crate::program::ColorMask),
     /// Any legal creature damage source (e.g. a creature of your choice).
     Creature,
+    /// Any legal public damage source matching an arbitrary [`crate::program::ObjectFilter`]
+    /// (e.g. "an artifact source of your choice", "a creature of your choice with shadow").
+    Matching(Box<crate::program::ObjectFilter>),
 }
 
 /// Structured characteristic filter for turn-long damage prevention sources.

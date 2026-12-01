@@ -3955,6 +3955,60 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::COULD_BE_TARGETED_BY_TRIGGERING_SPELL);
             }
+            v2::FilterPredicate::DealtDamageBy {
+                source,
+                combat_only,
+                this_turn: true,
+            } if clause.turn_history.is_none()
+                && source.zones.is_empty()
+                && source.forbidden_types.is_empty()
+                && source.required_supertypes.is_empty()
+                && source.forbidden_supertypes.is_empty()
+                && source.forbidden_subtypes.is_empty()
+                && source.any_colors.is_empty()
+                && source.forbidden_colors.is_empty()
+                && source.color_arity.is_none()
+                && source.owner.is_none()
+                && source.combat.is_none()
+                && source.tapped.is_none()
+                && source.token.is_none()
+                && source.required_keywords.is_empty()
+                && source.forbidden_keywords.is_empty()
+                && source.stat_bounds.is_empty()
+                && (source.flags.is_empty() || source.flags == v2::FilterFlags::LKI_PAST_TENSE)
+                && source.predicates.is_empty()
+                && source.subtypes.len() <= 1
+                && matches!(source.controller, None | Some(ast::ControllerRelation::You)) =>
+            {
+                let mut card_types = spellwake_engine::program::CardTypeMask::EMPTY;
+                for ct in super::atoms::lower_card_type_set(source.any_types) {
+                    card_types = card_types.with(ct);
+                }
+                for ct in super::atoms::lower_card_type_set(source.all_types) {
+                    card_types = card_types.with(ct);
+                }
+                let subtype = if let Some(st) = source.subtypes.first() {
+                    let Some(id) = ctx.lookup_creature_type(st) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:unsupported-pillar5",
+                        ));
+                    };
+                    Some(id)
+                } else {
+                    None
+                };
+                clause.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::DealtDamageBy {
+                        card_types,
+                        subtype,
+                        controlled_by_you: matches!(
+                            source.controller,
+                            Some(ast::ControllerRelation::You)
+                        ),
+                        combat_only: *combat_only,
+                    },
+                );
+            }
             v2::FilterPredicate::DealtDamageBy { .. }
             | v2::FilterPredicate::PutCountersOnThisTurn { .. }
             | v2::FilterPredicate::CrewedBy(_)

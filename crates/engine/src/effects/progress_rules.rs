@@ -2373,7 +2373,14 @@ impl EffectWindow {
                     .resolution_cursor_mut()
                     .and_then(|cursor| cursor.chosen_damage_source.take())
                 else {
-                    let sources = self.legal_damage_sources(*filter)?;
+                    let source_obj = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        _ => None,
+                    };
+                    let sources =
+                        self.legal_damage_sources(filter, entry.controller(), source_obj)?;
                     if sources.is_empty() {
                         self.advance_instruction()?;
                         return Ok(StepOutcome::Continue);

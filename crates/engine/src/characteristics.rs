@@ -95,6 +95,20 @@ pub(crate) struct CastSpellTurnRecord {
 }
 
 /// Compact per-event turn history record for filtered graveyard-arrival and sacrifice queries.
+/// Snapshot of one positive damage event dealt this turn, preserving the source's
+/// evaluated characteristics at the moment damage was dealt (CR 608.2h / 700.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TurnDamageRecord {
+    pub source: ObjectId,
+    pub source_controller: Option<SeatId>,
+    pub source_types: crate::program::CardTypeMask,
+    pub source_colors: crate::program::ColorMask,
+    pub source_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub target_player: Option<SeatId>,
+    pub target_object: Option<ObjectId>,
+    pub combat: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
@@ -236,6 +250,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) damage_dealt_to_opponents_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt any positive damage this turn.
     pub(crate) objects_that_dealt_damage_this_turn: BTreeSet<ObjectId>,
+    /// Detailed per-event turn damage records preserving source characteristics at the moment damage was dealt.
+    pub(crate) turn_damage_records: Vec<TurnDamageRecord>,
     /// Players dealt any positive damage by each source object this turn.
     pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
@@ -573,6 +589,7 @@ impl Default for CharacteristicState {
             damage_dealt_this_turn_by: BTreeMap::new(),
             damage_dealt_to_opponents_this_turn: BTreeMap::new(),
             objects_that_dealt_damage_this_turn: BTreeSet::new(),
+            turn_damage_records: Vec::new(),
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),

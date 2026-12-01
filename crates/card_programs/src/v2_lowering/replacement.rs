@@ -1389,6 +1389,14 @@ fn lower_as_enters(
                             "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",
                             "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
                         ]),
+                        v2::CharacteristicKind::NumberInRange { min: 0, max: 7 } => {
+                            EntryTap::ChooseOptions(&["0", "1", "2", "3", "4", "5", "6", "7"])
+                        }
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 10 } => {
+                            EntryTap::ChooseOptions(&[
+                                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                            ])
+                        }
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 6 } => {
                             EntryTap::ChooseOptions(&["1", "2", "3", "4", "5", "6"])
                         }
@@ -5411,6 +5419,7 @@ fn is_supported_inline_condition(cond: &spellwake_engine::toolbox::ConditionExpr
         | Ce::PreviousTurnCasts(_)
         | Ce::TriggeringAbilityNotMana
         | Ce::ControlsMeldPair
+        | Ce::TurnDamageSources { .. }
         | Ce::ControlsSameNameCount { .. }
         | Ce::AnyOpponentLostLifeAtLeast(_) => true,
         Ce::TargetIsPlayer => true,

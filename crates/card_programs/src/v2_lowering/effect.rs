@@ -9004,7 +9004,10 @@ fn damage_announced_bounds(count: v2::TargetCount) -> Option<(u16, u16)> {
     }
 }
 
-fn is_chosen_damage_source_filter(f: &v2::ObjectFilter) -> Option<DamageSourceChoiceFilter> {
+fn is_chosen_damage_source_filter(
+    f: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<DamageSourceChoiceFilter> {
     let (cleaned, chosen_player) = filter::split_of_chosen_player(f);
     if chosen_player != Some(v2::PlayerRef::You) {
         return None;
@@ -9029,22 +9032,28 @@ fn is_chosen_damage_source_filter(f: &v2::ObjectFilter) -> Option<DamageSourceCh
         && cleaned.predicates.is_empty()
         && !cleaned.any_spell
         && !cleaned.is_ability;
-    if !clean_rest {
-        return None;
-    }
-    if cleaned.all_types.is_empty() && cleaned.any_types.is_empty() {
-        if cleaned.any_colors.is_empty() {
-            return Some(DamageSourceChoiceFilter::Any);
+    if clean_rest {
+        if cleaned.all_types.is_empty() && cleaned.any_types.is_empty() {
+            if cleaned.any_colors.is_empty() {
+                return Some(DamageSourceChoiceFilter::Any);
+            }
+            return Some(DamageSourceChoiceFilter::Colors(atoms::lower_color_mask(
+                cleaned.any_colors,
+            )));
         }
-        return Some(DamageSourceChoiceFilter::Colors(atoms::lower_color_mask(
-            cleaned.any_colors,
-        )));
+        if cleaned.any_colors.is_empty()
+            && ((cleaned.all_types == ast::CardTypeMask::CREATURE && cleaned.any_types.is_empty())
+                || (cleaned.any_types == ast::CardTypeMask::CREATURE
+                    && cleaned.all_types.is_empty()))
+        {
+            return Some(DamageSourceChoiceFilter::Creature);
+        }
     }
-    if cleaned.any_colors.is_empty()
-        && ((cleaned.all_types == ast::CardTypeMask::CREATURE && cleaned.any_types.is_empty())
-            || (cleaned.any_types == ast::CardTypeMask::CREATURE && cleaned.all_types.is_empty()))
+    if cleaned.zones.is_empty()
+        && !cleaned.is_ability
+        && let Ok(ef) = filter::lower_object_filter(&cleaned, ctx)
     {
-        return Some(DamageSourceChoiceFilter::Creature);
+        return Some(DamageSourceChoiceFilter::Matching(Box::new(ef)));
     }
     None
 }
@@ -9293,14 +9302,14 @@ fn try_lower_turn_prevention_spec(
             v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatObject,
         )) if !acc.target_set && !ctx.in_trigger => Some(DamageSourceChoiceFilter::Any),
         Some(v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)) => {
-            is_chosen_damage_source_filter(f)
+            is_chosen_damage_source_filter(f, ctx)
         }
         Some(v2::SubjectRef::Counted { filter: f, count })
             if !count.any_number
                 && !count.up_to
                 && value::lower_value_const(&count.count) == Some(1) =>
         {
-            is_chosen_damage_source_filter(f)
+            is_chosen_damage_source_filter(f, ctx)
         }
         _ => None,
     };
@@ -20229,7 +20238,8 @@ fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::TriggeringAbilityNotMana
         | EngineConditionExpr::ControlsMeldPair
         | EngineConditionExpr::ControlsSameNameCount { .. }
-        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_) => true,
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | EngineConditionExpr::TurnDamageSources { .. } => true,
         EngineConditionExpr::HasTag { .. } | EngineConditionExpr::TargetIsPlayer => false,
     }
 }
@@ -20454,7 +20464,7 @@ fn try_fuse_prevent_damage_followup(
             PlayerRelation::AnyParticipant,
         ),
         Some(v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f))
-            if is_chosen_damage_source_filter(f).is_none() =>
+            if is_chosen_damage_source_filter(f, ctx).is_none() =>
         {
             let mut cleaned = (**f).clone();
             let rel = match cleaned.controller.take() {
@@ -22377,7 +22387,8 @@ fn rewrite_condition_target_refs(
         | EngineConditionExpr::TriggeringAbilityNotMana
         | EngineConditionExpr::ControlsMeldPair
         | EngineConditionExpr::ControlsSameNameCount { .. }
-        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_) => {}
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | EngineConditionExpr::TurnDamageSources { .. } => {}
     }
 }
 
@@ -22790,6 +22801,24 @@ fn lower_next_time_replacement(
             target,
             ..
         } => {
+            // Pattern A0: "The next time a <filter> source of your choice would deal damage to <recipient> this turn, prevent that damage."
+            if let [v2::Effect::PreventDamage { amount: None, .. }] = instead
+                && let Some(
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
+                ) = source.as_ref()
+                && let Some(choice_filter) = is_chosen_damage_source_filter(f, ctx)
+                && let Some(recipient) = lower_turn_prevention_recipient(target.as_ref(), acc, ctx)?
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                        combat_only: *combat_only,
+                        source: PreventionSourceSpec::ChosenSource(choice_filter),
+                        recipient,
+                        both_directions: false,
+                    }),
+                )));
+                return Ok(());
+            }
             // Pattern A: "The next time <source> would deal damage this turn, prevent that damage."
             if let [v2::Effect::PreventDamage { amount: None, .. }] = instead {
                 let (source_filter, source_is_target) = match source.as_ref() {
