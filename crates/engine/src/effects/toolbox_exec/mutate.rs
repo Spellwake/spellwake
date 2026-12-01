@@ -1760,6 +1760,28 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
+                for &id in &selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                    {
+                        self.characteristics.saddled.insert(id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearPrepared) => {
+                for &id in &selected {
+                    if self.characteristics.prepared.remove(&id) {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::StateMarker(
                 ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared

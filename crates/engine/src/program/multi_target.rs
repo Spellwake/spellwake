@@ -189,6 +189,7 @@ pub enum PlayerTargetFilter {
     MoreCreaturesThanRelated,
     MoreCardsInHandThanRelated,
     FewerCreaturesInGyThanRelated,
+    OpponentWhoseTurnItIs,
 }
 
 /// One typed slot inside a [`MultiTargetSpec`].
@@ -344,7 +345,10 @@ impl SingleTargetKind {
             Self::Object { zone, filter } => BodyTarget::Object { zone, filter },
             Self::Player { opponents_only } => BodyTarget::Player { opponents_only },
             Self::PlayerFiltered(filter) => BodyTarget::Player {
-                opponents_only: matches!(filter, PlayerTargetFilter::OpponentsOnly),
+                opponents_only: matches!(
+                    filter,
+                    PlayerTargetFilter::OpponentsOnly | PlayerTargetFilter::OpponentWhoseTurnItIs
+                ),
             },
             Self::AnyTarget(kind) => BodyTarget::AnyTarget(kind),
             Self::Spell {

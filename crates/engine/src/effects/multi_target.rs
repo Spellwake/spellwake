@@ -620,6 +620,13 @@ impl EffectWindow {
                     .combat_rules
                     .opponents(self.window.participants(), actor)
                     .is_ok_and(|ops| ops.contains(&seat)),
+                PlayerTargetFilter::OpponentWhoseTurnItIs => {
+                    seat == self.window.active_player()
+                        && self
+                            .combat_rules
+                            .opponents(self.window.participants(), actor)
+                            .is_ok_and(|ops| ops.contains(&seat))
+                }
                 PlayerTargetFilter::DealtCombatDamageBySourceThisTurn => {
                     source_ctx.id.is_some_and(|src| {
                         self.combat_damaged_players_by_source

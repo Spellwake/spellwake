@@ -560,9 +560,40 @@ fn lower_move(
     let Some(dest_ir) = to else {
         return Err(LoweringError::Unsupported("v2:zone-move-missing-dest"));
     };
+    let player_attach = if dest_ir.zone == v2::ZoneKind::Battlefield
+        && let Some(ref host) = modifiers.attached_to
+        && atoms::is_player_subject(host)
+    {
+        Some(atoms::lower_subject_to_player_selector(host, acc, ctx)?)
+    } else {
+        None
+    };
+    let eff_modifiers;
+    let mods_ref = if player_attach.is_some() {
+        eff_modifiers = v2::EntryModifiers {
+            attached_to: None,
+            ..modifiers.clone()
+        };
+        &eff_modifiers
+    } else {
+        modifiers
+    };
     let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
-    let destination = atoms::lower_zone_dest(dest_ir, modifiers, acc, ctx)?;
-    emit_zone_op_with_prior(built, destination, None, acc, ctx)
+    let destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
+    if let Some(player) = player_attach {
+        let moved_q = ctx
+            .last_moved_binding
+            .map(ObjectQuery::Bound)
+            .unwrap_or(ObjectQuery::LastMoved);
+        acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            moved_q,
+            spellwake_engine::toolbox::ObjectMutation::Attach(
+                spellwake_engine::toolbox::AttachOp::ToPlayer { player },
+            ),
+        ))));
+    }
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -1983,7 +2014,7 @@ fn lower_counter_spell(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     reject_modifiers(modifiers, "v2:counter-spell-with-modifiers")?;
-    if actor != v2::PlayerRef::You {
+    if actor != v2::PlayerRef::You && !(ctx.in_loop_player && actor == v2::PlayerRef::ThatPlayer) {
         return Err(LoweringError::Unsupported(
             "v2:counter-spell-non-controller",
         ));
@@ -5039,7 +5070,9 @@ fn lower_extended_library_search_zone_op(
                         entering_counters
                             .push((kind, Box::new(EngineValueExpr::literal(i64::from(n)))));
                     }
-                    let attach_to = if let Some(ref host) = modifiers.attached_to {
+                    let attach_to = if let Some(ref host) = modifiers.attached_to
+                        && !atoms::is_player_subject(host)
+                    {
                         Some(Box::new(atoms::lower_subject_to_query(host, acc, ctx)?))
                     } else {
                         None
@@ -5124,6 +5157,18 @@ fn lower_extended_library_search_zone_op(
                 ));
             }
             sub_acc.push(Instruction::ZoneOp(Box::new(spec)));
+            if to.is_some_and(|d| d.zone == v2::ZoneKind::Battlefield)
+                && let Some(ref host) = modifiers.attached_to
+                && atoms::is_player_subject(host)
+            {
+                let player = atoms::lower_subject_to_player_selector(host, &mut sub_acc, ctx)?;
+                sub_acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Bound(moved),
+                    spellwake_engine::toolbox::ObjectMutation::Attach(
+                        spellwake_engine::toolbox::AttachOp::ToPlayer { player },
+                    ),
+                ))));
+            }
             sub_acc.into_body()
         })();
         ctx.in_loop_player = prev_loop;
@@ -5151,6 +5196,18 @@ fn lower_extended_library_search_zone_op(
         ));
     }
     acc.push(Instruction::ZoneOp(Box::new(spec)));
+    if to.is_some_and(|d| d.zone == v2::ZoneKind::Battlefield)
+        && let Some(ref host) = modifiers.attached_to
+        && atoms::is_player_subject(host)
+    {
+        let player = atoms::lower_subject_to_player_selector(host, acc, ctx)?;
+        acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Bound(moved),
+            spellwake_engine::toolbox::ObjectMutation::Attach(
+                spellwake_engine::toolbox::AttachOp::ToPlayer { player },
+            ),
+        ))));
+    }
     Ok(())
 }
 

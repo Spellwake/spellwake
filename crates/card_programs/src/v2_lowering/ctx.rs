@@ -68,6 +68,7 @@ pub(crate) struct LowerCtx<'a> {
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    pub last_guess_binding: Option<BindingId>,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
     pub exact_remove_counters: bool,
@@ -204,6 +205,7 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_unchosen_binding: None,
+            last_guess_binding: None,
             one_of_them_pool: None,
             last_succeeded_binding: None,
             exact_remove_counters: false,
@@ -771,6 +773,21 @@ impl BodyAcc {
             SingleTargetKind::Player { opponents_only },
             TargetBound::Fixed(0),
             TargetBound::AnyNumber,
+            bind_to,
+        ))
+    }
+
+    pub fn register_filtered_player_slot(
+        &mut self,
+        filter: spellwake_engine::program::PlayerTargetFilter,
+        min: TargetBound,
+        max: TargetBound,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        self.register_multi_slot(TargetSlotSpec::new(
+            SingleTargetKind::PlayerFiltered(filter),
+            min,
+            max,
             bind_to,
         ))
     }

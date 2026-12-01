@@ -5543,4 +5543,241 @@ Flashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the 
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c10_cross_lane_sweep_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Human",
+            "Soldier",
+            "Mount",
+            "Pilot",
+            "Scarecrow",
+            "Goblin",
+            "Warlock",
+            "Noble",
+            "Ally",
+            "Knight",
+            "Cleric",
+            "Sphinx",
+            "Halfling",
+            "Horror",
+            "Doctor",
+            "Time",
+            "Lord",
+            "Ogre",
+            "Devil",
+            "Phyrexian",
+            "Beast",
+            "Rat",
+            "Mutant",
+            "Ninja",
+            "Zombie",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            // BecomeSaddled
+            (
+                "Alacrian Armory",
+                "Artifact",
+                Some("{3}{W}"),
+                None,
+                "Creatures you control get +0/+1 and have vigilance.
+At the beginning of combat on your turn, choose up to one target Mount or Vehicle you control. Until end of turn, that permanent becomes saddled if it's a Mount and becomes an artifact creature if it's a Vehicle.",
+            ),
+            (
+                "Kolodin, Triumph Caster",
+                "Legendary Creature — Human Pilot",
+                Some("{R}{W}"),
+                Some(("2", "3")),
+                "Mounts and Vehicles you control have haste.
+Whenever a Mount you control enters, it becomes saddled until end of turn.
+Whenever a Vehicle you control enters, it becomes an artifact creature until end of turn.",
+            ),
+            (
+                "Guidelight Matrix",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "When this artifact enters, draw a card.
+{2}, {T}: Target Mount you control becomes saddled until end of turn. Activate only as a sorcery.
+{2}, {T}: Target Vehicle you control becomes an artifact creature until end of turn.",
+            ),
+            // StartingWith(EachOpponent)
+            (
+                "Sadistic Shell Game",
+                "Sorcery",
+                Some("{4}{B}"),
+                None,
+                "Starting with the next opponent in turn order, each player chooses a creature you don't control. Destroy the chosen creatures.",
+            ),
+            (
+                "Manifold Insights",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "Reveal the top ten cards of your library. Starting with the next opponent in turn order, each opponent chooses a different nonland card from among them. Put the chosen cards into your hand and the rest on the bottom of your library in a random order.",
+            ),
+            (
+                "Rejoin the Fight",
+                "Sorcery",
+                Some("{3}{B}"),
+                None,
+                "Mill three cards. Then starting with the next opponent in turn order, each opponent chooses a creature card in your graveyard that hasn't been chosen. Return each card chosen this way to the battlefield under your control.",
+            ),
+            // OnlyFilterCanAttack
+            (
+                "Bumi, Unleashed",
+                "Legendary Creature — Human Noble Ally",
+                Some("{3}{R}{G}"),
+                Some(("5", "4")),
+                "Trample
+When Bumi enters, earthbend 4.
+Whenever Bumi deals combat damage to a player, untap all lands you control. After this phase, there is an additional combat phase. Only land creatures can attack during that combat phase.",
+            ),
+            // Retarget(TheCopy) inside conditional
+            (
+                "Split Decision",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Will of the council — Choose target instant or sorcery spell. Starting with you, each player votes for denial or duplication. If denial gets more votes, counter the spell. If duplication gets more votes or the vote is tied, copy the spell. You may choose new targets for the copy.",
+            ),
+            // Targeted player refs + AnyNumberOfTargetPlayers + AnyOtherPlayer
+            (
+                "Turtle Tracks",
+                "Sorcery",
+                Some("{3}{G}"),
+                None,
+                "Any number of target players may each search their library for a basic land card, put it onto the battlefield under their control, then shuffle.",
+            ),
+            (
+                "Singularity Rupture",
+                "Sorcery",
+                Some("{3}{U}{U}{B}"),
+                None,
+                "Destroy all creatures, then any number of target players each mill half their library, rounded down.",
+            ),
+            (
+                "Curse of Surveillance",
+                "Enchantment — Aura Curse",
+                Some("{4}{U}"),
+                None,
+                "Enchant player
+At the beginning of enchanted player's upkeep, any number of target players other than that player each draw cards equal to the number of Curses attached to that player.",
+            ),
+            (
+                "Ice Cave",
+                "Enchantment",
+                Some("{3}{U}{U}"),
+                None,
+                "Whenever a player casts a spell, any other player may pay that spell's mana cost. If a player does, counter the spell.",
+            ),
+            // ForEachPlayerWhoCant ChooseBranch(Optional)
+            (
+                "Osseous Sticktwister",
+                "Artifact Creature — Scarecrow",
+                Some("{1}{B}"),
+                Some(("2", "2")),
+                "Lifelink
+Delirium — At the beginning of your end step, if there are four or more card types among cards in your graveyard, each opponent may sacrifice a nonland permanent of their choice or discard a card. Then this creature deals damage equal to its power to each opponent who didn't sacrifice a permanent or discard a card this way.",
+            ),
+            (
+                "Zoyowa Lava-Tongue",
+                "Legendary Creature — Goblin Warlock",
+                Some("{B}{R}"),
+                Some(("2", "2")),
+                "Deathtouch
+At the beginning of your end step, if you descended this turn, each opponent may discard a card or sacrifice a permanent of their choice. Zoyowa deals 3 damage to each opponent who didn't.",
+            ),
+            // Effect::Guess + GuessedCorrectly
+            (
+                "Master of Predicaments",
+                "Creature — Sphinx",
+                Some("{3}{U}{U}"),
+                Some(("4", "4")),
+                "Flying
+Whenever this creature deals combat damage to a player, choose a card in your hand. That player guesses whether the card's mana value is greater than 4. If the player guessed wrong, you may cast the card without paying its mana cost.",
+            ),
+            (
+                "Liar's Pendulum",
+                "Artifact",
+                Some("{1}"),
+                None,
+                "{2}, {T}: Choose a card name. Target opponent guesses whether a card with that name is in your hand. You may reveal your hand. If you do and your opponent guessed wrong, draw a card.",
+            ),
+            // ManaRule ChosenCreatureType & Forger's Foundry
+            (
+                "Cavern of Souls",
+                "Land",
+                None,
+                None,
+                "As this land enters, choose a creature type.
+{T}: Add {C}.
+{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.",
+            ),
+            // CantPhaseIn -> PhaseOutUntilSourceLeaves
+            (
+                "The Phasing of Zhalfir",
+                "Enchantment — Saga",
+                Some("{2}{U}{U}"),
+                None,
+                "Read ahead
+I, II — Another target nonland permanent phases out. It can't phase in for as long as you control this Saga.
+III — Destroy all creatures. For each creature destroyed this way, its controller creates a 2/2 black Phyrexian creature token.",
+            ),
+            // Protection from each of ref's colors
+            (
+                "Samite Elder",
+                "Creature — Human Cleric",
+                Some("{2}{W}"),
+                Some(("1", "2")),
+                "{T}: Choose target permanent you control. Creatures you control gain protection from each of that permanent's colors until end of turn.",
+            ),
+            (
+                "Éowyn, Fearless Knight",
+                "Legendary Creature — Human Knight",
+                Some("{2}{R}{W}"),
+                Some(("3", "4")),
+                "Haste
+When Éowyn enters, exile target creature an opponent controls with greater power. Legendary creatures you control gain protection from each of that creature's colors until end of turn.",
+            ),
+            // AttachTo player on Move
+            (
+                "Lynde, Cheerful Tormentor",
+                "Legendary Creature — Human Warlock",
+                Some("{1}{U}{B}{R}"),
+                Some(("2", "4")),
+                "Deathtouch
+Whenever a Curse is put into your graveyard from the battlefield, return it to the battlefield attached to you at the beginning of the next end step.
+At the beginning of your upkeep, you may attach a Curse attached to you to one of your opponents. If you do, draw two cards.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 10 (C10) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
