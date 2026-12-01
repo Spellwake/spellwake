@@ -190,7 +190,11 @@ pub(super) fn miraris_wake(card: &InventoryCard, profile: Profile) -> Option<Pro
     program.mana.push(ManaAbility {
         id: ManaAbilityId(0),
         output: spellwake_engine::mana::ManaOutput::Triggered(
-            spellwake_engine::mana::TriggeredManaRule::LandTappedSameType,
+            spellwake_engine::mana::TriggeredManaRule::LandTappedBonus {
+                controller_only: true,
+                land_subtype: None,
+                bonus: None,
+            },
         ),
     });
     Some(program)

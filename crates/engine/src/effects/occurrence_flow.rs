@@ -790,6 +790,10 @@ impl EffectWindow {
                     let allow_any_controller = matches!(
                         rule,
                         crate::mana::TriggeredManaRule::ImprintedLandTappedSameType
+                            | crate::mana::TriggeredManaRule::LandTappedBonus {
+                                controller_only: false,
+                                ..
+                            }
                             | crate::mana::TriggeredManaRule::LandTappedChosenColor {
                                 controller_only: false
                             }
@@ -885,8 +889,38 @@ impl EffectWindow {
                                 .filter(|kind| *kind != ManaType::Colourless)
                                 .collect()
                         }
-                        crate::mana::TriggeredManaRule::LandTappedSameType if was_land => {
-                            production.produced.keys().copied().collect()
+                        crate::mana::TriggeredManaRule::LandTappedBonus {
+                            land_subtype,
+                            bonus,
+                            ..
+                        } if was_land
+                            && land_subtype.is_none_or(|sub| {
+                                current
+                                    .get(source)
+                                    .or_else(|| before.evaluated.get(source))
+                                    .is_some_and(|land| land.current_land_subtypes.contains(&sub))
+                            }) =>
+                        {
+                            match bonus {
+                                Some(mt) => {
+                                    if !self.retained_mana.as_ref().is_some_and(|records| {
+                                        !records.iter().any(|record| {
+                                            record.source == object.object
+                                                && record.ability
+                                                    == crate::mana::ManaAbilityRef::Printed(mana.id)
+                                        })
+                                    }) {
+                                        immediate_triggered_mana.push((
+                                            object.object,
+                                            mana.id,
+                                            mana_controller,
+                                            BTreeMap::from([(*mt, 1.into())]),
+                                        ));
+                                    }
+                                    continue;
+                                }
+                                None => production.produced.keys().copied().collect(),
+                            }
                         }
                         crate::mana::TriggeredManaRule::LandTappedChosenColor { .. }
                             if was_land =>

@@ -14118,7 +14118,7 @@ impl EffectWindow {
                 CounterManaYield::SourceChargeCounters | CounterManaYield::RemoveStorageCounters,
             ) => true,
             ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColor { fixed }) => {
-                *fixed == ManaType::Colourless
+                *fixed == Some(ManaType::Colourless)
             }
             ManaOutput::SpecialColor(SpecialColorYield::ColorCombination { colors, .. }) => {
                 colors.contains(&ManaType::Colourless)
@@ -14150,7 +14150,9 @@ impl EffectWindow {
             )
             | ManaOutput::Dynamic(
                 DynamicManaYield::GreatestCreaturePower
-                | DynamicManaYield::ControlledCreaturePowerColor { .. },
+                | DynamicManaYield::ControlledCreaturePowerColor { .. }
+                | DynamicManaYield::ScaledExpr { .. }
+                | DynamicManaYield::ConditionalBundle { .. },
             ) => false,
         }
     }

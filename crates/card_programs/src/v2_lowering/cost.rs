@@ -2574,6 +2574,43 @@ fn try_lower_pure_mana_abilities(
         return Ok(None);
     }
 
+    // Fast path: conditional mana replacement (`Add {G}. If <cond>, add {G}{G} instead.`).
+    if body.len() == 2
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(normal_mc)),
+            duration: v2::Duration::Instant,
+        } = &body[0]
+        && let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = &body[1]
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && let v2::Effect::ReplacePrevious(inner) = &then_body[0]
+        && inner.len() == 1
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(fulfilled_mc)),
+            duration: v2::Duration::Instant,
+        } = &inner[0]
+        && cost == [v2::Cost::TapSelf]
+        && restrictions.is_empty()
+        && let Ok(normal) = lower_v2_mana_bundle(normal_mc)
+        && let Ok(fulfilled) = lower_v2_mana_bundle(fulfilled_mc)
+        && let Ok(cond) = crate::v2_lowering::condition::lower_condition_expr(condition, ctx)
+        && cond.is_world_evaluable()
+    {
+        return Ok(Some(vec![ManaOutput::Dynamic(
+            DynamicManaYield::ConditionalBundle {
+                condition: Box::new(cond),
+                normal,
+                fulfilled,
+            },
+        )]));
+    }
+
     // Extract AddMana + optional spend rule + optional life-gain/damage-self side effect.
     let mut mana_spec: Option<&v2::ManaSpec> = None;
     let mut mana_restriction: Option<ManaOutputRestriction> = None;
@@ -3049,12 +3086,35 @@ fn try_lower_mana_spec_outputs(
                 }
                 _ => Ok(None),
             },
-            _ => Ok(None),
+            other_scale => {
+                if let v2::ManaSpec::Exact(mc) = base.as_ref()
+                    && let Ok(bundle) = lower_v2_mana_bundle(mc)
+                    && bundle.len() == 1
+                    && let Some((&mt, qty)) = bundle.iter().next()
+                    && *qty == RulesInteger::from(1)
+                    && let Ok(val) = crate::v2_lowering::value::lower_value_expr(other_scale, ctx)
+                    && val.is_world_evaluable()
+                {
+                    Ok(Some(vec![ManaOutput::Dynamic(
+                        DynamicManaYield::ScaledExpr {
+                            mana_type: mt,
+                            amount: Box::new(val),
+                        },
+                    )]))
+                } else {
+                    Ok(None)
+                }
+            }
         },
+        v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1)) => {
+            Ok(Some(vec![ManaOutput::SpecialColor(
+                SpecialColorYield::EntryChosenColor { fixed: None },
+            )]))
+        }
         v2::ManaSpec::Either(a, b) => {
             if let Some(fixed) = extract_entry_chosen_color_pair(a, b) {
                 return Ok(Some(vec![ManaOutput::SpecialColor(
-                    SpecialColorYield::EntryChosenColor { fixed },
+                    SpecialColorYield::EntryChosenColor { fixed: Some(fixed) },
                 )]));
             }
             let Some(mut left) = try_lower_mana_spec_outputs(a, ctx)? else {

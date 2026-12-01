@@ -354,12 +354,14 @@ impl EffectWindow {
             ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColor { fixed }) => {
                 // A permanent can acquire this ability after it entered. In that case
                 // no color was chosen for it, but its printed fixed color still works.
-                match self.entry_color_choices.get(&source).copied() {
-                    Some(chosen) => ManaOutput::ChooseColor {
+                match (fixed, self.entry_color_choices.get(&source).copied()) {
+                    (Some(f), Some(chosen)) if f != chosen => ManaOutput::ChooseColor {
                         amount: 1.into(),
-                        colors: BTreeSet::from([fixed, chosen]),
+                        colors: BTreeSet::from([f, chosen]),
                     },
-                    None => ManaOutput::Fixed(BTreeMap::from([(fixed, 1.into())])),
+                    (Some(f), _) => ManaOutput::Fixed(BTreeMap::from([(f, 1.into())])),
+                    (None, Some(chosen)) => ManaOutput::Fixed(BTreeMap::from([(chosen, 1.into())])),
+                    (None, None) => ManaOutput::Fixed(BTreeMap::new()),
                 }
             }
             other => other,
@@ -1027,6 +1029,38 @@ impl EffectWindow {
                 if let Some(life) = life_gain {
                     next.gain_life_from_mana(source, ability, actor, &life, &mut append)?;
                 }
+                if let Some(damage) = controller_damage {
+                    let mut damage_journal = DamageJournal::default();
+                    next.install_mana_damage_batch(
+                        source,
+                        ability,
+                        actor,
+                        damage,
+                        parent,
+                        &mut damage_journal,
+                    )?;
+                    let (after_damage, rule_result, rule_append) = next
+                        .progress_rules(
+                            damage_journal,
+                            vec![],
+                            vec![],
+                            DrawJournal::default(),
+                            append,
+                        )?
+                        .into_parts();
+                    return Ok(match rule_result {
+                        RuleResult::Complete { .. } => ManaActivationProgress::new(
+                            after_damage,
+                            ManaActivationResult::Complete { production },
+                            rule_append,
+                        ),
+                        RuleResult::Pending { frame, .. } => ManaActivationProgress::new(
+                            after_damage,
+                            ManaActivationResult::PendingRule { frame },
+                            rule_append,
+                        ),
+                    });
+                }
                 Ok(ManaActivationProgress::new(
                     next,
                     ManaActivationResult::Complete { production },
@@ -1513,6 +1547,88 @@ impl EffectWindow {
                                 && required.is_subset(&object.current_land_subtypes)
                         })
                     });
+                    let produced = if qualifies { fulfilled } else { normal };
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ScaledExpr { mana_type, amount } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                    };
+                    let qty = crate::characteristics::eval_world_value_expr(&ctx, &amount);
+                    let mut produced = BTreeMap::new();
+                    if qty.is_positive() {
+                        produced.insert(mana_type, qty);
+                    }
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ConditionalBundle {
+                    condition,
+                    normal,
+                    fulfilled,
+                } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                    };
+                    let qualifies =
+                        crate::characteristics::eval_world_condition_expr(&ctx, &condition);
                     let produced = if qualifies { fulfilled } else { normal };
                     let production = next.credit_mana_at_cut(
                         source,

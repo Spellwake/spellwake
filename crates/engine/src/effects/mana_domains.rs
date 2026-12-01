@@ -214,8 +214,11 @@ impl EffectWindow {
                     BTreeSet::from([ManaType::Colourless])
                 }
                 TriggeredManaRule::ImprintedLandTappedSameType
-                | TriggeredManaRule::LandTappedSameType
+                | TriggeredManaRule::LandTappedBonus { bonus: None, .. }
                 | TriggeredManaRule::LandTappedWhileMonarch => colored_mana(),
+                TriggeredManaRule::LandTappedBonus {
+                    bonus: Some(mt), ..
+                } => BTreeSet::from([*mt]),
                 TriggeredManaRule::LandTappedChosenColor { .. } => self
                     .entry_color_choices
                     .get(&source)
@@ -293,7 +296,9 @@ impl EffectWindow {
                 SpecialColorYield::CommanderColorIdentity => {
                     self.commander_mana_colors(controller)?
                 }
-                SpecialColorYield::EntryChosenColor { fixed } => std::iter::once(*fixed)
+                SpecialColorYield::EntryChosenColor { fixed } => fixed
+                    .iter()
+                    .copied()
                     .chain(self.entry_color_choices.get(&source).copied())
                     .collect(),
                 SpecialColorYield::OpponentsLandColors => {
@@ -331,6 +336,10 @@ impl EffectWindow {
                     }
                 }
                 DynamicManaYield::ControlledCreaturePowerColor { .. } => colored_mana(),
+                DynamicManaYield::ScaledExpr { mana_type, .. } => BTreeSet::from([*mana_type]),
+                DynamicManaYield::ConditionalBundle {
+                    normal, fulfilled, ..
+                } => normal.keys().chain(fulfilled.keys()).copied().collect(),
                 DynamicManaYield::ConditionalControlledLandTypes {
                     requirements,
                     normal,
