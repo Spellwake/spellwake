@@ -4555,4 +4555,194 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c8_cross_lane_sweep_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Human",
+            "Wizard",
+            "Warrior",
+            "Construct",
+            "Eldrazi",
+            "Sliver",
+            "Demon",
+            "Primarch",
+            "Astartes",
+            "Phoenix",
+            "Minotaur",
+            "Soldier",
+            "Elf",
+            "Cleric",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            // PayObjectManaCost in lower_unless (v2:optional-nested-control-flow)
+            (
+                "Disruption Aura",
+                "Enchantment — Aura",
+                Some("{2}{U}"),
+                None,
+                "Enchant artifact\nEnchanted artifact has \"At the beginning of your upkeep, sacrifice this artifact unless you pay its mana cost.\"",
+            ),
+            (
+                "Essence Leak",
+                "Enchantment — Aura",
+                Some("{U}"),
+                None,
+                "Enchant permanent\nAs long as enchanted permanent is red or green, it has \"At the beginning of your upkeep, sacrifice this permanent unless you pay its mana cost.\"",
+            ),
+            (
+                "Pendrell Flux",
+                "Enchantment — Aura",
+                Some("{1}{U}"),
+                None,
+                "Enchant creature\nEnchanted creature has \"At the beginning of your upkeep, sacrifice this creature unless you pay its mana cost.\"",
+            ),
+            (
+                "Tariff",
+                "Sorcery",
+                Some("{1}{W}"),
+                None,
+                "Each player sacrifices the creature they control with the greatest mana value unless they pay that creature's mana cost. If two or more creatures a player controls are tied for greatest, that player chooses one.",
+            ),
+            // Stack-entry copy + retarget (v2:retarget-non-target-subject + Hive Mind + Wyll's Reversal)
+            (
+                "Bill Potts",
+                "Legendary Creature — Human",
+                Some("{3}{R}"),
+                Some(("2", "3")),
+                "Whenever you cast an instant or sorcery spell that targets only Bill Potts or activate an ability that targets only Bill Potts, copy that spell or ability. You may choose new targets for the copy. This ability triggers only once each turn.\nDoctor's companion",
+            ),
+            (
+                "Pit Automaton",
+                "Artifact Creature — Construct",
+                Some("{2}"),
+                Some(("0", "4")),
+                "Defender\n{T}: Add {C}{C}. Spend this mana only to activate abilities.\n{2}, {T}: When you next activate an exhaust ability that isn't a mana ability this turn, copy it. You may choose new targets for the copy.",
+            ),
+            (
+                "Wyll's Reversal",
+                "Instant",
+                Some("{2}{R}"),
+                None,
+                "Choose target spell or ability with one or more targets. Roll a d20 and add the greatest power among creatures you control.\n1—14 | You may choose new targets for that spell or ability.\n15+ | You may choose new targets for that spell or ability, then copy it. You may choose new targets for the copy.",
+            ),
+            (
+                "Hive Mind",
+                "Enchantment",
+                Some("{5}{U}"),
+                None,
+                "Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.",
+            ),
+            (
+                "Repeated Reverberation",
+                "Instant",
+                Some("{2}{R}{R}"),
+                None,
+                "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy that spell or ability twice. You may choose new targets for the copies.",
+            ),
+            // BalanceKeepFewest + RepeatProcessSameWay
+            (
+                "Balance",
+                "Sorcery",
+                Some("{1}{W}"),
+                None,
+                "Each player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest. Players discard cards and sacrifice creatures the same way.",
+            ),
+            (
+                "Balancing Act",
+                "Sorcery",
+                Some("{2}{W}{W}"),
+                None,
+                "Each player chooses a number of permanents they control equal to the number of permanents controlled by the player who controls the fewest, then sacrifices the rest. Each player discards cards the same way.",
+            ),
+            (
+                "Restore Balance",
+                "Sorcery",
+                None,
+                None,
+                "Suspend 6—{W}\nEach player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest. Players sacrifice creatures and discard cards the same way.",
+            ),
+            (
+                "Magus of the Balance",
+                "Creature — Human Wizard",
+                Some("{1}{W}"),
+                Some(("2", "2")),
+                "{4}{W}, {T}, Sacrifice this creature: Each player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest. Players discard cards and sacrifice creatures the same way.",
+            ),
+            // Bounded optional {X} payment (XMaxBound)
+            (
+                "Mortarion, Daemon Primarch",
+                "Legendary Creature — Demon Primarch",
+                Some("{5}{B}"),
+                Some(("5", "6")),
+                "Flying\nPrimarch of the Death Guard — At the beginning of your end step, you may pay {X}. If you do, create X 2/2 black Astartes Warrior creature tokens with menace. X can't be greater than the amount of life you lost this turn.",
+            ),
+            (
+                "Shanna, Purifying Blade",
+                "Legendary Creature — Human Warrior",
+                Some("{G}{W}{U}"),
+                Some(("3", "3")),
+                "Lifelink\nAt the beginning of your end step, you may pay {X}. If you do, draw X cards. X can't be greater than the amount of life you gained this turn.",
+            ),
+            (
+                "Well of Lost Dreams",
+                "Artifact",
+                Some("{4}"),
+                None,
+                "Whenever you gain life, you may pay {X}, where X is less than or equal to the amount of life you gained. If you do, draw X cards.",
+            ),
+            // Promise of Loyalty (choose counter + sacrifice the rest)
+            (
+                "Promise of Loyalty",
+                "Sorcery",
+                Some("{4}{W}"),
+                None,
+                "Each player puts a vow counter on a creature they control and sacrifices the rest. Each of those creatures can't attack you or planeswalkers you control for as long as it has a vow counter on it.",
+            ),
+            // Jaya's Phoenix (loyalty ability copy + retarget)
+            (
+                "Jaya's Phoenix",
+                "Creature — Phoenix",
+                Some("{4}{R}"),
+                Some(("3", "3")),
+                "Flying, haste\nWhenever this creature deals combat damage to a player or planeswalker, copy the next loyalty ability you activate this turn when you activate it. You may choose new targets for the copy.",
+            ),
+            // Compound permanent-or-player in PreventDamage (Cautery Sliver)
+            (
+                "Cautery Sliver",
+                "Creature — Sliver",
+                Some("{R}{W}"),
+                Some(("2", "2")),
+                "All Slivers have \"{1}, Sacrifice this permanent: This permanent deals 1 damage to any target.\"\nAll Slivers have \"{1}, Sacrifice this permanent: Prevent the next 1 damage that would be dealt to target player, planeswalker, or Sliver creature this turn.\"",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 8 (C8) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

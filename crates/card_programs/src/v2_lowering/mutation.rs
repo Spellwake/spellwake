@@ -1227,6 +1227,29 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GainControl { controller } => {
+            if let v2::Duration::DuringNextTurnOf(_) | v2::Duration::DuringNextCombatOf(_) =
+                duration
+                && atoms::is_player_subject(subject)
+            {
+                let scope = match duration {
+                    v2::Duration::DuringNextCombatOf(_) => {
+                        spellwake_engine::toolbox::TurnControlScope::NextCombatPhase
+                    }
+                    _ => spellwake_engine::toolbox::TurnControlScope::NextTurn,
+                };
+                let target_sel = atoms::lower_subject_to_player_selector(subject, acc, ctx)?;
+                let ctrl_sel = atoms::lower_player_ref(*controller, acc, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    target_sel,
+                    EnginePlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
+                            controller: ctrl_sel,
+                            scope,
+                        },
+                    ),
+                ))));
+                return Ok(());
+            }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             if *controller == v2::PlayerRef::You && dur == ResolvedDuration::NoStatedDuration {
                 if matches!(
@@ -2391,8 +2414,8 @@ fn lower_player_mutation_inner(
                 }),
                 _ => false,
             };
-            if is_anaphoric_stack_subject
-                && ((acc.target_set
+            if is_anaphoric_stack_subject {
+                if (acc.target_set
                     && matches!(
                         acc.target,
                         BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
@@ -2400,16 +2423,35 @@ fn lower_player_mutation_inner(
                     && acc.target_bounds.is_none()
                     && !acc.x_target_count
                     && !acc.up_to_x_target_count)
-                    || (!acc.target_set && ctx.has_spell_target))
-            {
-                acc.push(Instruction::StackOp(Box::new(StackOpSpec {
-                    target: StackTargetSelector::Targeted,
-                    op: StackOpKind::Retarget {
-                        single_target_only: force_change_other,
-                        new_target: lowered_new_target,
-                    },
-                })));
-                return Ok(());
+                    || (!acc.target_set && ctx.has_spell_target)
+                {
+                    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                        target: StackTargetSelector::Targeted,
+                        op: StackOpKind::Retarget {
+                            single_target_only: force_change_other,
+                            new_target: lowered_new_target,
+                        },
+                    })));
+                    return Ok(());
+                }
+                if acc.target_set
+                    && let BodyTarget::MultiTarget(spec) = &acc.target
+                    && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                        matches!(
+                            s.kind,
+                            SingleTargetKind::Spell { .. } | SingleTargetKind::StackEntry(_)
+                        )
+                    })
+                {
+                    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                        target: StackTargetSelector::Bound(slot.bind_to),
+                        op: StackOpKind::Retarget {
+                            single_target_only: force_change_other,
+                            new_target: lowered_new_target,
+                        },
+                    })));
+                    return Ok(());
+                }
             }
             if lowered_new_target.is_none()
                 && matches!(
@@ -2965,6 +3007,29 @@ fn lower_grant_play_subject_query(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
+    if let v2::SubjectRef::Compound(parts) = subject
+        && parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| matches!(p, v2::SubjectRef::TargetObject { .. }))
+    {
+        let mut qs = Vec::with_capacity(parts.len());
+        let mut last_slot = None;
+        for part in parts {
+            let (bt, tc) = atoms::lower_subject_to_target(part, ctx)?;
+            let Some(kind) = SingleTargetKind::from_body_target(&bt) else {
+                return Err(LoweringError::Unsupported("v2:target:compound-subject"));
+            };
+            let (min, max) = atoms::lower_target_count_bounds(tc)?;
+            let sid = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::new(kind, min, max, sid))?;
+            ctx.has_object_target = true;
+            last_slot = Some(sid);
+            qs.push(ObjectQuery::Bound(sid));
+        }
+        ctx.last_moved_binding = last_slot;
+        return Ok(ObjectQuery::Union(qs));
+    }
     if let v2::SubjectRef::Counted { filter: f, count } = subject
         && count.any_number
     {
@@ -6668,17 +6733,40 @@ fn emit_player_counter_op(
             opponent_only,
             count,
         } => {
-            if !matches!(count, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)) {
-                return Err(LoweringError::Unsupported("v2:subject:player-as-object"));
+            if matches!(count, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)) {
+                acc.register_target(
+                    BodyTarget::Player {
+                        opponents_only: *opponent_only,
+                    },
+                    *count,
+                )?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                return emit(ResolvingPlayer::TargetPlayer, acc);
             }
-            acc.register_target(
-                BodyTarget::Player {
+            let (min, max) = atoms::lower_target_count_bounds(*count)?;
+            let slot = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::new(
+                SingleTargetKind::Player {
                     opponents_only: *opponent_only,
                 },
-                *count,
-            )?;
+                min,
+                max,
+                slot,
+            ))?;
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
-            emit(ResolvingPlayer::TargetPlayer, acc)
+            let mut sub_acc = BodyAcc::new();
+            let prev = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let res = emit(ResolvingPlayer::LoopPlayer, &mut sub_acc);
+            ctx.in_loop_player = prev;
+            res?;
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::BoundSlot(slot))),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(sub_body),
+            });
+            Ok(())
         }
         other if atoms::is_player_subject(other) => {
             let selector = atoms::lower_subject_to_player_selector(other, acc, ctx)?;

@@ -24566,5 +24566,286 @@ fn lane_a_wave_a7_fiery_bombardment_chroma_sacrificed_creature_deals_red_symbol_
     );
 }
 
+#[test]
+fn wave_c8_balance_equalizes_lands_creatures_and_hands() {
+    let vocab = Arc::new(test_vocab());
+    let balance = compile_card(
+        &vocab,
+        "Balance",
+        "Sorcery",
+        Some("{1}{W}"),
+        None,
+        "Each player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest. Players discard cards and sacrifice creatures the same way.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Cancel",
+        "Instant",
+        Some("{1}{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+
+    // Alice: 3 Plains, 2 Bears, 3 cards in hand (Balance + 2 fillers -> 2 fillers left after casting Balance).
+    // Bob:   1 Plains, 0 Bears, 1 card in hand.
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: balance,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+        20,
+    );
+
+    let balance_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: balance_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+
+    let mut steps = 0usize;
+    while let Some(decision) = game.pending_decision() {
+        steps += 1;
+        assert!(steps < 16, "too many Balance prompts");
+        match decision.frame() {
+            RuleFrame::PromptChoice(frame) => match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates,
+                    min,
+                    ..
+                } => {
+                    let keep: Vec<_> = candidates.iter().take(*min).copied().collect();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(keep)),
+                    );
+                }
+                other => panic!("unexpected Balance prompt domain: {other:?}"),
+            },
+            other => panic!("unexpected Balance decision: {other:?}"),
+        }
+    }
+
+    let alice_lands = [2u64, 3, 4]
+        .into_iter()
+        .filter(|&c| object(&game, c).zone() == ObjectZone::Battlefield)
+        .count();
+    let alice_creatures = [5u64, 6]
+        .into_iter()
+        .filter(|&c| object(&game, c).zone() == ObjectZone::Battlefield)
+        .count();
+    let alice_hand = [7u64, 8]
+        .into_iter()
+        .filter(|&c| object(&game, c).zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(alice_lands, 1, "Alice must keep 1 land to match Bob");
+    assert_eq!(
+        alice_creatures, 0,
+        "Alice must sacrifice all creatures to match Bob's 0"
+    );
+    assert_eq!(
+        alice_hand, 1,
+        "Alice must discard down to 1 card to match Bob"
+    );
+    assert_eq!(
+        object(&game, 9).zone(),
+        ObjectZone::Battlefield,
+        "Bob keeps his 1 land"
+    );
+    assert_eq!(
+        object(&game, 10).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob keeps his 1 card in hand"
+    );
+}
+
+#[test]
+fn wave_c8_well_of_lost_dreams_bounded_optional_pay_x_draws_x_cards() {
+    let vocab = Arc::new(test_vocab());
+    let well = compile_card(
+        &vocab,
+        "Well of Lost Dreams",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "Whenever you gain life, you may pay {X}, where X is less than or equal to the amount of life you gained. If you do, draw X cards.",
+    );
+    let blessing = compile_card(
+        &vocab,
+        "Chaplain's Blessing",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "You gain 5 life.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: well,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blessing,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3)],
+        20,
+    );
+
+    let hand_before = hand_count(&game, ALICE);
+    let blessing_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: blessing_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Chaplain's Blessing (queues Well of Lost Dreams trigger).
+    game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 25.into(), "Alice should gain 5 life");
+
+    // Resolve Well of Lost Dreams trigger: choose X = 2 (bounded by max = 5), then pay {2}.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+
+    let mut saw_number = false;
+    let mut saw_mana = false;
+    while let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::PromptChoice(frame) => match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Number { max, .. } => {
+                    assert_eq!(*max, 5.into(), "X max bound must equal life gained (5)");
+                    saw_number = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Number(2.into())),
+                    );
+                }
+                other => panic!("unexpected Well of Lost Dreams prompt domain: {other:?}"),
+            },
+            RuleFrame::ResolutionPayment(_) => {
+                saw_mana = true;
+                game = reply(
+                    &game,
+                    DecisionReply::ResolutionPayment(
+                        spellwake_engine::effects::ResolutionPaymentReply::Pay(
+                            pay_mana(&[(ManaType::White, 2)]).unwrap(),
+                        ),
+                    ),
+                );
+            }
+            other => panic!("unexpected Well of Lost Dreams decision: {other:?}"),
+        }
+    }
+    assert!(saw_number, "expected ChooseNumber prompt for bounded X");
+    assert!(saw_mana, "expected ResolutionPayment prompt for {{X}}");
+    // Cast 1 spell (-1) and drew 2 cards (+2) => net +1 card in hand.
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before + 1,
+        "Alice should draw X = 2 cards after paying {{2}}"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

@@ -1052,18 +1052,43 @@ fn try_lower_stack_copy(
     let is_stack_subject = match subject {
         v2::SubjectRef::TargetObject { filter, .. } => is_stack_only_filter(filter),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => true,
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject)
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject | v2::AnaphoraRef::It)
             if ctx.has_spell_target
                 || (acc.target_set
-                    && matches!(
+                    && (matches!(
                         acc.target,
                         BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
-                    )) =>
+                    ) || matches!(
+                        &acc.target,
+                        BodyTarget::MultiTarget(spec)
+                            if spec.slots.iter().any(|s| matches!(
+                                s.kind,
+                                spellwake_engine::program::SingleTargetKind::Spell { .. }
+                                    | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                            ))
+                    ))) =>
         {
             true
         }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
+            if ctx.in_trigger && ctx.trigger_is_stack_entry =>
+        {
+            true
+        }
+        v2::SubjectRef::Compound(parts)
+            if ctx.in_trigger
+                && ctx.trigger_is_stack_entry
+                && parts.len() == 2
+                && parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                }) =>
         {
             true
         }
@@ -1126,13 +1151,21 @@ fn try_lower_stack_copy(
                 )))
             }
         }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject)
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatObject | v2::AnaphoraRef::It)
             if ctx.has_spell_target
                 || (acc.target_set
-                    && matches!(
+                    && (matches!(
                         acc.target,
                         BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
-                    )) =>
+                    ) || matches!(
+                        &acc.target,
+                        BodyTarget::MultiTarget(spec)
+                            if spec.slots.iter().any(|s| matches!(
+                                s.kind,
+                                spellwake_engine::program::SingleTargetKind::Spell { .. }
+                                    | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                            ))
+                    ))) =>
         {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             let copy_target = if matches!(
@@ -1141,6 +1174,16 @@ fn try_lower_stack_copy(
                     include_abilities: true,
                     ..
                 }
+            ) || matches!(
+                &acc.target,
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.iter().any(|s| matches!(
+                        s.kind,
+                        spellwake_engine::program::SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        } | spellwake_engine::program::SingleTargetKind::StackEntry(_)
+                    ))
             ) {
                 StackCopyTarget::TargetSpellOrAbility
             } else {
@@ -1181,12 +1224,45 @@ fn try_lower_stack_copy(
                 ))
             }
         }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject)
+            if ctx.in_trigger && ctx.trigger_is_stack_entry =>
         {
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let target = if ctx.trigger_is_spell_cast {
+                StackCopyTarget::TriggeringSpell
+            } else {
+                StackCopyTarget::TriggeringAbility
+            };
             Ok(Some(StackOpSpec::copy_stack_for(
-                StackCopyTarget::TriggeringSpell,
+                target,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::Compound(parts)
+            if ctx.in_trigger
+                && ctx.trigger_is_stack_entry
+                && parts.len() == 2
+                && parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                }) =>
+        {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let target = if ctx.trigger_is_spell_cast {
+                StackCopyTarget::TriggeringSpell
+            } else {
+                StackCopyTarget::TriggeringAbility
+            };
+            Ok(Some(StackOpSpec::copy_stack_for(
+                target,
                 amount,
                 true,
                 copy_controller,
