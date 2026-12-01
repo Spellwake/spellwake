@@ -2377,6 +2377,7 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
                     crate::program::ConditionalCastCost::Prowl(_)
                         | crate::program::ConditionalCastCost::Freerunning(_)
                         | crate::program::ConditionalCastCost::Mayhem(_)
+                        | crate::program::ConditionalCastCost::MayhemHybrid(_)
                         | crate::program::ConditionalCastCost::Surge(_)
                         | crate::program::ConditionalCastCost::Spectacle(_)
                 )

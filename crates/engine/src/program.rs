@@ -123,12 +123,16 @@ pub enum ConditionalCastCost {
     Freerunning(ManaCost),
     /// Pay the alternative price in the graveyard after discarding this card this turn.
     Mayhem(ManaCost),
+    /// Alternative mayhem casting cost with expanded hybrid/Phyrexian options.
+    MayhemHybrid(Vec<ManaCost>),
     /// Return a tapped creature the caster controls as part of paying the alternative price.
     WebSlinging(ManaCost),
     /// CR 702.103. Cast an enchantment creature as an Aura with enchant creature.
     Bestow(ManaCost),
     /// Alternative cost to cast this creature as a mutating creature spell.
     Mutate(ManaCost),
+    /// Alternative mutate casting cost with expanded hybrid/Phyrexian options.
+    MutateHybrid(Vec<ManaCost>),
     /// CR 702.190. Return an unblocked attacker during your declare blockers step.
     Sneak(ManaCost),
     /// CR 702.74 alternative followed by a separately triggered sacrifice.
@@ -215,6 +219,9 @@ impl ConditionalCastCost {
             | Self::Harmonize(price)
             | Self::Offering { mana: price, .. }
             | Self::Alternative { mana: price, .. } => price,
+            Self::MutateHybrid(costs) | Self::MayhemHybrid(costs) => costs
+                .first()
+                .expect("hybrid conditional cast cost is non-empty"),
         }
     }
 }
@@ -2492,6 +2499,11 @@ pub enum EffectManaYield {
     DistinctColors { amount: ValueExpr },
     /// Wrap any mana yield so the added mana is not lost as steps and phases end until cleanup.
     RetainedUntilCleanup(Box<EffectManaYield>),
+    /// Add `amount` mana in any combination of colors from `colors`.
+    AnyCombination {
+        colors: BTreeSet<crate::mana::ManaType>,
+        amount: Box<ValueExpr>,
+    },
 }
 
 impl EffectManaYield {
@@ -3665,6 +3677,8 @@ pub struct TriggeredModes {
     pub prefix: Option<Box<ExecutableBody>>,
     pub suffix: Option<Box<ExecutableBody>>,
     pub options: Vec<ExecutableBody>,
+    pub up_to_x: bool,
+    pub random: bool,
 }
 fn toolbox_merge_family(
     current: Option<OperandFamily>,
@@ -5653,6 +5667,18 @@ impl ExecutableBody {
                             match inner_yield {
                                 EffectManaYield::RetainedUntilCleanup(_) => {
                                     return Err(DefinitionError::InvalidInstruction);
+                                }
+                                EffectManaYield::AnyCombination { colors, amount } => {
+                                    if colors.is_empty() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    amount.required_operand_family(&self.target)?
                                 }
                                 EffectManaYield::RestrictedChoice {
                                     colors,
@@ -9422,11 +9448,18 @@ pub struct SpellModes {
     pub uniqueness: ModalUniqueness,
     pub mode_costs: Vec<ManaCost>,
     pub escalate_mana: Option<ManaCost>,
+    pub escalate_extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    pub pawprint_budget: Option<u8>,
+    pub mode_pawprint_costs: Vec<u8>,
     pub prefix: Option<Box<ExecutableBody>>,
     pub suffix: Option<Box<ExecutableBody>>,
     pub additional: Vec<ExecutableBody>,
     /// Optional dynamic mode-count specification overriding static `minimum`/`maximum`.
     pub dynamic_count: Option<Box<DynamicModalCount>>,
+    pub random: bool,
+    pub up_to_x: bool,
+    /// Optional `(min, max)` mode counts overriding `minimum`/`maximum` when this spell is kicked.
+    pub kicked_count: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

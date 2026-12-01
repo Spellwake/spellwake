@@ -468,10 +468,16 @@ pub(crate) fn lower_activated_ability(
                         uniqueness: modal_spec.uniqueness,
                         mode_costs: Vec::new(),
                         escalate_mana: None,
+                        escalate_extra_costs: Vec::new(),
+                        pawprint_budget: None,
+                        mode_pawprint_costs: Vec::new(),
                         prefix,
                         suffix,
                         additional: lowered_modes,
                         dynamic_count: modal_spec.dynamic_count,
+                        random: false,
+                        up_to_x: false,
+                        kicked_count: None,
                     },
                 );
                 program.activated.push(ActivatedAbility {

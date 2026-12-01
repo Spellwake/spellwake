@@ -342,7 +342,10 @@ impl EffectWindow {
             && definition.is_some_and(|p| {
                 matches!(
                     p.conditional_cost,
-                    Some(crate::program::ConditionalCastCost::Mayhem(_))
+                    Some(
+                        crate::program::ConditionalCastCost::Mayhem(_)
+                            | crate::program::ConditionalCastCost::MayhemHybrid(_)
+                    )
                 )
             })
             && self
@@ -506,7 +509,10 @@ impl EffectWindow {
             && !via_granted_escape
             && matches!(
                 program.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Mutate(_))
+                Some(
+                    crate::program::ConditionalCastCost::Mutate(_)
+                        | crate::program::ConditionalCastCost::MutateHybrid(_)
+                )
             );
         let cast_bestowed = payment.use_alternative
             && !via_granted_escape
@@ -1506,10 +1512,26 @@ impl EffectWindow {
                                 matches!(cost, crate::program::AdditionalCastCost::Entwine(_))
                                     && payment.additional.contains_key(&index)
                             });
-                        let (body, modes, targets) = self.select_modes(
+                        let kicker_count: usize = program
+                            .additional_cast_costs
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, cost)| {
+                                matches!(cost, crate::program::AdditionalCastCost::Kicker(_))
+                            })
+                            .map(|(index, _)| {
+                                payment
+                                    .additional
+                                    .get(&index)
+                                    .and_then(|v| v.to_usize())
+                                    .unwrap_or(0)
+                            })
+                            .sum();
+                        let (body, modes, targets) = self.select_modes_with_kicker(
                             spell,
                             &payment.modes,
                             entwined,
+                            kicker_count,
                             &current,
                             current_spell,
                             actor,
@@ -2185,6 +2207,7 @@ impl EffectWindow {
                 ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
                 ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
+                ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
                 ConditionalCastCost::Bestow(_) => cast_bestowed,
                 ConditionalCastCost::Escape { exile, .. } => {
                     via_escape && escape_cards == usize::from(*exile)
@@ -2201,6 +2224,7 @@ impl EffectWindow {
                     .as_ref()
                     .is_some_and(|h| h.freerunning.contains(&actor)),
                 ConditionalCastCost::Mayhem(_) => mayhem,
+                ConditionalCastCost::MayhemHybrid(costs) => mayhem && !costs.is_empty(),
                 ConditionalCastCost::ExileHandCards { .. } => required_hand_exiles > 0,
                 ConditionalCastCost::TapPermanents { .. } => required_taps > 0,
                 ConditionalCastCost::WebSlinging(_) => web_paid,
@@ -2427,10 +2451,21 @@ impl EffectWindow {
                     .iter()
                     .any(crate::activated::ExtraActivationCost::uses_chosen_x)
             );
+        let escalate_extra_costs = if let ProgramKind::Spell(spell) = &program.kind
+            && let Some(spec) = &spell.modes
+        {
+            Self::escalate_extra_costs_for_modes(spec, payment.modes.len())
+        } else {
+            Vec::new()
+        };
+        let active_escalate_extra_uses_x = escalate_extra_costs
+            .iter()
+            .any(crate::activated::ExtraActivationCost::uses_chosen_x);
         let extra_cast_uses_x = program
             .extra_cast_costs
             .iter()
             .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+            || active_escalate_extra_uses_x
             || active_kicker_extra_uses_x
             || active_alt_extra_uses_x
             || active_gy_self_extra_uses_x;

@@ -197,6 +197,37 @@ impl EffectWindow {
                         );
                     }
                 }
+                crate::characteristics::StaticContinuousAbility::CastPermission {
+                    id: ability_id,
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                } if ctrl == Some(owner)
+                    && viewer == owner
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                    && (!spec.own_turn_only || self.window.active_player() == owner)
+                    && (!spec.linked_to_source
+                        || source_id
+                            .is_some_and(|src| self.is_linked_exile_of(src, card.object)))
+                    && (!spec.exiled_this_turn
+                        || (card.zone == ObjectZone::Exile
+                            && card.object >= self.turn_start_incarnation)) =>
+                {
+                    access.visible = true;
+                    let used = spec.once_each_turn
+                        && source_id
+                            .is_some_and(|src| self.source_cast_uses.contains(&(src, *ability_id)));
+                    if !used {
+                        access.playable |= self.matches_zone_play_filter(
+                            spec.lands_allowed,
+                            *spec.filter,
+                            card,
+                            owner,
+                            source_id,
+                            evaluated,
+                        );
+                    }
+                }
                 _ => {}
             }
         };
@@ -336,6 +367,38 @@ impl EffectWindow {
                             once_candidate = Some((source.object, *ability_id));
                         }
                     }
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        id: ability_id,
+                        permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    } if spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && (!spec.linked_to_source
+                            || self.is_linked_exile_of(source.object, card.object))
+                        && (!spec.exiled_this_turn
+                            || (card.zone == ObjectZone::Exile
+                                && card.object >= self.turn_start_incarnation))
+                        && self.matches_zone_play_filter(
+                            spec.lands_allowed,
+                            *spec.filter,
+                            card,
+                            actor,
+                            Some(source.object),
+                            evaluated,
+                        ) =>
+                    {
+                        if !spec.once_each_turn {
+                            return None;
+                        }
+                        if once_candidate.is_none()
+                            && !self
+                                .source_cast_uses
+                                .contains(&(source.object, *ability_id))
+                        {
+                            once_candidate = Some((source.object, *ability_id));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -382,6 +445,29 @@ impl EffectWindow {
                     && self.matches_zone_play_filter(
                         *lands_allowed,
                         **filter,
+                        card,
+                        actor,
+                        None,
+                        evaluated,
+                    ) =>
+                {
+                    return None;
+                }
+                crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } if !spec.once_each_turn
+                    && !spec.linked_to_source
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                    && (!spec.own_turn_only || self.window.active_player() == actor)
+                    && (!spec.exiled_this_turn
+                        || (card.zone == ObjectZone::Exile
+                            && card.object >= self.turn_start_incarnation))
+                    && self.matches_zone_play_filter(
+                        spec.lands_allowed,
+                        *spec.filter,
                         card,
                         actor,
                         None,
@@ -446,6 +532,32 @@ impl EffectWindow {
                 {
                     return None;
                 }
+                crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } if !spec.once_each_turn
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                    && (!spec.own_turn_only || self.window.active_player() == actor)
+                    && (!spec.linked_to_source
+                        || active
+                            .source_object
+                            .is_some_and(|src| self.is_linked_exile_of(src, card.object)))
+                    && (!spec.exiled_this_turn
+                        || (card.zone == ObjectZone::Exile
+                            && card.object >= self.turn_start_incarnation))
+                    && self.matches_zone_play_filter(
+                        spec.lands_allowed,
+                        *spec.filter,
+                        card,
+                        actor,
+                        active.source_object,
+                        evaluated,
+                    ) =>
+                {
+                    return None;
+                }
                 _ => {}
             }
         }
@@ -491,6 +603,142 @@ impl EffectWindow {
             .playable)
     }
 
+    /// Check `CastPermissionRule::ZoneCastExt` land play permissions across all supported zones
+    /// (`Hand`, `Graveyard`, `Exile`, `LibraryTop`, `Command`).
+    /// Returns `(allowed, consumed_once)` where `consumed_once` is set when only a `once_each_turn`
+    /// battlefield permission allowed the land play.
+    pub(super) fn zone_cast_ext_land_play_grant(
+        &self,
+        id: ObjectId,
+        actor: SeatId,
+    ) -> Result<
+        (
+            bool,
+            Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
+        ),
+        EffectError,
+    > {
+        let Some(card) = self.window.cards().get(id) else {
+            return Ok((false, None));
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(view) = evaluated.get(id).filter(|v| v.has_type(CardType::Land)) else {
+            return Ok((false, None));
+        };
+        let is_library_top = matches!(
+            card.zone(),
+            ObjectZone::Library(owner) if self.window.cards().library(owner).first() == Some(&id)
+        );
+        let mut unlimited = false;
+        let mut once_candidate: Option<(ObjectId, crate::characteristics::StaticAbilityId)> = None;
+        let mut consider = |rule: &crate::characteristics::StaticContinuousAbility,
+                            rule_ctrl: SeatId,
+                            rule_source: Option<ObjectId>| {
+            let crate::characteristics::StaticContinuousAbility::CastPermission {
+                id: ability_id,
+                permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+            } = rule
+            else {
+                return;
+            };
+            if !spec.lands_allowed || rule_ctrl != actor {
+                return;
+            }
+            let zone_ok = spec.zones.iter().any(|z| match z {
+                crate::characteristics::CastPermissionZone::Hand => {
+                    card.zone() == ObjectZone::Hand(actor)
+                }
+                crate::characteristics::CastPermissionZone::Graveyard => {
+                    matches!(card.zone(), ObjectZone::Graveyard(_))
+                }
+                crate::characteristics::CastPermissionZone::Exile => {
+                    card.zone() == ObjectZone::Exile
+                }
+                crate::characteristics::CastPermissionZone::LibraryTop => is_library_top,
+                crate::characteristics::CastPermissionZone::Command => {
+                    card.zone() == ObjectZone::Command
+                }
+            });
+            if !zone_ok {
+                return;
+            }
+            if spec.own_turn_only && self.window.active_player() != actor {
+                return;
+            }
+            if spec.once_each_turn
+                && let Some(src_obj) = rule_source
+                && self.source_cast_uses.contains(&(src_obj, *ability_id))
+            {
+                return;
+            }
+            if spec.linked_to_source
+                && !rule_source.is_some_and(|src_obj| self.is_linked_exile_of(src_obj, id))
+            {
+                return;
+            }
+            if spec.exiled_this_turn
+                && (card.zone() != ObjectZone::Exile || id < self.turn_start_incarnation)
+            {
+                return;
+            }
+            if !self.matches_zone_play_filter(
+                true,
+                *spec.filter,
+                view,
+                rule_ctrl,
+                rule_source,
+                &evaluated,
+            ) {
+                return;
+            }
+            if spec.once_each_turn {
+                if let Some(src_obj) = rule_source
+                    && once_candidate.is_none()
+                {
+                    once_candidate = Some((src_obj, *ability_id));
+                }
+            } else {
+                unlimited = true;
+            }
+        };
+        for active in &self.temporary_rules {
+            if active.consumed || active.controller != actor {
+                continue;
+            }
+            if let Some(ability) = self.active_temporary_static(active, &evaluated) {
+                consider(ability, active.controller, active.source_object);
+            }
+        }
+        for (seat, ability) in &evaluated.emblem_rules {
+            consider(ability, *seat, None);
+        }
+        for source in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+        {
+            for ability in source
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&source.printed_text.additional_battlefield_abilities)
+            {
+                if source.abilities.continuous != Some(ability.id())
+                    && !source
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ability.id())
+                {
+                    continue;
+                }
+                consider(ability, actor, Some(source.object));
+            }
+        }
+        let allowed = unlimited || once_candidate.is_some();
+        let consumed_once = (!unlimited).then_some(once_candidate).flatten();
+        Ok((allowed, consumed_once))
+    }
+
     pub(super) fn exile_land_play_permitted(
         &self,
         id: ObjectId,
@@ -501,6 +749,9 @@ impl EffectWindow {
         };
         if card.zone() != ObjectZone::Exile {
             return Ok(false);
+        }
+        if self.zone_cast_ext_land_play_grant(id, actor)?.0 {
+            return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;
         let Some(view) = evaluated
@@ -882,6 +1133,9 @@ impl EffectWindow {
         };
         if card.zone() == ObjectZone::Exile {
             return self.exile_land_play_permitted(id, actor);
+        }
+        if self.zone_cast_ext_land_play_grant(id, actor)?.0 {
+            return Ok(true);
         }
         if card.zone() != ObjectZone::Graveyard(actor) {
             return Ok(false);

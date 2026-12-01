@@ -739,6 +739,8 @@ fn lower_triggered_body_inner(
             prefix,
             suffix,
             options,
+            up_to_x: false,
+            random: false,
         }));
     }
 

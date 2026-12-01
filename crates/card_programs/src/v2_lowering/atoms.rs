@@ -391,7 +391,10 @@ pub(crate) fn lower_mana_spec(
                     amount: lowered,
                 })
             } else {
-                Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
+                Ok(EffectManaYield::AnyCombination {
+                    colors: all_five_mana_colors(),
+                    amount: Box::new(lowered),
+                })
             }
         }
         v2::ManaSpec::ColorFromDomain { amount, domain } => {
@@ -436,7 +439,10 @@ pub(crate) fn lower_mana_spec(
                     amount: lowered,
                 })
             } else {
-                Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
+                Ok(EffectManaYield::AnyCombination {
+                    colors: types.into_iter().collect(),
+                    amount: Box::new(lowered),
+                })
             }
         }
         v2::ManaSpec::DifferentColors(amount) => {
@@ -486,14 +492,24 @@ pub(crate) fn lower_mana_spec(
                     amount,
                     single_color,
                 } => {
-                    if !*single_color {
-                        return Err(LoweringError::Unsupported(
-                            "v2:mana-spec:scaled-any-combination",
-                        ));
-                    }
                     let factor = lower_value_const(amount).filter(|&k| k > 0).ok_or(
                         LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
                     )?;
+                    if !*single_color {
+                        let scale_expr = lower_value_expr(scale, ctx)?;
+                        let total = if factor == 1 {
+                            scale_expr
+                        } else {
+                            EngineValueExpr::Scale {
+                                expr: Box::new(scale_expr),
+                                factor: RulesInteger::from(i64::from(factor)),
+                            }
+                        };
+                        return Ok(EffectManaYield::AnyCombination {
+                            colors: all_five_mana_colors(),
+                            amount: Box::new(total),
+                        });
+                    }
                     let total = scale_expr(lowered_scale, factor);
                     Ok(EffectManaYield::Choice {
                         colors: all_five_mana_colors(),

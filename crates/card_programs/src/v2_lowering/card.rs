@@ -1729,6 +1729,8 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
         prefix: None,
         suffix: None,
         options,
+        up_to_x: false,
+        random: false,
     });
 }
 
@@ -2039,6 +2041,11 @@ fn lower_face_v2_inner(
                     duration: v2::Duration::UntilEndOfTurn,
                 });
             }
+        }
+        if spell_restrictions_imply_opponents_turn(&spell_restrictions)
+            && !effects_mention_target_player(&spell_exec_effects)
+        {
+            spell_exec_effects = rewrite_that_player_to_active_player(&spell_exec_effects);
         }
         spell_exec_effects = fuse_create_token_grant_ability(&spell_exec_effects);
         spell_exec_effects = hoist_delayed_trigger_target_subject(&spell_exec_effects);
@@ -3460,6 +3467,59 @@ fn lower_spell_effects_v2(
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:spell:spree-too-few"));
         }
+        let all_pawprints = !modes.is_empty()
+            && modes.iter().all(|mode| {
+                matches!(
+                    mode.cost.as_slice(),
+                    [v2::Cost::Mana(mc)]
+                        if !mc.symbols.is_empty()
+                            && mc
+                                .symbols
+                                .iter()
+                                .all(|s| matches!(s, v2::ManaSymbol::Pawprint))
+                )
+            });
+        if all_pawprints {
+            let mut mode_pawprint_costs = Vec::with_capacity(modes.len());
+            let mut bodies = Vec::with_capacity(modes.len());
+            for mode in modes {
+                let [v2::Cost::Mana(mc)] = mode.cost.as_slice() else {
+                    unreachable!("checked above");
+                };
+                let paw_n = u8::try_from(mc.symbols.len())
+                    .map_err(|_| LoweringError::Unsupported("v2:spell:pawprint-overflow"))?;
+                mode_pawprint_costs.push(paw_n);
+                let hoisted_body = hoist_delayed_trigger_target_subject(&mode.body);
+                let mut mb = lower_effect_body(&hoisted_body, ctx)?;
+                patch_missing_add_mana_player_target(&hoisted_body, &mut mb);
+                bodies.push(mb);
+            }
+            let budget: u8 = 5;
+            let first = bodies.remove(0);
+            return Ok((
+                first,
+                Some(SpellModes {
+                    minimum: 1,
+                    maximum: budget,
+                    conditional_maximum: None,
+                    allow_repeat: true,
+                    distinct_targets: false,
+                    uniqueness: ModalUniqueness::None,
+                    mode_costs: Vec::new(),
+                    escalate_mana: None,
+                    escalate_extra_costs: Vec::new(),
+                    pawprint_budget: Some(budget),
+                    mode_pawprint_costs,
+                    prefix: None,
+                    suffix: None,
+                    additional: bodies,
+                    dynamic_count: None,
+                    random: false,
+                    up_to_x: false,
+                    kicked_count: None,
+                }),
+            ));
+        }
         let mut mode_costs = Vec::with_capacity(modes.len());
         let mut bodies = Vec::with_capacity(modes.len());
         for mode in modes {
@@ -3485,10 +3545,16 @@ fn lower_spell_effects_v2(
                 uniqueness: ModalUniqueness::None,
                 mode_costs,
                 escalate_mana: None,
+                escalate_extra_costs: Vec::new(),
+                pawprint_budget: None,
+                mode_pawprint_costs: Vec::new(),
                 prefix: None,
                 suffix: None,
                 additional: bodies,
                 dynamic_count: None,
+                random: false,
+                up_to_x: false,
+                kicked_count: None,
             }),
         ));
     }
@@ -3557,10 +3623,16 @@ fn lower_spell_effects_v2(
                 uniqueness: modal_spec.uniqueness,
                 mode_costs: Vec::new(),
                 escalate_mana: None,
+                escalate_extra_costs: Vec::new(),
+                pawprint_budget: None,
+                mode_pawprint_costs: Vec::new(),
                 prefix,
                 suffix,
                 additional: lowered_modes,
                 dynamic_count: modal_spec.dynamic_count,
+                random: false,
+                up_to_x: false,
+                kicked_count: None,
             }),
         ));
     }
@@ -3649,10 +3721,16 @@ fn lower_loyalty_ability(
                 uniqueness: modal_spec.uniqueness,
                 mode_costs: Vec::new(),
                 escalate_mana: None,
+                escalate_extra_costs: Vec::new(),
+                pawprint_budget: None,
+                mode_pawprint_costs: Vec::new(),
                 prefix,
                 suffix,
                 additional: lowered,
                 dynamic_count: modal_spec.dynamic_count,
+                random: false,
+                up_to_x: false,
+                kicked_count: None,
             }),
         )
     } else {
@@ -5140,4 +5218,121 @@ fn try_extract_delayed_trigger_target(
         _ => None,
     }?;
     Some((extracted, cloned))
+}
+
+fn spell_restrictions_imply_opponents_turn(restrictions: &[v2::ActivationRestriction]) -> bool {
+    restrictions.iter().any(|r| {
+        matches!(
+            r,
+            v2::ActivationRestriction::OnlyIf(cond)
+                if matches!(
+                    cond.as_ref(),
+                    v2::ConditionExpr::Not(inner)
+                        if matches!(
+                            inner.as_ref(),
+                            v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
+                        )
+                )
+        )
+    })
+}
+
+fn effects_mention_target_player(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|eff| match eff {
+        v2::Effect::MutateObject { subject, .. }
+        | v2::Effect::ZoneOp { subject, .. }
+        | v2::Effect::DealDamage {
+            target: subject, ..
+        } => matches!(
+            subject,
+            v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::Player(
+                    v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                )
+        ),
+        v2::Effect::AdjustLife { player, .. } | v2::Effect::MutatePlayer { player, .. } => {
+            matches!(
+                player,
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+            )
+        }
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseObject(subj),
+            ..
+        } => matches!(
+            subj,
+            v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::Player(
+                    v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                )
+        ),
+        _ => false,
+    })
+}
+
+fn rewrite_that_player_in_filter(flt: &mut v2::ObjectFilter) {
+    if flt.controller == Some(spellwake_oracle_compiler::ast::ControllerRelation::ThatPlayer) {
+        flt.controller = Some(spellwake_oracle_compiler::ast::ControllerRelation::ActivePlayer);
+    }
+}
+
+fn rewrite_that_player_in_subject(subj: &mut v2::SubjectRef) {
+    match subj {
+        v2::SubjectRef::TargetObject { filter, .. }
+        | v2::SubjectRef::All(filter)
+        | v2::SubjectRef::Each(filter)
+        | v2::SubjectRef::Group(filter)
+        | v2::SubjectRef::Counted { filter, .. } => rewrite_that_player_in_filter(filter),
+        v2::SubjectRef::Player(p) if *p == v2::PlayerRef::ThatPlayer => {
+            *p = v2::PlayerRef::ActivePlayer;
+        }
+        v2::SubjectRef::Compound(parts) => {
+            for part in parts {
+                rewrite_that_player_in_subject(part);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_that_player_to_active_player(effects: &[v2::Effect]) -> Vec<v2::Effect> {
+    effects
+        .iter()
+        .map(|eff| {
+            let mut e = eff.clone();
+            match &mut e {
+                v2::Effect::MutateObject { subject, .. } => {
+                    rewrite_that_player_in_subject(subject);
+                }
+                v2::Effect::ZoneOp { actor, subject, .. } => {
+                    if *actor == v2::PlayerRef::ThatPlayer {
+                        *actor = v2::PlayerRef::ActivePlayer;
+                    }
+                    rewrite_that_player_in_subject(subject);
+                }
+                v2::Effect::DealDamage { source, target, .. } => {
+                    rewrite_that_player_in_subject(source);
+                    rewrite_that_player_in_subject(target);
+                }
+                v2::Effect::AdjustLife { player, .. } | v2::Effect::MutatePlayer { player, .. } => {
+                    if *player == v2::PlayerRef::ThatPlayer {
+                        *player = v2::PlayerRef::ActivePlayer;
+                    }
+                }
+                v2::Effect::PreventDamage { source, target, .. } => {
+                    if let Some(s) = source {
+                        rewrite_that_player_in_subject(s);
+                    }
+                    if let Some(t) = target {
+                        rewrite_that_player_in_subject(t);
+                    }
+                }
+                v2::Effect::ScopedDuration { body, .. } => {
+                    *body = rewrite_that_player_to_active_player(body);
+                }
+                _ => {}
+            }
+            e
+        })
+        .collect()
 }
