@@ -26,7 +26,7 @@ enabled = false
 port = 55433
 
 [local_smtp]
-enabled = false
+enabled = true
 port = 55434
 
 [storage]
@@ -47,17 +47,57 @@ public = false
 file_size_limit = "2GiB"
 allowed_mime_types = ["application/json", "application/gzip"]
 
-# Auth supplies its real managed schemas for integration tests. Public signup and
-# external providers stay disabled until single-method ownership is qualified.
+# The local mail inbox receives both first-time and returning players' codes.
 [auth]
 enabled = true
-site_url = "http://127.0.0.1:5173"
-enable_signup = false
+site_url = "http://127.0.0.1:6204"
+additional_redirect_urls = [
+  "http://127.0.0.1:6204/auth/callback",
+  "http://localhost:6204/auth/callback",
+  "com.spellwake.client://auth/callback",
+  # GoTrue matches the entire redirect_to, including the SDK's PKCE query.
+  "http://localhost:6204/auth/callback[?]next=%2Fcollection&sb_flow_id=*",
+  "http://localhost:6204/auth/callback[?]next=%2Fcosmetics&sb_flow_id=*",
+  "com.spellwake.client://auth/callback[?]next=%2Fcollection&sb_flow_id=*",
+  "com.spellwake.client://auth/callback[?]next=%2Fcosmetics&sb_flow_id=*",
+]
+enable_signup = true
 enable_anonymous_sign_ins = false
 enable_manual_linking = false
 
 [auth.email]
-enable_signup = false
+enable_signup = true
+enable_confirmations = true
+otp_length = 6
+
+[auth.email.template.confirmation]
+subject = "Your Spellwake sign-in code"
+content_path = "./supabase/templates/sign-in-code.html"
+
+[auth.email.template.magic_link]
+subject = "Your Spellwake sign-in code"
+content_path = "./supabase/templates/sign-in-code.html"
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/app/custom_access_token_hook"
+
+# Set SUPABASE_AUTH_EXTERNAL_<PROVIDER>_ENABLED=true in supabase/.env
+# alongside its credentials once the provider has registered the local callback.
+[auth.external.google]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+
+[auth.external.apple]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_APPLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
+
+[auth.external.discord]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_DISCORD_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_DISCORD_SECRET)"
 
 [edge_runtime]
 enabled = false

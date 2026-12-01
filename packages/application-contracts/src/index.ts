@@ -1,6 +1,7 @@
 import { appearanceSchema } from "./appearance.ts";
 export * from "./qualified-intents.ts";
 export * from "./custom-cards.ts";
+export * from "./unlimited-basic-lands.ts";
 import { customDeckEntriesSchema, deckFaceCardSchema } from "./custom-cards.ts";
 export { appearanceSchema, type AppearanceSelection } from "./appearance.ts";
 import { makeCommandDispositionSchema } from "./command-protocol.ts";

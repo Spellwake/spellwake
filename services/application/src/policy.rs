@@ -574,6 +574,147 @@ pub fn outgoing_allowed(outgoing: &Rational, incoming: &Rational) -> bool {
         != Ordering::Greater
 }
 
+/// Resting order on the Marketplace book (bid or ask) eligible for server auto-crossing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestingBookOrder {
+    pub order_id: String,
+    pub account_id: String,
+    pub remaining_quantity: u64,
+    pub unit_price_coins: u64,
+}
+
+/// One executed fill produced by server auto-crossing at the resting maker's price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoCrossFill {
+    pub resting_order_id: String,
+    pub counterparty_account_id: String,
+    pub quantity: u64,
+    pub execution_unit_price_coins: u64,
+    pub gross_coins: u64,
+    pub fee_coins: u64,
+    pub seller_net_coins: u64,
+}
+
+/// Aggregate result of auto-crossing an incoming sell listing or buy order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoCrossOutcome {
+    pub fills: Vec<AutoCrossFill>,
+    pub filled_quantity: u64,
+    pub remaining_quantity: u64,
+    pub total_gross_coins: u64,
+    pub total_fee_coins: u64,
+}
+
+/// Match an incoming sell listing against resting open buy orders (`resting_bids` sorted
+/// highest bid first, FIFO). Fills execute at each resting buyer's bid price (price
+/// improvement for the incoming seller, zero leftover escrow rebate, `buyer_id != seller_id`).
+#[must_use]
+pub fn cross_sell_against_bids(
+    seller_account_id: &str,
+    sell_quantity: u64,
+    ask_unit_price_coins: u64,
+    resting_bids: &mut [RestingBookOrder],
+) -> AutoCrossOutcome {
+    let mut remaining = sell_quantity;
+    let mut fills = Vec::new();
+    let mut filled_quantity = 0u64;
+    let mut total_gross_coins = 0u64;
+    let mut total_fee_coins = 0u64;
+
+    for bid in resting_bids.iter_mut() {
+        if remaining == 0 {
+            break;
+        }
+        if bid.remaining_quantity == 0
+            || bid.account_id == seller_account_id
+            || bid.unit_price_coins < ask_unit_price_coins
+        {
+            continue;
+        }
+        let qty = remaining.min(bid.remaining_quantity);
+        let gross = qty.saturating_mul(bid.unit_price_coins);
+        let fee = marketplace_fee_coins(bid.unit_price_coins, gross);
+        let seller_net = gross.saturating_sub(fee);
+        bid.remaining_quantity -= qty;
+        remaining -= qty;
+        filled_quantity = filled_quantity.saturating_add(qty);
+        total_gross_coins = total_gross_coins.saturating_add(gross);
+        total_fee_coins = total_fee_coins.saturating_add(fee);
+        fills.push(AutoCrossFill {
+            resting_order_id: bid.order_id.clone(),
+            counterparty_account_id: bid.account_id.clone(),
+            quantity: qty,
+            execution_unit_price_coins: bid.unit_price_coins,
+            gross_coins: gross,
+            fee_coins: fee,
+            seller_net_coins: seller_net,
+        });
+    }
+
+    AutoCrossOutcome {
+        fills,
+        filled_quantity,
+        remaining_quantity: remaining,
+        total_gross_coins,
+        total_fee_coins,
+    }
+}
+
+/// Match an incoming buy order against resting unit-priced sell listings (`resting_asks` sorted
+/// lowest ask first, FIFO). Fills execute at each resting seller's ask price (price improvement
+/// for the incoming buyer; buyer keeps the saved difference un-escrowed, `seller_id != buyer_id`).
+#[must_use]
+pub fn cross_buy_against_asks(
+    buyer_account_id: &str,
+    buy_quantity: u64,
+    bid_unit_price_coins: u64,
+    resting_asks: &mut [RestingBookOrder],
+) -> AutoCrossOutcome {
+    let mut remaining = buy_quantity;
+    let mut fills = Vec::new();
+    let mut filled_quantity = 0u64;
+    let mut total_gross_coins = 0u64;
+    let mut total_fee_coins = 0u64;
+
+    for ask in resting_asks.iter_mut() {
+        if remaining == 0 {
+            break;
+        }
+        if ask.remaining_quantity == 0
+            || ask.account_id == buyer_account_id
+            || ask.unit_price_coins > bid_unit_price_coins
+        {
+            continue;
+        }
+        let qty = remaining.min(ask.remaining_quantity);
+        let gross = qty.saturating_mul(ask.unit_price_coins);
+        let fee = marketplace_fee_coins(ask.unit_price_coins, gross);
+        let seller_net = gross.saturating_sub(fee);
+        ask.remaining_quantity -= qty;
+        remaining -= qty;
+        filled_quantity = filled_quantity.saturating_add(qty);
+        total_gross_coins = total_gross_coins.saturating_add(gross);
+        total_fee_coins = total_fee_coins.saturating_add(fee);
+        fills.push(AutoCrossFill {
+            resting_order_id: ask.order_id.clone(),
+            counterparty_account_id: ask.account_id.clone(),
+            quantity: qty,
+            execution_unit_price_coins: ask.unit_price_coins,
+            gross_coins: gross,
+            fee_coins: fee,
+            seller_net_coins: seller_net,
+        });
+    }
+
+    AutoCrossOutcome {
+        fills,
+        filled_quantity,
+        remaining_quantity: remaining,
+        total_gross_coins,
+        total_fee_coins,
+    }
+}
+
 #[cfg(test)]
 mod wire_tests {
     use super::*;
@@ -744,5 +885,72 @@ mod wire_tests {
         assert_eq!(compute_pid_next_c(76, 7500), 76);
         assert_eq!(compute_pid_next_c(76, 9500), 84); // +10% cap
         assert_eq!(compute_pid_next_c(76, 5000), 68); // -10% cap
+    }
+
+    #[test]
+    fn autocross_sell_and_buy_give_maker_price_improvement_and_block_self_trades() {
+        // Incoming sell of 3 copies at 150 crosses a resting bid of 2 @ 165 (skips own bid @ 200),
+        // executes at 165 (price improvement for seller), burns 3% fee, and rests 1 copy.
+        let mut bids = vec![
+            RestingBookOrder {
+                order_id: "self-bid".into(),
+                account_id: "seller-a".into(),
+                remaining_quantity: 5,
+                unit_price_coins: 200,
+            },
+            RestingBookOrder {
+                order_id: "top-bid".into(),
+                account_id: "buyer-b".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 165,
+            },
+            RestingBookOrder {
+                order_id: "low-bid".into(),
+                account_id: "buyer-c".into(),
+                remaining_quantity: 4,
+                unit_price_coins: 120,
+            },
+        ];
+        let sell_out = cross_sell_against_bids("seller-a", 3, 150, &mut bids);
+        assert_eq!(sell_out.filled_quantity, 2);
+        assert_eq!(sell_out.remaining_quantity, 1);
+        assert_eq!(sell_out.fills.len(), 1);
+        assert_eq!(sell_out.fills[0].execution_unit_price_coins, 165);
+        assert_eq!(sell_out.total_gross_coins, 330);
+        assert_eq!(sell_out.total_fee_coins, 9); // floor(330 * 3 / 100)
+        assert_eq!(sell_out.fills[0].seller_net_coins, 321);
+        assert_eq!(bids[0].remaining_quantity, 5); // self-bid untouched
+        assert_eq!(bids[1].remaining_quantity, 0);
+
+        // Incoming buy of 3 copies at 140 crosses a resting ask of 2 @ 125 (skips own ask @ 100),
+        // executes at 125 (buyer saves 30 coins un-escrowed), and leaves 1 copy to escrow at 140.
+        let mut asks = vec![
+            RestingBookOrder {
+                order_id: "self-ask".into(),
+                account_id: "buyer-x".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 100,
+            },
+            RestingBookOrder {
+                order_id: "best-ask".into(),
+                account_id: "seller-y".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 125,
+            },
+            RestingBookOrder {
+                order_id: "high-ask".into(),
+                account_id: "seller-z".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 175,
+            },
+        ];
+        let buy_out = cross_buy_against_asks("buyer-x", 3, 140, &mut asks);
+        assert_eq!(buy_out.filled_quantity, 2);
+        assert_eq!(buy_out.remaining_quantity, 1);
+        assert_eq!(buy_out.fills[0].execution_unit_price_coins, 125);
+        assert_eq!(buy_out.total_gross_coins, 250);
+        assert_eq!(buy_out.total_fee_coins, 7); // floor(250 * 3 / 100)
+        assert_eq!(asks[0].remaining_quantity, 2); // self-ask untouched
+        assert_eq!(asks[1].remaining_quantity, 0);
     }
 }
