@@ -3664,7 +3664,10 @@ impl EffectWindow {
                     .chosen_effect_color = None;
                 [(color, resolved)].into()
             }
-            EffectManaYield::SourceChosenColor { amount } => {
+            EffectManaYield::SourceChosenColor {
+                amount,
+                restriction,
+            } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
                 let source_id = match entry.kind() {
                     StackKind::ActivatedAbility { source }
@@ -3679,6 +3682,64 @@ impl EffectWindow {
                 let Some(color) = chosen else {
                     return Err(EffectError::InconsistentProgram);
                 };
+                if let Some(restriction) = restriction {
+                    let (rider_only, rider_effect) = restriction_spend_rider(restriction);
+                    let rider_source = rider_effect
+                        .is_some()
+                        .then(|| resolve_entry_mana_source(self))
+                        .flatten();
+                    let before_snapshot = self.rules_snapshot(None)?;
+                    let player = recipient;
+                    let prior = self.mana(player, color);
+                    let after = prior.plus(&resolved);
+                    self.mana.insert((player, color), after.clone());
+                    if !rider_only {
+                        let key = (player, color, restriction.clone());
+                        let previous = self
+                            .restricted_mana
+                            .get(&key)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        self.restricted_mana.insert(key, previous.plus(&resolved));
+                    }
+                    if let Some(effect) = rider_effect
+                        && let Some(source) = rider_source
+                    {
+                        let produced_map: BTreeMap<_, _> = [(color, resolved.clone())].into();
+                        self.record_mana_lots(source, player, &produced_map, effect)?;
+                    }
+                    if let Some(source) = mana_lot_source {
+                        let retained: BTreeMap<_, _> = [(color, resolved.clone())].into();
+                        self.record_mana_lots(
+                            source,
+                            player,
+                            &retained,
+                            crate::mana::ManaSpendEffect::RetainUntilCleanup,
+                        )?;
+                    }
+                    self.emit_from(
+                        crate::occurrence::EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_snapshot,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![
+                                crate::occurrence::RulesOccurrence::ManaAddedByEffect {
+                                    entry: entry.id(),
+                                    player,
+                                    produced: [(color, resolved.clone())].into(),
+                                    before: [(color, prior)].into(),
+                                    after: [(color, after)].into(),
+                                },
+                            ])
+                        },
+                    )?;
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 [(color, resolved)].into()
             }
             EffectManaYield::DistinctColors { amount } => {

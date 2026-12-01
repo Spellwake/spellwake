@@ -523,7 +523,7 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::program::EffectManaYield::Choice { amount, .. }
                     | crate::program::EffectManaYield::LandProducible { amount, .. }
                     | crate::program::EffectManaYield::CommanderIdentity { amount }
-                    | crate::program::EffectManaYield::SourceChosenColor { amount }
+                    | crate::program::EffectManaYield::SourceChosenColor { amount, .. }
                     | crate::program::EffectManaYield::DistinctColors { amount }
                     | crate::program::EffectManaYield::FilterProducible { amount, .. }
                     | crate::program::EffectManaYield::ColorAmong { amount, .. }

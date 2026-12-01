@@ -2591,8 +2591,11 @@ pub enum EffectManaYield {
     },
     /// Add `amount` mana of any color in the resolving controller's commanders' color identity.
     CommanderIdentity { amount: ValueExpr },
-    /// Add `amount` mana of the color chosen for the ability source permanent.
-    SourceChosenColor { amount: ValueExpr },
+    /// Add `amount` mana of the color chosen for the ability source permanent, with an optional spending restriction.
+    SourceChosenColor {
+        amount: ValueExpr,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Add `amount` mana of distinct colors (up to 5).
     DistinctColors { amount: ValueExpr },
     /// Wrap any mana yield so the added mana is not lost as steps and phases end until cleanup.
@@ -2636,7 +2639,7 @@ impl EffectManaYield {
             | Self::Choice { amount, .. }
             | Self::CommanderIdentity { amount }
             | Self::DistinctColors { amount }
-            | Self::SourceChosenColor { amount } => amount.uses_target(),
+            | Self::SourceChosenColor { amount, .. } => amount.uses_target(),
             Self::AnyCombination { amount, .. } => amount.uses_target(),
             Self::OnePerColorAmong { filter, .. } => {
                 filter.has_target_player() || filter.uses_target_permanent()
@@ -2667,7 +2670,7 @@ impl EffectManaYield {
             | Self::Choice { amount, .. }
             | Self::LandProducible { amount, .. }
             | Self::CommanderIdentity { amount }
-            | Self::SourceChosenColor { amount }
+            | Self::SourceChosenColor { amount, .. }
             | Self::DistinctColors { amount } => amount
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
@@ -6000,8 +6003,16 @@ impl ExecutableBody {
                                     )?;
                                     None
                                 }
-                                EffectManaYield::SourceChosenColor { amount } => {
+                                EffectManaYield::SourceChosenColor {
+                                    amount,
+                                    restriction,
+                                } => {
                                     if !context.has_source() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     amount.validate_amount(

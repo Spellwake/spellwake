@@ -2861,6 +2861,13 @@ fn try_lower_mana_spec_outputs(
                     }]))
                 } else if *n == 2 {
                     Ok(Some(vec![ManaOutput::TwoColors { distinct: false }]))
+                } else if let Ok(amt) = u8::try_from(*n) {
+                    Ok(Some(vec![ManaOutput::SpecialColor(
+                        SpecialColorYield::ColorCombination {
+                            amount: amt,
+                            colors: ManaOutput::all_colors(),
+                        },
+                    )]))
                 } else {
                     Ok(None)
                 }
@@ -3565,6 +3572,32 @@ fn lower_spell_mana_restriction(
             ManaRestriction::ColoredSpellWithoutX,
         ));
     }
+    if flt.any_spell
+        && !flt.any_permanent
+        && flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.color_arity.is_none()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.is_empty()
+    {
+        return Some(ManaOutputRestriction::Fixed(ManaRestriction::CastSpell));
+    }
     if flt.any_permanent
         && flt.all_types.is_empty()
         && flt.any_types.is_empty()
@@ -3696,7 +3729,10 @@ fn lower_spell_mana_clauses(
         || !flt.forbidden_subtypes.is_empty()
         || !flt.forbidden_colors.is_empty()
         || flt.controller.is_some()
-        || flt.owner.is_some()
+        || !matches!(
+            flt.owner,
+            None | Some(spellwake_oracle_compiler::ast::ControllerRelation::NotYou)
+        )
         || flt.combat.is_some()
         || flt.tapped.is_some()
         || flt.token.is_some()
@@ -3706,8 +3742,18 @@ fn lower_spell_mana_clauses(
         return None;
     }
 
+    let owner_cast_mode = match flt.owner {
+        Some(spellwake_oracle_compiler::ast::ControllerRelation::NotYou) => {
+            if extra_cast_mode.is_some() {
+                return None;
+            }
+            Some(SpellCastMode::NotOwned)
+        }
+        _ => extra_cast_mode,
+    };
+
     let mut base = SpellManaClause {
-        cast_mode: extra_cast_mode,
+        cast_mode: owner_cast_mode,
         ..Default::default()
     };
 
