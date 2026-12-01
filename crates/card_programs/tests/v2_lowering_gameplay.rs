@@ -47,6 +47,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Centaur".to_string(),
         "Cleric".to_string(),
         "Construct".to_string(),
+        "Demon".to_string(),
         "Dragon".to_string(),
         "Druid".to_string(),
         "Elemental".to_string(),
@@ -23048,6 +23049,205 @@ fn lane_b_wave_b4_test_of_faith_prevents_damage_and_adds_plus_one_counters() {
             .counters_of_kind(bear_id, spellwake_engine::effects::CounterKind::PlusOne),
         3.into(),
         "Test of Faith must put three +1/+1 counters on the creature for 3 prevented damage"
+    );
+}
+
+#[test]
+fn wave_c4_croaking_counterpart_token_copy_replaces_subtypes_and_pt() {
+    let vocab = test_vocab();
+    let frog_id = vocab.resolve_label("Frog").expect("Frog in test vocab");
+    let elf_id = vocab.resolve_label("Elf").expect("Elf in test vocab");
+    let counterpart = compile_card(
+        &vocab,
+        "Croaking Counterpart",
+        "Sorcery",
+        Some("{1}{G}{U}"),
+        None,
+        "Create a token that's a copy of target non-Frog creature, except it's a 1/1 green Frog.\nFlashback {3}{G}{U}",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Elvish Warrior",
+        "Creature — Elf",
+        Some("{G}{G}"),
+        Some(("2", "3")),
+        "",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: counterpart,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Blue, 1)],
+    );
+    let spell_id = object(&game, 1).id();
+    let target_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Object(target_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let token_ids: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .map(|o| o.id())
+        .collect();
+    assert_eq!(token_ids.len(), 1, "should create 1 Frog copy token");
+    let tok = game
+        .execution()
+        .current_characteristics(token_ids[0])
+        .expect("token chars")
+        .expect("token on battlefield");
+    assert!(
+        tok.defined.creature_subtypes.contains(&frog_id),
+        "token should be a Frog, got {:?}",
+        tok.defined.creature_subtypes
+    );
+    assert!(
+        !tok.defined.creature_subtypes.contains(&elf_id),
+        "token should replace Elf subtype with Frog, got {:?}",
+        tok.defined.creature_subtypes
+    );
+    let pt = tok.power_toughness.as_ref().expect("token P/T");
+    assert_eq!(pt.derived.power, 1.into());
+    assert_eq!(pt.derived.toughness, 1.into());
+}
+
+#[test]
+fn wave_c4_tashas_hideous_laughter_exiles_until_total_mana_value() {
+    let vocab = test_vocab();
+    let laughter = compile_card(
+        &vocab,
+        "Tasha's Hideous Laughter",
+        "Sorcery",
+        Some("{1}{U}{U}"),
+        None,
+        "Each opponent exiles cards from the top of their library until that player has exiled cards with total mana value 20 or greater.",
+    );
+    let big_card = compile_card(
+        &vocab,
+        "Giant Ox",
+        "Creature — Giant",
+        Some("{5}{G}{G}"),
+        Some(("7", "7")),
+        "",
+    );
+    let mut seeds = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: laughter,
+    }];
+    // Put 5 7-MV cards in Bob's library: 3 cards = MV 21 >= 20, leaving 2 in library!
+    for i in 0..5u64 {
+        seeds.push(SeedCard {
+            card: CardId(10 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: big_card.clone(),
+        });
+    }
+    let mut game =
+        start_game_with_padding(Arc::clone(&vocab), seeds, &[(ALICE, ManaType::Blue, 3)], 0);
+    let spell_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bob_exiled = (10..15u64)
+        .filter(|&cid| object(&game, cid).zone() == ObjectZone::Exile)
+        .count();
+    let bob_lib = (10..15u64)
+        .filter(|&cid| object(&game, cid).zone() == ObjectZone::Library(BOB))
+        .count();
+    assert_eq!(bob_exiled, 3, "should exile 3 cards (total MV 21 >= 20)");
+    assert_eq!(
+        bob_lib, 2,
+        "should leave remaining 2 cards in Bob's library"
+    );
+}
+
+#[test]
+fn wave_c4_exile_all_but_bottom_six_leaves_bottom_cards_in_library() {
+    let vocab = test_vocab();
+    let excruciator = compile_card(
+        &vocab,
+        "Doomsday Excruciator",
+        "Creature — Demon",
+        Some("{B}{B}{B}{B}{B}{B}"),
+        Some(("6", "6")),
+        "Flying\nWhen this creature enters, if it was cast, each player exiles all but the bottom six cards of their library face down.\nAt the beginning of your upkeep, draw a card.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: excruciator,
+        }],
+        &[(ALICE, ManaType::Black, 6)],
+        10,
+    );
+    let spell_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve creature spell -> ETB trigger goes on stack -> resolve ETB trigger
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().window().cards().library(ALICE).len(),
+        6,
+        "Alice should have exactly 6 cards left in library"
+    );
+    assert_eq!(
+        game.execution().window().cards().library(BOB).len(),
+        6,
+        "Bob should have exactly 6 cards left in library"
     );
 }
 

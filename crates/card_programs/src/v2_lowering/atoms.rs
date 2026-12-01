@@ -4467,7 +4467,9 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
             if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
                 Ok(ObjectQuery::Bound(chosen))
-            } else if ctx.bindings.last_partition.is_some() {
+            } else if ctx.bindings.last_partition.is_some()
+                || ctx.bindings.last_explicit_piles.is_some()
+            {
                 let (chosen, _) = crate::v2_lowering::zone_op::emit_choose_pile(
                     PlayerSelector::Resolving(ResolvingPlayer::Controller),
                     acc,
@@ -4476,6 +4478,52 @@ pub(crate) fn lower_subject_to_query(
                 Ok(ObjectQuery::Bound(chosen))
             } else {
                 Err(LoweringError::Unsupported("v2:subject:one-pile"))
+            }
+        }
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. }
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InChosenPile)) =>
+        {
+            let chosen = if let Some((c, _)) = ctx.bindings.last_chosen_pile {
+                c
+            } else if ctx.bindings.last_partition.is_some()
+                || ctx.bindings.last_explicit_piles.is_some()
+            {
+                let chooser = if ctx.in_loop_player {
+                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)
+                } else if let Some(rp) = ctx.last_player_target {
+                    PlayerSelector::Resolving(rp)
+                } else {
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                };
+                let (c, _) = crate::v2_lowering::zone_op::emit_choose_pile(chooser, acc, ctx)?;
+                c
+            } else {
+                return Err(LoweringError::Unsupported("v2:filter:pred:in-chosen-pile"));
+            };
+            let mut stripped = (**f).clone();
+            stripped
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::InChosenPile));
+            let base = ObjectQuery::Bound(chosen);
+            if stripped.all_types.is_empty()
+                && stripped.any_types.is_empty()
+                && stripped.forbidden_types.is_empty()
+                && stripped.subtypes.is_empty()
+                && stripped.predicates.is_empty()
+                && stripped.controller.is_none()
+            {
+                Ok(base)
+            } else {
+                let ef = lower_object_filter_resolving_attached_target(&stripped, acc, ctx)?;
+                Ok(ObjectQuery::Filtered {
+                    source: Box::new(base),
+                    filter: Box::new(ef),
+                })
             }
         }
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),

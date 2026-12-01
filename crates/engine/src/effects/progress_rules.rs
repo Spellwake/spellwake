@@ -1255,6 +1255,7 @@ impl EffectWindow {
                 replace_types,
                 extra_supertypes,
                 override_name,
+                mod_ext,
                 ..
             } = *copy;
             let resolved_count = self
@@ -1283,6 +1284,22 @@ impl EffectWindow {
                 program
                     .printed_keywords
                     .extend(extra_keywords.iter().copied());
+                for kw in &mod_ext.remove_keywords {
+                    program.printed_keywords.remove(kw);
+                }
+                if mod_ext
+                    .remove_keyword_tags
+                    .contains(&crate::program::KeywordTag::Soulbond)
+                {
+                    program.triggered.retain(|t| {
+                        !matches!(
+                            t.condition.event,
+                            crate::program::TriggerEvent::Keyword(
+                                crate::program::TriggerKeywordEvent::Soulbond { .. }
+                            )
+                        )
+                    });
+                }
                 if replace_types && !extra_types.is_empty() {
                     program.card_types = extra_types.clone();
                     if !program.card_types.contains(&CardType::Creature)
@@ -1306,11 +1323,32 @@ impl EffectWindow {
                     program.card_types.extend(extra_types.iter().copied());
                 }
                 if replace_subtypes {
-                    program.creature_subtypes = extra_subtypes.clone();
+                    if !extra_subtypes.is_empty()
+                        || (mod_ext.extra_artifact_subtypes.is_empty()
+                            && mod_ext.extra_enchantment_subtypes.is_empty())
+                    {
+                        program.creature_subtypes = extra_subtypes.clone();
+                    }
+                    if !mod_ext.extra_artifact_subtypes.is_empty() {
+                        program.artifact_subtypes = mod_ext.extra_artifact_subtypes.clone();
+                    }
+                    if !mod_ext.extra_enchantment_subtypes.is_empty() {
+                        program.enchantment_subtypes = mod_ext.extra_enchantment_subtypes.clone();
+                    }
                 } else {
                     program
                         .creature_subtypes
                         .extend(extra_subtypes.iter().copied());
+                    program
+                        .artifact_subtypes
+                        .extend(mod_ext.extra_artifact_subtypes.iter().copied());
+                    program
+                        .enchantment_subtypes
+                        .extend(mod_ext.extra_enchantment_subtypes.iter().copied());
+                }
+                if let Some(loyalty) = mod_ext.override_starting_loyalty {
+                    program.printed_loyalty = Some(loyalty);
+                    program.loyalty_is_x = false;
                 }
                 if let Some(name) = override_name
                     && let Ok(card_name) =
@@ -1318,7 +1356,46 @@ impl EffectWindow {
                 {
                     program.names = spellwake_contracts::names::ObjectNames::single(card_name);
                 }
-                if let Some((p, t)) = override_pt
+                let effective_override_pt = override_pt.or_else(|| {
+                    let transform = mod_ext.pt_transform?;
+                    let base_pt = self
+                        .rules_snapshot(None)
+                        .ok()
+                        .and_then(|s| s.view().appearance(donor))
+                        .and_then(|a| a.current_power_toughness)
+                        .or_else(|| {
+                            self.departed_reflexive_sources
+                                .get(&donor)
+                                .and_then(|a| a.current_power_toughness.clone())
+                        })
+                        .or_else(|| {
+                            program
+                                .permanent()
+                                .and_then(|p| p.printed_pt.as_ref())
+                                .and_then(|pt| match (&pt.power, &pt.toughness) {
+                                    (
+                                        crate::characteristics::PrintedStat::Number(p),
+                                        crate::characteristics::PrintedStat::Number(t),
+                                    ) => Some(crate::characteristics::PowerToughness {
+                                        power: p.clone(),
+                                        toughness: t.clone(),
+                                    }),
+                                    _ => None,
+                                })
+                        })?;
+                    let half = |v: &RulesInteger| -> RulesInteger {
+                        match transform {
+                            crate::toolbox::CopyPtTransform::HalfRoundUp => {
+                                v.nonnegative_half_rounded_up()
+                            }
+                            crate::toolbox::CopyPtTransform::HalfRoundDown => {
+                                v.nonnegative_half_rounded_down()
+                            }
+                        }
+                    };
+                    Some((half(&base_pt.power), half(&base_pt.toughness)))
+                });
+                if let Some((p, t)) = effective_override_pt
                     && let crate::program::ProgramKind::Permanent(perm) = &mut program.kind
                 {
                     perm.printed_pt = Some(crate::characteristics::PrintedPowerToughness {

@@ -49,8 +49,8 @@ use spellwake_engine::{
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, AttachOp, BindingId, ChoiceCategory,
         ConditionExpr as EngineConditionExpr, ContinuousPayload, ControlOp, CounterOp,
-        DealDamageSpec, DrawCardsSpec, ExecValue, GraveyardSemantics, ImmediateCastSpec,
-        LibraryTopAction, MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp,
+        DealDamageSpec, DrawCardsSpec, EachCounterKindOp, ExecValue, GraveyardSemantics,
+        ImmediateCastSpec, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp,
         ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp, OrientationOp,
         PlayerDesignationOp, PlayerKeywordAction, PlayerMutation as EnginePlayerMutation,
         PlayerSelector, PromptChoiceSpec, PromptDomain, QuerySlice, QueryZone, SelectionConstraint,
@@ -510,6 +510,79 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::PutCounters { kind, count } => {
             require_instant_duration(duration, "v2:put-counters-unexpected-duration")?;
+            if matches!(kind, v2::CounterKind::Any) {
+                if !ctx.in_trigger
+                    && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                    && let Some((permanent, opponents_only, tc)) =
+                        try_extract_permanent_or_player_target(subject, ctx)?
+                {
+                    return emit_permanent_or_player_counter_branch(
+                        permanent,
+                        opponents_only,
+                        tc,
+                        acc,
+                        ctx,
+                        |slot, out| {
+                            let mut p_sub = BodyAcc::new();
+                            for &ek in &ALL_PLAYER_COUNTER_KINDS {
+                                let has_cnt = EngineConditionExpr::Compare {
+                                    left: Box::new(EngineValueExpr::CounterCount {
+                                        subject: CounterSubjectRef::PlayerCounter(
+                                            ResolvingPlayer::LoopPlayer,
+                                            ek,
+                                        ),
+                                        kind: Some(ek),
+                                    }),
+                                    op: Comparison::Greater,
+                                    right: Box::new(EngineValueExpr::literal(0)),
+                                };
+                                let skip_dest = p_sub.instructions.len() + 2;
+                                p_sub.push(Instruction::BranchCondition {
+                                    condition: Box::new(has_cnt),
+                                    destination: skip_dest,
+                                });
+                                p_sub.push(Instruction::MutatePlayer(Box::new(
+                                    MutatePlayerSpec::add_counter(
+                                        PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                                        ek,
+                                        EngineValueExpr::literal(1),
+                                    ),
+                                )));
+                            }
+                            out.push(Instruction::ForEachPlayerQuery {
+                                selector: Box::new(PlayerSelector::Bound(slot)),
+                                bind_player: BindingId::LOOP_PLAYER,
+                                body: Box::new(p_sub.into_body()?),
+                            });
+                            Ok(())
+                        },
+                        |slot, out, c| {
+                            emit_object_mutation_selected(
+                                ObjectQuery::Bound(slot),
+                                ZoneSelection::All,
+                                EngineObjectMutation::Counters(CounterOp::EachKind(
+                                    EachCounterKindOp::AddOneChosenPresent,
+                                )),
+                                out,
+                                c,
+                            )
+                        },
+                    );
+                }
+                let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+                let each_op = if ctx.in_trigger {
+                    EachCounterKindOp::CopyFromTriggerEvent
+                } else {
+                    EachCounterKindOp::AddOneChosenPresent
+                };
+                return emit_object_mutation_selected(
+                    source,
+                    selection,
+                    EngineObjectMutation::Counters(CounterOp::EachKind(each_op)),
+                    acc,
+                    ctx,
+                );
+            }
             let engine_kind = atoms::lower_counter_kind(kind)?;
             if engine_kind.is_player_counter()
                 && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
@@ -751,9 +824,16 @@ pub(crate) fn lower_object_mutation(
                     }
                     None => EngineValueExpr::literal(1),
                 };
-                CounterOp::Remove {
-                    kind: engine_kind,
-                    amount,
+                if ctx.exact_remove_counters {
+                    CounterOp::RemoveExact {
+                        kind: engine_kind,
+                        amount,
+                    }
+                } else {
+                    CounterOp::Remove {
+                        kind: engine_kind,
+                        amount,
+                    }
                 }
             };
             emit_object_mutation_selected(
@@ -802,32 +882,22 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
-        v2::ObjectMutation::DistributeCounters { up_to: true, .. } => Err(
-            LoweringError::Unsupported("v2:stage4c:mutation:distribute-up-to"),
-        ),
-        v2::ObjectMutation::DistributeCounters {
-            kind,
-            count,
-            up_to: false,
-        } => {
+        v2::ObjectMutation::DistributeCounters { kind, count, up_to } => {
             require_instant_duration(duration, "v2:distribute-counters-unexpected-duration")?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            if !matches!(query, ObjectQuery::Targets) {
-                return Err(LoweringError::Unsupported(
-                    "v2:distribute-counters-non-target",
-                ));
-            }
             let engine_kind = atoms::lower_counter_kind(kind)?;
-            let Some(val) = value::lower_value_const(count) else {
-                return Err(LoweringError::Unsupported("v2:distribute-counters-dynamic"));
-            };
-            let total = u16::try_from(val)
-                .map_err(|_| LoweringError::Unsupported("v2:distribute-counters-range"))?;
-            if total == 0 {
+            if engine_kind.is_player_counter() {
+                return Err(LoweringError::Unsupported("v2:distribute-counters-player"));
+            }
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let total = value::lower_value_expr(count, ctx)?;
+            if let EngineValueExpr::Literal(ref n) = total
+                && !n.is_positive()
+            {
                 return Err(LoweringError::Unsupported("v2:distribute-counters-zero"));
             }
             acc.push(Instruction::MutateObject(Box::new(
-                MutateObjectSpec::distribute_counters(engine_kind, total),
+                MutateObjectSpec::distribute_counters_among(query, engine_kind, total, *up_to),
             )));
             Ok(())
         }
@@ -1892,18 +1962,65 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::DistributeStickers { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-distribute-stickers",
         )),
-        v2::ObjectMutation::MoveCounterOfEachMissingKind { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-move-counter-of-each-missing-kind",
-        )),
-        v2::ObjectMutation::MoveAnyNumberCounters { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-move-any-number-counters",
-        )),
-        v2::ObjectMutation::RemoveChosenCounter => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-remove-chosen-counter",
-        )),
-        v2::ObjectMutation::AddChosenCounter => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-add-chosen-counter",
-        )),
+        v2::ObjectMutation::MoveCounterOfEachMissingKind { from, not_on: _ } => {
+            require_instant_duration(duration, "v2:move-counters-unexpected-duration")?;
+            let from_q = lower_mutation_subject_query(from, acc, ctx)?;
+            let to_q = lower_mutation_subject_query(subject, acc, ctx)?;
+            emit_object_mutation(
+                to_q,
+                EngineObjectMutation::Counters(CounterOp::EachKind(
+                    EachCounterKindOp::FromObjects {
+                        from: Box::new(from_q),
+                        missing_only: true,
+                        move_from_source: true,
+                    },
+                )),
+                acc,
+                ctx,
+            )
+        }
+        v2::ObjectMutation::MoveAnyNumberCounters { from, to, .. } => {
+            require_instant_duration(duration, "v2:move-counters-unexpected-duration")?;
+            let from_q = lower_mutation_subject_query(from, acc, ctx)?;
+            let to_q = lower_mutation_subject_query(to, acc, ctx)?;
+            emit_object_mutation(
+                from_q,
+                EngineObjectMutation::Counters(CounterOp::Move {
+                    to: to_q,
+                    kind: None,
+                    amount: None,
+                }),
+                acc,
+                ctx,
+            )
+        }
+        v2::ObjectMutation::RemoveChosenCounter => {
+            require_instant_duration(duration, "v2:remove-counters-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Counters(CounterOp::Remove {
+                    kind: None,
+                    amount: EngineValueExpr::literal(1),
+                }),
+                acc,
+                ctx,
+            )
+        }
+        v2::ObjectMutation::AddChosenCounter => {
+            require_instant_duration(duration, "v2:put-counters-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Counters(CounterOp::EachKind(
+                    EachCounterKindOp::AddOneChosenPresent,
+                )),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectMutation::BecomeFoodArtifactWithAbility(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-become-food-artifact-with-ability",
         )),
@@ -8668,4 +8785,180 @@ fn lower_sticker_kind(kind: v2::StickerKind) -> EngineStickerKind {
         v2::StickerKind::Ability => EngineStickerKind::Ability,
         v2::StickerKind::PowerToughness => EngineStickerKind::PowerToughness,
     }
+}
+
+fn extract_counter_kind_dest(body: &[v2::Effect]) -> Option<(&v2::SubjectRef, bool)> {
+    if body.len() != 1 {
+        return None;
+    }
+    match &body[0] {
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::PutCounters { .. },
+            ..
+        } => Some((subject, false)),
+        v2::Effect::Optional { body: inner, .. } => extract_counter_kind_dest(inner),
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::Modal { modes, .. },
+            ..
+        } => {
+            let mut has_remove = false;
+            let mut dest = None;
+            for mode in modes {
+                for eff in &mode.body {
+                    match eff {
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation: v2::ObjectMutation::PutCounters { .. },
+                            ..
+                        } => {
+                            dest = Some(subject);
+                        }
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation: v2::ObjectMutation::RemoveCounters { .. },
+                            ..
+                        } => {
+                            has_remove = true;
+                            if dest.is_none() {
+                                dest = Some(subject);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            dest.map(|d| (d, has_remove))
+        }
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseBranch(branches),
+            ..
+        } => {
+            let mut has_remove = false;
+            let mut dest = None;
+            for branch in branches {
+                for eff in branch {
+                    match eff {
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation: v2::ObjectMutation::PutCounters { .. },
+                            ..
+                        } => {
+                            dest = Some(subject);
+                        }
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation: v2::ObjectMutation::RemoveCounters { .. },
+                            ..
+                        } => {
+                            has_remove = true;
+                            if dest.is_none() {
+                                dest = Some(subject);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            dest.map(|d| (d, has_remove))
+        }
+        _ => None,
+    }
+}
+
+/// Lower `ForEach { over: KindOfCounterOn(subj), body }` into `CounterOp::AddOneOfEach` /
+/// `CounterOp::EachKind(...)` (and permanent-or-player branches where applicable).
+pub(crate) fn lower_for_each_kind_of_counter_on(
+    subj: &v2::SubjectRef,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let Some((dest_subj, has_remove)) = extract_counter_kind_dest(body) else {
+        return Err(LoweringError::Unsupported("v2:for-each-kind-of-counter-on"));
+    };
+    if !has_remove
+        && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+        && let Some((permanent, opponents_only, tc)) =
+            try_extract_permanent_or_player_target(subj, ctx)?
+    {
+        return emit_permanent_or_player_counter_branch(
+            permanent,
+            opponents_only,
+            tc,
+            acc,
+            ctx,
+            |slot, out| {
+                let mut p_sub = BodyAcc::new();
+                for &ek in &ALL_PLAYER_COUNTER_KINDS {
+                    let has_cnt = EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::CounterCount {
+                            subject: CounterSubjectRef::PlayerCounter(
+                                ResolvingPlayer::LoopPlayer,
+                                ek,
+                            ),
+                            kind: Some(ek),
+                        }),
+                        op: Comparison::Greater,
+                        right: Box::new(EngineValueExpr::literal(0)),
+                    };
+                    let skip_dest = p_sub.instructions.len() + 2;
+                    p_sub.push(Instruction::BranchCondition {
+                        condition: Box::new(has_cnt),
+                        destination: skip_dest,
+                    });
+                    p_sub.push(Instruction::MutatePlayer(Box::new(
+                        MutatePlayerSpec::add_counter(
+                            PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                            ek,
+                            EngineValueExpr::literal(1),
+                        ),
+                    )));
+                }
+                out.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(PlayerSelector::Bound(slot)),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(p_sub.into_body()?),
+                });
+                Ok(())
+            },
+            |slot, out, c| {
+                emit_object_mutation_selected(
+                    ObjectQuery::Bound(slot),
+                    ZoneSelection::All,
+                    EngineObjectMutation::Counters(CounterOp::AddOneOfEach),
+                    out,
+                    c,
+                )
+            },
+        );
+    }
+
+    let src_query = lower_mutation_subject_query(subj, acc, ctx)?;
+    let same_subject = matches!(
+        dest_subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatPermanent | v2::AnaphoraRef::ThatCreature
+        )
+    ) || dest_subj == subj;
+    if same_subject {
+        let op = if has_remove {
+            CounterOp::EachKind(EachCounterKindOp::AddOrRemoveOne)
+        } else {
+            CounterOp::AddOneOfEach
+        };
+        return emit_object_mutation(src_query, EngineObjectMutation::Counters(op), acc, ctx);
+    }
+
+    let dest_query = lower_mutation_subject_query(dest_subj, acc, ctx)?;
+    emit_object_mutation(
+        dest_query,
+        EngineObjectMutation::Counters(CounterOp::EachKind(EachCounterKindOp::FromObjects {
+            from: Box::new(src_query),
+            missing_only: false,
+            move_from_source: false,
+        })),
+        acc,
+        ctx,
+    )
 }

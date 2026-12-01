@@ -833,7 +833,10 @@ fn collect_object_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<Binding
             collect_query_zone_bindings(zone, out);
             collect_object_filter_bindings(filter, out);
             match slice {
-                QuerySlice::Top(v) | QuerySlice::Bottom(v) => collect_value_expr_bindings(v, out),
+                QuerySlice::Top(v)
+                | QuerySlice::Bottom(v)
+                | QuerySlice::AllButBottom(v)
+                | QuerySlice::UntilTotalManaValue(v) => collect_value_expr_bindings(v, out),
                 QuerySlice::UntilMatch { filter, count, .. } => {
                     collect_object_filter_bindings(filter, out);
                     collect_value_expr_bindings(count, out);

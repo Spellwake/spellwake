@@ -3266,4 +3266,218 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn wave_c4_zone_ops_pile_splits_token_copy_and_counters_lower_and_validate() {
+        let mut members = vec![
+            "Alien".to_string(),
+            "Artificer".to_string(),
+            "Camel".to_string(),
+            "Construct".to_string(),
+            "Demon".to_string(),
+            "Dinosaur".to_string(),
+            "Dryad".to_string(),
+            "Elder".to_string(),
+            "Elf".to_string(),
+            "Fish".to_string(),
+            "Frog".to_string(),
+            "God".to_string(),
+            "Golem".to_string(),
+            "Human".to_string(),
+            "Nymph".to_string(),
+            "Phyrexian".to_string(),
+            "Rogue".to_string(),
+            "Soldier".to_string(),
+            "Spider".to_string(),
+            "Spirit".to_string(),
+            "Unicorn".to_string(),
+            "Vampire".to_string(),
+            "Warrior".to_string(),
+            "Wraith".to_string(),
+            "Zombie".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-c-w4-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane c w4 vocab");
+        let cases = [
+            // Pillar 1: Token-Copy Modifications & Dynamic P/T Token Fusion
+            (
+                "Croaking Counterpart",
+                "Sorcery",
+                Some("{1}{G}{U}"),
+                None,
+                "Create a token that's a copy of target non-Frog creature, except it's a 1/1 green Frog.\nFlashback {3}{G}{U}",
+            ),
+            (
+                "Myrkul, Lord of Bones",
+                "Legendary Creature — God",
+                Some("{4}{W}{B}{G}"),
+                Some(("7", "5")),
+                "As long as your life total is less than or equal to half your starting life total, Myrkul has indestructible.\nWhenever another nontoken creature you control dies, you may exile it. If you do, create a token that's a copy of that card, except it's an enchantment and loses all other card types.",
+            ),
+            (
+                "Brenard, Ginger Sculptor",
+                "Legendary Creature — Human Artificer",
+                Some("{1}{G}{W}{U}"),
+                Some(("3", "3")),
+                "Each creature you control that's a Food or a Golem gets +2/+2 and has trample.\nWhenever another nontoken creature you control dies, you may exile it. If you do, create a token that's a copy of that creature, except it's a 1/1 Food Golem artifact creature in addition to its other types and it has \"{2}, {T}, Sacrifice this token: You gain 3 life.\"",
+            ),
+            (
+                "Mirage Phalanx",
+                "Creature — Human Soldier",
+                Some("{4}{R}{R}"),
+                Some(("4", "4")),
+                "Soulbond\nAs long as Mirage Phalanx is paired with another creature, each of those creatures has \"At the beginning of combat on your turn, create a token that's a copy of this creature, except it has haste and loses soulbond. Exile it at end of combat.\"",
+            ),
+            (
+                "Mishra, Eminent One",
+                "Legendary Creature — Human Artificer",
+                Some("{2}{U}{B}{R}"),
+                Some(("5", "4")),
+                "At the beginning of combat on your turn, create a token that's a copy of target noncreature artifact you control, except its name is Mishra's Warform and it's a 4/4 Construct artifact creature in addition to its other types. It gains haste until end of turn. Sacrifice it at the beginning of the next end step.",
+            ),
+            (
+                "Saw in Half",
+                "Instant",
+                Some("{2}{B}"),
+                None,
+                "Destroy target creature. If that creature dies this way, its controller creates two tokens that are copies of that creature, except their power is half that creature's power and their toughness is half that creature's toughness. Round up each time.",
+            ),
+            (
+                "Ardyn, the Usurper",
+                "Legendary Creature — Elder Demon",
+                Some("{5}{B}{B}{B}"),
+                Some(("4", "4")),
+                "Demons you control have menace, lifelink, and haste.\nStarscourge — At the beginning of combat on your turn, exile up to one target creature card from a graveyard. If you exiled a card this way, create a token that's a copy of that card, except it's a 5/5 black Demon.",
+            ),
+            (
+                "Ritual of the Returned",
+                "Instant",
+                Some("{3}{B}"),
+                None,
+                "Exile target creature card from your graveyard. Create a black Zombie creature token. Its power is equal to that card's power and its toughness is equal to that card's toughness.",
+            ),
+            // Pillar 2: CounterOp Generalizations
+            (
+                "Quirion Beastcaller",
+                "Creature — Dryad Warrior",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "Whenever you cast a creature spell, put a +1/+1 counter on this creature.\nWhen this creature dies, distribute X +1/+1 counters among any number of target creatures you control, where X is the number of +1/+1 counters on this creature.",
+            ),
+            (
+                "Blessing of Frost",
+                "Snow Sorcery",
+                Some("{3}{G}"),
+                None,
+                "Distribute X +1/+1 counters among any number of creatures you control, where X is the amount of {S} spent to cast this spell. Then draw a card for each creature you control with power 4 or greater.",
+            ),
+            (
+                "Lathiel, the Bounteous Dawn",
+                "Legendary Creature — Unicorn",
+                Some("{2}{G}{W}"),
+                Some(("2", "2")),
+                "Lifelink\nAt the beginning of each end step, if you gained life this turn, distribute up to that many +1/+1 counters among any number of other target creatures.",
+            ),
+            (
+                "Quarry Hauler",
+                "Creature — Camel",
+                Some("{3}{G}"),
+                Some(("4", "3")),
+                "When this creature enters, for each kind of counter on target permanent, put another counter of that kind on it or remove one from it.",
+            ),
+            (
+                "Maulfist Revolutionary",
+                "Creature — Human Warrior",
+                Some("{1}{G}{G}"),
+                Some(("3", "3")),
+                "Trample\nWhen this creature enters or dies, for each kind of counter on target permanent or player, give that permanent or player another counter of that kind.",
+            ),
+            (
+                "Goldberry, River-Daughter",
+                "Legendary Creature — Nymph",
+                Some("{1}{U}"),
+                Some(("1", "3")),
+                "{T}: Move a counter of each kind not on Goldberry from another target permanent you control onto Goldberry.\n{U}, {T}: Move one or more counters from Goldberry onto another target permanent you control. If you do, draw a card.",
+            ),
+            (
+                "Forgehammer Centurion",
+                "Creature — Phyrexian Warrior",
+                Some("{2}{R}"),
+                Some(("3", "2")),
+                "Whenever another creature or artifact you control is put into a graveyard from the battlefield, put an oil counter on this creature.\nWhenever this creature attacks, you may remove two oil counters from it. When you do, target creature can't block this turn.",
+            ),
+            (
+                "Bold Plagiarist",
+                "Creature — Vampire Rogue",
+                Some("{2}{B}{B}"),
+                Some(("3", "2")),
+                "Flash\nWhenever an opponent puts one or more counters on a creature they control, they put the same number and kind of counters on this creature.",
+            ),
+            // Pillar 3: Pile-Splits & Zone-Ops
+            (
+                "Make an Example",
+                "Sorcery",
+                Some("{3}{B}"),
+                None,
+                "Each opponent separates the creatures they control into two piles. For each opponent, you choose one of their piles. Each opponent sacrifices the creatures in their chosen pile.",
+            ),
+            (
+                "Do or Die",
+                "Sorcery",
+                Some("{1}{B}"),
+                None,
+                "Separate all creatures target player controls into two piles. Destroy all creatures in the pile of that player's choice. They can't be regenerated.",
+            ),
+            (
+                "Whims of the Fates",
+                "Sorcery",
+                Some("{5}{R}"),
+                None,
+                "Starting with you, each player separates all permanents they control into three piles. Then each player chooses one of their piles at random and sacrifices those permanents.",
+            ),
+            (
+                "Tasha's Hideous Laughter",
+                "Sorcery",
+                Some("{1}{U}{U}"),
+                None,
+                "Each opponent exiles cards from the top of their library until that player has exiled cards with total mana value 20 or greater.",
+            ),
+            (
+                "Doomsday Excruciator",
+                "Creature — Demon",
+                Some("{B}{B}{B}{B}{B}{B}"),
+                Some(("6", "6")),
+                "Flying\nWhen this creature enters, if it was cast, each player exiles all but the bottom six cards of their library face down.\nAt the beginning of your upkeep, draw a card.",
+            ),
+            (
+                "Fossil Find",
+                "Sorcery",
+                Some("{R/G}"),
+                None,
+                "Return a card at random from your graveyard to your hand, then reorder your graveyard as you choose.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 4 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

@@ -4235,9 +4235,10 @@ fn validate_toolbox_object_query(
             family = toolbox_merge_family(family, validate_toolbox_filter(filter, target)?)?;
             let slice_fam = match slice {
                 QuerySlice::All => None,
-                QuerySlice::Top(expr) | QuerySlice::Bottom(expr) => {
-                    expr.required_operand_family(target)?
-                }
+                QuerySlice::Top(expr)
+                | QuerySlice::Bottom(expr)
+                | QuerySlice::AllButBottom(expr)
+                | QuerySlice::UntilTotalManaValue(expr) => expr.required_operand_family(target)?,
                 QuerySlice::UntilMatch { filter, count, .. } => toolbox_merge_family(
                     validate_toolbox_filter(filter, target)?,
                     count.required_operand_family(target)?,
@@ -4571,17 +4572,25 @@ impl ExecutableBody {
     /// Total amount that must be assigned in positive shares while choosing targets.
     pub fn target_division_total(&self) -> Option<u16> {
         self.instructions.iter().find_map(|op| match op {
-            Instruction::MutateObject(spec) => match spec.op {
-                crate::toolbox::ObjectMutation::Counters(
-                    crate::toolbox::CounterOp::Distribute { total, .. },
-                ) => Some(total),
-                _ => None,
-            },
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) =>
+            {
+                match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Distribute {
+                            total: ValueExpr::Literal(n),
+                            up_to: false,
+                            ..
+                        },
+                    ) => n.to_usize().and_then(|v| u16::try_from(v).ok()),
+                    _ => None,
+                }
+            }
             _ => None,
         })
     }
 
-    /// Dynamic damage total expression for `DamageTargetQuery::Divided` or divided `PreventDamageShield`.
+    /// Dynamic division total expression for `DamageTargetQuery::Divided`, divided `PreventDamageShield`, or `CounterOp::Distribute`.
     pub fn target_division_expr(&self) -> Option<&ValueExpr> {
         self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
@@ -4599,6 +4608,16 @@ impl ExecutableBody {
                 },
                 _ => None,
             },
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) =>
+            {
+                match &spec.op {
+                    crate::toolbox::ObjectMutation::Counters(
+                        crate::toolbox::CounterOp::Distribute { total, .. },
+                    ) => Some(total),
+                    _ => None,
+                }
+            }
             _ => None,
         })
     }
@@ -6679,17 +6698,26 @@ impl ExecutableBody {
                             None
                         }
                         crate::toolbox::ObjectMutation::Counters(
-                            crate::toolbox::CounterOp::Distribute { kind, total },
+                            crate::toolbox::CounterOp::Distribute { kind, total, .. },
                         ) => {
-                            if *total == 0 || kind.is_player_counter() {
+                            if kind.is_player_counter() {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            match &self.target {
-                                BodyTarget::Object {
-                                    zone: TargetZone::Battlefield,
-                                    ..
-                                } => Some(OperandFamily::Permanent),
-                                _ => return Err(DefinitionError::OperandFamily),
+                            if let ValueExpr::Literal(n) = total
+                                && !n.is_positive()
+                            {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                                match &self.target {
+                                    BodyTarget::Object {
+                                        zone: TargetZone::Battlefield,
+                                        ..
+                                    } => Some(OperandFamily::Permanent),
+                                    _ => return Err(DefinitionError::OperandFamily),
+                                }
+                            } else {
+                                None
                             }
                         }
                         crate::toolbox::ObjectMutation::Combat(

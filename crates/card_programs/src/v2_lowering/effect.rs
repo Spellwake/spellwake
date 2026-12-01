@@ -851,6 +851,12 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a3c. Fuse `[CreateToken(Creature { power: None, toughness: None, .. }), MutateObject(It, SetDynamicBasePT { .. }, Permanent)]`.
+        if let Some(next_i) = token::try_fuse_token_dynamic_pt(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 3a4. Fuse `[LookTop(reveal), SeparateIntoPiles(2), (ChoosePile)?, Move(OnePile), Move(OtherPile)]`
         //      into `PlayerMutation::RevealTopTwoPiles` (Fact or Fiction / Sphinx of Uthuun / Steam Augury).
         if let Some(next_i) = try_fuse_reveal_top_two_piles(effects, i, acc, ctx)? {
@@ -7493,40 +7499,6 @@ fn lower_optional_with_if_previous(
     }
 }
 
-fn effect_has_non_atomic_remove_counters(eff: &v2::Effect) -> bool {
-    match eff {
-        v2::Effect::MutateObject {
-            mutation:
-                v2::ObjectMutation::RemoveCounters {
-                    count, all: false, ..
-                },
-            ..
-        } => !matches!(count, None | Some(v2::ValueExpr::Const(1))),
-        v2::Effect::Optional { body, .. }
-        | v2::Effect::ScopedDuration { body, .. }
-        | v2::Effect::BindVariable { body, .. }
-        | v2::Effect::IfPrevious { body, .. }
-        | v2::Effect::ForEach { body, .. }
-        | v2::Effect::Unless { body, .. }
-        | v2::Effect::StartingWith { body, .. } => {
-            body.iter().any(effect_has_non_atomic_remove_counters)
-        }
-        v2::Effect::UnlessEffect { body, unless } => {
-            body.iter().any(effect_has_non_atomic_remove_counters)
-                || unless.iter().any(effect_has_non_atomic_remove_counters)
-        }
-        v2::Effect::BranchCondition {
-            then_body,
-            else_body,
-            ..
-        } => {
-            then_body.iter().any(effect_has_non_atomic_remove_counters)
-                || else_body.iter().any(effect_has_non_atomic_remove_counters)
-        }
-        _ => false,
-    }
-}
-
 fn lower_optional_with_reflexive(
     actor: v2::PlayerRef,
     body: &[v2::Effect],
@@ -7537,13 +7509,12 @@ fn lower_optional_with_reflexive(
     if body.is_empty() || follow.is_empty() {
         return Err(LoweringError::Unsupported("v2:optional-empty-body"));
     }
-    if body.iter().any(effect_has_non_atomic_remove_counters) {
-        return Err(LoweringError::Unsupported(
-            "v2:optional-reflexive-remove-counters",
-        ));
-    }
     let prev_succeeded = ctx.last_succeeded_binding;
-    lower_optional_core(actor, body, true, true, acc, ctx)?;
+    let prev_exact = ctx.exact_remove_counters;
+    ctx.exact_remove_counters = true;
+    let opt_res = lower_optional_core(actor, body, true, true, acc, ctx);
+    ctx.exact_remove_counters = prev_exact;
+    opt_res?;
     let ok_slot = if ctx.last_succeeded_binding != prev_succeeded
         && let Some(existing) = ctx.last_succeeded_binding
     {
@@ -8390,9 +8361,11 @@ fn lower_one_effect(
         v2::Effect::RepeatAsManyTimesAsYouChoose { .. } => Err(LoweringError::Unsupported(
             "v2:effect-repeat-as-many-times-as-you-choose",
         )),
-        v2::Effect::ExileAllButBottom { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-exile-all-but-bottom"))
-        }
+        v2::Effect::ExileAllButBottom {
+            player,
+            keep_count,
+            face_down,
+        } => zone_op::lower_exile_all_but_bottom(*player, keep_count, *face_down, acc, ctx),
         v2::Effect::ExileTopUntilCondition { .. } => Err(LoweringError::Unsupported(
             "v2:effect-exile-top-until-condition",
         )),
@@ -8426,9 +8399,11 @@ fn lower_one_effect(
         v2::Effect::TapFilterForMana { .. } => {
             Err(LoweringError::Unsupported("v2:effect-tap-filter-for-mana"))
         }
-        v2::Effect::ReorderGraveyard { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-reorder-graveyard"))
-        }
+        v2::Effect::ReorderGraveyard {
+            actor,
+            graveyard,
+            at_random,
+        } => zone_op::lower_reorder_graveyard(*actor, graveyard, *at_random, acc, ctx),
         v2::Effect::ChooseBlockersRule { .. } => {
             Err(LoweringError::Unsupported("v2:effect-choose-blockers-rule"))
         }
@@ -8441,9 +8416,25 @@ fn lower_one_effect(
         v2::Effect::ActivateLimitByValue { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-activate-limit-by-value",
         )),
-        v2::Effect::ExileOrRevealUntil { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:effect-exile-or-reveal-until",
-        )),
+        v2::Effect::ExileOrRevealUntil {
+            actor,
+            target_player,
+            reveal_only,
+            until_filter,
+            until_count,
+            or_total_cards,
+            until_total_mv,
+        } => zone_op::lower_exile_or_reveal_until(
+            *actor,
+            *target_player,
+            *reveal_only,
+            until_filter.as_deref(),
+            until_count.as_ref(),
+            or_total_cards.as_ref(),
+            until_total_mv.as_ref(),
+            acc,
+            ctx,
+        ),
         v2::Effect::SimultaneousZoneSwap { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-simultaneous-zone-swap",
         )),
@@ -8459,9 +8450,12 @@ fn lower_one_effect(
         v2::Effect::BeforePriorFight(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-before-prior-fight",
         )),
-        v2::Effect::ExileFromLibraryPosition { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:effect-exile-from-library-position",
-        )),
+        v2::Effect::ExileFromLibraryPosition {
+            actor,
+            zone,
+            position,
+            count,
+        } => zone_op::lower_exile_from_library_position(*actor, zone, *position, count, acc, ctx),
         v2::Effect::DivideBlockersStep { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-divide-blockers-step",
         )),
@@ -15196,8 +15190,8 @@ fn lower_for_each(
         v2::ForEachDomain::AdditionalManaPaid(_) => Err(LoweringError::Unsupported(
             "v2:for-each-additional-mana-paid",
         )),
-        v2::ForEachDomain::KindOfCounterOn(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-kind-of-counter-on"))
+        v2::ForEachDomain::KindOfCounterOn(subj) => {
+            mutation::lower_for_each_kind_of_counter_on(subj, body, acc, ctx)
         }
         v2::ForEachDomain::BasicLandTypeAmong(_) => Err(LoweringError::Unsupported(
             "v2:for-each-basic-land-type-among",
@@ -23411,7 +23405,10 @@ fn rewrite_object_query_target_refs(q: &mut ObjectQuery, slot: BindingId, is_pla
                 });
             }
             match slice {
-                QuerySlice::Top(v) | QuerySlice::Bottom(v) => {
+                QuerySlice::Top(v)
+                | QuerySlice::Bottom(v)
+                | QuerySlice::AllButBottom(v)
+                | QuerySlice::UntilTotalManaValue(v) => {
                     rewrite_value_expr_target_refs(v, slot, is_player_slot);
                 }
                 QuerySlice::UntilMatch { count, .. } => {

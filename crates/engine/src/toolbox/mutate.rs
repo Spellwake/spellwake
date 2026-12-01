@@ -24,6 +24,32 @@ use spellwake_contracts::{
 };
 use std::collections::BTreeSet;
 
+/// Rounding direction for dynamic P/T copy transforms (e.g., Saw in Half, CR 707.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyPtTransform {
+    /// Half of the copied object's power and toughness, rounded up each time.
+    HalfRoundUp,
+    /// Half of the copied object's power and toughness, rounded down each time.
+    HalfRoundDown,
+}
+
+/// Compositional copy-exception modifications applied to a created token copy (CR 707.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenCopyModification {
+    /// Additional artifact subtypes granted by the copy exception (e.g., Food).
+    pub extra_artifact_subtypes: BTreeSet<crate::program::ArtifactSubtype>,
+    /// Additional enchantment subtypes granted by the copy exception (e.g., Aura, Saga).
+    pub extra_enchantment_subtypes: BTreeSet<crate::program::EnchantmentSubtype>,
+    /// Keywords stripped by the copy exception.
+    pub remove_keywords: BTreeSet<KeywordAbility>,
+    /// Non-static keyword tags stripped by the copy exception (e.g., Soulbond).
+    pub remove_keyword_tags: BTreeSet<crate::program::KeywordTag>,
+    /// Copiable starting loyalty override (e.g., Jace, Mirror Mage).
+    pub override_starting_loyalty: Option<RulesInteger>,
+    /// Optional dynamic P/T transform relative to the copied object's P/T (e.g., Saw in Half).
+    pub pt_transform: Option<CopyPtTransform>,
+}
+
 /// Configuration for creating token copies of selected object(s).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenCopySpec {
@@ -54,6 +80,7 @@ pub struct TokenCopySpec {
     pub extra_supertypes: BTreeSet<crate::program::Supertype>,
     pub override_name: Option<Box<str>>,
     pub attach_to: Option<Box<ObjectQuery>>,
+    pub mod_ext: TokenCopyModification,
 }
 
 /// Universal card-draw specification (`players` each draw `amount` cards).
@@ -147,6 +174,25 @@ pub enum ControlOp {
     Exchange { other: Box<ObjectQuery> },
 }
 
+/// Compositional per-counter-kind operation executed by [`CounterOp::EachKind`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EachCounterKindOp {
+    /// For each counter kind present on each selected permanent, add one more or remove one.
+    AddOrRemoveOne,
+    /// Copy (or move when `move_from_source` is true) one counter of each distinct counter kind
+    /// present on objects matching `from` onto each selected permanent.
+    FromObjects {
+        from: Box<ObjectQuery>,
+        missing_only: bool,
+        move_from_source: bool,
+    },
+    /// Put one additional counter of a chosen counter kind already present on each selected permanent.
+    AddOneChosenPresent,
+    /// Copy the counter kind and count recorded on the triggering `CounterDelta` event
+    /// onto each selected permanent.
+    CopyFromTriggerEvent,
+}
+
 /// Counter mutations executed by [`ObjectMutation::Counters`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CounterOp {
@@ -157,6 +203,12 @@ pub enum CounterOp {
     },
     /// Remove up to `amount` counters of `kind` (or any kind if `None`) from each selected object.
     Remove {
+        kind: Option<CounterKind>,
+        amount: ValueExpr,
+    },
+    /// Atomically remove exactly `amount` total counters of `kind` (or any kind if `None`)
+    /// from among the selected objects; fails with `last_action_succeeded = false` if fewer exist.
+    RemoveExact {
         kind: Option<CounterKind>,
         amount: ValueExpr,
     },
@@ -172,10 +224,17 @@ pub enum CounterOp {
     },
     /// Put one additional counter of each kind already on each selected object.
     AddOneOfEach,
+    /// Parameterized per-counter-kind operation (`EachCounterKindOp`).
+    EachKind(EachCounterKindOp),
     /// Copy all counters recorded on the triggering LKI snapshot onto each selected permanent.
     TransferFromTriggeringLki,
-    /// Distribute `total` counters of `kind` among announced targets.
-    Distribute { kind: CounterKind, total: u16 },
+    /// Distribute `total` (or up to `total` when `up_to` is true) counters of `kind`
+    /// among the selected object(s) (announced targets or a non-target query).
+    Distribute {
+        kind: CounterKind,
+        total: ValueExpr,
+        up_to: bool,
+    },
 }
 
 /// Combat and pairing mutations executed by [`ObjectMutation::Combat`].
@@ -330,11 +389,21 @@ impl ObjectMutation {
             | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
-            Self::Counters(CounterOp::Add { amount, .. } | CounterOp::Remove { amount, .. })
+            Self::Counters(
+                CounterOp::Add { amount, .. }
+                | CounterOp::Remove { amount, .. }
+                | CounterOp::RemoveExact { amount, .. }
+                | CounterOp::Distribute { total: amount, .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount.uses_target(),
-            Self::Counters(CounterOp::Distribute { .. })
-            | Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
+            Self::Counters(CounterOp::EachKind(each_op)) => match each_op {
+                EachCounterKindOp::FromObjects { from, .. } => from.uses_target(),
+                EachCounterKindOp::AddOrRemoveOne
+                | EachCounterKindOp::AddOneChosenPresent
+                | EachCounterKindOp::CopyFromTriggerEvent => false,
+            },
+            Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)
             }
@@ -404,11 +473,19 @@ impl ObjectMutation {
                 controller.validate_vocabulary(vocabulary)
             }
             Self::Control(ControlOp::Exchange { other }) => other.validate_vocabulary(vocabulary),
-            Self::Counters(CounterOp::Add { amount, .. } | CounterOp::Remove { amount, .. })
+            Self::Counters(
+                CounterOp::Add { amount, .. }
+                | CounterOp::Remove { amount, .. }
+                | CounterOp::RemoveExact { amount, .. }
+                | CounterOp::Distribute { total: amount, .. },
+            )
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
+            Self::Counters(CounterOp::EachKind(EachCounterKindOp::FromObjects {
+                from, ..
+            })) => from.validate_vocabulary(vocabulary),
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.validate_vocabulary(vocabulary)?;
                 if let Some(expr) = amount {
@@ -482,7 +559,11 @@ impl ObjectMutation {
                 | CounterOp::Double { .. }
                 | CounterOp::AddOneOfEach
                 | CounterOp::TransferFromTriggeringLki
-                | CounterOp::Distribute { .. },
+                | CounterOp::EachKind(
+                    EachCounterKindOp::AddOrRemoveOne
+                    | EachCounterKindOp::AddOneChosenPresent
+                    | EachCounterKindOp::CopyFromTriggerEvent,
+                ),
             )
             | Self::Combat(_)
             | Self::StateMarker(
@@ -623,9 +704,24 @@ impl MutateObjectSpec {
 
     #[must_use]
     pub fn distribute_counters(kind: CounterKind, total: u16) -> Self {
-        Self::all(
+        Self::distribute_counters_among(
             ObjectQuery::Targets,
-            ObjectMutation::Counters(CounterOp::Distribute { kind, total }),
+            kind,
+            ValueExpr::literal(RulesInteger::from(i64::from(total))),
+            false,
+        )
+    }
+
+    #[must_use]
+    pub fn distribute_counters_among(
+        source: ObjectQuery,
+        kind: CounterKind,
+        total: ValueExpr,
+        up_to: bool,
+    ) -> Self {
+        Self::all(
+            source,
+            ObjectMutation::Counters(CounterOp::Distribute { kind, total, up_to }),
         )
     }
 

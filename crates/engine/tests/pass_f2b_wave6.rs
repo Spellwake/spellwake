@@ -271,6 +271,7 @@ fn create_token_copy_grants_keywords_subtypes_card_types_and_each_opponent() {
                             extra_supertypes: BTreeSet::new(),
                             override_name: None,
                             attach_to: None,
+                            mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                         }),
                     ),
                 ))],

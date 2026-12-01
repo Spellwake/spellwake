@@ -146,6 +146,8 @@ pub enum QuerySlice {
     Top(Box<ValueExpr>),
     /// Last `N` objects from the bottom of the ordered zone (filtered after slicing).
     Bottom(Box<ValueExpr>),
+    /// All objects from the top of the ordered zone except the bottom `N` objects.
+    AllButBottom(Box<ValueExpr>),
     /// Scan from the top until `count` objects match `filter`.
     /// When `include_non_matches` is true, returns all scanned objects up through the final match;
     /// otherwise returns only the matched objects.
@@ -154,6 +156,8 @@ pub enum QuerySlice {
         count: Box<ValueExpr>,
         include_non_matches: bool,
     },
+    /// Scan from the top until the cumulative mana value of scanned objects is at least `total`.
+    UntilTotalManaValue(Box<ValueExpr>),
 }
 
 impl QuerySlice {
@@ -161,7 +165,10 @@ impl QuerySlice {
     pub fn uses_target(&self) -> bool {
         match self {
             Self::All => false,
-            Self::Top(expr) | Self::Bottom(expr) => expr.uses_target(),
+            Self::Top(expr)
+            | Self::Bottom(expr)
+            | Self::AllButBottom(expr)
+            | Self::UntilTotalManaValue(expr) => expr.uses_target(),
             Self::UntilMatch { filter, count, .. } => {
                 filter_uses_target(filter) || count.uses_target()
             }
@@ -174,7 +181,10 @@ impl QuerySlice {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::All => Ok(()),
-            Self::Top(expr) | Self::Bottom(expr) => expr
+            Self::Top(expr)
+            | Self::Bottom(expr)
+            | Self::AllButBottom(expr)
+            | Self::UntilTotalManaValue(expr) => expr
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::UntilMatch { filter, count, .. } => {
