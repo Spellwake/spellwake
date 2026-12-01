@@ -154,6 +154,7 @@ fn zone_op_exile_captures_lki_and_chains_through_exec_env() {
                 bind_succeeded: Some(BindingId(2)),
                 tag_moved: Some((TagKey::Label("exiled_by_test".into()), TagValue::Unit)),
                 shuffle_library: None,
+                attacking_defender: None,
             })),
             // Skip state-track update if nothing was exiled.
             Instruction::BranchCondition {
@@ -256,6 +257,7 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }))],
         &vocab,
     );
@@ -308,6 +310,7 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }))],
         &vocab,
     );
@@ -324,6 +327,7 @@ fn zone_op_destroy_respects_indestructible_and_sacrifice_bypasses() {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
         }))],
         &vocab,
     );
@@ -543,6 +547,7 @@ fn instant_custom_card_partition_sectors_dilemma_trigger_and_atomic_rejection() 
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
             })),
             Instruction::UpdateStateTrack {
                 key: Box::new(StateTrackKeySpec {
@@ -1174,6 +1179,7 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
             })),
         ],
         &vocab,
@@ -1879,6 +1885,7 @@ fn apply_continuous_play_permission_and_prevent_damage() {
                 bind_succeeded: None,
                 tag_moved: None,
                 shuffle_library: None,
+                attacking_defender: None,
             })),
             Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::play_permission(
                 ObjectQuery::Bound(BindingId(0)),

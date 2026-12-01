@@ -406,6 +406,77 @@ impl EffectWindow {
         Ok(total)
     }
 
+    pub(crate) fn take_additional_step(
+        &mut self,
+        current: crate::turn::Step,
+        planned_next: crate::turn::Step,
+    ) -> Option<crate::turn::Step> {
+        if !self.additional_steps.is_empty() {
+            if self.additional_step_after_phase && current.phase() == planned_next.phase() {
+                return None;
+            }
+            self.additional_step_after_phase = false;
+            if self.additional_step_resume.is_none() {
+                self.additional_step_resume = Some(planned_next);
+            }
+            return self.additional_steps.pop_front();
+        }
+        self.additional_step_resume.take()
+    }
+
+    pub(crate) fn activate_turn_control_for_turn(&mut self, active: SeatId) {
+        self.active_turn_controller = None;
+        if let Some(pos) = self
+            .pending_turn_controls
+            .iter()
+            .rposition(|(controlled, _, scope)| {
+                *controlled == active && *scope == crate::toolbox::TurnControlScope::NextTurn
+            })
+        {
+            let entry = self.pending_turn_controls.remove(pos);
+            self.active_turn_controller = Some(entry);
+        }
+    }
+
+    pub(crate) fn update_turn_control_for_phase(
+        &mut self,
+        active: SeatId,
+        prev_phase: crate::turn::Phase,
+        next_phase: crate::turn::Phase,
+    ) {
+        if prev_phase == crate::turn::Phase::Combat
+            && next_phase != crate::turn::Phase::Combat
+            && matches!(
+                self.active_turn_controller,
+                Some((_, _, crate::toolbox::TurnControlScope::NextCombatPhase))
+            )
+        {
+            self.active_turn_controller = None;
+        }
+        if prev_phase != crate::turn::Phase::Combat
+            && next_phase == crate::turn::Phase::Combat
+            && let Some(pos) =
+                self.pending_turn_controls
+                    .iter()
+                    .rposition(|(controlled, _, scope)| {
+                        *controlled == active
+                            && *scope == crate::toolbox::TurnControlScope::NextCombatPhase
+                    })
+        {
+            let entry = self.pending_turn_controls.remove(pos);
+            self.active_turn_controller = Some(entry);
+        }
+    }
+
+    /// Returns the effective decision-making controller for `seat` (CR 718).
+    #[must_use]
+    pub fn effective_controller_of(&self, seat: SeatId) -> SeatId {
+        match self.active_turn_controller {
+            Some((controlled, controller, _)) if controlled == seat => controller,
+            _ => seat,
+        }
+    }
+
     pub(crate) fn take_additional_combat(&mut self, step: crate::turn::Step) -> bool {
         if step == crate::turn::Step::EndCombat && self.additional_combats_no_main > 0 {
             self.additional_combats_no_main -= 1;

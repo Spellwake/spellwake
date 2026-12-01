@@ -233,6 +233,7 @@ pub(super) fn compile(
                                 bind_succeeded: Some(spellwake_engine::toolbox::BindingId(1)),
                                 tag_moved: None,
                                 shuffle_library: None,
+                                attacking_defender: None,
                             },
                         ),
                         Instruction::BranchCondition {

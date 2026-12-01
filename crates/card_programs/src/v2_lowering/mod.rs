@@ -3762,4 +3762,323 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c6_compound_effects_turns_and_mutations_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Angel", "Demon", "Dragon", "Goblin", "Ally", "Golem", "Nephilim", "Ogre", "Warlock",
+            "Sphinx", "Time", "Lord", "Doctor", "Human", "Cleric", "Pirate", "Spirit", "Soldier",
+            "Cat", "Troll", "Warrior", "Mutant", "Treefolk", "Scout", "Bird", "Bear", "Villain",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            // Become Aura + Enchant
+            (
+                "Rageform",
+                "Enchantment",
+                Some("{2}{R}{R}"),
+                None,
+                "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.\nEnchanted creature has double strike.",
+            ),
+            (
+                "Cloudform",
+                "Enchantment",
+                Some("{1}{U}{U}"),
+                None,
+                "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.\nEnchanted creature has flying and hexproof.",
+            ),
+            (
+                "Lightform",
+                "Enchantment",
+                Some("{1}{W}{W}"),
+                None,
+                "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.\nEnchanted creature has flying and lifelink.",
+            ),
+            // TurnControl
+            (
+                "Mindslaver",
+                "Legendary Artifact",
+                Some("{6}"),
+                None,
+                "{4}, {T}, Sacrifice Mindslaver: You control target player during that player's next turn.",
+            ),
+            (
+                "Worst Fears",
+                "Sorcery",
+                Some("{7}{B}"),
+                None,
+                "You control target player during that player's next turn. Exile Worst Fears.",
+            ),
+            (
+                "Sorin Markov",
+                "Legendary Planeswalker — Sorin",
+                Some("{3}{B}{B}{B}"),
+                None,
+                "+2: Sorin Markov deals 2 damage to any target and you gain 2 life.\n−3: Target opponent's life total becomes 10.\n−7: You control target player during that player's next turn.",
+            ),
+            // AdditionalStep
+            (
+                "Obeka, Splitter of Seconds",
+                "Legendary Creature — Ogre Warlock",
+                Some("{1}{U}{B}{R}"),
+                Some(("2", "5")),
+                "Menace\nWhenever Obeka deals combat damage to a player, you get that many additional upkeep steps after this phase.",
+            ),
+            (
+                "Sphinx of the Second Sun",
+                "Creature — Sphinx",
+                Some("{6}{U}{U}"),
+                Some(("6", "6")),
+                "Flying\nAt the beginning of each of your postcombat main phases, there is an additional beginning phase after this phase.",
+            ),
+            (
+                "Shadow of the Second Sun",
+                "Enchantment — Aura",
+                Some("{4}{U}{U}"),
+                None,
+                "Enchant player\nAt the beginning of each of enchanted player's postcombat main phases, there is an additional beginning phase after this phase.",
+            ),
+            (
+                "The Ninth Doctor",
+                "Legendary Creature — Time Lord Doctor",
+                Some("{2}{U}{R}"),
+                Some(("2", "4")),
+                "Haste\nInto the TARDIS — Whenever The Ninth Doctor becomes untapped during your untap step, you get an additional upkeep step after this step.",
+            ),
+            (
+                "Paradox Haze",
+                "Enchantment — Aura",
+                Some("{2}{U}"),
+                None,
+                "Enchant player\nAt the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step.",
+            ),
+            // RollDieAdd
+            (
+                "Diviner's Portent",
+                "Instant",
+                Some("{X}{U}{U}{U}"),
+                None,
+                "Roll a d20 and add the number of cards in your hand.\n1—14 | Draw X cards.\n15+ | Scry X, then draw X cards.",
+            ),
+            (
+                "Revivify",
+                "Instant",
+                Some("{2}{W}{W}"),
+                None,
+                "Roll a d20 and add the number of creature cards in your graveyard that were put there from the battlefield this turn.\n1—14 | Return all creature cards in your graveyard that were put there from the battlefield this turn to your hand.\n15+ | Return those cards from your graveyard to the battlefield.",
+            ),
+            (
+                "Gale's Redirection",
+                "Instant",
+                Some("{3}{U}{U}"),
+                None,
+                "Exile target spell, then roll a d20 and add that spell's mana value.\n1—14 | You may cast the exiled card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast that spell.\n15+ | You may cast the exiled card without paying its mana cost for as long as it remains exiled.",
+            ),
+            (
+                "Song of Inspiration",
+                "Instant",
+                Some("{3}{G}"),
+                None,
+                "Choose up to two target permanent cards in your graveyard. Roll a d20 and add the total mana value of those cards.\n1—14 | Return those cards to your hand.\n15+ | Return those cards to your hand. You gain life equal to their total mana value.",
+            ),
+            // Planeswalk + ChaosEnsues
+            (
+                "Start the TARDIS",
+                "Sorcery",
+                Some("{1}{U}"),
+                None,
+                "Surveil 2, then draw a card. You may planeswalk.\nJump-start",
+            ),
+            (
+                "Path of the Enigma",
+                "Sorcery",
+                Some("{5}{U}"),
+                None,
+                "Target player draws four cards.\nWill of the Planeswalkers — Starting with you, each player votes for planeswalk or chaos. If planeswalk gets more votes, planeswalk. If chaos gets more votes or the vote is tied, chaos ensues.",
+            ),
+            (
+                "Path of the Animist",
+                "Sorcery",
+                Some("{3}{G}"),
+                None,
+                "Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.\nWill of the Planeswalkers — Starting with you, each player votes for planeswalk or chaos. If planeswalk gets more votes, planeswalk. If chaos gets more votes or the vote is tied, chaos ensues.",
+            ),
+            (
+                "Path of the Ghosthunter",
+                "Sorcery",
+                Some("{X}{W}{W}"),
+                None,
+                "Create X 1/1 white Spirit creature tokens with flying.\nWill of the Planeswalkers — Starting with you, each player votes for planeswalk or chaos. If planeswalk gets more votes, planeswalk. If chaos gets more votes or the vote is tied, chaos ensues.",
+            ),
+            // Secret vote
+            (
+                "Truth or Consequences",
+                "Sorcery",
+                Some("{2}{U}{R}"),
+                None,
+                "Secret council — Each player secretly votes for truth or consequences, then those votes are revealed. You draw cards equal to the number of truth votes. Then choose an opponent at random. Truth or Consequences deals 3 damage to that player for each consequences vote.",
+            ),
+            // EntersTappedAndAttacking defending
+            (
+                "Kaalia of the Vast",
+                "Legendary Creature — Human Cleric",
+                Some("{1}{R}{W}{B}"),
+                Some(("2", "2")),
+                "Flying\nWhenever Kaalia attacks an opponent, you may put an Angel, Demon, or Dragon creature card from your hand onto the battlefield tapped and attacking that opponent.",
+            ),
+            (
+                "Zara, Renegade Recruiter",
+                "Legendary Creature — Human Pirate",
+                Some("{3}{U}{R}"),
+                Some(("4", "3")),
+                "Flying\nWhenever Zara attacks, look at defending player's hand. You may put a creature card from it onto the battlefield under your control tapped and attacking that player or a planeswalker they control. Return that creature to its owner's hand at the beginning of the next end step.",
+            ),
+            // CopyForEachOther
+            (
+                "Zada, Hedron Grinder",
+                "Legendary Creature — Goblin Ally",
+                Some("{3}{R}"),
+                Some(("3", "3")),
+                "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+            ),
+            (
+                "Mirrorwing Dragon",
+                "Creature — Dragon",
+                Some("{3}{R}{R}"),
+                Some(("4", "5")),
+                "Flying\nWhenever a player casts an instant or sorcery spell that targets only this creature, that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures.",
+            ),
+            (
+                "Precursor Golem",
+                "Artifact Creature — Golem",
+                Some("{5}"),
+                Some(("3", "3")),
+                "When this creature enters, create two 3/3 colorless Golem artifact creature tokens.\nWhenever a player casts an instant or sorcery spell that targets only a single Golem, that player copies that spell for each other Golem that spell could target. Each copy targets a different one of those Golems.",
+            ),
+            (
+                "Ink-Treader Nephilim",
+                "Creature — Nephilim",
+                Some("{R}{G}{W}{U}"),
+                Some(("3", "3")),
+                "Whenever a player casts an instant or sorcery spell, if that spell targets only this creature, copy the spell for each other creature that spell could target. Each copy targets a different one of those creatures.",
+            ),
+            (
+                "Radiate",
+                "Instant",
+                Some("{3}{R}{R}"),
+                None,
+                "Choose target instant or sorcery spell that targets only a single permanent or player. Copy that spell for each other permanent or player the spell could target. Each copy targets a different one of those permanents and players.",
+            ),
+            // Friend or Foe
+            (
+                "Pir's Whim",
+                "Sorcery",
+                Some("{3}{G}"),
+                None,
+                "For each player, choose friend or foe. Each friend searches their library for a land card, puts it onto the battlefield tapped, then shuffles. Each foe sacrifices an artifact or enchantment of their choice.",
+            ),
+            (
+                "Virtus's Maneuver",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "For each player, choose friend or foe. Each friend returns a creature card from their graveyard to their hand. Each foe sacrifices a creature of their choice.",
+            ),
+            (
+                "Zndrsplt's Judgment",
+                "Sorcery",
+                Some("{4}{U}"),
+                None,
+                "For each player, choose friend or foe. Each friend creates a token that's a copy of a creature they control. Each foe returns a creature they control to its owner's hand.",
+            ),
+            // ReplacePrevious counter-spell + ForEach player-who-cant
+            (
+                "Delay",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Counter target spell. If the spell is countered this way, exile it with three time counters on it instead of putting it into its owner's graveyard. If it doesn't have suspend, it gains suspend.",
+            ),
+            (
+                "Hinder",
+                "Instant",
+                Some("{1}{U}{U}"),
+                None,
+                "Counter target spell. If that spell is countered this way, put that card on your choice of the top or bottom of its owner's library instead of into that player's graveyard.",
+            ),
+            (
+                "Liliana, Waker of the Dead",
+                "Legendary Planeswalker — Liliana",
+                Some("{2}{B}{B}"),
+                None,
+                "+1: Each player discards a card. Each opponent who can't loses 3 life.\n−3: Target creature gets -X/-X until end of turn, where X is the number of cards in your graveyard.\n−7: You get an emblem with \"At the beginning of combat on your turn, put target creature card from a graveyard onto the battlefield under your control. It gains haste.\"",
+            ),
+            (
+                "Kynaios and Tiro of Meletis",
+                "Legendary Creature — Human Soldier",
+                Some("{R}{G}{W}{U}"),
+                Some(("2", "8")),
+                "At the beginning of your end step, draw a card. Each player may put a land card from their hand onto the battlefield, then each opponent who didn't draws a card.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            if type_line.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(ToString::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("4".to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
+                match compiled.program {
+                    Some(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    None => {
+                        failures.push(format!(
+                            "{name}: lower err = {:?}",
+                            compiled.report.diagnostics
+                        ));
+                    }
+                }
+                continue;
+            }
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 6 (C5) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

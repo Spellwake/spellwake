@@ -1346,6 +1346,13 @@ pub struct EffectWindow {
     extra_turns: Vec<SeatId>,
     additional_combats: usize,
     additional_combats_no_main: usize,
+    additional_steps: std::collections::VecDeque<crate::turn::Step>,
+    additional_step_after_phase: bool,
+    additional_step_resume: Option<crate::turn::Step>,
+    pending_turn_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
+    active_turn_controller: Option<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
+    planeswalk_count: u32,
+    chaos_count: u32,
     resume_turn_order_at: Option<SeatId>,
     /// Turns remaining to be skipped per living player (CR 614.10).
     skip_turns_remaining: BTreeMap<SeatId, u16>,
@@ -2610,6 +2617,13 @@ impl EffectWindow {
             extra_turns: Vec::new(),
             additional_combats: 0,
             additional_combats_no_main: 0,
+            additional_steps: std::collections::VecDeque::new(),
+            additional_step_after_phase: false,
+            additional_step_resume: None,
+            pending_turn_controls: Vec::new(),
+            active_turn_controller: None,
+            planeswalk_count: 0,
+            chaos_count: 0,
             resume_turn_order_at: None,
             skip_turns_remaining: BTreeMap::new(),
             skip_steps_remaining: BTreeMap::new(),
@@ -4664,6 +4678,9 @@ impl EffectWindow {
         next.creatures_died_this_turn = 0.into();
         next.additional_combats = 0;
         next.additional_combats_no_main = 0;
+        next.additional_steps.clear();
+        next.additional_step_after_phase = false;
+        next.additional_step_resume = None;
         if let Some(defenders) = next.departed_attack_defenders.as_mut() {
             defenders.clear();
         }

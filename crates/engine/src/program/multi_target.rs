@@ -731,6 +731,16 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                         collect_player_selector_bindings(p, out);
                     }
                 }
+                StackOpKind::CopyForEachOther {
+                    filter,
+                    copy_controller,
+                    ..
+                } => {
+                    collect_object_filter_bindings(filter, out);
+                    if let Some(p) = copy_controller {
+                        collect_player_selector_bindings(p, out);
+                    }
+                }
                 StackOpKind::Discover { value } => collect_value_expr_bindings(value, out),
                 StackOpKind::ImmediateCast(imm) => {
                     collect_object_query_bindings(&imm.query, out);

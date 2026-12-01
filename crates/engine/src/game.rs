@@ -2873,6 +2873,11 @@ impl GameState {
                         && self.execution.take_additional_combat(turn.position().step)
                     {
                         next = next.begin_additional_combat();
+                    } else if let Some(extra_step) = self
+                        .execution
+                        .take_additional_step(turn.position().step, next.position().step)
+                    {
+                        next = next.begin_additional_step(extra_step);
                     }
 
                     self.accept_schedule(next, facts)?;
@@ -2995,10 +3000,19 @@ impl GameState {
         let position = next.position();
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
-            self.execution.take_next_active_player()?
+            let next_active = self.execution.take_next_active_player()?;
+            self.execution.activate_turn_control_for_turn(next_active);
+            next_active
         } else {
             before
         };
+        if previous.step.phase() != position.step.phase() {
+            self.execution.update_turn_control_for_phase(
+                after,
+                previous.step.phase(),
+                position.step.phase(),
+            );
+        }
         if (previous.step == Step::EndCombat
             || previous.step.phase() == crate::turn::Phase::Combat
                 && position.step == Step::Cleanup)

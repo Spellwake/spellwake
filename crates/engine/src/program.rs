@@ -10587,6 +10587,8 @@ impl ArtifactSubtype {
 /// Enchantment subtype supported by the current characteristic model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EnchantmentSubtype {
+    /// Aura (CR 205.3h, CR 303.4).
+    Aura,
     Background,
     Cartouche,
     Case,
@@ -10605,6 +10607,7 @@ impl EnchantmentSubtype {
     /// Stable subtype label for authored definitions.
     pub const fn wire_label(self) -> &'static str {
         match self {
+            Self::Aura => "Aura",
             Self::Background => "Background",
             Self::Cartouche => "Cartouche",
             Self::Case => "Case",
@@ -10622,6 +10625,7 @@ impl EnchantmentSubtype {
     /// Parse the supported exact printed subtype label.
     pub fn from_wire_label(label: &str) -> Option<Self> {
         match label {
+            "Aura" => Some(Self::Aura),
             "Background" => Some(Self::Background),
             "Cartouche" => Some(Self::Cartouche),
             "Case" => Some(Self::Case),

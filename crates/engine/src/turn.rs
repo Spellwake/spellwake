@@ -211,6 +211,10 @@ impl TurnScheduler {
         self.enter(Step::BeginningCombat);
         self
     }
+    pub(crate) fn begin_additional_step(mut self, step: Step) -> Self {
+        self.enter(step);
+        self
+    }
     pub fn position(&self) -> TurnPosition {
         self.position
     }

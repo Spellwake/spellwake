@@ -125,6 +125,14 @@ pub enum StackOpKind {
         exceptions: Option<Box<crate::program::CopyExceptions>>,
         forced_target: Option<Box<crate::toolbox::ObjectQuery>>,
     },
+    /// Copy the selected stack object for each other legal target matching `filter`
+    /// (and optionally each other player when `include_players` is true).
+    /// Each copy targets a different one of those objects/players (Zada, Radiate, Precursor Golem).
+    CopyForEachOther {
+        filter: Box<crate::program::ObjectFilter>,
+        include_players: bool,
+        copy_controller: Option<PlayerSelector>,
+    },
     /// Change targets of a targeted stack object.
     /// When `single_target_only` is true, only applies if the stack object has a single target.
     /// When `new_target` is `Some(query)`:
@@ -201,6 +209,16 @@ impl StackOpKind {
             | Self::MiracleCast(_)
             | Self::Cascade
             | Self::CascadeBottom => false,
+            Self::CopyForEachOther {
+                filter,
+                copy_controller,
+                ..
+            } => {
+                filter.uses_target_permanent()
+                    || copy_controller
+                        .as_ref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
         }
     }
 

@@ -1921,9 +1921,75 @@ fn lower_counter_spell(
                 CounterDestination::Library { top: false }
             }
             (v2::ZoneKind::Library, Some(v2::LibraryPosition::TopOrBottom)) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:zone-op:counter-dest-top-or-bottom",
-                ));
+                if unless_pay.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:zone-op:counter-dest-top-or-bottom",
+                    ));
+                }
+                let selector = match subject {
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        filter: obj_filter,
+                        ..
+                    } => {
+                        let spell_filter = filter::lower_spell_filter(obj_filter, ctx)?;
+                        let target_kind = BodyTarget::Spell {
+                            filter: spell_filter,
+                            include_abilities: obj_filter.is_ability,
+                        };
+                        acc.register_target(target_kind, v2::TargetCount::Exact(1))?;
+                        ctx.has_object_target = true;
+                        StackTargetSelector::Targeted
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:zone-op:counter-dest-top-or-bottom",
+                        ));
+                    }
+                };
+                let bind_to = ctx.alloc_binding()?;
+                let top_body = ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::StackOp(Box::new(StackOpSpec {
+                        target: selector.clone(),
+                        op: StackOpKind::Counter {
+                            destination: CounterDestination::Library { top: true },
+                            ward_source: false,
+                        },
+                    }))],
+                );
+                let bottom_body = ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::StackOp(Box::new(StackOpSpec {
+                        target: selector,
+                        op: StackOpKind::Counter {
+                            destination: CounterDestination::Library { top: false },
+                            ward_source: false,
+                        },
+                    }))],
+                );
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Options {
+                        labels: vec![
+                            "Top of library".to_string(),
+                            "Bottom of library".to_string(),
+                        ],
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                        secret: false,
+                        exclude_used_on_source: false,
+                        dynamic_count: None,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: vec![top_body, bottom_body],
+                })));
+                return Ok(());
             }
             (v2::ZoneKind::Battlefield, None) => {
                 return Err(LoweringError::Unsupported("v2:zone-op:counter-dest-bf"));

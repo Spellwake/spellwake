@@ -2790,9 +2790,33 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-play-from-other-graveyards-as-own",
         )),
-        v2::PlayerMutation::ControlPlayerDuring { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-control-player-during",
-        )),
+        v2::PlayerMutation::ControlPlayerDuring { target, duration } => {
+            let scope = match duration {
+                v2::Duration::DuringNextCombatOf(_) => {
+                    spellwake_engine::toolbox::TurnControlScope::NextCombatPhase
+                }
+                v2::Duration::DuringNextTurnOf(_) => {
+                    spellwake_engine::toolbox::TurnControlScope::NextTurn
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:player-mutation-control-player-during",
+                    ));
+                }
+            };
+            let target_sel = atoms::lower_player_ref(*target, acc, ctx)?;
+            let ctrl_sel = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                target_sel,
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
+                        controller: ctrl_sel,
+                        scope,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::PlaysChosenCardIfAble => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-plays-chosen-card-if-able",
         )),
@@ -5182,12 +5206,26 @@ fn lower_player_action(
         v2::PlayerActionKind::ChooseHowPlayersVote => Err(LoweringError::Unsupported(
             "v2:player-action-choose-how-players-vote",
         )),
-        v2::PlayerActionKind::Planeswalk => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-planeswalk",
-        )),
-        v2::PlayerActionKind::ChaosEnsues => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-chaos-ensues",
-        )),
+        v2::PlayerActionKind::Planeswalk => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(
+                    spellwake_engine::toolbox::PlayerDesignationOp::Planeswalk,
+                ),
+            ))));
+            Ok(())
+        }
+        v2::PlayerActionKind::ChaosEnsues => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(
+                    spellwake_engine::toolbox::PlayerDesignationOp::ChaosEnsues,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::RollPlanarDie => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-roll-planar-die",
         )),
