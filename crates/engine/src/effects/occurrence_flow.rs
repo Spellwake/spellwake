@@ -3571,6 +3571,63 @@ impl EffectWindow {
                                 .or_default()
                                 .insert(player);
                         }
+                        let (source_controller, source_types, source_colors, source_subtypes) =
+                            if let Some(obj) = before.evaluated.get(dealer) {
+                                let mut tm = crate::program::CardTypeMask::EMPTY;
+                                for ct in &obj.current_types {
+                                    tm = tm.with(*ct);
+                                }
+                                let mut cm = crate::program::ColorMask::EMPTY;
+                                for c in &obj.current_colors {
+                                    cm = cm.with(*c);
+                                }
+                                (
+                                    obj.controller,
+                                    tm,
+                                    cm,
+                                    obj.current_creature_subtypes.clone(),
+                                )
+                            } else if let Some(dep) = self.departed_damage_sources.get(&dealer) {
+                                let mut tm = crate::program::CardTypeMask::EMPTY;
+                                for ct in &dep.card_types {
+                                    tm = tm.with(*ct);
+                                }
+                                let mut cm = crate::program::ColorMask::EMPTY;
+                                for c in &dep.colors {
+                                    cm = cm.with(*c);
+                                }
+                                (
+                                    dep.object.controller(),
+                                    tm,
+                                    cm,
+                                    dep.creature_subtypes.clone(),
+                                )
+                            } else {
+                                (
+                                    None,
+                                    crate::program::CardTypeMask::EMPTY,
+                                    crate::program::ColorMask::EMPTY,
+                                    BTreeSet::new(),
+                                )
+                            };
+                        let (target_player, target_object) = match damage.target {
+                            crate::damage::DamageRecipient::Player(player) => (Some(player), None),
+                            crate::damage::DamageRecipient::Creature(id)
+                            | crate::damage::DamageRecipient::Planeswalker(id)
+                            | crate::damage::DamageRecipient::Battle(id) => (None, Some(id)),
+                        };
+                        self.characteristics.turn_damage_records.push(
+                            crate::characteristics::TurnDamageRecord {
+                                source: dealer,
+                                source_controller,
+                                source_types,
+                                source_colors,
+                                source_subtypes,
+                                target_player,
+                                target_object,
+                                combat: *kind == crate::damage::DamageKind::Combat,
+                            },
+                        );
                     }
                     if self.characteristics.track_damage_dealt_by
                         && let crate::damage::DamageSourceId::Object(dealer) = damage.source.id()

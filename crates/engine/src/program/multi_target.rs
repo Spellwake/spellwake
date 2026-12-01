@@ -1022,7 +1022,8 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::TriggeringAbilityNotMana
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
-        | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {}
+        | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | ConditionExpr::TurnDamageSources { .. } => {}
     }
 }
 

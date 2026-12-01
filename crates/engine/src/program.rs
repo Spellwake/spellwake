@@ -3945,7 +3945,8 @@ fn validate_toolbox_condition_expr(
         | ConditionExpr::TriggeringAbilityNotMana
         | ConditionExpr::ControlsMeldPair
         | ConditionExpr::ControlsSameNameCount { .. }
-        | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => Ok(None),
+        | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | ConditionExpr::TurnDamageSources { .. } => Ok(None),
         ConditionExpr::TargetIsPlayer => Ok(None),
         ConditionExpr::Compare { .. } | ConditionExpr::Resolution(_) => Ok(None),
         ConditionExpr::NonEmpty(q)

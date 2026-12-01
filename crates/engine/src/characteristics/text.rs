@@ -357,7 +357,8 @@ fn rewrite_condition_expr(
         | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
         | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
         | crate::toolbox::ConditionExpr::ControlsMeldPair
-        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {}
+        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => {}
         crate::toolbox::ConditionExpr::SelectorCount { selector, .. }
         | crate::toolbox::ConditionExpr::AttachedHostMatches(selector) => {
             rewrite_selector_creature_type(change, selector);

@@ -103,7 +103,8 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
         | crate::toolbox::ConditionExpr::ControlsMeldPair
         | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
-        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => true,
+        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => true,
         crate::toolbox::ConditionExpr::HasTag { .. } => false,
     }
 }
@@ -1909,7 +1910,8 @@ impl EffectWindow {
             | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
             | crate::toolbox::ConditionExpr::ControlsMeldPair
             | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
-            | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {
+            | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
+            | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => {
                 let evaluated = self.evaluated_characteristics()?;
                 Ok(self.eval_static_source_condition_at(
                     &evaluated,
@@ -3756,6 +3758,37 @@ impl EffectWindow {
                 self.characteristics
                     .players_dealt_damage_this_turn
                     .insert(seat);
+                if let Some(src_id) = src_opt {
+                    let (source_types, source_colors, source_subtypes) = if let Some(v) = src_view {
+                        let mut tm = crate::program::CardTypeMask::EMPTY;
+                        for ct in &v.current_types {
+                            tm = tm.with(*ct);
+                        }
+                        let mut cm = crate::program::ColorMask::EMPTY;
+                        for c in &v.current_colors {
+                            cm = cm.with(*c);
+                        }
+                        (tm, cm, v.current_creature_subtypes.clone())
+                    } else {
+                        (
+                            crate::program::CardTypeMask::EMPTY,
+                            crate::program::ColorMask::EMPTY,
+                            BTreeSet::new(),
+                        )
+                    };
+                    self.characteristics.turn_damage_records.push(
+                        crate::characteristics::TurnDamageRecord {
+                            source: src_id,
+                            source_controller: Some(src_ctrl),
+                            source_types,
+                            source_colors,
+                            source_subtypes,
+                            target_player: Some(seat),
+                            target_object: None,
+                            combat: false,
+                        },
+                    );
+                }
                 self.characteristics
                     .players_dealt_noncombat_damage_this_turn
                     .insert(seat);
@@ -3848,6 +3881,35 @@ impl EffectWindow {
                         .entry(src_id)
                         .or_default()
                         .insert(obj);
+                    let (source_types, source_colors, source_subtypes) = if let Some(v) = src_view {
+                        let mut tm = crate::program::CardTypeMask::EMPTY;
+                        for ct in &v.current_types {
+                            tm = tm.with(*ct);
+                        }
+                        let mut cm = crate::program::ColorMask::EMPTY;
+                        for c in &v.current_colors {
+                            cm = cm.with(*c);
+                        }
+                        (tm, cm, v.current_creature_subtypes.clone())
+                    } else {
+                        (
+                            crate::program::CardTypeMask::EMPTY,
+                            crate::program::ColorMask::EMPTY,
+                            BTreeSet::new(),
+                        )
+                    };
+                    self.characteristics.turn_damage_records.push(
+                        crate::characteristics::TurnDamageRecord {
+                            source: src_id,
+                            source_controller: Some(src_ctrl),
+                            source_types,
+                            source_colors,
+                            source_subtypes,
+                            target_player: None,
+                            target_object: Some(obj),
+                            combat: false,
+                        },
+                    );
                 }
                 lifelink_total = lifelink_total.plus(&amount);
             }

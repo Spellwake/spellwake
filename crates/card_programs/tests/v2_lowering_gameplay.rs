@@ -18758,5 +18758,94 @@ Whenever a player attacks, if they aren't attacking you, that player chooses an 
     assert_eq!(mirkwood.triggered.len(), 2);
 }
 
+#[test]
+fn wave27_damage_source_choice_and_turn_damage_history_compile() {
+    let vocab = test_vocab();
+
+    let cop_artifacts = compile_card(
+        &vocab,
+        "Circle of Protection: Artifacts",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "{2}: The next time an artifact source of your choice would deal damage to you this turn, prevent that damage.",
+    );
+    assert_eq!(cop_artifacts.activated.len(), 1);
+
+    let cop_shadow = compile_card(
+        &vocab,
+        "Circle of Protection: Shadow",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "{1}: The next time a creature of your choice with shadow would deal damage to you this turn, prevent that damage.",
+    );
+    assert_eq!(cop_shadow.activated.len(), 1);
+
+    let rune_lands = compile_card(
+        &vocab,
+        "Rune of Protection: Lands",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "{W}: The next time a land source of your choice would deal damage to you this turn, prevent that damage.
+Cycling {2}",
+    );
+    assert!(!rune_lands.activated.is_empty());
+
+    let wicked_akuba = compile_card(
+        &vocab,
+        "Wicked Akuba",
+        "Creature — Spirit",
+        Some("{B}{B}"),
+        Some(("2", "2")),
+        "{B}: Target player dealt damage by this creature this turn loses 1 life.",
+    );
+    assert_eq!(wicked_akuba.activated.len(), 1);
+
+    let blitzball = compile_card(
+        &vocab,
+        "Blitzball",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{T}: Add one mana of any color.
+{T}, Sacrifice this artifact: Draw two cards. Activate only if an opponent was dealt combat damage by a creature you control this turn.",
+    );
+    assert!(!blitzball.activated.is_empty());
+
+    let aegar = compile_card(
+        &vocab,
+        "Aegar, the Freezing Flame",
+        "Legendary Creature — Giant Wizard",
+        Some("{1}{U}{R}"),
+        Some(("3", "3")),
+        "Whenever a creature or planeswalker an opponent controls is dealt excess damage, if a Giant, Wizard, or spell you controlled dealt damage to it this turn, draw a card.",
+    );
+    assert_eq!(aegar.triggered.len(), 1);
+
+    let thirsting_axe = compile_card(
+        &vocab,
+        "Thirsting Axe",
+        "Artifact — Equipment",
+        Some("{3}"),
+        None,
+        "Equipped creature gets +4/+0.
+At the beginning of your end step, if equipped creature didn't deal combat damage to a creature this turn, sacrifice it.
+Equip {2}",
+    );
+    assert_eq!(thirsting_axe.triggered.len(), 1);
+
+    let zombie_damage_dies = compile_card(
+        &vocab,
+        "Zombie Damage Watcher",
+        "Creature — Zombie",
+        Some("{2}{B}"),
+        Some(("2", "2")),
+        "Whenever another creature dealt damage this turn by a Zombie you controlled dies, draw a card.",
+    );
+    assert_eq!(zombie_damage_dies.triggered.len(), 1);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

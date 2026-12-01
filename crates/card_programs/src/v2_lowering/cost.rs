@@ -4305,10 +4305,13 @@ fn lower_condition_restriction(
             ))
         }
         other => {
-            let res_cond = lower_resolution_condition(other, ctx)?;
-            Ok(EngineActivationRestriction::condition(
-                spellwake_engine::toolbox::ConditionExpr::from_resolution(res_cond),
-            ))
+            let cond_expr = super::condition::lower_condition_expr(other, ctx)?;
+            if !cond_expr.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:restriction:nonworld-condition",
+                ));
+            }
+            Ok(EngineActivationRestriction::condition(cond_expr))
         }
     }
 }

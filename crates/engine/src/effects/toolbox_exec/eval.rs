@@ -1798,6 +1798,43 @@ impl EffectWindow {
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
             }
+            ConditionExpr::TurnDamageSources {
+                source_filter,
+                recipient_player,
+                recipient_object,
+                combat_only,
+                min_count,
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let allowed_players: Option<BTreeSet<SeatId>> = match recipient_player.as_deref() {
+                    Some(sel) => Some(
+                        self.eval_player_selector_at(controller, entry, sel, cursor)?
+                            .into_iter()
+                            .collect(),
+                    ),
+                    None => None,
+                };
+                let allowed_objects: Option<BTreeSet<ObjectId>> = match recipient_object.as_deref()
+                {
+                    Some(q) => Some(
+                        self.eval_object_query_at(controller, entry, q, cursor)?
+                            .into_iter()
+                            .collect(),
+                    ),
+                    None => None,
+                };
+                let count = crate::characteristics::world_eval::count_matching_turn_damage_sources(
+                    &self.characteristics,
+                    &evaluated.objects,
+                    controller,
+                    source_id.unwrap_or(ObjectId::SENTINEL),
+                    source_filter,
+                    allowed_players.as_ref(),
+                    allowed_objects.as_ref(),
+                    *combat_only,
+                );
+                Ok(count >= usize::from(*min_count))
+            }
             ConditionExpr::RoomDoorUnlocked(_)
             | ConditionExpr::ClassLevel { .. }
             | ConditionExpr::SelectorCount { .. }

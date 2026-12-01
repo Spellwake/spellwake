@@ -625,6 +625,7 @@ impl EffectWindow {
             next.characteristics
                 .objects_that_dealt_damage_this_turn
                 .clear();
+            next.characteristics.turn_damage_records.clear();
             next.characteristics
                 .damage_dealt_to_players_this_turn
                 .clear();

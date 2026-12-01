@@ -1492,6 +1492,13 @@ pub enum ObjectTurnHistory {
     TappedThisTurn { exact_once: bool },
     /// Object was regenerated at least once this turn.
     RegeneratedThisTurn,
+    /// Object was dealt damage this turn by a source matching `(card_types, subtype, controlled_by_you, combat_only)`.
+    DealtDamageBy {
+        card_types: CardTypeMask,
+        subtype: Option<CreatureTypeId>,
+        controlled_by_you: bool,
+        combat_only: bool,
+    },
 }
 
 /// One conjunctive clause of orthogonal object predicates.
