@@ -460,10 +460,10 @@ pub use trigger_spec::{
     TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone,
 };
 pub use value_expr::{
-    AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
-    OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr, QueryAggregateOp,
-    SourceStateExpr, SourceZoneKind, StatAggregate, TrackedPlayerStat, ValueExpr, ValueObjectRef,
-    ValueZone,
+    AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, MatchObjectRef,
+    ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr,
+    QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate, TrackedPlayerStat,
+    TurnEventAggregate, TurnEventMetric, TurnEventQuery, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;

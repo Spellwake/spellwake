@@ -285,6 +285,7 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
                 }
             }
             EntryCounterAbility::Devour(_)
+            | EntryCounterAbility::DevourFiltered { .. }
             | EntryCounterAbility::ChosenXPlusOne
             | EntryCounterAbility::FixedPlusOne(_)
             | EntryCounterAbility::Sunburst

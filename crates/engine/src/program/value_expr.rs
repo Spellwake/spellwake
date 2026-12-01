@@ -1,9 +1,9 @@
 //! Unified composable numeric expression used by both effect amounts and branch conditions.
 use super::{
-    AttackTriggerMode, BodyContext, CardTypeMask, CastEntryKind, ColorMask, Comparison,
-    CreatureTypeSlot, DefinitionError, DiesTriggerMode, FlowFacts, ObjectFilter,
-    PlayerTriggerAction, ResolvingPlayer, TriggerEvent, TriggerGrouping, TriggerPlayerScope,
-    TriggerSpec,
+    AffectedPlayers, AttackTriggerMode, BodyContext, CardTypeMask, CastEntryKind, ColorMask,
+    Comparison, CreatureTypeSlot, DefinitionError, DiesTriggerMode, FlowFacts, ObjectFilter,
+    PlayerTriggerAction, ResolvingPlayer, SourceZoneFilter, TriggerEvent, TriggerGrouping,
+    TriggerPlayerScope, TriggerSpec,
 };
 use crate::effects::CounterKind;
 use spellwake_contracts::{
@@ -710,6 +710,200 @@ pub enum EventValueKind {
     TriggerSpellManaSpent,
 }
 
+/// How to aggregate a per-player [`TurnEventMetric`] across selected [`AffectedPlayers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnEventAggregate {
+    /// Sum of the metric across all matched players.
+    Sum,
+    /// Maximum metric value among matched players (`0` if none match).
+    Max,
+    /// Minimum metric value among matched players (`0` if none match).
+    Min,
+    /// Count of matched players whose metric value is `>= threshold`.
+    CountAtLeast(u16),
+}
+
+/// Cast or entry provenance predicate evaluated by [`TurnEventMetric::ObjectEntryProvenance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryProvenanceKind {
+    /// Subject was cast as a spell.
+    WasCast,
+    /// Subject was cast as a spell and at least `1` mana was spent to cast it.
+    WasCastWithMana,
+    /// Subject entered from or was cast from the specified origin zone.
+    EnteredOrCastFrom(SourceZoneKind),
+    /// Subject devoured at least one creature as it entered (CR 702.82).
+    DevouredCreature,
+}
+
+/// Compositional per-turn or cast/entry event-history metric.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEventMetric {
+    /// Total life lost by the player this turn.
+    LifeLost,
+    /// Total life gained by the player this turn.
+    LifeGained,
+    /// Number of cards drawn by the player this turn.
+    CardsDrawn,
+    /// Number of cards discarded by the player this turn.
+    CardsDiscarded,
+    /// Total damage dealt to the player this turn, optionally filtered by combat/noncombat and source.
+    DamageDealtToPlayer {
+        combat_only: bool,
+        noncombat_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Total damage dealt to `subject` this turn by sources matching `source_filter`.
+    DamageDealtToObject {
+        subject: ValueObjectRef,
+        combat_only: bool,
+        noncombat_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of spells cast by the player this turn matching `filter` and optional origin zone.
+    SpellsCast {
+        filter: Option<Box<ObjectFilter>>,
+        from_zone: Option<SourceZoneFilter>,
+    },
+    /// Number of cards put into the player's graveyard this turn matching `filter` and allowed origin zones.
+    GraveyardArrivals {
+        filter: Option<Box<ObjectFilter>>,
+        from_zones: Vec<SourceZoneKind>,
+    },
+    /// Number of counters of `kind` (`None` = any) placed by the player this turn on permanents matching `filter`.
+    CountersPlaced {
+        kind: Option<CounterKind>,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of tokens created by the player this turn matching `filter`.
+    TokensCreated { filter: Option<Box<ObjectFilter>> },
+    /// Number of permanents sacrificed by the player this turn matching `filter`.
+    PermanentsSacrificed { filter: Option<Box<ObjectFilter>> },
+    /// Number of creatures with which the player attacked this turn matching `filter`.
+    AttackedWith { filter: Option<Box<ObjectFilter>> },
+    /// `1` if the player surveilled this turn, else `0`.
+    Surveilled,
+    /// `1` if the player played a land or cast a spell from exile this turn, else `0`.
+    PlayedFromExile,
+    /// `1` if `subject` satisfies `kind`, else `0`.
+    ObjectEntryProvenance {
+        subject: MatchObjectRef,
+        kind: EntryProvenanceKind,
+    },
+}
+
+/// Compositional query over per-turn or cast/entry event history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnEventQuery {
+    /// Event metric measured per player (or for an object subject).
+    pub metric: TurnEventMetric,
+    /// Player scope over which `metric` is evaluated.
+    pub players: AffectedPlayers,
+    /// Aggregation across the matched players.
+    pub aggregate: TurnEventAggregate,
+}
+
+impl TurnEventQuery {
+    /// Construct a new compositional turn-event query.
+    #[must_use]
+    pub const fn new(
+        metric: TurnEventMetric,
+        players: AffectedPlayers,
+        aggregate: TurnEventAggregate,
+    ) -> Self {
+        Self {
+            metric,
+            players,
+            aggregate,
+        }
+    }
+
+    pub(crate) fn for_each_filter_mut(&mut self, f: &mut impl FnMut(&mut ObjectFilter)) {
+        match &mut self.metric {
+            TurnEventMetric::DamageDealtToPlayer {
+                source_filter: Some(flt),
+                ..
+            }
+            | TurnEventMetric::DamageDealtToObject {
+                source_filter: Some(flt),
+                ..
+            }
+            | TurnEventMetric::SpellsCast {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::GraveyardArrivals {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::CountersPlaced {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::TokensCreated { filter: Some(flt) }
+            | TurnEventMetric::PermanentsSacrificed { filter: Some(flt) }
+            | TurnEventMetric::AttackedWith { filter: Some(flt) } => f(flt),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn filter_ref(&self) -> Option<&ObjectFilter> {
+        match &self.metric {
+            TurnEventMetric::DamageDealtToPlayer { source_filter, .. }
+            | TurnEventMetric::DamageDealtToObject { source_filter, .. } => {
+                source_filter.as_deref()
+            }
+            TurnEventMetric::SpellsCast { filter, .. }
+            | TurnEventMetric::GraveyardArrivals { filter, .. }
+            | TurnEventMetric::CountersPlaced { filter, .. }
+            | TurnEventMetric::TokensCreated { filter }
+            | TurnEventMetric::PermanentsSacrificed { filter }
+            | TurnEventMetric::AttackedWith { filter } => filter.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn uses_target(&self) -> bool {
+        let players_target = matches!(
+            self.players,
+            AffectedPlayers::One(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ) | AffectedPlayers::OpponentsOf(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            ) | AffectedPlayers::EachPlayerExcept(
+                ResolvingPlayer::TargetPlayer
+                    | ResolvingPlayer::TargetController
+                    | ResolvingPlayer::TargetSpellController
+                    | ResolvingPlayer::TargetOwner
+            )
+        );
+        let metric_target = match &self.metric {
+            TurnEventMetric::DamageDealtToObject { subject, .. } => {
+                matches!(subject, ValueObjectRef::TargetObject)
+            }
+            TurnEventMetric::ObjectEntryProvenance { subject, .. } => {
+                matches!(subject, MatchObjectRef::TargetObject)
+            }
+            _ => false,
+        };
+        let filter_target = self.filter_ref().is_some_and(|f| f.has_target_player());
+        players_target || metric_target || filter_target
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        if let Some(flt) = self.filter_ref() {
+            flt.validate_vocabulary(vocabulary)?;
+        }
+        Ok(())
+    }
+}
+
 /// Composable numeric expression unifying effect amounts and resolution-condition operands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValueExpr {
@@ -836,6 +1030,8 @@ pub enum ValueExpr {
         chooser: Option<Box<crate::toolbox::PlayerSelector>>,
         this_turn_only: bool,
     },
+    /// Compositional query over per-turn or cast/entry event history.
+    TurnEvent(Box<TurnEventQuery>),
 }
 
 impl ValueExpr {
@@ -1109,6 +1305,28 @@ impl ValueExpr {
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::TurnEvent(q) => {
+                let players_ok = match q.players {
+                    AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p) => world_player(p),
+                    AffectedPlayers::BoundSlot(_) => false,
+                    _ => true,
+                };
+                let filter_ok = q.filter_ref().is_none_or(world_filter);
+                let subject_ok = match &q.metric {
+                    TurnEventMetric::DamageDealtToObject { subject, .. } => matches!(
+                        subject,
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
+                    ),
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. } => matches!(
+                        subject,
+                        MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost
+                    ),
+                    _ => true,
+                };
+                players_ok && filter_ok && subject_ok
+            }
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1385,6 +1603,32 @@ impl ValueExpr {
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::TurnEvent(q) => {
+                let players_ok = match q.players {
+                    AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p) => trig_player(p),
+                    AffectedPlayers::BoundSlot(_) => false,
+                    _ => true,
+                };
+                let filter_ok = q.filter_ref().is_none_or(world_filter);
+                let subject_ok = match &q.metric {
+                    TurnEventMetric::DamageDealtToObject { subject, .. } => matches!(
+                        subject,
+                        ValueObjectRef::AbilitySource
+                            | ValueObjectRef::AttachedHost
+                            | ValueObjectRef::TriggerSubject
+                    ),
+                    TurnEventMetric::ObjectEntryProvenance { subject, .. } => matches!(
+                        subject,
+                        MatchObjectRef::AbilitySource
+                            | MatchObjectRef::AttachedHost
+                            | MatchObjectRef::TriggerSubject
+                    ),
+                    _ => true,
+                };
+                players_ok && filter_ok && subject_ok
+            }
             Self::SourceState(kind) => !matches!(kind, SourceStateExpr::Goaded),
             Self::Count {
                 zone,
@@ -1700,6 +1944,7 @@ impl ValueExpr {
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => Ok(()),
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PartyCount(roles) => {
                 if roles.iter().any(|ct| vocabulary.label(*ct).is_none()) {
                     return Err(DefinitionError::ForeignCreatureType);
@@ -1852,6 +2097,7 @@ impl ValueExpr {
             Self::ChoiceHistoryCount {
                 chooser: Some(p), ..
             } => p.validate_vocabulary(vocabulary),
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
                 expr.validate_vocabulary(vocabulary)
             }
@@ -2075,6 +2321,7 @@ impl ValueExpr {
             Self::ChoiceHistoryCount { chooser, .. } => {
                 chooser.as_ref().is_some_and(|p| p.uses_target())
             }
+            Self::TurnEvent(q) => q.uses_target(),
             _ => false,
         }
     }
@@ -2168,6 +2415,45 @@ impl ValueExpr {
             }
         };
         match self {
+            Self::TurnEvent(q) => {
+                let mut out = None;
+                match q.players {
+                    AffectedPlayers::One(r)
+                    | AffectedPlayers::OpponentsOf(r)
+                    | AffectedPlayers::EachPlayerExcept(r) => {
+                        merge(&mut out, role_family(r)?)?;
+                    }
+                    _ => {}
+                }
+                if q.filter_ref().is_some_and(|f| f.has_target_player()) {
+                    merge(&mut out, Some(OperandFamily::Player))?;
+                }
+                match &q.metric {
+                    TurnEventMetric::DamageDealtToObject {
+                        subject: ValueObjectRef::TargetObject,
+                        ..
+                    }
+                    | TurnEventMetric::ObjectEntryProvenance {
+                        subject: MatchObjectRef::TargetObject,
+                        ..
+                    } => {
+                        let fam = match target {
+                            BodyTarget::Object {
+                                zone: TargetZone::Battlefield,
+                                ..
+                            }
+                            | BodyTarget::SpellOrPermanent { .. } => OperandFamily::Permanent,
+                            BodyTarget::Spell { .. } => OperandFamily::Spell,
+                            BodyTarget::StackEntry(_) => OperandFamily::StackEntry,
+                            BodyTarget::AnyTarget(_) => OperandFamily::DamageRecipient,
+                            _ => OperandFamily::Permanent,
+                        };
+                        merge(&mut out, Some(fam))?;
+                    }
+                    _ => {}
+                }
+                Ok(out)
+            }
             Self::Count {
                 zone,
                 filter,
@@ -2427,6 +2713,9 @@ impl ValueExpr {
             | Self::QueryAggregate { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => {}
+            Self::TurnEvent(q) => q.for_each_filter_mut(&mut |flt| {
+                flt.rewrite_creature_type(from, to);
+            }),
             Self::PartyCount(roles) => {
                 for role in roles.iter_mut() {
                     if *role == from {
@@ -2519,6 +2808,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::Scale { expr, factor } => {
                 if !factor.is_positive() {
                     return Err(DefinitionError::InvalidInstruction);
@@ -3454,6 +3744,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
+            Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }

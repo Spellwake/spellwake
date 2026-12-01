@@ -1074,6 +1074,7 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
         ValueExpr::ChoiceHistoryCount {
             chooser: Some(p), ..
         } => collect_player_selector_bindings(p, out),
+        ValueExpr::TurnEvent(_) => {}
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
             collect_value_expr_bindings(a, out);
             collect_value_expr_bindings(b, out);

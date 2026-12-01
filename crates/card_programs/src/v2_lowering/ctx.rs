@@ -103,6 +103,8 @@ pub(crate) struct LowerCtx<'a> {
     /// True when an activation or additional cost removed counters from a permanent.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_counter_removed_cost: bool,
+    /// True after an inline RemoveCounters instruction ran in the current body.
+    pub last_counter_removed_in_body: bool,
     /// True when an activation or additional cost tapped permanent(s).
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_tapped_cost: bool,
@@ -210,6 +212,7 @@ impl<'a> LowerCtx<'a> {
             last_amassed_army: false,
             has_spell_target: false,
             last_counter_removed_cost: false,
+            last_counter_removed_in_body: false,
             last_tapped_cost: false,
             last_energy_paid: false,
             last_prevented_damage: false,
@@ -261,6 +264,7 @@ impl<'a> LowerCtx<'a> {
         self.inside_control_flow_depth = 0;
         self.last_amassed_army = false;
         self.last_counter_removed_cost = false;
+        self.last_counter_removed_in_body = false;
         self.bindings = BindingEnv::default();
         self.last_tapped_cost = false;
         self.last_energy_paid = false;

@@ -3741,6 +3741,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             let ids = eval_world_object_query(ctx, query);
             eval_world_query_aggregate_op(ctx, &ids, *op)
         }
+        ValueExpr::TurnEvent(query) => eval_world_turn_event_query(ctx, query),
         ValueExpr::Scale { expr, factor } => eval_world_value_expr(ctx, expr).times(factor),
         ValueExpr::DivConst {
             expr,
@@ -8624,4 +8625,382 @@ pub(crate) fn matches_selector_extra_filter(
         static_clause
             .matches_static_characteristics(p, &excluded, || Some(p.defined.mana_value.clone()))
     })
+}
+
+/// Aggregate per-player numeric results according to [`crate::program::TurnEventAggregate`].
+pub(crate) fn aggregate_turn_event_values(
+    values: impl IntoIterator<Item = RulesInteger>,
+    aggregate: crate::program::TurnEventAggregate,
+) -> RulesInteger {
+    use crate::program::TurnEventAggregate;
+    match aggregate {
+        TurnEventAggregate::Sum => values
+            .into_iter()
+            .fold(RulesInteger::from(0), |acc, v| acc.plus(&v)),
+        TurnEventAggregate::Max => values
+            .into_iter()
+            .max()
+            .unwrap_or_else(|| RulesInteger::from(0)),
+        TurnEventAggregate::Min => values
+            .into_iter()
+            .min()
+            .unwrap_or_else(|| RulesInteger::from(0)),
+        TurnEventAggregate::CountAtLeast(threshold) => {
+            let min_val = RulesInteger::from(i64::from(threshold));
+            let count = values.into_iter().filter(|v| v >= &min_val).count();
+            RulesInteger::from_usize(count)
+        }
+    }
+}
+
+/// Check whether a [`crate::characteristics::TurnDamageRecord`] matches an optional source [`ObjectFilter`].
+pub(crate) fn matches_turn_damage_record(
+    rec: &crate::characteristics::TurnDamageRecord,
+    filter: Option<&ObjectFilter>,
+    controller: SeatId,
+    ability_source: Option<ObjectId>,
+    opponents: &[SeatId],
+    source_names: Option<&spellwake_contracts::names::ObjectNames>,
+) -> bool {
+    let Some(filter) = filter else {
+        return true;
+    };
+    filter.any_clause(|&clause| {
+        if matches!(
+            clause.source_relation,
+            SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource
+        ) && ability_source == Some(rec.source)
+        {
+            return false;
+        }
+        let ctrl_ok = match clause.controller {
+            ControllerFilter::Any => true,
+            ControllerFilter::You => rec.source_controller == Some(controller),
+            ControllerFilter::Opponent => rec
+                .source_controller
+                .is_some_and(|c| opponents.contains(&c)),
+            ControllerFilter::NotYou => rec.source_controller != Some(controller),
+            ControllerFilter::Player(seat) => rec.source_controller == Some(seat),
+            _ => true,
+        };
+        if !ctrl_ok {
+            return false;
+        }
+        if let Some(exact) = clause.exact_name
+            && !source_names.is_some_and(|names| exact.matches_exact_names(names))
+        {
+            return false;
+        }
+        matches_compact_clause(
+            clause,
+            rec.source_types,
+            rec.source_colors,
+            crate::program::SupertypeMask::EMPTY,
+            &rec.source_subtypes,
+            None,
+        )
+    })
+}
+
+/// Check whether `id` satisfies an [`crate::program::EntryProvenanceKind`] against `state`.
+pub(crate) fn object_satisfies_entry_provenance(
+    state: &CharacteristicState,
+    id: ObjectId,
+    kind: crate::program::EntryProvenanceKind,
+) -> bool {
+    use crate::program::{EntryProvenanceKind, SourceZoneFilter, SourceZoneKind};
+    let was_cast = state.cast_summaries.contains_key(&id)
+        || state.cast_by_controller_objects.contains(&id)
+        || state.cast_from_hand_objects.contains(&id);
+    match kind {
+        EntryProvenanceKind::WasCast => was_cast,
+        EntryProvenanceKind::WasCastWithMana => {
+            was_cast
+                && state
+                    .cast_summaries
+                    .get(&id)
+                    .is_some_and(|s| s.total_mana.is_positive())
+        }
+        EntryProvenanceKind::EnteredOrCastFrom(zone) => match zone {
+            SourceZoneKind::Graveyard => {
+                state.entered_from_graveyard_objects.contains(&id)
+                    || state.entered_from_graveyard.contains(&id)
+                    || state.entered_from_zone.get(&id) == Some(&SourceZoneFilter::Graveyard)
+                    || state
+                        .cast_summaries
+                        .get(&id)
+                        .is_some_and(|s| s.cast_from_graveyard)
+            }
+            SourceZoneKind::Exile => {
+                state.entered_from_exile_objects.contains(&id)
+                    || state.entered_from_zone.get(&id) == Some(&SourceZoneFilter::Exile)
+                    || state
+                        .cast_summaries
+                        .get(&id)
+                        .is_some_and(|s| s.cast_from_exile)
+            }
+            SourceZoneKind::Hand => {
+                state.cast_from_hand_objects.contains(&id)
+                    || state.entered_from_zone.get(&id) == Some(&SourceZoneFilter::Hand)
+            }
+            SourceZoneKind::Library => {
+                state.entered_from_zone.get(&id) == Some(&SourceZoneFilter::YourLibrary)
+            }
+            SourceZoneKind::Battlefield => {
+                state.entered_from_zone.get(&id) == Some(&SourceZoneFilter::Battlefield)
+            }
+            SourceZoneKind::Command | SourceZoneKind::Stack => false,
+        },
+        EntryProvenanceKind::DevouredCreature => {
+            state.devoured_counts.get(&id).copied().unwrap_or(0) > 0
+        }
+    }
+}
+
+fn eval_world_turn_event_query(
+    ctx: &WorldEvalCtx<'_>,
+    query: &crate::program::TurnEventQuery,
+) -> RulesInteger {
+    use crate::program::{SourceZoneFilter, TurnEventMetric};
+    let seats = resolve_world_affected_players(ctx, query.players);
+    let opponents: Vec<SeatId> = ctx
+        .participants
+        .iter()
+        .copied()
+        .filter(|&p| p != ctx.controller)
+        .collect();
+    let per_seat = |seat: SeatId| -> RulesInteger {
+        match &query.metric {
+            TurnEventMetric::LifeLost => ctx
+                .state
+                .life_lost_this_turn
+                .get(&seat)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+            TurnEventMetric::LifeGained => ctx
+                .state
+                .life_gained_this_turn
+                .get(&seat)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+            TurnEventMetric::CardsDrawn => ctx
+                .state
+                .cards_drawn_this_turn_counts
+                .get(&seat)
+                .copied()
+                .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+            TurnEventMetric::CardsDiscarded => ctx
+                .state
+                .cards_discarded_this_turn
+                .get(&seat)
+                .copied()
+                .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+            TurnEventMetric::DamageDealtToPlayer {
+                combat_only,
+                noncombat_only,
+                source_filter,
+            } => {
+                if !*combat_only && !*noncombat_only && source_filter.is_none() {
+                    let dmg = ctx
+                        .state
+                        .damage_dealt_to_player_this_turn
+                        .get(&seat)
+                        .copied()
+                        .unwrap_or(0);
+                    RulesInteger::from(i64::from(dmg))
+                } else {
+                    let sum: u64 = ctx
+                        .state
+                        .turn_damage_records
+                        .iter()
+                        .filter(|rec| {
+                            rec.target_player == Some(seat)
+                                && (!*combat_only || rec.combat)
+                                && (!*noncombat_only || !rec.combat)
+                                && matches_turn_damage_record(
+                                    rec,
+                                    source_filter.as_deref(),
+                                    seat,
+                                    Some(ctx.source),
+                                    &opponents,
+                                    ctx.objects.get(&rec.source).map(|o| &o.current_names),
+                                )
+                        })
+                        .map(|rec| u64::from(rec.amount))
+                        .sum();
+                    RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                }
+            }
+            TurnEventMetric::DamageDealtToObject {
+                subject,
+                combat_only,
+                noncombat_only,
+                source_filter,
+            } => {
+                let target_id = match subject {
+                    ValueObjectRef::AbilitySource => Some(ctx.source),
+                    ValueObjectRef::AttachedHost => {
+                        ctx.objects
+                            .get(&ctx.source)
+                            .and_then(|o| match o.attached_to {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                    }
+                    ValueObjectRef::TriggerSubject => ctx.trigger_subject,
+                    _ => None,
+                };
+                let Some(target_id) = target_id else {
+                    return 0.into();
+                };
+                let sum: u64 = ctx
+                    .state
+                    .turn_damage_records
+                    .iter()
+                    .filter(|rec| {
+                        rec.target_object == Some(target_id)
+                            && (!*combat_only || rec.combat)
+                            && (!*noncombat_only || !rec.combat)
+                            && matches_turn_damage_record(
+                                rec,
+                                source_filter.as_deref(),
+                                seat,
+                                Some(ctx.source),
+                                &opponents,
+                                ctx.objects.get(&rec.source).map(|o| &o.current_names),
+                            )
+                    })
+                    .map(|rec| u64::from(rec.amount))
+                    .sum();
+                RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+            }
+            TurnEventMetric::SpellsCast { filter, from_zone } => {
+                let Some(records) = ctx.state.cast_spells_this_turn.get(&seat) else {
+                    return 0.into();
+                };
+                let count = records
+                    .iter()
+                    .filter(|rec| {
+                        filter.as_deref().map_or_else(
+                            || {
+                                from_zone.is_none_or(|z| match z {
+                                    SourceZoneFilter::Graveyard => rec.from_graveyard,
+                                    SourceZoneFilter::Exile => rec.from_exile,
+                                    SourceZoneFilter::Hand => rec.from_hand,
+                                    _ => true,
+                                })
+                            },
+                            |flt| {
+                                matches_cast_spell_record(*flt, rec, *from_zone, Some(ctx.source))
+                            },
+                        )
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::GraveyardArrivals { filter, from_zones } => {
+                let count = ctx
+                    .state
+                    .cards_put_into_graveyard_this_turn
+                    .iter()
+                    .filter(|rec| {
+                        rec.owner == seat
+                            && (from_zones.is_empty()
+                                || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
+                            && filter.as_deref().is_none_or(|flt| {
+                                matches_zone_move_record(*flt, rec, seat, &opponents)
+                            })
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::CountersPlaced { kind, filter } => {
+                let mut total: u64 = 0;
+                for (&(obj_id, placer, ck), &amt) in &ctx.state.counters_put_by_controller_this_turn
+                {
+                    if placer != seat {
+                        continue;
+                    }
+                    if kind.is_some_and(|want| want != ck) {
+                        continue;
+                    }
+                    if let Some(flt) = filter.as_deref()
+                        && let Some(obj) = ctx.objects.get(&obj_id)
+                        && !matches_world_object_filter(ctx, *flt, obj)
+                    {
+                        continue;
+                    }
+                    total = total.saturating_add(u64::from(amt));
+                }
+                RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+            }
+            TurnEventMetric::TokensCreated { filter } => {
+                let Some(records) = ctx.state.tokens_created_records_this_turn.get(&seat) else {
+                    return 0.into();
+                };
+                let count = records
+                    .iter()
+                    .filter(|rec| {
+                        filter
+                            .as_deref()
+                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::PermanentsSacrificed { filter } => {
+                let Some(records) = ctx.state.sacrificed_this_turn.get(&seat) else {
+                    return 0.into();
+                };
+                let count = records
+                    .iter()
+                    .filter(|rec| {
+                        filter
+                            .as_deref()
+                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::AttackedWith { filter } => {
+                let Some(records) = ctx.state.attacked_records_this_turn.get(&seat) else {
+                    return 0.into();
+                };
+                let count = records
+                    .iter()
+                    .filter(|rec| {
+                        filter
+                            .as_deref()
+                            .is_none_or(|flt| matches_zone_move_record(*flt, rec, seat, &opponents))
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::Surveilled => {
+                i64::from(ctx.state.surveilled_players_this_turn.contains(&seat)).into()
+            }
+            TurnEventMetric::PlayedFromExile => {
+                i64::from(ctx.state.played_from_exile_this_turn.contains(&seat)).into()
+            }
+            TurnEventMetric::ObjectEntryProvenance { subject, kind } => {
+                let id = match subject {
+                    MatchObjectRef::AbilitySource => Some(ctx.source),
+                    MatchObjectRef::AttachedHost => {
+                        ctx.objects
+                            .get(&ctx.source)
+                            .and_then(|o| match o.attached_to {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                    }
+                    MatchObjectRef::TriggerSubject => ctx.trigger_subject,
+                    _ => None,
+                };
+                let ok =
+                    id.is_some_and(|oid| object_satisfies_entry_provenance(ctx.state, oid, *kind));
+                i64::from(ok).into()
+            }
+        }
+    };
+    aggregate_turn_event_values(seats.into_iter().map(per_seat), query.aggregate)
 }

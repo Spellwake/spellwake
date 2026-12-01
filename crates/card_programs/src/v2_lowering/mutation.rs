@@ -740,6 +740,7 @@ pub(crate) fn lower_object_mutation(
                 v2::CounterKind::Any => None,
                 other => Some(atoms::lower_counter_kind(other)?),
             };
+            ctx.last_counter_removed_in_body = true;
             let op = if *all {
                 CounterOp::Clear { kind: engine_kind }
             } else {

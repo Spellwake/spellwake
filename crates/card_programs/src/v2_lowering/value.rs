@@ -6,10 +6,10 @@ use std::num::NonZeroU16;
 use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
     program::{
-        BodyTarget, Comparison, CounterSubjectRef, EventValueKind,
+        AffectedPlayers, BodyTarget, Comparison, CounterSubjectRef, EventValueKind,
         ObjectFilter as EngineObjectFilter, ObjectStatKind, PlayerStatExpr, ResolvingPlayer,
-        SourceStateExpr, SourceZoneFilter, StatAggregate, ValueExpr as EngineValueExpr,
-        ValueObjectRef, ValueZone,
+        SourceStateExpr, SourceZoneFilter, SourceZoneKind, StatAggregate, TurnEventAggregate,
+        TurnEventMetric, TurnEventQuery, ValueExpr as EngineValueExpr, ValueObjectRef, ValueZone,
     },
     toolbox::ObjectQuery,
 };
@@ -646,9 +646,17 @@ pub(crate) fn lower_value_expr(
                 PlayerStatExpr::CommanderCastCount(rp),
             ))
         }
-        v2::ValueExpr::DamageDealtToOpponentsThisTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:value:damage-dealt-to-opponents",
-        )),
+        v2::ValueExpr::DamageDealtToOpponentsThisTurn { noncombat_only } => {
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: false,
+                    noncombat_only: *noncombat_only,
+                    source_filter: None,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::Sum,
+            ))))
+        }
         v2::ValueExpr::MutatedCount => Err(LoweringError::Unsupported("v2:value:mutated-count")),
         v2::ValueExpr::DistinctCounterKinds(_) => Err(LoweringError::Unsupported(
             "v2:value:distinct-counter-kinds",
@@ -657,35 +665,55 @@ pub(crate) fn lower_value_expr(
             lower_distinct_card_types_among(filter, ctx)
         }
         v2::ValueExpr::PlayersWhoDidThisTurn {
-            event: v2::TurnEventKind::CardDrawn,
-            opponents_only: true,
-        } => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDrewAtLeastThisTurn(1),
-        )),
-        v2::ValueExpr::PlayersWhoDidThisTurn {
-            event: v2::TurnEventKind::CardDrawn,
-            opponents_only: false,
+            event,
+            opponents_only,
         } => {
-            let you_drew = EngineValueExpr::conditional(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn),
-                Comparison::GreaterOrEqual,
-                EngineValueExpr::literal(1),
-                EngineValueExpr::literal(1),
-                EngineValueExpr::literal(0),
-            );
-            Ok(EngineValueExpr::Add(
-                Box::new(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OpponentsDrewAtLeastThisTurn(1),
-                )),
-                Box::new(you_drew),
-            ))
+            let players = if *opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            let metric = match event {
+                v2::TurnEventKind::SpellCast => TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                v2::TurnEventKind::CardDrawn => TurnEventMetric::CardsDrawn,
+                v2::TurnEventKind::CardDiscarded => TurnEventMetric::CardsDiscarded,
+                v2::TurnEventKind::LifeGained => TurnEventMetric::LifeGained,
+                v2::TurnEventKind::LifeLost => TurnEventMetric::LifeLost,
+                v2::TurnEventKind::CreatureDied => TurnEventMetric::GraveyardArrivals {
+                    filter: Some(Box::new(EngineObjectFilter::creature())),
+                    from_zones: vec![SourceZoneKind::Battlefield],
+                },
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                metric,
+                players,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
         }
-        v2::ValueExpr::PlayersWhoDidThisTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:value:players-who-did-this-turn",
-        )),
-        v2::ValueExpr::DamageDealtToPlayerThisTurn(_) => Err(LoweringError::Unsupported(
-            "v2:value:damage-dealt-to-player",
-        )),
+        v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+            let (players, aggregate) = match player {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(*other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: false,
+                    noncombat_only: false,
+                    source_filter: None,
+                },
+                players,
+                aggregate,
+            ))))
+        }
         v2::ValueExpr::StatDifference(subject) => {
             let power = lower_value_expr(
                 &v2::ValueExpr::ObjectStat {
@@ -845,9 +873,29 @@ pub(crate) fn lower_value_expr(
                     PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
                 ))
             } else {
-                Err(LoweringError::Unsupported(
-                    "v2:value:counters-put-this-turn",
-                ))
+                let players = match player {
+                    None => AffectedPlayers::EachPlayer,
+                    Some(v2::PlayerRef::AnyOpponent) => AffectedPlayers::EachOpponent,
+                    Some(v2::PlayerRef::AnyPlayer) => AffectedPlayers::EachPlayer,
+                    Some(other) => lower_world_affected_players(*other, ctx)?,
+                };
+                let ck = match kind {
+                    v2::CounterKind::Any => None,
+                    other => Some(lower_counter_kind(other)?),
+                };
+                let obj_filter = if filter.is_empty() {
+                    None
+                } else {
+                    Some(Box::new(lower_object_filter(filter, ctx)?))
+                };
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::CountersPlaced {
+                        kind: ck,
+                        filter: obj_filter,
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ))))
             }
         }
         v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter } => {
@@ -900,9 +948,27 @@ pub(crate) fn lower_value_expr(
                     PlayerStatExpr::CreatedTokensThisTurn,
                 ))
             } else {
-                Err(LoweringError::Unsupported(
-                    "v2:value:tokens-created-this-turn",
-                ))
+                let (players, aggregate) = match player {
+                    v2::PlayerRef::AnyOpponent => {
+                        (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                    }
+                    v2::PlayerRef::AnyPlayer => {
+                        (AffectedPlayers::EachPlayer, TurnEventAggregate::Max)
+                    }
+                    other => (
+                        lower_world_affected_players(*other, ctx)?,
+                        TurnEventAggregate::Sum,
+                    ),
+                };
+                let obj_filter = filter
+                    .as_ref()
+                    .map(|f| lower_object_filter(f, ctx).map(Box::new))
+                    .transpose()?;
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::TokensCreated { filter: obj_filter },
+                    players,
+                    aggregate,
+                ))))
             }
         }
         v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
@@ -985,6 +1051,32 @@ pub(crate) fn lower_value_expr(
                         },
                     )),
                 )),
+                (Some(z), None) => {
+                    let from_zone = match z {
+                        v2::ZoneKind::Battlefield => SourceZoneKind::Battlefield,
+                        v2::ZoneKind::Graveyard => SourceZoneKind::Graveyard,
+                        v2::ZoneKind::Hand => SourceZoneKind::Hand,
+                        v2::ZoneKind::Library => SourceZoneKind::Library,
+                        v2::ZoneKind::Exile => SourceZoneKind::Exile,
+                        v2::ZoneKind::CommandZone => SourceZoneKind::Command,
+                        v2::ZoneKind::Stack => SourceZoneKind::Stack,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:value:cards-put-into-graveyard-this-turn",
+                            ));
+                        }
+                    };
+                    let players =
+                        controller.map_or(AffectedPlayers::EachPlayer, AffectedPlayers::One);
+                    Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::GraveyardArrivals {
+                            filter: None,
+                            from_zones: vec![from_zone],
+                        },
+                        players,
+                        TurnEventAggregate::Sum,
+                    ))))
+                }
                 _ => Err(LoweringError::Unsupported(
                     "v2:value:cards-put-into-graveyard-this-turn",
                 )),
@@ -1031,10 +1123,55 @@ pub(crate) fn lower_value_expr(
             your_filter,
         } => lower_excess_over_your_count(*player, filter, your_filter, ctx),
         v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
-            if source.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:damage-dealt-to-subject-filtered",
-                ));
+            if let Some(src_flt) = source {
+                let (players, cleaned_src) = match src_flt.controller {
+                    Some(ast::ControllerRelation::ThatPlayer) => {
+                        let mut f = src_flt.as_ref().clone();
+                        f.controller = Some(ast::ControllerRelation::You);
+                        let rp = lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?;
+                        (AffectedPlayers::One(rp), f)
+                    }
+                    _ => (
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        src_flt.as_ref().clone(),
+                    ),
+                };
+                let eng_src = lower_object_filter(&cleaned_src, ctx)?;
+                if let v2::SubjectRef::Player(p) = target.as_ref() {
+                    let target_players = lower_world_affected_players(*p, ctx)?;
+                    return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::DamageDealtToPlayer {
+                            combat_only: false,
+                            noncombat_only: false,
+                            source_filter: Some(Box::new(eng_src)),
+                        },
+                        target_players,
+                        TurnEventAggregate::Sum,
+                    ))));
+                }
+                let vr = lower_value_object_ref(target, ctx)?;
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToObject {
+                        subject: vr,
+                        combat_only: false,
+                        noncombat_only: false,
+                        source_filter: Some(Box::new(eng_src)),
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ))));
+            }
+            if let v2::SubjectRef::Player(p) = target.as_ref() {
+                let target_players = lower_world_affected_players(*p, ctx)?;
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToPlayer {
+                        combat_only: false,
+                        noncombat_only: false,
+                        source_filter: None,
+                    },
+                    target_players,
+                    TurnEventAggregate::Sum,
+                ))));
             }
             let vr = lower_value_object_ref(target, ctx)?;
             Ok(EngineValueExpr::PlayerStat(
@@ -1827,10 +1964,16 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::LookedAtScryingThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
+            if ctx.in_trigger {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
+            }
         }
         v2::PriorActionKind::CountersRemovedThisWay => {
-            if ctx.last_moved_binding.is_some() {
+            if ctx.last_moved_binding.is_some() || ctx.last_counter_removed_in_body {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             } else if ctx.last_counter_removed_cost
                 || (!ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent)
@@ -3579,11 +3722,25 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::SpellCast, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpellsCastThisTurn)
         }
-        (
-            v2::TurnEventKind::SpellCast,
-            Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer),
-        ) => {
-            return Err(LoweringError::Unsupported("v2:value:event-count-this-turn"));
+        (v2::TurnEventKind::SpellCast, Some(v2::PlayerRef::AnyOpponent)) => {
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::Max,
+            )))
+        }
+        (v2::TurnEventKind::SpellCast, Some(v2::PlayerRef::AnyPlayer)) => {
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::SpellsCast {
+                    filter: None,
+                    from_zone: None,
+                },
+                AffectedPlayers::EachPlayer,
+                TurnEventAggregate::Max,
+            )))
         }
         (v2::TurnEventKind::SpellCast, Some(p)) => {
             let players = lower_world_affected_players(p, ctx)?;
@@ -3663,6 +3820,30 @@ fn lower_event_count_this_turn(
                 from_battlefield_only: true,
                 controller: Some(rp),
             })
+        }
+        (
+            ev @ (v2::TurnEventKind::CardDiscarded
+            | v2::TurnEventKind::LifeGained
+            | v2::TurnEventKind::LifeLost),
+            Some(p),
+        ) => {
+            let (players, aggregate) = match p {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            let metric = match ev {
+                v2::TurnEventKind::CardDiscarded => TurnEventMetric::CardsDiscarded,
+                v2::TurnEventKind::LifeGained => TurnEventMetric::LifeGained,
+                v2::TurnEventKind::LifeLost => TurnEventMetric::LifeLost,
+                _ => unreachable!(),
+            };
+            EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(metric, players, aggregate)))
         }
         _ => {
             return Err(LoweringError::Unsupported("v2:value:event-count-this-turn"));

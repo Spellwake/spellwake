@@ -3014,6 +3014,11 @@ impl EffectWindow {
                                     .entry(ctrl)
                                     .or_insert(0);
                                 *count = count.saturating_add(1);
+                                if change.before.object.zone() == ObjectZone::Exile {
+                                    self.characteristics
+                                        .played_from_exile_this_turn
+                                        .insert(ctrl);
+                                }
                             }
                         }
                     }
@@ -3288,6 +3293,11 @@ impl EffectWindow {
                         .get(&cast.spell().object.id());
                     let from_graveyard = summary.is_some_and(|s| s.cast_from_graveyard);
                     let from_exile = summary.is_some_and(|s| s.cast_from_exile);
+                    if from_exile {
+                        self.characteristics
+                            .played_from_exile_this_turn
+                            .insert(ctrl);
+                    }
                     self.characteristics
                         .cast_spells_this_turn
                         .entry(ctrl)
@@ -3389,6 +3399,7 @@ impl EffectWindow {
                                     owner: view.owner,
                                     previous_controller: Some(ctrl),
                                     from_battlefield: true,
+                                    from_zone: Some(crate::program::SourceZoneKind::Battlefield),
                                     types,
                                     colors,
                                     supertypes,
@@ -3467,6 +3478,36 @@ impl EffectWindow {
                         .entry(*creator)
                         .or_insert(0);
                     *tok_count = tok_count.saturating_add(1);
+                    {
+                        let mut types = crate::program::CardTypeMask::EMPTY;
+                        for &kind in &after.types {
+                            types = types.with(kind);
+                        }
+                        let mut colors = crate::program::ColorMask::EMPTY;
+                        for &color in &after.colors {
+                            colors = colors.with(color);
+                        }
+                        let mut supertypes = crate::program::SupertypeMask::EMPTY;
+                        for &sup in &after.current_supertypes {
+                            supertypes = supertypes
+                                .union(crate::program::SupertypeMask::from_supertype(sup));
+                        }
+                        self.characteristics
+                            .tokens_created_records_this_turn
+                            .entry(*creator)
+                            .or_default()
+                            .push(crate::characteristics::ZoneMoveTurnRecord {
+                                owner: after.object.owner(),
+                                previous_controller: after.object.controller(),
+                                from_battlefield: false,
+                                from_zone: None,
+                                types,
+                                colors,
+                                supertypes,
+                                subtypes: after.creature_subtypes.clone(),
+                                artifact_subtypes: after.artifact_subtypes.clone(),
+                            });
+                    }
                     self.characteristics
                         .entered_objects_this_turn
                         .insert(after.object.id());
@@ -3712,6 +3753,10 @@ impl EffectWindow {
                                 target_player,
                                 target_object,
                                 combat: *kind == crate::damage::DamageKind::Combat,
+                                amount: damage
+                                    .amount
+                                    .to_usize()
+                                    .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX)),
                             },
                         );
                     }
@@ -3936,6 +3981,9 @@ impl EffectWindow {
                         }
                     }
                     super::library_top::LibraryActionKind::Surveil => {
+                        self.characteristics
+                            .surveilled_players_this_turn
+                            .insert(action.player);
                         for &id in &action.top_first {
                             self.characteristics.surveilled_this_turn.insert(id);
                         }
@@ -5194,10 +5242,21 @@ fn appearance_to_zone_move_record(
     for &sup in &appearance.current_supertypes {
         supertypes = supertypes.union(crate::program::SupertypeMask::from_supertype(sup));
     }
+    let from_zone = match change.before.object.zone() {
+        ObjectZone::Battlefield => Some(crate::program::SourceZoneKind::Battlefield),
+        ObjectZone::Graveyard(_) => Some(crate::program::SourceZoneKind::Graveyard),
+        ObjectZone::Hand(_) => Some(crate::program::SourceZoneKind::Hand),
+        ObjectZone::Library(_) => Some(crate::program::SourceZoneKind::Library),
+        ObjectZone::Exile => Some(crate::program::SourceZoneKind::Exile),
+        ObjectZone::Command => Some(crate::program::SourceZoneKind::Command),
+        ObjectZone::Stack => Some(crate::program::SourceZoneKind::Stack),
+        ObjectZone::OutsideTheGame(_) => None,
+    };
     crate::characteristics::ZoneMoveTurnRecord {
         owner: appearance.object.owner(),
         previous_controller: change.before.object.controller(),
         from_battlefield: change.before.object.zone() == ObjectZone::Battlefield,
+        from_zone,
         types,
         colors,
         supertypes,

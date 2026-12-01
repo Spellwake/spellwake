@@ -22765,5 +22765,191 @@ fn lane_b_wave_b3_mana_short_empties_target_player_mana_pool() {
     );
 }
 
+#[test]
+fn lane_a_wave3_turn_event_query_lowering_and_gameplay() {
+    let vocab = Arc::new(test_vocab());
+
+    // 1. Verify A4 + A6 representative cards lower cleanly via ValueExpr::TurnEvent.
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "Final Punishment",
+            "{3}{B}{B}",
+            "Sorcery",
+            "Target player loses life equal to the damage already dealt to that player this turn.",
+        ),
+        (
+            "Chandra's Incinerator",
+            "{5}{R}",
+            "Creature — Elemental",
+            "This spell costs {X} less to cast, where X is the total amount of noncombat damage dealt to your opponents this turn.\nTrample\nWhenever a source you control deals noncombat damage to an opponent, this creature deals that much damage to target creature or planeswalker that player controls.",
+        ),
+        (
+            "Strefan, Maurer Progenitor",
+            "{2}{B}{R}",
+            "Legendary Creature — Elf",
+            "Flying\nAt the beginning of your end step, create a Blood token for each player who lost life this turn.",
+        ),
+        (
+            "Dream Salvage",
+            "{U/B}",
+            "Instant",
+            "Draw cards equal to the number of cards target opponent discarded this turn.",
+        ),
+        (
+            "Cruel Calculations",
+            "{2}{U}",
+            "Sorcery",
+            "Draw X cards, where X is the number of cards that were put into target player's graveyard from their library this turn.",
+        ),
+        (
+            "Iridescent Hornbeetle",
+            "{4}{G}",
+            "Creature — Elf",
+            "At the beginning of your end step, create a 1/1 green Elf creature token for each +1/+1 counter you've put on creatures under your control this turn.",
+        ),
+        (
+            "Reverse Polarity",
+            "{W}{W}",
+            "Instant",
+            "You gain X life, where X is twice the damage dealt to you so far this turn by artifacts.",
+        ),
+        (
+            "Coalition Relic",
+            "{3}",
+            "Artifact",
+            "{T}: Add one mana of any color.\n{T}: Put a charge counter on this artifact.\nAt the beginning of your first main phase, remove all charge counters from this artifact. Add one mana of any color for each charge counter removed this way.",
+        ),
+        (
+            "Celeborn the Wise",
+            "{3}{G}",
+            "Legendary Creature — Elf",
+            "Whenever you attack with one or more Elves, scry 1.\nWhenever you scry, Celeborn gets +1/+1 until end of turn for each card looked at while scrying this way.",
+        ),
+        (
+            "Sygg, River Cutthroat",
+            "{U/B}{U/B}",
+            "Legendary Creature — Elf",
+            "At the beginning of each end step, if an opponent lost 3 or more life this turn, you may draw a card.",
+        ),
+        (
+            "Ertai's Scorn",
+            "{1}{U}{U}",
+            "Instant",
+            "This spell costs {U} less to cast if an opponent cast two or more spells this turn.\nCounter target spell.",
+        ),
+        (
+            "Prized Amalgam",
+            "{1}{U}{B}",
+            "Creature — Zombie",
+            "Whenever a creature enters, if it entered from your graveyard or you cast it from your graveyard, return this card from your graveyard to the battlefield tapped at the beginning of the next end step.",
+        ),
+        (
+            "Rapid Augmenter",
+            "{1}{U}{R}",
+            "Creature — Elf",
+            "Haste\nWhenever another creature you control enters, if it wasn't cast, put a +1/+1 counter on this creature.",
+        ),
+        (
+            "Nix",
+            "{U}",
+            "Instant",
+            "Counter target spell if no mana was spent to cast it.",
+        ),
+        (
+            "Hellkite Hatchling",
+            "{2}{R}{G}",
+            "Creature — Dragon",
+            "Devour 1\nThis creature has flying and trample if it devoured a creature.",
+        ),
+        (
+            "Ludevic, Necro-Alchemist",
+            "{1}{U}{R}",
+            "Legendary Creature — Human Wizard",
+            "At the beginning of each player's end step, that player may draw a card if a player other than you lost life this turn.",
+        ),
+    ];
+    for &(name, cost, type_line, oracle) in cases {
+        let pt = if type_line.contains("Creature") {
+            Some(("2", "2"))
+        } else {
+            None
+        };
+        let _prog = compile_card(&vocab, name, type_line, Some(cost), pt, oracle);
+    }
+
+    // 2. Gameplay: Lightning Bolt deals 3 damage to Bob, then Final Punishment makes Bob lose 3 more life.
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let final_punishment = compile_card(
+        &vocab,
+        "Final Punishment",
+        "Sorcery",
+        Some("{3}{B}{B}"),
+        None,
+        "Target player loses life equal to the damage already dealt to that player this turn.",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: final_punishment,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Black, 5)],
+    );
+    let bolt_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), 17.into(), "Bolt should deal 3 to Bob");
+
+    let fp_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fp_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        14.into(),
+        "Final Punishment should cause Bob to lose 3 life equal to damage dealt to Bob this turn"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
