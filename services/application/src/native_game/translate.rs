@@ -3317,4 +3317,3 @@ mod face_announcement_tests {
         }
     }
 }
-

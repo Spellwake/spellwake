@@ -184,6 +184,7 @@ export async function withPlayE2eRuntime(
 
   const server: ViteDevServer = await createServer({
     root: appRoot,
+    mode: "subpath",
     cacheDir: join(tempDir, "vite-cache"),
     server: { port: 0, strictPort: false, host: "127.0.0.1" },
     logLevel: "error",
