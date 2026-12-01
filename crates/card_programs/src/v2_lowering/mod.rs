@@ -4228,4 +4228,192 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c7_long_tail_special_mechanics_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Horse", "Bird", "Insect", "Beast", "Zombie", "Goblin", "Efreet", "Mutant", "Ninja",
+            "Turtle", "Spirit", "Dragon", "Human", "Rogue", "Wizard", "Warrior",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            // DealDamage ReplacePrevious SelfObject source anaphora
+            (
+                "Frost Bite",
+                "Snow Instant",
+                Some("{R}"),
+                None,
+                "Frost Bite deals 2 damage to target creature or planeswalker. If you control three or more snow permanents, it deals 3 damage instead.",
+            ),
+            (
+                "Court of Ire",
+                "Enchantment",
+                Some("{3}{R}{R}"),
+                None,
+                "When this enchantment enters, you become the monarch.\nAt the beginning of your upkeep, this enchantment deals 2 damage to any target. If you're the monarch, it deals 7 damage instead.",
+            ),
+            (
+                "Slaying Fire",
+                "Instant",
+                Some("{2}{R}"),
+                None,
+                "Slaying Fire deals 3 damage to any target.\nAdamant — If at least three red mana was spent to cast this spell, it deals 4 damage instead.",
+            ),
+            // AbilityCounterCap fusion
+            (
+                "Clockwork Steed",
+                "Artifact Creature — Horse",
+                Some("{4}"),
+                Some(("0", "3")),
+                "This creature enters with four +1/+0 counters on it.\nThis creature can't be blocked by artifact creatures.\nAt end of combat, if this creature attacked or blocked this combat, remove a +1/+0 counter from it.\n{X}, {T}: Put up to X +1/+0 counters on this creature. This ability can't cause the total number of +1/+0 counters on this creature to be greater than four. Activate only during your upkeep.",
+            ),
+            (
+                "Clockwork Avian",
+                "Artifact Creature — Bird",
+                Some("{5}"),
+                Some(("0", "4")),
+                "Flying\nThis creature enters with four +1/+0 counters on it.\nAt end of combat, if this creature attacked or blocked this combat, remove a +1/+0 counter from it.\n{X}, {T}: Put up to X +1/+0 counters on this creature. This ability can't cause the total number of +1/+0 counters on this creature to be greater than four. Activate only during your upkeep.",
+            ),
+            // PlayerActionKind::DoTheSame (Curse cycle)
+            (
+                "Curse of Disturbance",
+                "Enchantment — Aura Curse",
+                Some("{2}{B}"),
+                None,
+                "Enchant player\nWhenever enchanted player is attacked, create a 2/2 black Zombie creature token. Each opponent attacking that player does the same.",
+            ),
+            (
+                "Curse of Vitality",
+                "Enchantment — Aura Curse",
+                Some("{2}{W}"),
+                None,
+                "Enchant player\nWhenever enchanted player is attacked, you gain 2 life. Each opponent attacking that player does the same.",
+            ),
+            (
+                "Curse of Verbosity",
+                "Enchantment — Aura Curse",
+                Some("{2}{U}"),
+                None,
+                "Enchant player\nWhenever enchanted player is attacked, you draw a card. Each opponent attacking that player does the same.",
+            ),
+            // RuleRestrictionKind::CantBeCopied on spells
+            (
+                "Display of Power",
+                "Instant",
+                Some("{1}{R}{R}"),
+                None,
+                "This spell can't be copied.\nCopy any number of target instant and/or sorcery spells. You may choose new targets for the copies.",
+            ),
+            // CoinFlipMode::Count + ForEachDomain::CoinFlipOutcome
+            (
+                "Goblin Traprunner",
+                "Creature — Goblin",
+                Some("{3}{R}"),
+                Some(("4", "2")),
+                "Whenever this creature attacks, flip three coins. For each flip you win, create a 1/1 red Goblin creature token that's tapped and attacking.",
+            ),
+            (
+                "Yusri, Fortune's Flame",
+                "Legendary Creature — Efreet",
+                Some("{1}{U}{R}"),
+                Some(("2", "3")),
+                "Flying\nWhenever Yusri attacks, choose a number between 1 and 5. Flip that many coins. For each flip you win, draw a card. For each flip you lose, Yusri deals 2 damage to you. If you won five flips this way, you may cast spells from your hand without paying their mana costs this turn.",
+            ),
+            // Two-pass ForEachPlayerWhoDoes (EachPlayer -> EachOpponent)
+            (
+                "Snort",
+                "Sorcery",
+                Some("{3}{R}"),
+                None,
+                "Each player may discard their hand and draw five cards. Then Snort deals 5 damage to each opponent who discarded their hand this way.\nFlashback {5}{R}",
+            ),
+            // EntersTappedAndAttacking follow-up fusion
+            (
+                "The Last Ronin's Technique",
+                "Sorcery",
+                Some("{3}{W}"),
+                None,
+                "Sneak {1}{W}\nCreate three 1/1 white Ninja Turtle Spirit creature tokens. If this spell's sneak cost was paid, they enter tapped and attacking.",
+            ),
+            (
+                "Thousand-Faced Shadow",
+                "Creature — Human Ninja",
+                Some("{U}"),
+                Some(("1", "1")),
+                "Ninjutsu {2}{U}{U}\nFlying\nWhen this creature enters from your hand, if it's attacking, create a token that's a copy of another target attacking creature. The token enters tapped and attacking.",
+            ),
+            // Retarget on stack entry / copy followup
+            (
+                "Wyll's Reversal",
+                "Instant",
+                Some("{2}{R}"),
+                None,
+                "Choose target spell or ability with one or more targets. Roll a d20 and add the greatest power among creatures you control.\n1—14 | You may choose new targets for that spell or ability.\n15+ | Copy that spell or ability. You may choose new targets for the copy.",
+            ),
+            // Secret of Bloodbending (ControlPlayerDuring -> ControlPlayerNextTurn ReplacePrevious)
+            (
+                "Secret of Bloodbending",
+                "Sorcery — Lesson",
+                Some("{3}{U}{U}"),
+                None,
+                "As an additional cost to cast this spell, you may waterbend {10}.\nYou control target opponent during their next combat phase. If this spell's additional cost was paid, you control that player during their next turn instead.\nExile Secret of Bloodbending.",
+            ),
+            // Skullscorch (UnlessEffect with player target)
+            (
+                "Skullscorch",
+                "Sorcery",
+                Some("{R}{R}"),
+                None,
+                "Target player discards two cards at random unless that player has Skullscorch deal 4 damage to them.",
+            ),
+            // ForEachDomain::ColorAmong(default) WUBRG unroll
+            (
+                "All Suns' Dawn",
+                "Sorcery",
+                Some("{4}{G}"),
+                None,
+                "For each color, return up to one target card of that color from your graveyard to your hand. Exile All Suns' Dawn.",
+            ),
+            (
+                "Rogues' Gallery",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "For each color, return up to one target creature card of that color from your graveyard to your hand.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Display of Power" {
+                        assert!(
+                            prog.cannot_be_copied,
+                            "Display of Power must set cannot_be_copied"
+                        );
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 7 (C7) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

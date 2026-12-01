@@ -146,6 +146,9 @@ pub(crate) struct BindingEnv {
     /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.
     pub last_chosen_pile: Option<(BindingId, BindingId)>,
     pub last_explicit_piles: Option<(BindingId, BindingId)>,
+    /// Count expression of the most recent multi-coin flip (`CoinFlipMode::Count`), used by
+    /// `ForEachDomain::CoinFlipOutcome { won: false }` to compute `total - CoinFlipsWon`.
+    pub last_coin_flip_count: Option<EngineValueExpr>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
