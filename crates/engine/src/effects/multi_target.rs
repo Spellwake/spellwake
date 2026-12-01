@@ -138,6 +138,42 @@ impl EffectWindow {
                     .filter(|s| opponents.contains(s))
                     .collect()
             }
+            AffectedPlayers::OpponentsOf(role) => {
+                let resolved: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(
+                        actor,
+                        None,
+                        &crate::toolbox::PlayerSelector::Resolving(role),
+                        None,
+                    )?
+                    .into_iter()
+                    .collect();
+                let mut opps = BTreeSet::new();
+                for base in resolved {
+                    for opp in self
+                        .combat_rules
+                        .opponents(self.window.participants(), base)?
+                    {
+                        opps.insert(opp);
+                    }
+                }
+                apnap.into_iter().filter(|s| opps.contains(s)).collect()
+            }
+            AffectedPlayers::EachPlayerExcept(role) => {
+                let resolved: BTreeSet<SeatId> = self
+                    .eval_player_selector_at(
+                        actor,
+                        None,
+                        &crate::toolbox::PlayerSelector::Resolving(role),
+                        None,
+                    )?
+                    .into_iter()
+                    .collect();
+                apnap
+                    .into_iter()
+                    .filter(|s| !resolved.contains(s))
+                    .collect()
+            }
             AffectedPlayers::One(crate::program::ResolvingPlayer::Controller) => vec![actor],
             AffectedPlayers::One(role) => {
                 let resolved: BTreeSet<SeatId> = self

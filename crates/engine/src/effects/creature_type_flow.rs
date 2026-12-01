@@ -2610,6 +2610,28 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let mut count = 0usize;
                     for seat in seats {
@@ -2707,6 +2729,28 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let opp_vec = self
                         .combat_rules
@@ -3287,6 +3331,28 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachOpponent => self
                             .combat_rules
                             .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
+                        }
                     };
                     let opp_vec = self
                         .combat_rules
@@ -3939,6 +4005,28 @@ impl EffectWindow {
                                 self.resolving_player_at(*role, cursor)?
                             };
                             vec![seat]
+                        }
+                        crate::program::AffectedPlayers::OpponentsOf(role) => {
+                            let base = if *role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*role, cursor)?
+                            };
+                            self.combat_rules
+                                .opponents(self.window.participants(), base)?
+                        }
+                        crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                            let base = if *role == crate::program::ResolvingPlayer::Controller {
+                                controller
+                            } else {
+                                self.resolving_player_at(*role, cursor)?
+                            };
+                            self.window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&p| p != base)
+                                .collect()
                         }
                     };
                     let mut total = RulesInteger::from(0);

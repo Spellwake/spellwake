@@ -2310,22 +2310,82 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
             "v2:player:next-opponent-in-turn-order",
         )),
+        v2::PlayerRef::PlayerWhoseTurnItIs => Ok(ResolvingPlayer::ActivePlayer),
+        v2::PlayerRef::EachDefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
+        v2::PlayerRef::TargetSpellController => {
+            if acc.target_set
+                && matches!(
+                    acc.target,
+                    BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                )
+                || ctx.has_spell_target
+            {
+                Ok(ResolvingPlayer::TargetSpellController)
+            } else if ctx.in_trigger && ctx.trigger_is_spell_cast {
+                Ok(ResolvingPlayer::TriggerSubjectController)
+            } else {
+                acc.register_target(
+                    BodyTarget::Spell {
+                        filter: spellwake_engine::program::SpellFilter::any(),
+                        include_abilities: false,
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+                Ok(ResolvingPlayer::TargetSpellController)
+            }
+        }
+        v2::PlayerRef::Targeted {
+            scope,
+            count: count @ (v2::PlayerTargetCount::One | v2::PlayerTargetCount::UpToOne),
+            filter: v2::PlayerTargetFilter::Any,
+        } => {
+            let target = match scope {
+                v2::PlayerTargetScope::AnyPlayer => BodyTarget::SINGLE_PLAYER,
+                v2::PlayerTargetScope::Opponent => BodyTarget::SINGLE_OPPONENT,
+            };
+            let tc = match count {
+                v2::PlayerTargetCount::One => v2::TargetCount::Exact(1),
+                v2::PlayerTargetCount::UpToOne => v2::TargetCount::UpTo(1),
+                _ => unreachable!(),
+            };
+            acc.register_target(target, tc)?;
+            Ok(ResolvingPlayer::TargetPlayer)
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer
-        | v2::PlayerRef::PlayerWhoseTurnItIs
         | v2::PlayerRef::NextPlayerInChosenDirection
         | v2::PlayerRef::TiedPlayers
         | v2::PlayerRef::EachPlayerWithFewest
         | v2::PlayerRef::EachPlayerWithHighest
         | v2::PlayerRef::EachPlayerNotLowest
-        | v2::PlayerRef::EachDefendingPlayer
         | v2::PlayerRef::Targeted { .. }
         | v2::PlayerRef::ThosePlayers
-        | v2::PlayerRef::ThoseOpponents
-        | v2::PlayerRef::TargetSpellController => {
-            Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
-        }
+        | v2::PlayerRef::ThoseOpponents => Err(LoweringError::Unsupported("v2:stage4c:player-ref")),
+    }
+}
+
+fn alloc_player_target_binding(acc: &BodyAcc) -> spellwake_engine::toolbox::BindingId {
+    let used = if let BodyTarget::MultiTarget(spec) = &acc.target {
+        spec.slots.len() as u16
+    } else {
+        0
+    };
+    spellwake_engine::toolbox::BindingId(61_000u16.saturating_add(used))
+}
+
+fn find_multi_target_player_slot(acc: &BodyAcc) -> Option<spellwake_engine::toolbox::BindingId> {
+    if let BodyTarget::MultiTarget(spec) = &acc.target {
+        spec.slots.iter().rev().find_map(|s| {
+            matches!(
+                s.kind,
+                spellwake_engine::program::SingleTargetKind::Player { .. }
+                    | spellwake_engine::program::SingleTargetKind::PlayerFiltered(_)
+            )
+            .then_some(s.bind_to)
+        })
+    } else {
+        None
     }
 }
 
@@ -2339,6 +2399,31 @@ pub(crate) fn lower_affected_players(
         v2::PlayerRef::EachPlayer => Ok(AffectedPlayers::EachPlayer),
         v2::PlayerRef::EachOpponent => Ok(AffectedPlayers::EachOpponent),
         v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
+        v2::PlayerRef::ItsControllersOpponents => Ok(AffectedPlayers::OpponentsOf(
+            lower_resolving_player(v2::PlayerRef::ItsController, acc, ctx)?,
+        )),
+        v2::PlayerRef::ThatPlayersOpponents => Ok(AffectedPlayers::OpponentsOf(
+            lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)?,
+        )),
+        v2::PlayerRef::Targeted {
+            scope,
+            count: v2::PlayerTargetCount::AnyNumber,
+            filter: v2::PlayerTargetFilter::Any,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            acc.register_any_number_of_target_players_slot(
+                scope == v2::PlayerTargetScope::Opponent,
+                bind,
+            )?;
+            Ok(AffectedPlayers::BoundSlot(bind))
+        }
+        v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
+            if let Some(slot) = find_multi_target_player_slot(acc) {
+                Ok(AffectedPlayers::BoundSlot(slot))
+            } else {
+                Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
+            }
+        }
         v2::PlayerRef::EachOtherOpponent => {
             Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
         }
@@ -2365,6 +2450,35 @@ pub(crate) fn lower_player_ref(
                 Ok(PlayerSelector::EachOtherOpponent)
             } else {
                 Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
+            }
+        }
+        v2::PlayerRef::ItsControllersOpponents => {
+            Ok(PlayerSelector::Group(AffectedPlayers::OpponentsOf(
+                lower_resolving_player(v2::PlayerRef::ItsController, acc, ctx)?,
+            )))
+        }
+        v2::PlayerRef::ThatPlayersOpponents => {
+            Ok(PlayerSelector::Group(AffectedPlayers::OpponentsOf(
+                lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)?,
+            )))
+        }
+        v2::PlayerRef::Targeted {
+            scope,
+            count: v2::PlayerTargetCount::AnyNumber,
+            filter: v2::PlayerTargetFilter::Any,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            acc.register_any_number_of_target_players_slot(
+                scope == v2::PlayerTargetScope::Opponent,
+                bind,
+            )?;
+            Ok(PlayerSelector::Bound(bind))
+        }
+        v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
+            if let Some(slot) = find_multi_target_player_slot(acc) {
+                Ok(PlayerSelector::Bound(slot))
+            } else {
+                Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
             }
         }
         v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController => {
@@ -2608,22 +2722,28 @@ pub(crate) fn lower_world_resolving_player(
         v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
             "v2:player:next-opponent-in-turn-order",
         )),
+        v2::PlayerRef::PlayerWhoseTurnItIs => Ok(ResolvingPlayer::ActivePlayer),
+        v2::PlayerRef::EachDefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
+        v2::PlayerRef::TargetSpellController => {
+            if ctx.has_spell_target {
+                Ok(ResolvingPlayer::TargetSpellController)
+            } else if ctx.in_trigger && ctx.trigger_is_spell_cast {
+                Ok(ResolvingPlayer::TriggerSubjectController)
+            } else {
+                Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
+            }
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer
-        | v2::PlayerRef::PlayerWhoseTurnItIs
         | v2::PlayerRef::NextPlayerInChosenDirection
         | v2::PlayerRef::TiedPlayers
         | v2::PlayerRef::EachPlayerWithFewest
         | v2::PlayerRef::EachPlayerWithHighest
         | v2::PlayerRef::EachPlayerNotLowest
-        | v2::PlayerRef::EachDefendingPlayer
         | v2::PlayerRef::Targeted { .. }
         | v2::PlayerRef::ThosePlayers
-        | v2::PlayerRef::ThoseOpponents
-        | v2::PlayerRef::TargetSpellController => {
-            Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
-        }
+        | v2::PlayerRef::ThoseOpponents => Err(LoweringError::Unsupported("v2:stage4c:player-ref")),
     }
 }
 
@@ -2638,6 +2758,12 @@ pub(crate) fn lower_world_affected_players(
             Ok(AffectedPlayers::EachOpponent)
         }
         v2::PlayerRef::EachOtherPlayer => Ok(AffectedPlayers::EachOtherPlayer),
+        v2::PlayerRef::ItsControllersOpponents => Ok(AffectedPlayers::OpponentsOf(
+            lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)?,
+        )),
+        v2::PlayerRef::ThatPlayersOpponents => Ok(AffectedPlayers::OpponentsOf(
+            lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?,
+        )),
         v2::PlayerRef::EachOtherOpponent => {
             Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
         }

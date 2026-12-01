@@ -770,6 +770,23 @@ impl EffectWindow {
                         .opponents(self.window.participants(), controller)?,
                 );
             }
+            PlayerSelector::Group(AffectedPlayers::OpponentsOf(role)) => {
+                let base = self.resolving_player_at(*role, cursor)?;
+                out.extend(
+                    self.combat_rules
+                        .opponents(self.window.participants(), base)?,
+                );
+            }
+            PlayerSelector::Group(AffectedPlayers::EachPlayerExcept(role)) => {
+                let base = self.resolving_player_at(*role, cursor)?;
+                out.extend(
+                    self.window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&s| s != base),
+                );
+            }
             PlayerSelector::Bound(binding)
             | PlayerSelector::Group(AffectedPlayers::BoundSlot(binding)) => {
                 if let Some(cur) = cursor {

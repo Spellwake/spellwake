@@ -1107,6 +1107,24 @@ pub(crate) fn lower_value_expr(
             }
             sum_expr.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
+        v2::ValueExpr::RingTemptedCount(_) => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::TimesDescendedThisTurn(v2::PlayerRef::You) => Ok(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::DescendedThisTurn),
+        ),
+        v2::ValueExpr::TimesDescendedThisTurn(_) => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::VotesCount {
+            option_name: Some(name),
+            for_player: None,
+        } => {
+            let idx = ctx
+                .lookup_vote_option_label(name)
+                .ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::EventValue(EventValueKind::VoteCount(idx)))
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
@@ -1114,13 +1132,11 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
         | v2::ValueExpr::EnergyTurnCount { .. }
         | v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
-        | v2::ValueExpr::RingTemptedCount(_)
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::PriorDifference
         | v2::ValueExpr::HighBid
         | v2::ValueExpr::PlayersAttackedThisTurn { .. }
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
-        | v2::ValueExpr::TimesDescendedThisTurn(_)
         | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
@@ -1328,7 +1344,13 @@ pub(crate) fn lower_value_expr(
                     ))
                 }
                 ast::PlayerStatKind::CardsInLibrary => {
-                    Err(LoweringError::Unsupported("v2:stage4c:value"))
+                    let rp = lower_world_resolving_player(*player, ctx)?;
+                    Ok(EngineValueExpr::Sub(
+                        Box::new(EngineValueExpr::PlayerStat(PlayerStatExpr::MinLibrarySize)),
+                        Box::new(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::PlayerLibrarySize(rp),
+                        )),
+                    ))
                 }
             }
         }
@@ -1745,14 +1767,15 @@ fn lower_prior_action_count(
         }
         // --- Stage 4B Pillar 5 ---
         v2::PriorActionKind::GoadedThisWay
-        | v2::PriorActionKind::ManaLostThisWay
-        | v2::PriorActionKind::ManaPaidThisWayPrior
         | v2::PriorActionKind::CounteredThisWay
         | v2::PriorActionKind::GainedControlThisWay
         | v2::PriorActionKind::PhasedOutThisWay
-        | v2::PriorActionKind::PlayedOrCastThisWay => Err(LoweringError::Unsupported(
-            "v2:value:prior-action-unsupported-pillar5",
-        )),
+        | v2::PriorActionKind::PlayedOrCastThisWay => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+        }
+        v2::PriorActionKind::ManaLostThisWay | v2::PriorActionKind::ManaPaidThisWayPrior => Err(
+            LoweringError::Unsupported("v2:value:prior-action-unsupported-pillar5"),
+        ),
         v2::PriorActionKind::BecameCreatureThisWay => {
             Err(LoweringError::Unsupported("v2:stage4c:prior-action"))
         }

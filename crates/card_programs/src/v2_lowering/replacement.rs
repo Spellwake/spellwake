@@ -1341,23 +1341,76 @@ fn lower_as_enters(
                         v2::CharacteristicKind::NonlandCardName => EntryTap::ChooseNonlandCardName,
                         v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
                         v2::CharacteristicKind::OddOrEven => EntryTap::ChooseOddOrEven,
+                        v2::CharacteristicKind::ColorWord => EntryTap::ChooseColor,
+                        v2::CharacteristicKind::Direction => {
+                            EntryTap::ChooseOptions(&["left", "right"])
+                        }
+                        v2::CharacteristicKind::BinaryMode => {
+                            EntryTap::ChooseOptions(&["first", "second"])
+                        }
+                        v2::CharacteristicKind::PermanentType => EntryTap::ChooseOptions(&[
+                            "artifact",
+                            "battle",
+                            "creature",
+                            "enchantment",
+                            "land",
+                            "planeswalker",
+                        ]),
+                        v2::CharacteristicKind::NonbasicLandType => EntryTap::ChooseOptions(&[
+                            "Cave",
+                            "Desert",
+                            "Gate",
+                            "Lair",
+                            "Locus",
+                            "Mine",
+                            "Power-Plant",
+                            "Sphere",
+                            "Tower",
+                            "Urza's",
+                        ]),
+                        v2::CharacteristicKind::LandType => EntryTap::ChooseOptions(&[
+                            "Plains",
+                            "Island",
+                            "Swamp",
+                            "Mountain",
+                            "Forest",
+                            "Cave",
+                            "Desert",
+                            "Gate",
+                            "Lair",
+                            "Locus",
+                            "Mine",
+                            "Power-Plant",
+                            "Sphere",
+                            "Tower",
+                            "Urza's",
+                        ]),
+                        v2::CharacteristicKind::Letter => EntryTap::ChooseOptions(&[
+                            "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N",
+                            "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+                        ]),
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 6 } => {
+                            EntryTap::ChooseOptions(&["1", "2", "3", "4", "5", "6"])
+                        }
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 5 } => {
+                            EntryTap::ChooseOptions(&["1", "2", "3", "4", "5"])
+                        }
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 4 } => {
+                            EntryTap::ChooseOptions(&["1", "2", "3", "4"])
+                        }
+                        v2::CharacteristicKind::NumberInRange { min: 1, max: 3 } => {
+                            EntryTap::ChooseOptions(&["1", "2", "3"])
+                        }
                         v2::CharacteristicKind::BasicLandTypes(_)
-                        | v2::CharacteristicKind::BinaryMode
                         | v2::CharacteristicKind::Number
-                        | v2::CharacteristicKind::LandType
-                        | v2::CharacteristicKind::ColorWord
                         | v2::CharacteristicKind::NonbasicLandCardName
                         | v2::CharacteristicKind::CreatureCardName
-                        | v2::CharacteristicKind::NonbasicLandType
-                        | v2::CharacteristicKind::Direction
                         | v2::CharacteristicKind::PlaneswalkerType
                         | v2::CharacteristicKind::ArtifactCardName
                         | v2::CharacteristicKind::EnchantmentCardName
                         | v2::CharacteristicKind::InstantOrSorceryCardName
                         | v2::CharacteristicKind::LandCardName
-                        | v2::CharacteristicKind::PermanentType
                         | v2::CharacteristicKind::NonartifactNonlandCardName
-                        | v2::CharacteristicKind::Letter
                         | v2::CharacteristicKind::NumberInRange { .. }
                         | v2::CharacteristicKind::NumberAtLeast(_)
                         | v2::CharacteristicKind::NumberAtMost(_) => {

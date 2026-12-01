@@ -1316,6 +1316,9 @@ impl ObjectFilterFlags {
     pub const CAME_UNDER_CONTROL_THIS_TURN: Self = Self::hi_bit(115);
     pub const POWER_DIFFERENT_FROM_BASE: Self = Self::hi_bit(116);
     pub const TOUGHNESS_DIFFERENT_FROM_BASE: Self = Self::hi_bit(117);
+    pub const BLOCKING_ALONE: Self = Self::hi_bit(118);
+    pub const HAS_LOYALTY_ABILITY: Self = Self::hi_bit(119);
+    pub const HAS_ANOTHER_ACTIVATED_ABILITY: Self = Self::hi_bit(120);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -2261,6 +2264,22 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.toughness != pt.base.toughness)
+        {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::HAS_LOYALTY_ABILITY)
+            && p.printed_text.loyalty_costs.is_empty()
+            && p.printed_text.variable_loyalty_costs.is_empty()
+        {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::HAS_ANOTHER_ACTIVATED_ABILITY)
+            && (p.abilities.activated.len()
+                + p.granted_activated.len()
+                + p.inherited_activation_terms.len())
+                < 2
         {
             return false;
         }

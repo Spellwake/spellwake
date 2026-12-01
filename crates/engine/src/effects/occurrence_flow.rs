@@ -1142,7 +1142,9 @@ impl EffectWindow {
                                     opponents.contains(&perm_ctrl)
                                 }
                                 crate::program::AffectedPlayers::EachPlayer
-                                | crate::program::AffectedPlayers::One(_) => true,
+                                | crate::program::AffectedPlayers::One(_)
+                                | crate::program::AffectedPlayers::OpponentsOf(_)
+                                | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                             };
                             if !applies {
                                 continue;
@@ -1285,7 +1287,9 @@ impl EffectWindow {
                             opponents.contains(&active.controller)
                         }
                         crate::program::AffectedPlayers::EachPlayer
-                        | crate::program::AffectedPlayers::One(_) => true,
+                        | crate::program::AffectedPlayers::One(_)
+                        | crate::program::AffectedPlayers::OpponentsOf(_)
+                        | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                     };
                     if !applies {
                         continue;
