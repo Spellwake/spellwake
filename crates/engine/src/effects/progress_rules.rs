@@ -2610,11 +2610,14 @@ impl EffectWindow {
                     source: None,
                     source_chosen_color: false,
                     source_chosen_type: false,
+                    source_chosen_object: false,
                     source_is_target: false,
                     half_round_down: false,
                     recipient: crate::characteristics::StaticDamageRecipient::Any,
                     combat_only: true,
                     one_shot: false,
+                    divided: false,
+                    followup: None,
                 } => {
                     self.damage_state.turn_preventions.insert(
                         (entry.id(), index),
@@ -2764,6 +2767,21 @@ impl EffectWindow {
                             }
                             affected
                         }
+                        TemporaryRuleKind::PreventDamageShield {
+                            source_chosen_object: true,
+                            ..
+                        } => {
+                            let Some(chosen) = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_damage_source.take())
+                            else {
+                                return Ok(());
+                            };
+                            match chosen {
+                                crate::damage::DamageSourceId::Object(id) => BTreeSet::from([id]),
+                                _ => BTreeSet::new(),
+                            }
+                        }
                         TemporaryRuleKind::RedirectNextDamage { .. } => match bound_target {
                             Some(TargetRef::Object(obj)) => BTreeSet::from([obj]),
                             _ => BTreeSet::new(),
@@ -2801,6 +2819,73 @@ impl EffectWindow {
                         } else {
                             BTreeMap::new()
                         };
+                    if let TemporaryRuleKind::PreventDamageShield {
+                        amount: Some(amt_expr),
+                        divided: true,
+                        ..
+                    } = &other
+                        && let ValueExpr::Literal(total_val) = amt_expr.as_ref()
+                    {
+                        let total_u16 =
+                            u16::try_from(total_val.to_usize().unwrap_or(0)).unwrap_or(u16::MAX);
+                        let division = match self.payloads.get(&entry.id()) {
+                            Some(super::StackPayload::Instructions(bound)) => {
+                                bound.target_division.clone()
+                            }
+                            _ => BTreeMap::new(),
+                        };
+                        let legal_targets: Vec<(crate::TargetId, TargetRef)> = self
+                            .window
+                            .target_assessment()
+                            .map(|assessment| {
+                                assessment
+                                    .results()
+                                    .iter()
+                                    .filter(|r| r.legality == crate::targets::TargetLegality::Legal)
+                                    .map(|r| (r.choice.id, r.choice.target))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let count = legal_targets.len();
+                        for (tid, tref) in legal_targets {
+                            let share = division.get(&tid).copied().unwrap_or(if count == 1 {
+                                total_u16
+                            } else {
+                                0
+                            });
+                            if share == 0 {
+                                continue;
+                            }
+                            let mut per_target_rule = other.clone();
+                            if let TemporaryRuleKind::PreventDamageShield {
+                                amount, divided, ..
+                            } = &mut per_target_rule
+                            {
+                                *amount = Some(Box::new(ValueExpr::Literal(RulesInteger::from(
+                                    i64::from(share),
+                                ))));
+                                *divided = false;
+                            }
+                            let id = self.next_temp_rule_id;
+                            self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                            self.temporary_rules.push(super::ActiveTemporaryRule {
+                                id,
+                                controller: entry.controller(),
+                                source_object,
+                                source_damage: source_damage.clone(),
+                                source_entry,
+                                rule: per_target_rule,
+                                duration: resolved_dur.clone(),
+                                resolved_players: resolved_players.clone(),
+                                resolved_objects: resolved_objects.clone(),
+                                target: Some(tref),
+                                second_target: second_bound_target,
+                                consumed: false,
+                                spell_cast_baselines: BTreeMap::new(),
+                            });
+                        }
+                        return Ok(());
+                    }
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
                     self.temporary_rules.push(super::ActiveTemporaryRule {

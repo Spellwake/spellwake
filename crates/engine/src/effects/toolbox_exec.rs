@@ -235,6 +235,37 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::TemporaryRule(rule_kind) => {
+                if let TemporaryRuleKind::PreventDamageShield {
+                    source_chosen_object: true,
+                    source,
+                    ..
+                } = rule_kind.as_ref()
+                    && self
+                        .resolution_cursor()
+                        .and_then(|c| c.chosen_damage_source)
+                        .is_none()
+                {
+                    let filter = match source {
+                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
+                        None => crate::damage::DamageSourceChoiceFilter::Any,
+                    };
+                    let sources =
+                        self.legal_damage_sources(&filter, entry.controller(), source_object)?;
+                    if !sources.is_empty() {
+                        let frame = EffectDecision::DamageSourceChoice(
+                            crate::effects::DamageSourceChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: entry.controller(),
+                                sources,
+                            },
+                        );
+                        return Ok(StepOutcome::Pending(frame));
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 self.install_temporary_rule(
                     entry,
                     index,

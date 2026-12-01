@@ -210,6 +210,79 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
+                StackTargetSelector::Source,
+                StackOpKind::Retarget {
+                    single_target_only,
+                    new_target,
+                },
+            ) => {
+                let source_obj = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                let target_id = source_obj.and_then(|obj_id| {
+                    self.window
+                        .entries()
+                        .iter()
+                        .find(|s| matches!(s.kind(), StackKind::CardSpell(cid) if *cid == obj_id))
+                        .map(|s| s.id())
+                });
+                let mut changed = false;
+                if let Some(original) = target_id
+                    && let Some(query) = new_target.as_deref()
+                    && !matches!(query, crate::toolbox::ObjectQuery::ZoneScan { .. })
+                    && let Some(changes) =
+                        self.resolve_fixed_retarget(entry, original, *single_target_only, query)?
+                {
+                    let before_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    let before_snap = self.rules_snapshot(None)?;
+                    self.window.change_targets(original, changes)?;
+                    let after_targets: Vec<TargetChoice> = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == original)
+                        .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                        .unwrap_or_default();
+                    if before_targets != after_targets {
+                        changed = true;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_snap,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                        entry: original,
+                                        before: before_targets.clone(),
+                                        after: after_targets.clone(),
+                                    },
+                                ])
+                            },
+                        )?;
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(usize::from(changed)));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
                 StackTargetSelector::CopyTarget(copy_target),
                 StackOpKind::Copy {
                     count,
@@ -218,6 +291,7 @@ impl EffectWindow {
                     ability_mode,
                     copy_controller,
                     exceptions,
+                    forced_target,
                 },
             ) => {
                 if *interactive_retarget
@@ -347,6 +421,12 @@ impl EffectWindow {
                         };
                         'copy_seats: for copy_seat in copy_controllers {
                             for _ in 0..copies {
+                                let changes = if let Some(query) = forced_target.as_deref() {
+                                    self.resolve_fixed_retarget(entry, target_id, false, query)?
+                                        .unwrap_or_default()
+                                } else {
+                                    vec![]
+                                };
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
                                     let Ok(mut copy_src) =
@@ -355,14 +435,14 @@ impl EffectWindow {
                                         break 'copy_seats;
                                     };
                                     copy_src.copy_exceptions = exceptions.clone();
-                                    self.create_copy(&copy_src, copy_seat, vec![])?
+                                    self.create_copy(&copy_src, copy_seat, changes)?
                                 } else if let Some(payload) = self.payloads.get(&target_id).cloned()
                                 {
                                     self.create_ability_copy(
                                         &target_entry,
                                         payload,
                                         copy_seat,
-                                        vec![],
+                                        changes,
                                     )?
                                 } else {
                                     break 'copy_seats;

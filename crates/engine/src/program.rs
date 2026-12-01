@@ -1789,11 +1789,14 @@ pub enum TemporaryRuleKind {
         source: Option<ObjectFilter>,
         source_chosen_color: bool,
         source_chosen_type: bool,
+        source_chosen_object: bool,
         source_is_target: bool,
         half_round_down: bool,
         recipient: crate::characteristics::StaticDamageRecipient,
         combat_only: bool,
         one_shot: bool,
+        divided: bool,
+        followup: Option<Box<crate::characteristics::DamagePreventFollowup>>,
     },
     /// Duration-scoped damage redirection shield (CR 614.9, e.g. Shield Dancer, Blood of the Martyr, Harm's Way).
     RedirectNextDamage {
@@ -1816,11 +1819,14 @@ impl TemporaryRuleKind {
             source: None,
             source_chosen_color: false,
             source_chosen_type: false,
+            source_chosen_object: false,
             source_is_target: false,
             half_round_down: false,
             recipient: crate::characteristics::StaticDamageRecipient::Any,
             combat_only: true,
             one_shot: false,
+            divided: false,
+            followup: None,
         }
     }
 
@@ -2069,12 +2075,18 @@ impl TemporaryRuleKind {
                 source,
                 source_is_target,
                 recipient,
+                followup,
                 ..
             } => {
                 amount.as_deref().is_some_and(ValueExpr::uses_target)
                     || *source_is_target
                     || source.as_ref().is_some_and(filter_uses_target)
                     || recipient_uses_target(recipient)
+                    || matches!(
+                        followup.as_deref(),
+                        Some(crate::characteristics::DamagePreventFollowup::InlineBody(body))
+                            if body.instructions.iter().any(Instruction::uses_mode_target)
+                    )
             }
             Self::RedirectNextDamage {
                 amount,
@@ -2106,6 +2118,14 @@ impl TemporaryRuleKind {
                     return true;
                 }
                 let ability_uses_target = match ability.as_ref() {
+                    crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        action:
+                            crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                body,
+                                ..
+                            },
+                        ..
+                    } => body.instructions.iter().any(Instruction::uses_mode_target),
                     crate::characteristics::StaticContinuousAbility::DamageRule {
                         rule:
                             crate::characteristics::StaticDamageRule::ModifyDamage {
@@ -4561,11 +4581,22 @@ impl ExecutableBody {
         })
     }
 
-    /// Dynamic damage total expression for `DamageTargetQuery::Divided`.
+    /// Dynamic damage total expression for `DamageTargetQuery::Divided` or divided `PreventDamageShield`.
     pub fn target_division_expr(&self) -> Option<&ValueExpr> {
         self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
                 crate::toolbox::DamageTargetQuery::Divided { total, .. } => Some(total.as_ref()),
+                _ => None,
+            },
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule) => match rule.as_ref() {
+                    TemporaryRuleKind::PreventDamageShield {
+                        amount: Some(expr),
+                        divided: true,
+                        ..
+                    } => Some(expr.as_ref()),
+                    _ => None,
+                },
                 _ => None,
             },
             _ => None,
@@ -4591,6 +4622,17 @@ impl ExecutableBody {
             Instruction::DealDamage(spec) => match &spec.recipients {
                 crate::toolbox::DamageTargetQuery::Divided { max_targets, .. } => {
                     Some(*max_targets)
+                }
+                _ => None,
+            },
+            Instruction::ApplyContinuous(spec) => match &spec.payload {
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule)
+                    if matches!(
+                        rule.as_ref(),
+                        TemporaryRuleKind::PreventDamageShield { divided: true, .. }
+                    ) =>
+                {
+                    Some(None)
                 }
                 _ => None,
             },
@@ -8173,7 +8215,8 @@ impl ExecutableBody {
                         (
                             StackTargetSelector::Matching { .. } | StackTargetSelector::Bound(_),
                             _,
-                        ) => None,
+                        )
+                        | (StackTargetSelector::Source, StackOpKind::Retarget { .. }) => None,
                         (
                             StackTargetSelector::Triggering,
                             StackOpKind::Counter {
@@ -9593,7 +9636,24 @@ impl ExecutableBody {
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                None
+                if let StaticContinuousAbility::EventReplacement {
+                    action:
+                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                            body, ..
+                        },
+                    ..
+                } = ability.as_ref()
+                    && body.instructions.iter().any(Instruction::uses_mode_target)
+                {
+                    match &self.target {
+                        BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
+                        BodyTarget::Player { .. } => Some(OperandFamily::Player),
+                        BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
             }
             TemporaryRuleKind::PreventDamageShield {
                 amount,

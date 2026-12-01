@@ -1771,7 +1771,28 @@ pub(crate) fn lower_object_mutation(
                 _ => Err(LoweringError::Unsupported("v2:object-mutation-change-text")),
             }
         }
-        v2::ObjectMutation::RetargetTo(_) => {
+        v2::ObjectMutation::RetargetTo(dest) => {
+            if matches!(
+                subject,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::TheCopies)
+            ) {
+                let dest_query = lower_mutation_subject_query(dest, acc, ctx)?;
+                for ins in acc.instructions.iter_mut().rev().take(4) {
+                    if let Instruction::StackOp(spec) = ins
+                        && let StackOpKind::Copy {
+                            may_choose_new_targets,
+                            interactive_retarget,
+                            forced_target,
+                            ..
+                        } = &mut spec.op
+                    {
+                        *may_choose_new_targets = false;
+                        *interactive_retarget = false;
+                        *forced_target = Some(Box::new(dest_query));
+                        return Ok(());
+                    }
+                }
+            }
             Err(LoweringError::Unsupported("v2:object-mutation-retarget-to"))
         }
         v2::ObjectMutation::RemoveSubtypes(subtypes) => {
@@ -2298,6 +2319,20 @@ fn lower_player_mutation_inner(
                     op: StackOpKind::Retarget {
                         single_target_only: force_change_other
                             || f.flags.contains(v2::FilterFlags::SINGLE_TARGET),
+                        new_target: lowered_new_target,
+                    },
+                })));
+                return Ok(());
+            }
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            ) && !ctx.is_spell_body
+            {
+                acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                    target: StackTargetSelector::Source,
+                    op: StackOpKind::Retarget {
+                        single_target_only: force_change_other,
                         new_target: lowered_new_target,
                     },
                 })));

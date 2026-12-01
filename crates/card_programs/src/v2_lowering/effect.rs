@@ -869,6 +869,8 @@ pub(crate) fn lower_effects_into(
                 | v2::Effect::BranchCondition { .. }
                 | v2::Effect::IfPrevious { .. }
                 | v2::Effect::ForEach { .. }
+                | v2::Effect::StartingWith { .. }
+                | v2::Effect::Vote { .. }
         ) && effects
             .get(i + 1)
             .is_some_and(|next| extract_copy_retarget_player(next).is_some())
@@ -3271,6 +3273,23 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                 *alt_source = base_source.clone();
             }
         }
+        // Carry the base target into `PreventDamage` replacement branches (e.g. Orim's Touch:
+        // "Prevent the next 2 damage ... to any target. If kicked, prevent the next 4 ... to that permanent or player instead.")
+        if let v2::Effect::PreventDamage {
+            target: Some(base_target),
+            ..
+        } = &current
+            && atoms::subject_is_targeting(base_target)
+            && merged_then.len() == 1
+            && let v2::Effect::PreventDamage {
+                target: Some(alt_target),
+                ..
+            } = &mut merged_then[0]
+            && (is_anaphoric_damage_target(alt_target)
+                || matches!(alt_target, v2::SubjectRef::Compound(parts) if is_anaphoric_permanent_or_player(parts)))
+        {
+            *alt_target = base_target.clone();
+        }
         // When replacing `CreateToken { spec: base_spec, .. }` with an anaphoric token copy
         // (e.g. Adipose Offspring: "create a 2/2 white Alien creature token. If this creature's
         // emerge cost was paid, instead create X of those tokens"), carry `base_spec` forward.
@@ -3571,7 +3590,7 @@ fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bo
             spellwake_engine::toolbox::StackOpKind::Copy {
                 may_choose_new_targets: true,
                 ..
-            }
+            } | spellwake_engine::toolbox::StackOpKind::CopyCapturedAbility
         ),
         Instruction::RepeatLoop(spec) => {
             instructions_emit_retargetable_stack_copy(&spec.body.instructions)
@@ -9824,18 +9843,18 @@ fn lower_prevent_damage(
             && !acc.target_set
             && ctx.last_moved_binding.is_none());
 
-    let (source_filter, source_is_target) = match source {
-        None => (None, false),
-        Some(v2::SubjectRef::SelfObject) => (Some(EngineObjectFilter::self_object()), false),
+    let (source_filter, source_is_target, source_chosen_object) = match source {
+        None => (None, false, false),
+        Some(v2::SubjectRef::SelfObject) => (Some(EngineObjectFilter::self_object()), false, false),
         Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
             register_filter_player_targets(f, acc, ctx)?;
-            (Some(filter::lower_object_filter(f, ctx)?), false)
+            (Some(filter::lower_object_filter(f, ctx)?), false, false)
         }
         Some(subj @ v2::SubjectRef::TargetObject { .. }) => {
             let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
             acc.register_target(bt, tc)?;
             ctx.has_object_target = true;
-            (None, true)
+            (None, true, false)
         }
         Some(v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::It
@@ -9843,10 +9862,19 @@ fn lower_prevent_damage(
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatObject
             | v2::AnaphoraRef::SameTarget,
-        )) if acc.target_set => (None, true),
+        )) if acc.target_set => (None, true, false),
         Some(v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
-        )) if allow_prevent_it_as_self => (Some(EngineObjectFilter::self_object()), false),
+        )) if allow_prevent_it_as_self => (Some(EngineObjectFilter::self_object()), false, false),
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatObject,
+        )) if !acc.target_set
+            && ctx.last_moved_binding.is_none()
+            && ctx.in_loop_object.is_none()
+            && !ctx.in_trigger =>
+        {
+            (None, false, true)
+        }
         Some(_) => {
             return Err(LoweringError::Unsupported("v2:prevent-damage-source"));
         }
@@ -9855,6 +9883,7 @@ fn lower_prevent_damage(
     if let Some(v2::SubjectRef::Compound(parts)) = target
         && amount.is_none()
         && !parts.is_empty()
+        && !parts.iter().any(atoms::subject_is_targeting)
     {
         for part in parts {
             lower_prevent_damage(amount, combat_only, source, Some(part), duration, acc, ctx)?;
@@ -9862,6 +9891,7 @@ fn lower_prevent_damage(
         return Ok(());
     }
 
+    let mut divided = false;
     let recipient = match target {
         None => StaticDamageRecipient::Any,
         Some(v2::SubjectRef::Player(v2::PlayerRef::You)) => StaticDamageRecipient::Controller,
@@ -9939,6 +9969,14 @@ fn lower_prevent_damage(
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
             StaticDamageRecipient::TargetAny
         }
+        Some(v2::SubjectRef::AnyTargetCounted {
+            count: count @ (v2::TargetCount::AnyNumber | v2::TargetCount::UpTo(_)),
+            another: false,
+        }) if lowered_amount.is_some() => {
+            acc.register_target(BodyTarget::SINGLE_ANY_TARGET, *count)?;
+            divided = true;
+            StaticDamageRecipient::TargetAny
+        }
         Some(v2::SubjectRef::AnyTargetCounted { .. }) => {
             return Err(LoweringError::Unsupported("v2:prevent-damage-multi-target"));
         }
@@ -9971,79 +10009,53 @@ fn lower_prevent_damage(
             register_filter_player_targets(f, acc, ctx)?;
             StaticDamageRecipient::MatchingPermanent(filter::lower_object_filter(f, ctx)?)
         }
+        Some(subj @ v2::SubjectRef::Compound(parts))
+            if parts.iter().any(atoms::subject_is_targeting) =>
+        {
+            let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
+            acc.register_target(bt, tc)?;
+            if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec.slots.last()
+            {
+                StaticDamageRecipient::BoundTarget(slot.bind_to)
+            } else {
+                StaticDamageRecipient::TargetAny
+            }
+        }
         Some(v2::SubjectRef::Compound(parts)) if parts.len() == 2 => {
             if acc.target_set && is_anaphoric_permanent_or_player(parts) {
                 StaticDamageRecipient::TargetAny
             } else {
-                let has_you = parts
-                    .iter()
-                    .any(|p| matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
-                let other = parts
-                    .iter()
-                    .find(|p| !matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
-                if has_you
-                    && let Some(
-                        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
-                    ) = other
-                    && f.controller == Some(ast::ControllerRelation::You)
-                    && f.forbidden_types.is_empty()
-                    && f.subtypes.is_empty()
-                    && f.any_colors.is_empty()
-                    && f.predicates.is_empty()
-                    && f.flags.is_empty()
-                {
-                    if f.any_permanent && f.all_types.is_empty() && f.any_types.is_empty() {
-                        StaticDamageRecipient::ControllerOrControlledPermanent
-                    } else if (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
-                        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
-                    {
-                        StaticDamageRecipient::ControllerOrControlledCreatures
+                let player_part = parts.iter().find_map(|p| match p {
+                    v2::SubjectRef::Player(pr) => Some(*pr),
+                    _ => None,
+                });
+                let obj_filter_part = parts.iter().find_map(|p| match p {
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+                        Some(f)
+                    }
+                    _ => None,
+                });
+                if let (Some(pr), Some(f)) = (player_part, obj_filter_part) {
+                    let players = match pr {
+                        v2::PlayerRef::You => Some(PlayerRelation::Controller),
+                        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                            Some(PlayerRelation::Opponent)
+                        }
+                        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                            Some(PlayerRelation::AnyParticipant)
+                        }
+                        _ => None,
+                    };
+                    if let Some(players) = players {
+                        register_filter_player_targets(f, acc, ctx)?;
+                        let permanent = filter::lower_object_filter(f, ctx)?;
+                        StaticDamageRecipient::MatchingPermanentOrPlayer { permanent, players }
                     } else {
                         return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
                     }
                 } else {
-                    let has_opp = parts.iter().any(|p| {
-                        matches!(
-                            p,
-                            v2::SubjectRef::Player(
-                                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
-                            )
-                        )
-                    });
-                    let opp_other = parts.iter().find(|p| {
-                        !matches!(
-                            p,
-                            v2::SubjectRef::Player(
-                                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
-                            )
-                        )
-                    });
-                    if has_opp
-                        && let Some(
-                            v2::SubjectRef::Group(f)
-                            | v2::SubjectRef::All(f)
-                            | v2::SubjectRef::Each(f),
-                        ) = opp_other
-                        && matches!(
-                            f.controller,
-                            Some(
-                                ast::ControllerRelation::Opponent
-                                    | ast::ControllerRelation::Opponents
-                            )
-                        )
-                        && f.any_permanent
-                        && f.all_types.is_empty()
-                        && f.any_types.is_empty()
-                        && f.forbidden_types.is_empty()
-                        && f.subtypes.is_empty()
-                        && f.any_colors.is_empty()
-                        && f.predicates.is_empty()
-                        && f.flags.is_empty()
-                    {
-                        StaticDamageRecipient::OpponentOrOpponentPermanent
-                    } else {
-                        return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
-                    }
+                    return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
                 }
             }
         }
@@ -10059,11 +10071,14 @@ fn lower_prevent_damage(
                 source: source_filter,
                 source_chosen_color: false,
                 source_chosen_type: false,
+                source_chosen_object,
                 source_is_target,
                 half_round_down: false,
                 recipient,
                 combat_only,
-                one_shot: false,
+                one_shot: source_chosen_object && amount.is_none(),
+                divided,
+                followup: None,
             },
             dur,
         ),
@@ -21048,7 +21063,8 @@ fn is_inline_prevent_followup_body_supported(body: &ExecutableBody) -> bool {
         Instruction::Jump { .. }
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
-        | Instruction::MutatePlayer(_) => true,
+        | Instruction::MutatePlayer(_)
+        | Instruction::DealDamage(_) => true,
         Instruction::ZoneOp(spec) => {
             matches!(spec.selection, ZoneSelection::All)
                 && is_supported_inline_prevent_object_query(&spec.source)
@@ -21200,6 +21216,279 @@ fn lower_non_target_prevent_followup_recipient(
 }
 
 fn try_fuse_prevent_damage_followup(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if let Some(next_i) = try_fuse_prevent_damage_static_followup(effects, i, acc, ctx)? {
+        return Ok(Some(next_i));
+    }
+    try_fuse_prevent_damage_shield_followup(effects, i, acc, ctx)
+}
+
+fn fold_prevented_damage_loop_effects(
+    expr: &v2::ValueExpr,
+    loop_body: &[v2::Effect],
+) -> Option<Vec<v2::Effect>> {
+    match loop_body {
+        [
+            v2::Effect::CreateToken {
+                controller,
+                count,
+                spec,
+                modifiers,
+            },
+        ] if value::lower_value_const(count) == Some(1) => Some(vec![v2::Effect::CreateToken {
+            controller: *controller,
+            count: expr.clone(),
+            spec: spec.clone(),
+            modifiers: modifiers.clone(),
+        }]),
+        [
+            v2::Effect::ZoneOp {
+                actor,
+                op,
+                subject,
+                from,
+                to,
+                modifiers,
+                except,
+                count: Some(cs),
+            },
+        ] if value::lower_value_const(&cs.count) == Some(1) => {
+            let mut scaled_cs = cs.clone();
+            scaled_cs.count = expr.clone();
+            Some(vec![v2::Effect::ZoneOp {
+                actor: *actor,
+                op: op.clone(),
+                subject: subject.clone(),
+                from: from.clone(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: Some(scaled_cs),
+            }])
+        }
+        [v2::Effect::AdjustLife { player, amount, op }]
+            if value::lower_value_const(amount) == Some(1) =>
+        {
+            Some(vec![v2::Effect::AdjustLife {
+                player: *player,
+                amount: expr.clone(),
+                op: *op,
+            }])
+        }
+        _ => None,
+    }
+}
+
+fn try_fuse_prevent_damage_shield_followup(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::PreventDamage {
+        amount,
+        combat_only,
+        source,
+        target,
+        duration,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(next_eff) = effects.get(i + 1) else {
+        return Ok(None);
+    };
+    let is_candidate = match next_eff {
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PriorActionMatched {
+                    action: v2::PriorActionKind::DamagePreventedThisWay,
+                    filter,
+                },
+            else_body,
+            ..
+        } if filter.is_empty() && else_body.is_empty() => true,
+        v2::Effect::ReflexiveTrigger(_) => true,
+        v2::Effect::DelayedTrigger {
+            trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
+            ..
+        } => true,
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
+            ..
+        } if value_expr_uses_damage_prevented_this_way(expr) => true,
+        _ => false,
+    };
+    if !is_candidate {
+        return Ok(None);
+    }
+
+    let saved_ctx = CtxFlowSnapshot::capture(ctx);
+    let mut temp_acc = BodyAcc::new();
+    let lower_res = lower_prevent_damage(
+        amount.as_ref(),
+        *combat_only,
+        source.as_ref(),
+        target.as_ref(),
+        duration,
+        &mut temp_acc,
+        ctx,
+    );
+    if lower_res.is_err() {
+        saved_ctx.restore(ctx);
+        return Ok(None);
+    }
+    let Ok([Instruction::ApplyContinuous(mut spec)]) =
+        <[Instruction; 1]>::try_from(temp_acc.instructions)
+    else {
+        saved_ctx.restore(ctx);
+        return Ok(None);
+    };
+    let ContinuousPayload::TemporaryRule(ref mut rule) = spec.payload else {
+        saved_ctx.restore(ctx);
+        return Ok(None);
+    };
+    let TemporaryRuleKind::PreventDamageShield {
+        recipient,
+        followup: shield_followup,
+        ..
+    } = rule.as_mut()
+    else {
+        saved_ctx.restore(ctx);
+        return Ok(None);
+    };
+    let recipient_copy = *recipient;
+    let recipient_is_permanent = matches!(
+        recipient_copy,
+        StaticDamageRecipient::SelfObject
+            | StaticDamageRecipient::AttachedHost
+            | StaticDamageRecipient::TargetObject
+            | StaticDamageRecipient::BoundTarget(_)
+            | StaticDamageRecipient::ControlledCreatures
+            | StaticDamageRecipient::Creatures
+            | StaticDamageRecipient::OpponentCreatures
+            | StaticDamageRecipient::MatchingPermanent(_)
+    );
+    let is_counter_recipient_subj = |subj: &v2::SubjectRef| {
+        matches!(
+            subj,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+            )
+        ) || matches!(
+            (subj, recipient_copy),
+            (
+                v2::SubjectRef::SelfObject,
+                StaticDamageRecipient::SelfObject
+            )
+        )
+    };
+
+    let mut followup_target: Option<BodyTarget> = None;
+    let followup: DamagePreventFollowup = match next_eff {
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
+            body,
+        } if matches!(
+            expr,
+            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DamagePreventedThisWay)
+        ) =>
+        {
+            if recipient_is_permanent
+                && let [
+                    v2::Effect::MutateObject {
+                        subject,
+                        mutation:
+                            v2::ObjectMutation::PutCounters {
+                                kind,
+                                count: v2::ValueExpr::Const(1),
+                            },
+                        duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    },
+                ] = body.as_slice()
+                && is_counter_recipient_subj(subject)
+                && let Ok(ek) = atoms::lower_counter_kind(kind)
+                && ek.is_permanent()
+            {
+                DamagePreventFollowup::PutCountersOnRecipient {
+                    kind: ek,
+                    per_prevented: true,
+                }
+            } else if let Some(folded) = fold_prevented_damage_loop_effects(expr, body) {
+                let mut rewritten = folded;
+                rewrite_prevented_amount_in_effects(&mut rewritten);
+                let Ok(body) = lower_effect_body(&rewritten, ctx) else {
+                    saved_ctx.restore(ctx);
+                    return Ok(None);
+                };
+                if !is_inline_prevent_followup_body_supported(&body) {
+                    saved_ctx.restore(ctx);
+                    return Ok(None);
+                }
+                DamagePreventFollowup::InlineBody(Box::new(body))
+            } else {
+                saved_ctx.restore(ctx);
+                return Ok(None);
+            }
+        }
+        v2::Effect::BranchCondition { then_body, .. }
+        | v2::Effect::ReflexiveTrigger(then_body)
+        | v2::Effect::DelayedTrigger {
+            trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
+            body: then_body,
+        } => {
+            let mut rewritten = then_body.clone();
+            rewrite_prevented_amount_in_effects(&mut rewritten);
+            let prev_in_trigger = ctx.in_trigger;
+            ctx.in_trigger = true;
+            let body_res = lower_effect_body(&rewritten, ctx);
+            ctx.in_trigger = prev_in_trigger;
+            let Ok(mut body) = body_res else {
+                saved_ctx.restore(ctx);
+                return Ok(None);
+            };
+            if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+                followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
+            }
+            if !is_inline_prevent_followup_body_supported(&body) {
+                saved_ctx.restore(ctx);
+                return Ok(None);
+            }
+            DamagePreventFollowup::InlineBody(Box::new(body))
+        }
+        _ => {
+            saved_ctx.restore(ctx);
+            return Ok(None);
+        }
+    };
+
+    if temp_acc.target_set {
+        if let Err(err) = acc.register_target(temp_acc.target, v2::TargetCount::Exact(1)) {
+            saved_ctx.restore(ctx);
+            return Err(err);
+        }
+        sync_ctx_target_flags(acc, ctx);
+    }
+    if let Some(ft) = followup_target {
+        if let Err(err) = acc.register_target(ft, v2::TargetCount::Exact(1)) {
+            saved_ctx.restore(ctx);
+            return Err(err);
+        }
+        sync_ctx_target_flags(acc, ctx);
+    }
+    *shield_followup = Some(Box::new(followup));
+    acc.push(Instruction::ApplyContinuous(spec));
+    Ok(Some(i + 2))
+}
+
+fn try_fuse_prevent_damage_static_followup(
     effects: &[v2::Effect],
     i: usize,
     acc: &mut BodyAcc,
@@ -23875,13 +24164,32 @@ fn lower_next_time_replacement(
             ctx.in_trigger = prev_in_trigger;
             ctx.last_player_target = prev_last_player;
             sub_res?;
-            if sub_acc.target_set {
-                return Err(LoweringError::Unsupported(
-                    "v2:effect-next-time-replacement",
-                ));
+            let sub_had_target = sub_acc.target_set;
+            if sub_had_target {
+                if acc.target_set {
+                    return Err(LoweringError::Unsupported(
+                        "v2:effect-next-time-replacement",
+                    ));
+                }
+                let inner_target = sub_acc.target.clone();
+                acc.register_target(inner_target, v2::TargetCount::Exact(1))?;
+                sync_ctx_target_flags(acc, ctx);
             }
             let sub_body = sub_acc.into_body()?;
-            if !is_inline_replacement_body_lowerable(&sub_body) {
+            if !(sub_had_target
+                && !sub_body.instructions.is_empty()
+                && sub_body.instructions.iter().all(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::DealDamage(_)
+                            | Instruction::AdjustLife(_)
+                            | Instruction::DrawCards(_)
+                            | Instruction::MutateObject(_)
+                            | Instruction::ZoneOp(_)
+                    )
+                }))
+                && !is_inline_replacement_body_lowerable(&sub_body)
+            {
                 return Err(LoweringError::Unsupported(
                     "v2:effect-next-time-replacement",
                 ));
@@ -24134,11 +24442,14 @@ fn lower_next_time_replacement(
                             source: source_filter,
                             source_chosen_color: false,
                             source_chosen_type: false,
+                            source_chosen_object: false,
                             source_is_target,
                             recipient,
                             combat_only: *combat_only,
                             one_shot: true,
                             half_round_down: false,
+                            divided: false,
+                            followup: None,
                         },
                         dur,
                     ),
@@ -24172,7 +24483,9 @@ fn is_inline_replacement_body_lowerable(body: &ExecutableBody) -> bool {
         | Instruction::DealDamage(_)
         | Instruction::ZoneOp(_)
         | Instruction::MutateObject(_) => true,
-        Instruction::ForEach { body, .. } => is_inline_replacement_body_lowerable(body),
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            is_inline_replacement_body_lowerable(body)
+        }
         Instruction::PromptChoice(spec) => spec
             .option_branches
             .iter()

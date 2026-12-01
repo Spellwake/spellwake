@@ -59,6 +59,7 @@ pub(super) enum DamageFollowup {
     },
     InlineBody {
         replacement: Box<super::event_replacement::EventBodyReplacement>,
+        target: Option<TargetRef>,
         prevented: RulesInteger,
     },
     LibraryTop {
@@ -2588,10 +2589,13 @@ impl EffectWindow {
                 }
                 DamageFollowup::InlineBody {
                     replacement,
+                    target,
                     prevented,
                 } => {
-                    self.execute_inline_replacement_body_with_amount(
+                    self.execute_inline_replacement_body_with_target(
                         &replacement,
+                        None,
+                        target,
                         Some(prevented),
                         cause,
                         append,

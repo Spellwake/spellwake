@@ -632,6 +632,7 @@ impl EffectWindow {
                                         ability_mode: false,
                                         copy_controller: None,
                                         exceptions: None,
+                                        forced_target: None,
                                     },
                                 },
                             ))],
