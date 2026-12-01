@@ -1400,6 +1400,7 @@ pub struct EffectWindow {
     prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
     prospective_entry_copies: BTreeMap<ObjectId, entry_copy::EntryCopyResult>,
     copy_entry_counters: BTreeMap<ObjectId, usize>,
+    pending_copy_riders: BTreeMap<ObjectId, (Box<ExecutableBody>, ObjectId)>,
     resolution_aura_choices: BTreeMap<ObjectId, TargetRef>,
     settled_entry_destinations: BTreeMap<ObjectId, crate::program::PublicZoneDestination>,
     pending_entry_reveals: Vec<GameObject>,
@@ -2467,6 +2468,7 @@ impl EffectWindow {
             prospective_as_enters_counters: BTreeMap::new(),
             prospective_entry_copies: BTreeMap::new(),
             copy_entry_counters: BTreeMap::new(),
+            pending_copy_riders: BTreeMap::new(),
             resolution_aura_choices: BTreeMap::new(),
             settled_entry_destinations: BTreeMap::new(),
             pending_entry_reveals: Vec::new(),
@@ -8761,6 +8763,9 @@ impl EffectWindow {
                 .insert(new, copy.definition);
             if copy.extra_counters > 0 {
                 self.copy_entry_counters.insert(new, copy.extra_counters);
+            }
+            if let Some(rider) = copy.on_copy_rider {
+                self.pending_copy_riders.insert(new, rider);
             }
         }
         if let Some(controller) = self.prospective_entry_controllers.remove(&old) {

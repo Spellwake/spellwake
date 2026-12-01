@@ -1939,6 +1939,218 @@ mod tests {
     }
 
     #[test]
+    fn lane_b_wave2_generalized_replacements_lower_and_validate() {
+        let mut members = vec![
+            "Assassin".to_string(),
+            "Bear".to_string(),
+            "Dragon".to_string(),
+            "Elemental".to_string(),
+            "Elf".to_string(),
+            "Hero".to_string(),
+            "Human".to_string(),
+            "Jellyfish".to_string(),
+            "Ooze".to_string(),
+            "Shaman".to_string(),
+            "Shapeshifter".to_string(),
+            "Spider".to_string(),
+            "Wall".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-b-w2-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane b w2 vocab");
+
+        let cases = [
+            // EnterAsCopyWithRider
+            (
+                "Vesuva",
+                "Land",
+                None,
+                None,
+                "You may have this land enter tapped as a copy of any land on the battlefield.",
+            ),
+            (
+                "Callidus Assassin",
+                "Creature \u{2014} Shapeshifter Assassin",
+                Some("{4}{U}{B}"),
+                Some(("3", "3")),
+                "Flash\nPolymorphine \u{2014} You may have this creature enter tapped as a copy of any creature on the battlefield, except it has \"When this creature enters, destroy up to one other target creature with the same name as this creature.\"",
+            ),
+            // ManaProductionReplacement
+            (
+                "Nyxbloom Ancient",
+                "Enchantment Creature \u{2014} Elemental",
+                Some("{4}{G}{G}{G}"),
+                Some(("5", "5")),
+                "Trample\nIf you tap a permanent for mana, it produces three times as much of that mana instead.",
+            ),
+            (
+                "Mana Reflection",
+                "Enchantment",
+                Some("{4}{G}{G}"),
+                None,
+                "If you tap a permanent for mana, it produces twice as much of that mana instead.",
+            ),
+            (
+                "Contamination",
+                "Enchantment",
+                Some("{2}{B}"),
+                None,
+                "At the beginning of your upkeep, sacrifice this enchantment unless you sacrifice a creature.\nIf a land is tapped for mana, it produces {B} instead of any other type and amount.",
+            ),
+            (
+                "Infernal Darkness",
+                "Enchantment",
+                Some("{2}{B}{B}"),
+                None,
+                "Cumulative upkeep\u{2014}Pay {B} and 1 life.\nIf a land is tapped for mana, it produces {B} instead of any other type.",
+            ),
+            (
+                "Ritual of Subdual",
+                "Enchantment",
+                Some("{4}{G}{G}"),
+                None,
+                "Cumulative upkeep {2}\nIf a land is tapped for mana, it produces colorless mana instead of any other type.",
+            ),
+            (
+                "Damping Sphere Mana Only",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.",
+            ),
+            (
+                "Pale Moon",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Until end of turn, if a player taps a nonbasic land for mana, it produces colorless mana instead of any other type.",
+            ),
+            (
+                "Deep Water",
+                "Enchantment",
+                Some("{U}{U}"),
+                None,
+                "{U}: Until end of turn, if you tap a land you control for mana, it produces {U} instead of any other type.",
+            ),
+            (
+                "Pulse of Llanowar",
+                "Enchantment",
+                Some("{3}{G}"),
+                None,
+                "If a basic land you control is tapped for mana, it produces mana of a color of your choice instead of any other type.",
+            ),
+            (
+                "Harvest Mage",
+                "Creature \u{2014} Human",
+                Some("{G}"),
+                Some(("1", "1")),
+                "{G}, {T}, Discard a card: Until end of turn, if you tap a land for mana, it produces one mana of a color of your choice instead of any other type and amount.",
+            ),
+            (
+                "Reality Twist",
+                "Enchantment",
+                Some("{U}{U}{U}"),
+                None,
+                "Cumulative upkeep {1}{U}{U}\nIf tapped for mana, Plains produce {R}, Swamps produce {G}, Mountains produce {W}, and Forests produce {B} instead of any other type.",
+            ),
+            (
+                "Naked Singularity",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "Cumulative upkeep {3}\nIf tapped for mana, Plains produce {R}, Islands produce {G}, Swamps produce {W}, Mountains produce {U}, and Forests produce {B} instead of any other type.",
+            ),
+            (
+                "False Dawn",
+                "Sorcery",
+                Some("{1}{W}"),
+                None,
+                "Until end of turn, spells and abilities you control that would add colored mana instead add that much white mana. Until end of turn, you may spend white mana as though it were mana of any color.\nDraw a card.",
+            ),
+            // Multi-choice AsEnters (entry_tap + as_enters_body)
+            (
+                "Volrath's Laboratory",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "As this artifact enters, choose a color and a creature type.\n{5}, {T}: Create a 2/2 creature token of the chosen color and type.",
+            ),
+            (
+                "Riptide Replicator",
+                "Artifact",
+                Some("{X}{4}"),
+                None,
+                "As this artifact enters, choose a color and a creature type.\nThis artifact enters with X charge counters on it.\n{4}, {T}: Create an X/X creature token of the chosen color and type, where X is the number of charge counters on this artifact.",
+            ),
+            (
+                "Temple of the Dragon Queen",
+                "Land",
+                None,
+                None,
+                "As this land enters, you may reveal a Dragon card from your hand. This land enters tapped unless you revealed a Dragon card this way or you control a Dragon.\nAs this land enters, choose a color.\n{T}: Add one mana of the chosen color.",
+            ),
+            // BeginStep & Explore event replacements
+            (
+                "Fasting",
+                "Enchantment",
+                Some("{W}"),
+                None,
+                "At the beginning of your upkeep, put a hunger counter on this enchantment. Then destroy this enchantment if it has five or more hunger counters on it.\nIf you would begin your draw step, you may skip that step instead. If you do, you gain 2 life.\nWhen you draw a card, destroy this enchantment.",
+            ),
+            // Resolution-time OthersEnterWithCountersExpr
+            (
+                "Runadi, Behemoth Caller",
+                "Legendary Creature \u{2014} Elf Shaman",
+                Some("{2}{G}"),
+                Some(("1", "3")),
+                "Whenever you cast a creature spell with mana value 5 or greater, that creature enters with X additional +1/+1 counters on it, where X is its mana value minus 4.\nCreatures you control with three or more +1/+1 counters on them have haste.\n{T}: Add {G}.",
+            ),
+            (
+                "Communal Brewing",
+                "Enchantment",
+                Some("{1}{G}"),
+                None,
+                "When this enchantment enters, any number of target opponents each draw a card. Put an ingredient counter on this enchantment, then put an ingredient counter on it for each card drawn this way.\nWhenever you cast a creature spell, that creature enters with X additional +1/+1 counters on it, where X is the number of ingredient counters on this enchantment.",
+            ),
+            (
+                "Printlifter Ooze",
+                "Creature \u{2014} Ooze",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "Deathtouch\nWhenever this creature or another creature you control is turned face up, create a 0/0 green Ooze creature token with trample. The token enters with X +1/+1 counters on it, where X is the number of other creatures you control.\nDisguise {3}{G}",
+            ),
+            (
+                "Lich's Mirror",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "If you would lose the game, instead shuffle your hand, your graveyard, and all permanents you own into your library, then draw seven cards and your life total becomes 20.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in cases {
+            let card = test_card(name, ty, cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave 2 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

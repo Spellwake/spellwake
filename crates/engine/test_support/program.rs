@@ -10193,6 +10193,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"EventReplacement","id":id.0,"event":format!("{event:?}"),"condition":format!("{condition:?}"),"action":format!("{action:?}")});
         }
+        StaticContinuousAbility::ManaReplacement { id, rule } => {
+            return json!({"tag":"ManaReplacement","id":id.0,"rule":format!("{rule:?}")});
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),

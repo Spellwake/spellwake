@@ -1466,7 +1466,7 @@ pub(crate) fn lower_static_into_program(
                 return Ok(());
             }
             let selector = lower_subject_to_permanent_selector(subject, ctx)?;
-            let rule = build_others_enter_with_counters_rule(selector, ek, count, ctx)?;
+            let rule = build_others_enter_with_counters_rule(selector, ek, count, false, ctx)?;
             let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
             push_static_ability(
                 program,
@@ -3467,7 +3467,7 @@ pub(crate) fn lower_temporary_static(
             if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
                 return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
             }
-            let rule = build_others_enter_with_counters_rule(sel, ek, count, ctx)?;
+            let rule = build_others_enter_with_counters_rule(sel, ek, count, true, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
@@ -3850,7 +3850,8 @@ fn temporary_static_allowed_in_context(
         StaticContinuousAbility::Battlefield { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
         }
-        StaticContinuousAbility::EventReplacement { .. } => true,
+        StaticContinuousAbility::EventReplacement { .. }
+        | StaticContinuousAbility::ManaReplacement { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. } => false,
     }
@@ -6997,7 +6998,8 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::UntapRule { .. }
         | StaticContinuousAbility::Restriction { .. }
         | StaticContinuousAbility::Modifier { .. }
-        | StaticContinuousAbility::EventReplacement { .. } => true,
+        | StaticContinuousAbility::EventReplacement { .. }
+        | StaticContinuousAbility::ManaReplacement { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. } => false,
     }

@@ -640,6 +640,17 @@ impl EffectWindow {
             && !output
                 .as_deref()
                 .is_some_and(crate::mana::ManaOutput::skips_source_tap);
+        let produced = if self.retained_mana.is_some() {
+            produced
+        } else {
+            self.apply_mana_production_replacements(
+                &before.evaluated,
+                source,
+                controller,
+                tap_mana,
+                produced,
+            )
+        };
         let was_artifact = sacrificed_source
             .as_ref()
             .map(|source| source.was_artifact)

@@ -2577,12 +2577,28 @@ impl EffectWindow {
             let source_damage = self.resolution_damage_source(entry).ok();
             let source_entry = Some(entry.id());
             let mut rule = *rule;
-            // CR 611.2c: lock ChosenX eagerly when creating a temporary static rule.
-            if let TemporaryRuleKind::TemporaryStatic { ability, .. } = &mut rule
-                && let Ok(resolved_x) =
+            // CR 611.2c: lock ChosenX and resolution-time counter expressions eagerly when creating a temporary static rule.
+            if let TemporaryRuleKind::TemporaryStatic { ability, .. } = &mut rule {
+                if let Ok(resolved_x) =
                     self.resolve_value_expr(entry.controller(), &ValueExpr::chosen_x())
-            {
-                substitute_chosen_x_in_static(ability, &resolved_x);
+                {
+                    substitute_chosen_x_in_static(ability, &resolved_x);
+                }
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::OthersEnterWithCountersExpr {
+                            amount,
+                            ..
+                        },
+                    ..
+                } = ability.as_mut()
+                    && !amount.is_world_evaluable()
+                {
+                    let resolved = self
+                        .resolve_value_expr(entry.controller(), amount)?
+                        .max(0.into());
+                    **amount = ValueExpr::Literal(resolved);
+                }
             }
             match rule {
                 TemporaryRuleKind::DamageCantBePrevented => {
@@ -3966,6 +3982,21 @@ impl EffectWindow {
             }
             EffectManaYield::Fixed(produced) => produced.clone(),
         };
+        let before_snapshot = self.rules_snapshot(None)?;
+        let produced = if produced.is_empty() {
+            produced
+        } else {
+            let source_id = resolve_entry_mana_source(self)
+                .map(|s| s.object.id())
+                .unwrap_or(ObjectId::SENTINEL);
+            self.apply_mana_production_replacements(
+                &before_snapshot.view().evaluated,
+                source_id,
+                entry.controller(),
+                false,
+                produced,
+            )
+        };
         if let Some(source) = mana_lot_source
             && !produced.is_empty()
         {
@@ -3976,7 +4007,6 @@ impl EffectWindow {
                 crate::mana::ManaSpendEffect::RetainUntilCleanup,
             )?;
         }
-        let before_snapshot = self.rules_snapshot(None)?;
         let player = recipient;
         let before: BTreeMap<_, _> = produced
             .keys()

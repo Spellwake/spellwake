@@ -241,7 +241,7 @@ native!(StaticContinuousAbility, self, {
                 | StaticModifierRule::ExtraEntryLoyalty
                 | StaticModifierRule::TwiceLoyaltyPerTurn
         ),
-        Self::EventReplacement { .. } => false,
+        Self::EventReplacement { .. } | Self::ManaReplacement { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

@@ -6666,7 +6666,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
             CastPermissionRule::PlayLibraryTop(LibraryTopPermission::CreatureOfSourceEntryType)
         ),
         StaticContinuousAbility::Battlefield { .. }
-        | StaticContinuousAbility::EventReplacement { .. } => true,
+        | StaticContinuousAbility::EventReplacement { .. }
+        | StaticContinuousAbility::ManaReplacement { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. } => false,
     }

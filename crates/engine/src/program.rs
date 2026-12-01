@@ -2316,6 +2316,8 @@ pub struct EntryCopySpecExt {
     pub enters_tapped: bool,
     /// Additional printed mana abilities granted as part of the copy exception.
     pub extra_mana: Vec<ManaAbility>,
+    /// Optional rider body executed when the permanent enters as a copy (with trigger_subject = copied object).
+    pub on_copy_rider: Option<Box<ExecutableBody>>,
 }
 
 impl EntryCopySpecExt {
@@ -2344,6 +2346,7 @@ impl EntryCopySpecExt {
             optional: true,
             enters_tapped: false,
             extra_mana: Vec::new(),
+            on_copy_rider: None,
         }
     }
 
@@ -2390,6 +2393,19 @@ impl EntryCopySpecExt {
             if !mana.output.valid(vocabulary) {
                 return Err(DefinitionError::InvalidInstruction);
             }
+        }
+        if let Some(rider) = &self.on_copy_rider {
+            let rep_spec = TriggerSpec::new(TriggerEvent::StepBegan {
+                step: crate::turn::Step::Upkeep,
+                player: TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant),
+            });
+            rider.validate_in(
+                vocabulary,
+                BodyContext::TriggerBound {
+                    condition: &rep_spec,
+                    grouping: TriggerGrouping::EachOccurrence,
+                },
+            )?;
         }
         Ok(())
     }
@@ -9379,9 +9395,28 @@ impl ExecutableBody {
                         .validate_static_world(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                ability
-                    .validate(vocabulary)
-                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::OthersEnterWithCountersExpr {
+                            selector,
+                            kind,
+                            amount,
+                        },
+                    ..
+                } = ability.as_ref()
+                {
+                    if !kind.is_permanent() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    selector
+                        .validate(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                    amount.validate_amount(defined_slots, context, facts, vocabulary)?;
+                } else {
+                    ability
+                        .validate(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
                 use crate::characteristics::{
                     CastPermissionRule, LibraryTopPermission, SpellCostModifier, SpellDiscount,
                     StaticContinuousAbility, StaticDamageRecipient, StaticDamageRule,
@@ -9502,7 +9537,8 @@ impl ExecutableBody {
                     StaticContinuousAbility::Battlefield { selector, .. } => {
                         selector_allowed(selector)
                     }
-                    StaticContinuousAbility::EventReplacement { .. } => true,
+                    StaticContinuousAbility::EventReplacement { .. }
+                    | StaticContinuousAbility::ManaReplacement { .. } => true,
                     StaticContinuousAbility::CharacteristicDefining { .. }
                     | StaticContinuousAbility::CommandZoneActive { .. } => false,
                 };

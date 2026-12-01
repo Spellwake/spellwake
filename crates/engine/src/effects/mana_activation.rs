@@ -982,6 +982,38 @@ impl EffectWindow {
         };
         match selected {
             ManaOutput::Fixed(produced) => {
+                let total = produced
+                    .values()
+                    .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+                if !produced.is_empty()
+                    && let Ok(eval_now) = next.evaluated_characteristics()
+                    && let Some(override_amount) =
+                        next.active_any_color_mana_override(&eval_now, source, actor, true, &total)
+                {
+                    let amount = if override_amount { 1.into() } else { total };
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount,
+                        colors: ManaOutput::all_colors(),
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    return Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ));
+                }
                 let production = next.credit_mana_at_cut(
                     source,
                     ability,

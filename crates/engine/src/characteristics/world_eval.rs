@@ -6230,7 +6230,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::UntapRule { .. }
         | super::StaticContinuousAbility::Restriction { .. }
         | super::StaticContinuousAbility::Modifier { .. }
-        | super::StaticContinuousAbility::EventReplacement { .. } => {}
+        | super::StaticContinuousAbility::EventReplacement { .. }
+        | super::StaticContinuousAbility::ManaReplacement { .. } => {}
     }
     ability.validate(vocabulary)
 }

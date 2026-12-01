@@ -1760,6 +1760,9 @@ impl EffectWindow {
             if copy.extra_counters > 0 {
                 self.copy_entry_counters.insert(id, copy.extra_counters);
             }
+            if let Some(rider) = copy.on_copy_rider {
+                self.pending_copy_riders.insert(id, rider);
+            }
         }
         for member in admitted.iter().filter(|member| member.enters_tapped) {
             let id = by_member[&member.member];
