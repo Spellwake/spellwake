@@ -145,6 +145,17 @@ pub enum SpellCostModifier {
         delta: u8,
         less: bool,
     },
+    /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
+    OptionalPayLifeColorDiscount {
+        filter: Box<crate::program::ObjectFilter>,
+        life: u8,
+        color: ManaType,
+    },
+    /// Spells matching `filter` require an additional non-mana cost to cast.
+    AdditionalExtraCost {
+        filter: Box<crate::program::ObjectFilter>,
+        cost: Box<crate::activated::ExtraActivationCost>,
+    },
 }
 
 /// Static casting, library-top, graveyard-cast, and land-play permission rule.
@@ -247,6 +258,115 @@ pub enum CastPermissionRule {
         once_each_turn: bool,
         own_turn_only: bool,
     },
+    /// Players matching `players` may look at face-down permanents or cards (e.g. Lens of Clarity).
+    LookAtFaceDown {
+        players: crate::program::PlayerRelation,
+    },
+    /// Grant a parameterized or non-static keyword ability to matching spells/cards.
+    GrantSpellAbility {
+        any_player: bool,
+        matching: SpellFilter,
+        grant: Box<GrantedSpellKeyword>,
+    },
+    /// Generalized multi-zone cast/play permission specification.
+    ZoneCastExt(Box<ZoneCastPermissionSpec>),
+}
+
+/// Parameterized or non-static keyword ability granted to spells or cards by static or temporary rules.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GrantedSpellKeyword {
+    Flashback(Option<crate::mana::ManaCost>),
+    Harmonize(Option<crate::mana::ManaCost>),
+    Escape {
+        cost: crate::mana::ManaCost,
+        exile: u8,
+    },
+    Encore(Option<crate::mana::ManaCost>),
+    Undaunted,
+    Storm,
+    Cascade(std::num::NonZeroU8),
+    Replicate(Option<crate::mana::ManaCost>),
+    Affinity(crate::program::ObjectFilter),
+    Riot,
+    ReadAhead,
+    Blitz(Option<crate::mana::ManaCost>),
+    Dash(Option<crate::mana::ManaCost>),
+    Prowl(crate::mana::ManaCost),
+    Freerunning(crate::mana::ManaCost),
+    Ninjutsu(crate::mana::ManaCost),
+    Cycling(crate::mana::ManaCost),
+    Dredge(u8),
+    Suspend {
+        time: u8,
+        cost: crate::mana::ManaCost,
+    },
+    Conspire,
+    Demonstrate,
+    Assist,
+    Casualty(u8),
+    Warp(crate::mana::ManaCost),
+    Evoke(crate::mana::ManaCost),
+    Emerge(crate::mana::ManaCost),
+    EmergeEqualToManaCost,
+    Embalm(crate::mana::ManaCost),
+    Offspring(crate::mana::ManaCost),
+    WebSlinging(crate::mana::ManaCost),
+    Ripple(u8),
+    Miracle(Option<crate::mana::ManaCost>),
+    ScavengeEqualToManaCost,
+    MadnessEqualToManaCost,
+    Mayhem(Option<crate::mana::ManaCost>),
+}
+
+/// Zone covered by [`ZoneCastPermissionSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CastPermissionZone {
+    Hand,
+    Graveyard,
+    Exile,
+    LibraryTop,
+    Command,
+}
+
+/// Alternative cost modifier for play/cast permissions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CastPermissionAltCost {
+    #[default]
+    None,
+    Free,
+    PayLifeEqualToManaValue,
+    Mana(crate::mana::ManaCost),
+}
+
+/// Generalized cast/play permission specification for [`CastPermissionRule::ZoneCastExt`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ZoneCastPermissionSpec {
+    pub zones: Vec<CastPermissionZone>,
+    pub filter: Box<crate::program::ObjectFilter>,
+    pub lands_allowed: bool,
+    pub once_each_turn: bool,
+    pub own_turn_only: bool,
+    pub without_paying_mana_cost: bool,
+    pub pay_life_equal_to_mv: bool,
+    pub spend_mana_as_any_color: bool,
+    pub linked_to_source: bool,
+    pub exiled_this_turn: bool,
+    pub additional_cost: Option<Box<crate::activated::ExtraActivationCost>>,
+    pub max_mv: Option<Box<crate::program::ValueExpr>>,
+    pub enters_tapped: bool,
+    pub entry_counter: Option<(crate::effects::CounterKind, u8)>,
+    pub grant_haste_eot: bool,
+    pub put_into_gy_this_turn_non_bf: bool,
+    pub milled_this_turn: bool,
+    pub from_library_this_turn: bool,
+    pub any_player: bool,
+    pub snow_mana_as_any_color: bool,
+    pub on_cast_trigger: Option<Box<crate::program::ExecutableBody>>,
+    pub alt_cost: CastPermissionAltCost,
+    pub enters_with_counter: Option<crate::effects::CounterKind>,
+    pub exile_on_gy: bool,
+    pub any_type: bool,
 }
 
 /// Which damage recipients a generalized [`StaticDamageRule::ModifyDamage`] matches.
@@ -1395,6 +1515,12 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
+                SpellCostModifier::OptionalPayLifeColorDiscount { filter, .. }
+                | SpellCostModifier::AdditionalExtraCost { filter, .. } => {
+                    return filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
                 SpellCostModifier::FirstSpellRule { filter, .. } => {
                     return filter
                         .validate_vocabulary(vocabulary)
@@ -1477,7 +1603,31 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::ColorlessHandSpellsHaveCascade { .. }
                 | CastPermissionRule::AdditionalLandPlays(_)
                 | CastPermissionRule::AllPlayersAdditionalLandPlays(_)
-                | CastPermissionRule::LookAtSourceExiledCards => return Ok(()),
+                | CastPermissionRule::LookAtSourceExiledCards
+                | CastPermissionRule::LookAtFaceDown { .. } => return Ok(()),
+                CastPermissionRule::GrantSpellAbility {
+                    matching, grant, ..
+                } => {
+                    matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    if let GrantedSpellKeyword::Affinity(filter) = grant.as_ref() {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    return Ok(());
+                }
+                CastPermissionRule::ZoneCastExt(spec) => {
+                    spec.filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    if let Some(mv) = &spec.max_mv {
+                        mv.validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    return Ok(());
+                }
             },
             Self::DamageRule { rule, .. } => {
                 match rule {

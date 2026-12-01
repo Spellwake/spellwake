@@ -50,10 +50,16 @@ pub(super) fn compile(
         uniqueness: spellwake_engine::program::ModalUniqueness::None,
         mode_costs: Vec::new(),
         escalate_mana: None,
+        escalate_extra_costs: Vec::new(),
+        pawprint_budget: None,
+        mode_pawprint_costs: Vec::new(),
         prefix: None,
         suffix: None,
         additional,
         dynamic_count: None,
+        random: false,
+        up_to_x: false,
+        kicked_count: None,
     });
     if let Some(price) = entwine {
         program

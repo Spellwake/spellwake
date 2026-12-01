@@ -4119,6 +4119,8 @@ impl Body {
             }
             return Ok(ExecutableBody::with_triggered_modes(
                 spellwake_engine::program::TriggeredModes {
+                    up_to_x: false,
+                    random: false,
                     minimum: modes.minimum,
                     maximum: modes.maximum,
                     distinct_targets: modes.distinct_targets,
@@ -8021,6 +8023,9 @@ pub fn decode_for_owner(
                 .map(|spec| {
                     Ok::<_, String>(spellwake_engine::program::SpellModes {
                         dynamic_count: None,
+                        random: false,
+                        up_to_x: false,
+                        kicked_count: None,
                         minimum: spec.minimum,
                         maximum: spec.maximum,
                         conditional_maximum: None,
@@ -8029,6 +8034,9 @@ pub fn decode_for_owner(
                         uniqueness: spellwake_engine::program::ModalUniqueness::None,
                         mode_costs: Vec::new(),
                         escalate_mana: None,
+                        escalate_extra_costs: Vec::new(),
+                        pawprint_budget: None,
+                        mode_pawprint_costs: Vec::new(),
                         prefix: None,
                         suffix: None,
                         additional: spec
@@ -9379,6 +9387,24 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllSpellsCannotBeCounteredFiltered(filter) => {
                     json!({"tag":"AllSpellsCannotBeCounteredFiltered","id":id.0,"filter":format!("{filter:?}")})
                 }
+                CastPermissionRule::LookAtFaceDown { players } => json!({
+                    "kind": "LookAtFaceDown",
+                    "players": format!("{players:?}"),
+                }),
+                CastPermissionRule::GrantSpellAbility {
+                    any_player,
+                    matching,
+                    grant,
+                } => json!({
+                    "kind": "GrantSpellAbility",
+                    "any_player": any_player,
+                    "matching": format!("{matching:?}"),
+                    "grant": format!("{grant:?}"),
+                }),
+                CastPermissionRule::ZoneCastExt(spec) => json!({
+                    "kind": "ZoneCastExt",
+                    "spec": format!("{spec:?}"),
+                }),
                 CastPermissionRule::LookAtSourceExiledCards => {
                     json!({"tag":"LookAtSourceExiledCards","id":id.0})
                 }
@@ -9502,6 +9528,21 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce => {
                     json!({"tag":"PayLifeForEnchantmentOwnTurnOnce","id":id.0})
                 }
+                SpellCostModifier::OptionalPayLifeColorDiscount {
+                    filter,
+                    life,
+                    color,
+                } => json!({
+                    "kind": "OptionalPayLifeColorDiscount",
+                    "filter": format!("{filter:?}"),
+                    "life": life,
+                    "color": format!("{color:?}"),
+                }),
+                SpellCostModifier::AdditionalExtraCost { filter, cost } => json!({
+                    "kind": "AdditionalExtraCost",
+                    "filter": format!("{filter:?}"),
+                    "cost": format!("{cost:?}"),
+                }),
                 SpellCostModifier::NonartifactSpellsHaveImprovise => {
                     json!({"tag":"NonartifactSpellsHaveImprovise","id":id.0})
                 }
@@ -13528,6 +13569,12 @@ pub fn printed_text(value: &PrintedText) -> Value {
             ConditionalCastCost::EvokeExtra { mana, .. } => {
                 json!({"tag":"EvokeExtra","cost":cost(mana)})
             }
+            ConditionalCastCost::MutateHybrid(costs) => {
+                json!({ "kind": "MutateHybrid", "costs": format!("{costs:?}") })
+            }
+            ConditionalCastCost::MayhemHybrid(costs) => {
+                json!({ "kind": "MayhemHybrid", "costs": format!("{costs:?}") })
+            }
             ConditionalCastCost::CastTransformed(price) => {
                 json!({"tag":"CastTransformed","cost":cost(price)})
             }
@@ -13904,6 +13951,12 @@ pub fn view(value: &Program) -> Value {
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
             ConditionalCastCost::EvokeExtra { mana, .. } => {
                 json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::MutateHybrid(costs) => {
+                json!({ "kind": "MutateHybrid", "costs": format!("{costs:?}") })
+            }
+            ConditionalCastCost::MayhemHybrid(costs) => {
+                json!({ "kind": "MayhemHybrid", "costs": format!("{costs:?}") })
             }
             ConditionalCastCost::CastTransformed(price) => {
                 json!({"tag":"CastTransformed","cost":cost(price)})

@@ -18,17 +18,18 @@ use spellwake_engine::{
     attachment::AttachAbility,
     characteristics::{
         AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingKeywordIgnore,
-        BlockingRestriction, CastKeywordCostKind, CastPermissionRule, CharacteristicBucket, Color,
-        ColorOperation, CombatSelector, ControllerSelector, DefiningPart, DefiningParts,
-        HexproofQuality, InstructionSubtypeOperand, KeywordAbility, NameFilter, NameOperation,
-        NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
-        ResolvedPartSpec, ResolvedPartsSpec, SelectorZoneScope, SpellCostModifier, SpellDiscount,
-        StaticAbilityId, StaticColorOperand, StaticContinuousAbility, StaticDamageKind,
-        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
-        StaticLandSubtypeOperand, StaticModifierRule, StaticNameOperand, StaticPart, StaticParts,
-        StaticRestriction, StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone,
-        SubtypeOperation, TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec,
-        TypeOperation,
+        BlockingRestriction, CastKeywordCostKind, CastPermissionAltCost, CastPermissionRule,
+        CastPermissionZone, CharacteristicBucket, Color, ColorOperation, CombatSelector,
+        ControllerSelector, DefiningPart, DefiningParts, GrantedSpellKeyword, HexproofQuality,
+        InstructionSubtypeOperand, KeywordAbility, NameFilter, NameOperation, NumericExpression,
+        NumericPair, PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec,
+        ResolvedPartsSpec, SelectorZoneScope, SpellCostModifier, SpellDiscount, StaticAbilityId,
+        StaticColorOperand, StaticContinuousAbility, StaticDamageKind, StaticDamageOp,
+        StaticDamageRecipient, StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand,
+        StaticModifierRule, StaticNameOperand, StaticPart, StaticParts, StaticRestriction,
+        StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone, SubtypeOperation,
+        TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec, TypeOperation,
+        ZoneCastPermissionSpec,
     },
     effects::CounterKind as EngineCounterKind,
     land::{BasicLandType, EntryTap},
@@ -4051,8 +4052,8 @@ fn try_lower_keyword_cost_formula_slice(
                         && matches!(
                             inner[0],
                             v2::StaticAbility::KeywordCostFormula {
+                                extra_cost: _,
                                 keyword: v2::KeywordKind::Foretell,
-                                extra_cost: None,
                             }
                         )
                         && is_foretell_formula_cost_modifier(&inner[1]).is_some() =>
@@ -4600,8 +4601,8 @@ fn lower_grant_keywords_into_program(
             {
                 let ab = lower_spell_affinity_discount(matching, aff_flt, ctx)?;
                 push_static_ability(program, ab, cond.clone())?;
-            } else {
-                for engine_kw in lower_keyword_abilities(kw, ctx)? {
+            } else if let Ok(engine_kws) = lower_keyword_abilities(kw, ctx) {
+                for engine_kw in engine_kws {
                     push_static_ability(
                         program,
                         StaticContinuousAbility::CastPermission {
@@ -4615,6 +4616,21 @@ fn lower_grant_keywords_into_program(
                         cond.clone(),
                     )?;
                 }
+            } else if let Some(grant) = try_lower_granted_spell_keyword(kw, ctx)? {
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::GrantSpellAbility {
+                            any_player,
+                            matching,
+                            grant: Box::new(grant),
+                        },
+                    },
+                    cond.clone(),
+                )?;
+            } else {
+                let _ = lower_keyword_abilities(kw, ctx)?;
             }
         }
         return Ok(());
@@ -10224,13 +10240,161 @@ fn lower_zone_cast_permission_ext_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    if mana_source_filter.is_some()
-        || on_cast_rider.is_some_and(|rider| !rider.is_empty())
-        || zones.is_empty()
+    let (spend_as_any_color, snow_mana_as_any_color) = match mana_source_filter {
+        None => (spend_as_any_color, false),
+        Some(src_flt) if spend_as_any_color && is_plain_snow_source_filter(src_flt) => {
+            (false, true)
+        }
+        Some(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+    };
+    let is_any_player = matches!(
+        player,
+        v2::PlayerRef::ActivePlayer
+            | v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::ThatPlayer
+    );
+    let rider_flags = extract_zone_cast_rider_flags(on_cast_rider, is_any_player, ctx)?;
+    let spend_as_any_color = spend_as_any_color || rider_flags.spend_any_color;
+
+    let mut extracted_filter: Option<v2::ObjectFilter> = None;
+    let mut extracted_zones: Vec<(v2::ZoneRef, bool)> = Vec::new();
+    let mut put_into_gy_this_turn_non_bf = false;
+    let mut milled_this_turn = false;
+    let mut from_library_this_turn = false;
+    if zones.is_empty()
+        && let Some((cleaned, zr, non_bf, milled, from_lib)) =
+            extract_gy_this_turn_from_among_filter(filter)
     {
+        extracted_filter = Some(cleaned);
+        extracted_zones.push((zr, false));
+        put_into_gy_this_turn_non_bf = non_bf;
+        milled_this_turn = milled;
+        from_library_this_turn = from_lib;
+    }
+    let filter = extracted_filter.as_ref().or(filter);
+    let zones: &[(v2::ZoneRef, bool)] = if extracted_zones.is_empty() {
+        zones
+    } else {
+        &extracted_zones
+    };
+
+    if zones.is_empty() {
+        if !spend_as_any_color && !rider_flags.has_ext_rider() {
+            match mode {
+                v2::CastPermissionMode::OncePerTurn {
+                    free: false,
+                    alt_cost: Some(costs),
+                } => {
+                    return lower_static_alt_cost_for_matching(
+                        player,
+                        filter,
+                        None,
+                        costs,
+                        true,
+                        condition,
+                        program,
+                        ctx,
+                        "v2:static-zone-cast-permission-ext",
+                    );
+                }
+                v2::CastPermissionMode::OncePerTurn {
+                    free: true,
+                    alt_cost: None,
+                } => {
+                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    let each_player = match player {
+                        v2::PlayerRef::You => false,
+                        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-zone-cast-permission-ext",
+                            ));
+                        }
+                    };
+                    let sf = match filter {
+                        Some(f) => lower_spell_filter(f, ctx)?,
+                        None => SpellFilter::any(),
+                    };
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::CostModifier {
+                            id: ctx.alloc_static_id(),
+                            modifier: SpellCostModifier::AlternativeForMatching {
+                                filter: sf,
+                                mana: ManaCost::free(),
+                                once_each_turn: true,
+                                own_turn_only: false,
+                                pay_life_mv: false,
+                                each_player,
+                            },
+                        },
+                        cond,
+                    );
+                }
+                _ => {}
+            }
+        }
         return Err(LoweringError::Unsupported(
             "v2:static-zone-cast-permission-ext",
         ));
+    }
+
+    let needs_zone_cast_ext = rider_flags.has_ext_rider()
+        || put_into_gy_this_turn_non_bf
+        || milled_this_turn
+        || from_library_this_turn
+        || snow_mana_as_any_color
+        || is_any_player
+        || filter.is_some_and(|f| {
+            f.stat_bounds.iter().any(|sb| {
+                sb.stat == StatKind::ManaValue
+                    && sb.op == spellwake_oracle_compiler::ast::CompareOp::Le
+                    && !matches!(sb.value.as_ref(), v2::ValueExpr::Const(_))
+            }) || (zones.iter().any(|(z, _)| z.zone == v2::ZoneKind::Exile)
+                && f.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN))
+                || (zones.iter().any(|(z, _)| z.zone == v2::ZoneKind::Graveyard)
+                    && filter_has_gy_this_turn_marker(f))
+        })
+        || (zones.len() > 1
+            && matches!(
+                mode,
+                v2::CastPermissionMode::OncePerTurn { .. }
+                    | v2::CastPermissionMode::WithoutPaying
+                    | v2::CastPermissionMode::AlternativeCost(_)
+            ));
+    if needs_zone_cast_ext {
+        let (spec, own_turn_only) = build_zone_cast_ext_spec(
+            player,
+            filter,
+            zones,
+            mode,
+            spend_as_any_color,
+            snow_mana_as_any_color,
+            &rider_flags,
+            put_into_gy_this_turn_non_bf,
+            milled_this_turn,
+            from_library_this_turn,
+            condition,
+            ctx,
+        )?;
+        let eff_cond = if own_turn_only {
+            None
+        } else {
+            lower_opt_static_cond(condition, ctx)?
+        };
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::ZoneCastExt(Box::new(spec)),
+            },
+            eff_cond,
+        );
     }
 
     if let [(zr, zone_top_only)] = zones {
@@ -10388,9 +10552,33 @@ fn lower_zone_cast_permission_ext_into_program(
                             "v2:static-zone-cast-permission-ext",
                         );
                     }
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-zone-cast-permission-ext",
-                    ));
+                    let (spec, own_turn_only) = build_zone_cast_ext_spec(
+                        player,
+                        filter,
+                        zones,
+                        mode,
+                        spend_as_any_color,
+                        snow_mana_as_any_color,
+                        &rider_flags,
+                        put_into_gy_this_turn_non_bf,
+                        milled_this_turn,
+                        from_library_this_turn,
+                        condition,
+                        ctx,
+                    )?;
+                    let eff_cond = if own_turn_only {
+                        None
+                    } else {
+                        lower_opt_static_cond(condition, ctx)?
+                    };
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::CastPermission {
+                            id: ctx.alloc_static_id(),
+                            permission: CastPermissionRule::ZoneCastExt(Box::new(spec)),
+                        },
+                        eff_cond,
+                    );
                 }
                 if !*free {
                     if !spend_as_any_color || (zr.zone == v2::ZoneKind::Exile && !*zone_top_only) {
@@ -10407,6 +10595,33 @@ fn lower_zone_cast_permission_ext_into_program(
                             condition,
                             program,
                             ctx,
+                        );
+                    }
+                    if player == v2::PlayerRef::You {
+                        let spend_rule =
+                            build_zone_spend_any_color_modifier(*zr, *zone_top_only, filter, ctx)?;
+                        let cond = lower_opt_static_cond(condition, ctx)?;
+                        lower_play_from_zone_permission(
+                            player,
+                            filter,
+                            None,
+                            Some(zr),
+                            *zone_top_only,
+                            false,
+                            true,
+                            true,
+                            false,
+                            condition,
+                            program,
+                            ctx,
+                        )?;
+                        return push_static_ability(
+                            program,
+                            StaticContinuousAbility::Modifier {
+                                id: ctx.alloc_static_id(),
+                                rule: spend_rule,
+                            },
+                            cond,
                         );
                     }
                     return Err(LoweringError::Unsupported(
@@ -10570,10 +10785,92 @@ fn lower_zone_cast_permission_ext_into_program(
                     "v2:static-zone-cast-permission-ext",
                 );
             }
+            v2::CastPermissionMode::AsThoughFlash { extra_cost: None }
+                if !*zone_top_only && !spend_as_any_color =>
+            {
+                let any_player = match player {
+                    v2::PlayerRef::You => false,
+                    v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-zone-cast-permission-ext",
+                        ));
+                    }
+                };
+                let cast_zone = match (zr.zone, zr.owner) {
+                    (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                        SpellCastZoneFilter::Hand
+                    }
+                    (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                        SpellCastZoneFilter::Graveyard
+                    }
+                    (
+                        v2::ZoneKind::Exile,
+                        v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All,
+                    ) => SpellCastZoneFilter::Exile,
+                    (v2::ZoneKind::Library, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                        if !any_player =>
+                    {
+                        SpellCastZoneFilter::OwnLibrary
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-zone-cast-permission-ext",
+                        ));
+                    }
+                };
+                let mut matching = match filter {
+                    Some(f) => lower_spell_filter(f, ctx)?,
+                    None => SpellFilter::any(),
+                };
+                if matching.cast_zone != SpellCastZoneFilter::Any && matching.cast_zone != cast_zone
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-zone-cast-permission-ext",
+                    ));
+                }
+                matching.cast_zone = cast_zone;
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::Flash {
+                            any_player,
+                            matching,
+                        },
+                    },
+                    cond,
+                );
+            }
             _ => {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-zone-cast-permission-ext",
-                ));
+                let (spec, own_turn_only) = build_zone_cast_ext_spec(
+                    player,
+                    filter,
+                    zones,
+                    mode,
+                    spend_as_any_color,
+                    snow_mana_as_any_color,
+                    &rider_flags,
+                    put_into_gy_this_turn_non_bf,
+                    milled_this_turn,
+                    from_library_this_turn,
+                    condition,
+                    ctx,
+                )?;
+                let eff_cond = if own_turn_only {
+                    None
+                } else {
+                    lower_opt_static_cond(condition, ctx)?
+                };
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::ZoneCastExt(Box::new(spec)),
+                    },
+                    eff_cond,
+                );
             }
         }
     }
@@ -15472,4 +15769,1405 @@ fn lower_same_is_true_for_from_preceding(
         lower_static_into_program(&cloned, program, ctx)?;
     }
     Ok(())
+}
+
+fn is_plain_snow_source_filter(flt: &v2::ObjectFilter) -> bool {
+    flt.required_supertypes == AstSupertypeMask::SNOW
+        && flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.is_empty()
+        && !flt.any_card
+        && !flt.any_spell
+        && !flt.is_ability
+}
+
+fn extract_zone_cast_rider_flags(
+    on_cast_rider: Option<&[v2::Effect]>,
+    any_player: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ZoneCastRiderFlags> {
+    let mut flags = ZoneCastRiderFlags::default();
+    let Some(rider) = on_cast_rider else {
+        return Ok(flags);
+    };
+    if rider.is_empty() {
+        return Ok(flags);
+    }
+    let mut trigger_effects: Vec<v2::Effect> = Vec::new();
+    for eff in rider {
+        let body: &[v2::Effect] = match eff {
+            v2::Effect::BranchCondition {
+                condition:
+                    v2::ConditionExpr::PriorActionMatched {
+                        action:
+                            v2::PriorActionKind::CastThisWay | v2::PriorActionKind::PlayedOrCastThisWay,
+                        filter,
+                    },
+                then_body,
+                else_body,
+            } if else_body.is_empty() && is_plain_spell_rider_filter(filter) => {
+                then_body.as_slice()
+            }
+            v2::Effect::IfPrevious {
+                succeeded: true,
+                body,
+            } => body.as_slice(),
+            other => std::slice::from_ref(other),
+        };
+        match body {
+            [
+                v2::Effect::ApplyContinuous {
+                    effect,
+                    duration: v2::Duration::Instant,
+                },
+            ] if matches!(
+                effect.as_ref(),
+                v2::StaticAbility::AlternativeCost(costs) if is_pay_life_equal_to_mv_cost(costs)
+            ) =>
+            {
+                flags.pay_life_mv = true;
+            }
+            [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyType),
+                    ..
+                },
+            ] => {
+                flags.spend_any_color = true;
+                flags.any_type = true;
+            }
+            [
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                },
+            ] if match replacement.as_ref() {
+                v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead) => {
+                    true
+                }
+                v2::Replacement::EventInstead {
+                    event:
+                        v2::TriggerEvent::ZoneChange {
+                            to: Some(v2::ZoneKind::Graveyard),
+                            ..
+                        },
+                    instead,
+                } => matches!(
+                    instead.as_slice(),
+                    [v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Exile { .. },
+                        ..
+                    }]
+                ),
+                _ => false,
+            } =>
+            {
+                flags.exile_on_gy = true;
+            }
+            [
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                },
+            ] if matches!(
+                replacement.as_ref(),
+                v2::Replacement::EntersTapped { unless: None }
+            ) =>
+            {
+                flags.enters_tapped = true;
+            }
+            [
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                },
+            ] if matches!(
+                replacement.as_ref(),
+                v2::Replacement::EntersWithCounters {
+                    subject: Some(v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::It,
+                    )),
+                    ..
+                }
+            ) =>
+            {
+                let v2::Replacement::EntersWithCounters { kind, count, .. } = replacement.as_ref()
+                else {
+                    unreachable!()
+                };
+                let ek = lower_counter_kind(kind)?;
+                let n = lower_value_const(count)
+                    .and_then(|v| u8::try_from(v).ok())
+                    .filter(|&v| v > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:static-zone-cast-permission-ext",
+                    ))?;
+                if flags.entry_counter.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-zone-cast-permission-ext",
+                    ));
+                }
+                flags.entry_counter = Some((ek, n));
+            }
+            [
+                v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent,
+                        ),
+                    mutation: v2::ObjectMutation::GrantKeywords(kws),
+                    duration: v2::Duration::UntilEndOfTurn,
+                },
+            ] if kws.len() == 1
+                && kws[0].kind == v2::KeywordKind::Haste
+                && kws[0].param.is_none() =>
+            {
+                flags.grant_haste_eot = true;
+            }
+            other if !other.is_empty() => {
+                trigger_effects.extend(other.iter().cloned());
+            }
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+        }
+    }
+    if !trigger_effects.is_empty() {
+        let effs_to_lower: Vec<v2::Effect> = if any_player {
+            trigger_effects
+                .iter()
+                .map(rewrite_cast_actor_to_you_in_effect)
+                .collect()
+        } else {
+            trigger_effects
+        };
+        let lowered = crate::v2_lowering::effect::lower_effect_body(&effs_to_lower, ctx)
+            .map_err(|_| LoweringError::Unsupported("v2:static-zone-cast-permission-ext"))?;
+        if lowered.target != BodyTarget::None || lowered.references_target() {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+        flags.on_cast_trigger = Some(Box::new(lowered));
+    }
+    Ok(flags)
+}
+
+fn extract_gy_this_turn_from_among_filter(
+    filter: Option<&v2::ObjectFilter>,
+) -> Option<(v2::ObjectFilter, v2::ZoneRef, bool, bool, bool)> {
+    if let Some((cleaned, zr)) = extract_put_into_gy_non_bf_filter(filter) {
+        return Some((cleaned, zr, true, false, false));
+    }
+    let f = filter?;
+    if let [v2::FilterPredicate::AnyOf(branches)] = f.predicates.as_slice()
+        && branches.len() == 2
+    {
+        for (idx, branch) in branches.iter().enumerate() {
+            if let Some((cleaned_b, zr, non_bf, milled, from_lib)) =
+                extract_gy_this_turn_from_among_filter(Some(branch))
+            {
+                let mut new_branches = branches.clone();
+                new_branches[idx] = cleaned_b;
+                let mut outer = f.clone();
+                outer.predicates = vec![v2::FilterPredicate::AnyOf(new_branches)];
+                return Some((outer, zr, non_bf, milled, from_lib));
+            }
+        }
+    }
+    let [
+        v2::FilterPredicate::AnyOf(branches),
+        v2::FilterPredicate::AmongPriorCards,
+    ] = f.predicates.as_slice()
+    else {
+        return None;
+    };
+    let [branch] = branches.as_slice() else {
+        return None;
+    };
+    let [
+        zr @ v2::ZoneRef {
+            zone: v2::ZoneKind::Graveyard,
+            owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+        },
+    ] = branch.zones.as_slice()
+    else {
+        return None;
+    };
+    if branch.predicates.as_slice() == [v2::FilterPredicate::MilledThisTurn] {
+        let mut cleaned = f.clone();
+        cleaned.predicates.clear();
+        return Some((cleaned, *zr, false, true, false));
+    }
+    if branch.predicates.is_empty()
+        && branch.flags.contains(v2::FilterFlags::DIED_THIS_TURN)
+        && branch.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
+    {
+        let mut cleaned = f.clone();
+        cleaned.predicates.clear();
+        return Some((cleaned, *zr, false, false, true));
+    }
+    None
+}
+
+fn filter_has_gy_this_turn_marker(f: &v2::ObjectFilter) -> bool {
+    let direct = f
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::MilledThisTurn))
+        || f.predicates.iter().any(|p| {
+            matches!(p, v2::FilterPredicate::Exclude(excl) if is_battlefield_died_this_turn_subject(excl))
+        })
+        || (f.flags.contains(v2::FilterFlags::DIED_THIS_TURN)
+            && f.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD));
+    if direct {
+        return true;
+    }
+    if let [v2::FilterPredicate::AnyOf(branches)] = f.predicates.as_slice() {
+        return branches.iter().any(filter_has_gy_this_turn_marker);
+    }
+    false
+}
+
+// Internal lowering builder threading orthogonal zone-cast IR fields.
+#[allow(clippy::too_many_arguments)]
+fn build_zone_cast_ext_spec(
+    player: v2::PlayerRef,
+    filter: Option<&v2::ObjectFilter>,
+    zones: &[(v2::ZoneRef, bool)],
+    mode: &v2::CastPermissionMode,
+    spend_as_any_color: bool,
+    snow_mana_as_any_color: bool,
+    rider_flags: &ZoneCastRiderFlags,
+    put_into_gy_this_turn_non_bf: bool,
+    mut milled_this_turn: bool,
+    mut from_library_this_turn: bool,
+    condition: Option<&v2::ConditionExpr>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(ZoneCastPermissionSpec, bool)> {
+    let pay_life_from_rider = rider_flags.pay_life_mv;
+    let (any_player, active_player_turn) = match player {
+        v2::PlayerRef::You => (false, false),
+        v2::PlayerRef::ActivePlayer => (true, true),
+        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer | v2::PlayerRef::ThatPlayer => {
+            (true, false)
+        }
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+    };
+    if zones.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:static-zone-cast-permission-ext",
+        ));
+    }
+    let mut alt_cost = CastPermissionAltCost::None;
+    let (
+        mode_top,
+        lands,
+        spells,
+        once_each_turn,
+        without_paying_mana_cost,
+        pay_life_equal_to_mv,
+        additional_cost,
+    ) = match mode {
+        v2::CastPermissionMode::PlayFromZone {
+            top_only,
+            lands,
+            spells,
+        } => (
+            *top_only,
+            *lands,
+            *spells,
+            false,
+            false,
+            pay_life_from_rider,
+            None,
+        ),
+        v2::CastPermissionMode::CastFromZone => {
+            (false, false, true, false, false, pay_life_from_rider, None)
+        }
+        v2::CastPermissionMode::WithoutPaying => {
+            if pay_life_from_rider {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+            (false, false, true, false, true, false, None)
+        }
+        v2::CastPermissionMode::OncePerTurn { free, alt_cost } => {
+            if let Some(costs) = alt_cost {
+                if *free {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-zone-cast-permission-ext",
+                    ));
+                }
+                if is_pay_life_equal_to_mv_cost(costs) {
+                    (false, false, true, true, false, true, None)
+                } else if let [single] = costs.as_slice()
+                    && !matches!(single, v2::Cost::Mana(_))
+                {
+                    let extra = lower_extra_cost_atom(single, ctx)?;
+                    (
+                        false,
+                        false,
+                        true,
+                        true,
+                        false,
+                        pay_life_from_rider,
+                        Some(Box::new(extra)),
+                    )
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-zone-cast-permission-ext",
+                    ));
+                }
+            } else {
+                (
+                    false,
+                    false,
+                    true,
+                    true,
+                    *free,
+                    pay_life_from_rider && !*free,
+                    None,
+                )
+            }
+        }
+        v2::CastPermissionMode::AlternativeCost(costs) => {
+            if is_pay_life_equal_to_mv_cost(costs) {
+                alt_cost = CastPermissionAltCost::PayLifeEqualToManaValue;
+                (false, false, true, false, false, true, None)
+            } else if let [v2::Cost::Mana(mc)] = costs.as_slice() {
+                let mana = lower_v2_fixed_mana_cost(mc)?;
+                alt_cost = if mana.total() == RulesInteger::from(0) {
+                    CastPermissionAltCost::Free
+                } else {
+                    CastPermissionAltCost::Mana(mana)
+                };
+                (false, false, true, false, false, pay_life_from_rider, None)
+            } else if let [single] = costs.as_slice()
+                && !matches!(single, v2::Cost::Mana(_))
+            {
+                let extra = lower_extra_cost_atom(single, ctx)?;
+                (
+                    false,
+                    false,
+                    true,
+                    false,
+                    false,
+                    pay_life_from_rider,
+                    Some(Box::new(extra)),
+                )
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+        }
+        v2::CastPermissionMode::AsThoughFlash { .. } | v2::CastPermissionMode::FirstSpellFree => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+    };
+    if !lands && !spells {
+        return Err(LoweringError::Unsupported(
+            "v2:static-zone-cast-permission-ext",
+        ));
+    }
+
+    let mut engine_zones = Vec::with_capacity(zones.len());
+    let mut required_owner: Option<ControllerRelation> = None;
+    for &(zr, z_top) in zones {
+        let eff_top = z_top || mode_top;
+        let (ez, zone_owner_req) = match (zr.zone, zr.owner, eff_top) {
+            (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default, false) => {
+                (CastPermissionZone::Hand, Some(ControllerRelation::OwnerYou))
+            }
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default, false) => (
+                CastPermissionZone::Graveyard,
+                Some(ControllerRelation::OwnerYou),
+            ),
+            (
+                v2::ZoneKind::Graveyard,
+                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents,
+                false,
+            ) => (
+                CastPermissionZone::Graveyard,
+                Some(ControllerRelation::OwnerOpponent),
+            ),
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::All, false) => {
+                (CastPermissionZone::Graveyard, None)
+            }
+            (v2::ZoneKind::Library, v2::ZoneOwner::You | v2::ZoneOwner::Default, true) => (
+                CastPermissionZone::LibraryTop,
+                Some(ControllerRelation::OwnerYou),
+            ),
+            (
+                v2::ZoneKind::Exile,
+                v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All,
+                false,
+            ) => (CastPermissionZone::Exile, None),
+            (v2::ZoneKind::Exile, v2::ZoneOwner::You, false) => (
+                CastPermissionZone::Exile,
+                Some(ControllerRelation::OwnerYou),
+            ),
+            (v2::ZoneKind::Exile, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents, false) => (
+                CastPermissionZone::Exile,
+                Some(ControllerRelation::OwnerOpponent),
+            ),
+            (v2::ZoneKind::CommandZone, v2::ZoneOwner::You | v2::ZoneOwner::Default, false) => (
+                CastPermissionZone::Command,
+                Some(ControllerRelation::OwnerYou),
+            ),
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+        };
+        if let Some(req) = zone_owner_req {
+            if let Some(prev) = required_owner
+                && prev != req
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+            required_owner = Some(req);
+        }
+        if !engine_zones.contains(&ez) {
+            engine_zones.push(ez);
+        }
+    }
+
+    let mut cleaned = filter.cloned().unwrap_or_default();
+    let mut lands = lands;
+    let mut put_into_gy_this_turn_non_bf = put_into_gy_this_turn_non_bf;
+    let linked_to_source = cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF);
+    if linked_to_source {
+        cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+    }
+    let has_exile = engine_zones.contains(&CastPermissionZone::Exile);
+    let has_graveyard = engine_zones.contains(&CastPermissionZone::Graveyard);
+    let exiled_this_turn = has_exile && cleaned.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN);
+    if exiled_this_turn {
+        cleaned.flags.0 &= !v2::FilterFlags::ENTERED_THIS_TURN.0;
+    }
+    if has_graveyard {
+        strip_gy_this_turn_from_filter(
+            &mut cleaned,
+            &mut put_into_gy_this_turn_non_bf,
+            &mut milled_this_turn,
+            &mut from_library_this_turn,
+        );
+        if let [v2::FilterPredicate::AnyOf(branches)] = cleaned.predicates.as_mut_slice() {
+            for b in branches.iter_mut() {
+                strip_gy_this_turn_from_filter(
+                    b,
+                    &mut put_into_gy_this_turn_non_bf,
+                    &mut milled_this_turn,
+                    &mut from_library_this_turn,
+                );
+            }
+        }
+    }
+    // Normalize `AnyOf([land_branch, spell_branch])` (e.g. "a historic land or a historic spell",
+    // "a land or a permanent spell") so `lands_allowed = true` and the shared card filter lowers.
+    if !lands
+        && spells
+        && let [v2::FilterPredicate::AnyOf(branches)] = cleaned.predicates.as_slice()
+        && let Some(merged_flt) = merge_land_or_spell_any_of(&cleaned, branches)
+    {
+        cleaned = merged_flt;
+        lands = true;
+    }
+
+    // Extract a single dynamic `mana value <= <world ValueExpr>` bound (e.g. Maralen, Fae Ascendant).
+    let mut max_mv: Option<Box<EngineValueExpr>> = None;
+    let mut dyn_bound_idx: Option<usize> = None;
+    for (idx, sb) in cleaned.stat_bounds.iter().enumerate() {
+        if sb.stat == StatKind::ManaValue
+            && sb.op == spellwake_oracle_compiler::ast::CompareOp::Le
+            && !matches!(sb.value.as_ref(), v2::ValueExpr::Const(_))
+        {
+            if dyn_bound_idx.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+            dyn_bound_idx = Some(idx);
+        }
+    }
+    if let Some(idx) = dyn_bound_idx {
+        let sb = cleaned.stat_bounds.remove(idx);
+        let ve = lower_cost_scale_value_expr(&sb.value, ctx)?;
+        if !ve.is_world_evaluable() {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+        max_mv = Some(Box::new(ve));
+    }
+
+    if let Some(req_owner) = required_owner {
+        if let Some(existing) = cleaned.owner {
+            let compat = match req_owner {
+                ControllerRelation::OwnerYou => matches!(
+                    existing,
+                    ControllerRelation::You | ControllerRelation::OwnerYou
+                ),
+                ControllerRelation::OwnerOpponent => matches!(
+                    existing,
+                    ControllerRelation::Opponent
+                        | ControllerRelation::Opponents
+                        | ControllerRelation::OwnerOpponent
+                ),
+                _ => existing == req_owner,
+            };
+            if !compat {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-zone-cast-permission-ext",
+                ));
+            }
+        } else {
+            cleaned.owner = Some(req_owner);
+        }
+    }
+
+    if lands && !spells {
+        if cleaned.any_spell {
+            return Err(LoweringError::Unsupported(
+                "v2:static-zone-cast-permission-ext",
+            ));
+        }
+        cleaned.all_types = cleaned.all_types.union(AstCardTypeMask::LAND);
+    }
+
+    let ef = lower_object_filter(&cleaned, ctx)?;
+    let own_turn_only = active_player_turn
+        || match condition {
+            Some(v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)) if !any_player => true,
+            Some(v2::ConditionExpr::Flag(
+                v2::ConditionFlag::IsTheirTurn | v2::ConditionFlag::IsYourTurn,
+            )) if any_player => true,
+            _ => false,
+        };
+
+    Ok((
+        ZoneCastPermissionSpec {
+            zones: engine_zones,
+            filter: Box::new(ef),
+            lands_allowed: lands,
+            once_each_turn,
+            own_turn_only,
+            without_paying_mana_cost,
+            pay_life_equal_to_mv,
+            spend_mana_as_any_color: spend_as_any_color,
+            linked_to_source,
+            exiled_this_turn,
+            additional_cost,
+            max_mv,
+            enters_tapped: rider_flags.enters_tapped,
+            entry_counter: rider_flags.entry_counter,
+            grant_haste_eot: rider_flags.grant_haste_eot,
+            put_into_gy_this_turn_non_bf,
+            milled_this_turn,
+            from_library_this_turn,
+            any_player,
+            snow_mana_as_any_color,
+            on_cast_trigger: rider_flags.on_cast_trigger.clone(),
+            alt_cost: if matches!(alt_cost, CastPermissionAltCost::None) {
+                if without_paying_mana_cost {
+                    CastPermissionAltCost::Free
+                } else if pay_life_equal_to_mv {
+                    CastPermissionAltCost::PayLifeEqualToManaValue
+                } else {
+                    CastPermissionAltCost::None
+                }
+            } else {
+                alt_cost
+            },
+            enters_with_counter: rider_flags.entry_counter.map(|(k, _)| k),
+            exile_on_gy: rider_flags.exile_on_gy,
+            any_type: rider_flags.any_type,
+        },
+        own_turn_only,
+    ))
+}
+
+#[derive(Default)]
+struct ZoneCastRiderFlags {
+    pay_life_mv: bool,
+    spend_any_color: bool,
+    any_type: bool,
+    enters_tapped: bool,
+    entry_counter: Option<(EngineCounterKind, u8)>,
+    exile_on_gy: bool,
+    grant_haste_eot: bool,
+    on_cast_trigger: Option<Box<ExecutableBody>>,
+}
+
+impl ZoneCastRiderFlags {
+    fn has_ext_rider(&self) -> bool {
+        self.pay_life_mv
+            || self.any_type
+            || self.enters_tapped
+            || self.entry_counter.is_some()
+            || self.exile_on_gy
+            || self.grant_haste_eot
+            || self.on_cast_trigger.is_some()
+    }
+}
+
+fn rewrite_cast_actor_to_you_in_effect(eff: &v2::Effect) -> v2::Effect {
+    match eff {
+        v2::Effect::ZoneOp {
+            actor,
+            op,
+            subject,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+        } => v2::Effect::ZoneOp {
+            actor: match actor {
+                v2::PlayerRef::ThatPlayer | v2::PlayerRef::ActivePlayer => v2::PlayerRef::You,
+                other => *other,
+            },
+            op: op.clone(),
+            subject: rewrite_cast_actor_to_you_in_subject(subject),
+            from: from
+                .iter()
+                .copied()
+                .map(rewrite_cast_actor_to_you_in_zone)
+                .collect(),
+            to: to.clone().map(|mut d| {
+                if d.owner == v2::ZoneOwner::ThatPlayer {
+                    d.owner = v2::ZoneOwner::You;
+                }
+                if d.under_control == Some(v2::ZoneOwner::ThatPlayer) {
+                    d.under_control = Some(v2::ZoneOwner::You);
+                }
+                d
+            }),
+            modifiers: modifiers.clone(),
+            except: except.clone(),
+            count: count.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
+fn is_plain_spell_rider_filter(flt: &v2::ObjectFilter) -> bool {
+    let type_ok = flt.all_types.is_empty()
+        && (flt.any_types.is_empty() || flt.any_types == AstCardTypeMask::CREATURE);
+    type_ok
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.is_empty()
+        && !flt.is_ability
+}
+
+fn extract_put_into_gy_non_bf_filter(
+    filter: Option<&v2::ObjectFilter>,
+) -> Option<(v2::ObjectFilter, v2::ZoneRef)> {
+    let f = filter?;
+    let [
+        v2::FilterPredicate::AnyOf(branches),
+        v2::FilterPredicate::AmongPriorCards,
+    ] = f.predicates.as_slice()
+    else {
+        return None;
+    };
+    let [branch] = branches.as_slice() else {
+        return None;
+    };
+    let [
+        zr @ v2::ZoneRef {
+            zone: v2::ZoneKind::Graveyard,
+            owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+        },
+    ] = branch.zones.as_slice()
+    else {
+        return None;
+    };
+    let [v2::FilterPredicate::Exclude(excl)] = branch.predicates.as_slice() else {
+        return None;
+    };
+    let v2::SubjectRef::Group(excl_flt) = excl.as_ref() else {
+        return None;
+    };
+    if matches!(
+        excl_flt.zones.as_slice(),
+        [v2::ZoneRef {
+            zone: v2::ZoneKind::Battlefield,
+            ..
+        }]
+    ) && (excl_flt.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN)
+        || excl_flt.flags.contains(v2::FilterFlags::DIED_THIS_TURN))
+    {
+        let mut cleaned = f.clone();
+        cleaned.predicates.clear();
+        return Some((cleaned, *zr));
+    }
+    None
+}
+
+fn is_battlefield_died_this_turn_subject(subj: &v2::SubjectRef) -> bool {
+    let v2::SubjectRef::Group(excl_flt) = subj else {
+        return false;
+    };
+    matches!(
+        excl_flt.zones.as_slice(),
+        [v2::ZoneRef {
+            zone: v2::ZoneKind::Battlefield,
+            ..
+        }]
+    ) && (excl_flt.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN)
+        || excl_flt.flags.contains(v2::FilterFlags::DIED_THIS_TURN))
+}
+
+fn strip_gy_this_turn_from_filter(
+    flt: &mut v2::ObjectFilter,
+    put_into_gy_this_turn_non_bf: &mut bool,
+    milled_this_turn: &mut bool,
+    from_library_this_turn: &mut bool,
+) {
+    let mut kept_preds = Vec::with_capacity(flt.predicates.len());
+    for pred in flt.predicates.drain(..) {
+        match pred {
+            v2::FilterPredicate::MilledThisTurn => {
+                *milled_this_turn = true;
+            }
+            v2::FilterPredicate::Exclude(ref excl)
+                if is_battlefield_died_this_turn_subject(excl) =>
+            {
+                *put_into_gy_this_turn_non_bf = true;
+            }
+            other => kept_preds.push(other),
+        }
+    }
+    flt.predicates = kept_preds;
+    if flt.flags.contains(v2::FilterFlags::DIED_THIS_TURN)
+        && flt.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
+    {
+        flt.flags.0 &= !(v2::FilterFlags::DIED_THIS_TURN.0 | v2::FilterFlags::NOT_ON_BATTLEFIELD.0);
+        *from_library_this_turn = true;
+    }
+    if *milled_this_turn || *from_library_this_turn || *put_into_gy_this_turn_non_bf {
+        flt.predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+    }
+}
+
+fn merge_land_or_spell_any_of(
+    outer: &v2::ObjectFilter,
+    branches: &[v2::ObjectFilter],
+) -> Option<v2::ObjectFilter> {
+    let [a, b] = branches else {
+        return None;
+    };
+    let is_land_branch = |f: &v2::ObjectFilter| {
+        (f.all_types == AstCardTypeMask::LAND && f.any_types.is_empty())
+            || (f.all_types.is_empty() && f.any_types == AstCardTypeMask::LAND)
+    };
+    let (land_b, spell_b) = if is_land_branch(a) && !is_land_branch(b) {
+        (a, b)
+    } else if is_land_branch(b) && !is_land_branch(a) {
+        (b, a)
+    } else {
+        return None;
+    };
+    let mut norm_land = land_b.clone();
+    norm_land.all_types = AstCardTypeMask::EMPTY;
+    norm_land.any_types = AstCardTypeMask::EMPTY;
+    norm_land.any_permanent = false;
+    norm_land.any_spell = false;
+
+    let mut norm_spell = spell_b.clone();
+    let perm_nonland = AstCardTypeMask(AstCardTypeMask::PERMANENT.0 & !AstCardTypeMask::LAND.0);
+    let instant_sorcery = AstCardTypeMask::INSTANT.union(AstCardTypeMask::SORCERY);
+    let spell_is_permanent_only = norm_spell.any_permanent
+        || norm_spell.any_types == AstCardTypeMask::PERMANENT
+        || norm_spell.any_types == perm_nonland
+        || norm_spell.forbidden_types == instant_sorcery;
+    if norm_spell.any_types == AstCardTypeMask::PERMANENT || norm_spell.any_types == perm_nonland {
+        norm_spell.any_types = AstCardTypeMask::EMPTY;
+    }
+    if norm_spell.forbidden_types == instant_sorcery {
+        norm_spell.forbidden_types = AstCardTypeMask::EMPTY;
+    }
+    norm_spell.any_permanent = false;
+    norm_spell.any_spell = false;
+    if norm_land != norm_spell {
+        return None;
+    }
+    let mut merged = outer.clone();
+    merged.predicates.clear();
+    merged.flags = merged.flags.union(norm_land.flags);
+    merged.required_supertypes = merged
+        .required_supertypes
+        .union(norm_land.required_supertypes);
+    merged.forbidden_supertypes = merged
+        .forbidden_supertypes
+        .union(norm_land.forbidden_supertypes);
+    merged.forbidden_types = merged.forbidden_types.union(norm_land.forbidden_types);
+    merged.any_colors = merged.any_colors.union(norm_land.any_colors);
+    merged.forbidden_colors = merged.forbidden_colors.union(norm_land.forbidden_colors);
+    if spell_is_permanent_only {
+        merged.any_permanent = true;
+    }
+    Some(merged)
+}
+
+fn rewrite_cast_actor_to_you_in_zone(zr: v2::ZoneRef) -> v2::ZoneRef {
+    v2::ZoneRef {
+        zone: zr.zone,
+        owner: match zr.owner {
+            v2::ZoneOwner::ThatPlayer => v2::ZoneOwner::You,
+            other => other,
+        },
+    }
+}
+
+fn rewrite_cast_actor_to_you_in_subject(subj: &v2::SubjectRef) -> v2::SubjectRef {
+    match subj {
+        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer | v2::PlayerRef::ActivePlayer) => {
+            v2::SubjectRef::Player(v2::PlayerRef::You)
+        }
+        v2::SubjectRef::TopCardOf(zr) => {
+            v2::SubjectRef::TopCardOf(rewrite_cast_actor_to_you_in_zone(*zr))
+        }
+        v2::SubjectRef::Group(f) => {
+            v2::SubjectRef::Group(Box::new(rewrite_cast_actor_to_you_in_filter(f)))
+        }
+        v2::SubjectRef::All(f) => {
+            v2::SubjectRef::All(Box::new(rewrite_cast_actor_to_you_in_filter(f)))
+        }
+        v2::SubjectRef::Each(f) => {
+            v2::SubjectRef::Each(Box::new(rewrite_cast_actor_to_you_in_filter(f)))
+        }
+        other => other.clone(),
+    }
+}
+
+fn rewrite_cast_actor_to_you_in_filter(flt: &v2::ObjectFilter) -> v2::ObjectFilter {
+    let mut out = flt.clone();
+    if matches!(
+        out.controller,
+        Some(ControllerRelation::ThatPlayer | ControllerRelation::ActivePlayer)
+    ) {
+        out.controller = Some(ControllerRelation::You);
+    }
+    if matches!(
+        out.owner,
+        Some(
+            ControllerRelation::ThatPlayer
+                | ControllerRelation::OwnerThatPlayer
+                | ControllerRelation::ActivePlayer
+        )
+    ) {
+        out.owner = Some(ControllerRelation::OwnerYou);
+    }
+    out.zones = out
+        .zones
+        .into_iter()
+        .map(rewrite_cast_actor_to_you_in_zone)
+        .collect();
+    out
+}
+
+fn try_lower_granted_spell_keyword(
+    kw: &v2::KeywordSpec,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<GrantedSpellKeyword>> {
+    match kw.kind {
+        v2::KeywordKind::Flashback => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Flashback(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Flashback(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Harmonize => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Harmonize(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Harmonize(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Escape => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => {
+                let (cost, exile) = extract_escape_cost_for_grant(costs)?;
+                Ok(Some(GrantedSpellKeyword::Escape { cost, exile }))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Encore => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Encore(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Encore(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Undaunted => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Undaunted)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Storm => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Storm)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Cascade => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Cascade(NonZeroU8::MIN))),
+            Some(v2::KeywordParam::Number(n)) => {
+                let nz = u8::try_from(*n)
+                    .ok()
+                    .and_then(NonZeroU8::new)
+                    .ok_or(LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                Ok(Some(GrantedSpellKeyword::Cascade(nz)))
+            }
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Replicate => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Replicate(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Replicate(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Affinity => match &kw.param {
+            Some(v2::KeywordParam::Filter(flt)) => {
+                let ef = lower_object_filter(flt, ctx)?;
+                Ok(Some(GrantedSpellKeyword::Affinity(ef)))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Riot => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Riot)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::ReadAhead => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::ReadAhead)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Blitz => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Blitz(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Blitz(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Dash => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Dash(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Dash(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Prowl => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Prowl(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Freerunning => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Freerunning(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Ninjutsu => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Ninjutsu(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Cycling => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Cycling(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Dredge => match &kw.param {
+            Some(v2::KeywordParam::Number(n)) if *n > 0 => {
+                let qty = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                Ok(Some(GrantedSpellKeyword::Dredge(qty)))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Suspend => match &kw.param {
+            Some(v2::KeywordParam::NumberAndCost(time, costs)) if *time > 0 => {
+                let t = u8::try_from(*time)
+                    .map_err(|_| LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                let cost = match extract_single_fixed_mana_cost(costs) {
+                    Some(res) => res?,
+                    None => return Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+                };
+                Ok(Some(GrantedSpellKeyword::Suspend { time: t, cost }))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Conspire => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Conspire)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Demonstrate => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Demonstrate)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Assist => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Assist)),
+            Some(_) => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Casualty => match &kw.param {
+            Some(v2::KeywordParam::Number(n)) if *n > 0 => {
+                let qty = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                Ok(Some(GrantedSpellKeyword::Casualty(qty)))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Warp => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Warp(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Evoke => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Evoke(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Emerge => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::EmergeEqualToManaCost)),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Emerge(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Embalm => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Embalm(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Offspring => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Offspring(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::WebSlinging => match &kw.param {
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::WebSlinging(res?))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Ripple => match &kw.param {
+            Some(v2::KeywordParam::Number(n)) if *n > 0 => {
+                let qty = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                Ok(Some(GrantedSpellKeyword::Ripple(qty)))
+            }
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Miracle => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Miracle(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Miracle(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Scavenge => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::ScavengeEqualToManaCost)),
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Madness => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::MadnessEqualToManaCost)),
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Mayhem => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Mayhem(None))),
+            Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
+                Some(res) => Ok(Some(GrantedSpellKeyword::Mayhem(Some(res?)))),
+                None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+            },
+            _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        },
+        v2::KeywordKind::Flying
+        | v2::KeywordKind::FirstStrike
+        | v2::KeywordKind::DoubleStrike
+        | v2::KeywordKind::Deathtouch
+        | v2::KeywordKind::Haste
+        | v2::KeywordKind::Hexproof
+        | v2::KeywordKind::Indestructible
+        | v2::KeywordKind::Lifelink
+        | v2::KeywordKind::Menace
+        | v2::KeywordKind::Reach
+        | v2::KeywordKind::Trample
+        | v2::KeywordKind::Vigilance
+        | v2::KeywordKind::Defender
+        | v2::KeywordKind::Flash
+        | v2::KeywordKind::Shroud
+        | v2::KeywordKind::Ward
+        | v2::KeywordKind::Equip
+        | v2::KeywordKind::Kicker
+        | v2::KeywordKind::Multikicker
+        | v2::KeywordKind::Spree
+        | v2::KeywordKind::Protection
+        | v2::KeywordKind::Enchant
+        | v2::KeywordKind::Toxic
+        | v2::KeywordKind::Afflict
+        | v2::KeywordKind::Annihilator
+        | v2::KeywordKind::Convoke
+        | v2::KeywordKind::Delve
+        | v2::KeywordKind::Prowess
+        | v2::KeywordKind::Wither
+        | v2::KeywordKind::Infect
+        | v2::KeywordKind::Undying
+        | v2::KeywordKind::Persist
+        | v2::KeywordKind::Exalted
+        | v2::KeywordKind::Extort
+        | v2::KeywordKind::Fear
+        | v2::KeywordKind::Intimidate
+        | v2::KeywordKind::Skulk
+        | v2::KeywordKind::Shadow
+        | v2::KeywordKind::Horsemanship
+        | v2::KeywordKind::Flanking
+        | v2::KeywordKind::Banding
+        | v2::KeywordKind::Changeling
+        | v2::KeywordKind::Devoid
+        | v2::KeywordKind::SplitSecond
+        | v2::KeywordKind::Rebound
+        | v2::KeywordKind::Retrace
+        | v2::KeywordKind::Buyback
+        | v2::KeywordKind::Entwine
+        | v2::KeywordKind::Overload
+        | v2::KeywordKind::Foretell
+        | v2::KeywordKind::Plot
+        | v2::KeywordKind::Unearth
+        | v2::KeywordKind::Bestow
+        | v2::KeywordKind::Morph
+        | v2::KeywordKind::Disguise
+        | v2::KeywordKind::Crew
+        | v2::KeywordKind::Saddle
+        | v2::KeywordKind::Station
+        | v2::KeywordKind::Partner
+        | v2::KeywordKind::Companion
+        | v2::KeywordKind::Fuse
+        | v2::KeywordKind::Plainswalk
+        | v2::KeywordKind::Islandwalk
+        | v2::KeywordKind::Swampwalk
+        | v2::KeywordKind::Mountainwalk
+        | v2::KeywordKind::Forestwalk
+        | v2::KeywordKind::Landwalk
+        | v2::KeywordKind::CumulativeUpkeep
+        | v2::KeywordKind::Echo
+        | v2::KeywordKind::Megamorph
+        | v2::KeywordKind::Vanishing
+        | v2::KeywordKind::Fading
+        | v2::KeywordKind::Soulbond
+        | v2::KeywordKind::Evolve
+        | v2::KeywordKind::Outlast
+        | v2::KeywordKind::Exploit
+        | v2::KeywordKind::Renown
+        | v2::KeywordKind::Awaken
+        | v2::KeywordKind::Surge
+        | v2::KeywordKind::Escalate
+        | v2::KeywordKind::Fabricate
+        | v2::KeywordKind::Improvise
+        | v2::KeywordKind::Aftermath
+        | v2::KeywordKind::Eternalize
+        | v2::KeywordKind::Ascend
+        | v2::KeywordKind::JumpStart
+        | v2::KeywordKind::Mentor
+        | v2::KeywordKind::Spectacle
+        | v2::KeywordKind::Afterlife
+        | v2::KeywordKind::Mutate
+        | v2::KeywordKind::Boast
+        | v2::KeywordKind::Disturb
+        | v2::KeywordKind::Decayed
+        | v2::KeywordKind::Daybound
+        | v2::KeywordKind::Nightbound
+        | v2::KeywordKind::Cleave
+        | v2::KeywordKind::Training
+        | v2::KeywordKind::Reconfigure
+        | v2::KeywordKind::Compleated
+        | v2::KeywordKind::Myriad
+        | v2::KeywordKind::Enlist
+        | v2::KeywordKind::Squad
+        | v2::KeywordKind::Prototype
+        | v2::KeywordKind::ForMirrodin
+        | v2::KeywordKind::Backup
+        | v2::KeywordKind::Bargain
+        | v2::KeywordKind::Craft
+        | v2::KeywordKind::Impending
+        | v2::KeywordKind::StartYourEngines
+        | v2::KeywordKind::Mobilize
+        | v2::KeywordKind::Phasing
+        | v2::KeywordKind::Rampage
+        | v2::KeywordKind::Bushido
+        | v2::KeywordKind::Modular
+        | v2::KeywordKind::Sunburst
+        | v2::KeywordKind::Bloodthirst
+        | v2::KeywordKind::Graft
+        | v2::KeywordKind::Recover
+        | v2::KeywordKind::Frenzy
+        | v2::KeywordKind::Absorb
+        | v2::KeywordKind::AuraSwap
+        | v2::KeywordKind::Fortify
+        | v2::KeywordKind::Gravestorm
+        | v2::KeywordKind::Poisonous
+        | v2::KeywordKind::Transfigure
+        | v2::KeywordKind::Champion
+        | v2::KeywordKind::Hideaway
+        | v2::KeywordKind::Reinforce
+        | v2::KeywordKind::Devour
+        | v2::KeywordKind::LevelUp
+        | v2::KeywordKind::UmbraArmor
+        | v2::KeywordKind::BattleCry
+        | v2::KeywordKind::LivingWeapon
+        | v2::KeywordKind::Unleash
+        | v2::KeywordKind::Cipher
+        | v2::KeywordKind::Tribute
+        | v2::KeywordKind::Dethrone
+        | v2::KeywordKind::HiddenAgenda
+        | v2::KeywordKind::Melee
+        | v2::KeywordKind::Ingest
+        | v2::KeywordKind::Meld
+        | v2::KeywordKind::Ravenous
+        | v2::KeywordKind::Splice
+        | v2::KeywordKind::NinjutsuCommander
+        | v2::KeywordKind::Typecycling
+        | v2::KeywordKind::BasicLandcycling
+        | v2::KeywordKind::ChooseABackground
+        | v2::KeywordKind::DoctorsCompanion
+        | v2::KeywordKind::FriendsForever
+        | v2::KeywordKind::JobSelect
+        | v2::KeywordKind::MoreThanMeetsTheEye
+        | v2::KeywordKind::LivingMetal
+        | v2::KeywordKind::Soulshift
+        | v2::KeywordKind::Firebending
+        | v2::KeywordKind::Sneak
+        | v2::KeywordKind::Teamwork
+        | v2::KeywordKind::Amplify
+        | v2::KeywordKind::Gift
+        | v2::KeywordKind::Provoke
+        | v2::KeywordKind::Transmute
+        | v2::KeywordKind::Increment
+        | v2::KeywordKind::Paradigm
+        | v2::KeywordKind::Offering
+        | v2::KeywordKind::Haunt
+        | v2::KeywordKind::Storied
+        | v2::KeywordKind::Tiered
+        | v2::KeywordKind::Epic
+        | v2::KeywordKind::StickerKicker
+        | v2::KeywordKind::SpaceSculptor
+        | v2::KeywordKind::BandsWithOther => Ok(None),
+    }
+}
+
+fn extract_single_fixed_mana_cost(costs: &[v2::Cost]) -> Option<LowerResult<ManaCost>> {
+    match costs {
+        [v2::Cost::Mana(mc)] => Some(lower_v2_fixed_mana_cost(mc)),
+        _ => None,
+    }
+}
+
+fn extract_escape_cost_for_grant(costs: &[v2::Cost]) -> LowerResult<(ManaCost, u8)> {
+    let mut mana: Option<ManaCost> = None;
+    let mut exile: Option<u8> = None;
+    for atom in costs {
+        match atom {
+            v2::Cost::Mana(mc) if mana.is_none() => {
+                mana = Some(lower_v2_fixed_mana_cost(mc)?);
+            }
+            v2::Cost::Exile {
+                count: v2::ValueExpr::Const(n),
+                filter,
+                from,
+            } if exile.is_none()
+                && *n > 0
+                && filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                && from
+                    .first()
+                    .or_else(|| filter.zones.first())
+                    .is_some_and(|z| z.zone == v2::ZoneKind::Graveyard) =>
+            {
+                let qty = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:keyword:parameterized"))?;
+                exile = Some(qty);
+            }
+            _ => return Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+        }
+    }
+    match (mana, exile) {
+        (Some(cost), Some(exile)) => Ok((cost, exile)),
+        _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
+    }
 }

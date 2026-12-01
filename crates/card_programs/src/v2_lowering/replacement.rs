@@ -1783,9 +1783,13 @@ fn try_lower_as_enters_body(
         return Ok(false);
     }
 
+    let rewritten_core: Vec<v2::Effect> = core_slice
+        .iter()
+        .map(rewrite_as_enters_self_counters_effect)
+        .collect();
     let prev_self = ctx.self_antecedent;
     ctx.self_antecedent = true;
-    let body_res = lower_effect_body(core_slice, ctx);
+    let body_res = lower_effect_body(&rewritten_core, ctx);
     ctx.self_antecedent = prev_self;
 
     let Ok(mut exec_body) = body_res else {
@@ -7134,4 +7138,87 @@ fn is_replaced_event_anaphora(subj: &v2::SubjectRef) -> bool {
                     | v2::AnaphoraRef::ThoseCards
             )
     )
+}
+
+fn rewrite_as_enters_self_counters_effect(eff: &v2::Effect) -> v2::Effect {
+    match eff {
+        v2::Effect::ApplyReplacement {
+            replacement,
+            duration: v2::Duration::Instant | v2::Duration::Permanent | v2::Duration::UntilEndOfTurn,
+        } => match replacement.as_ref() {
+            v2::Replacement::EntersWithCounters {
+                subject,
+                kind,
+                count,
+                additional: _,
+            } if subject.as_ref().is_none_or(is_self_or_entry_anaphora) => {
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation: v2::ObjectMutation::PutCounters {
+                        kind: kind.clone(),
+                        count: count.clone(),
+                    },
+                    duration: v2::Duration::Instant,
+                }
+            }
+            v2::Replacement::EntersTapped { unless: None } => v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation: v2::ObjectMutation::Tap,
+                duration: v2::Duration::Instant,
+            },
+            _ => eff.clone(),
+        },
+        v2::Effect::IfPrevious { succeeded, body } => v2::Effect::IfPrevious {
+            succeeded: *succeeded,
+            body: body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        v2::Effect::Optional { actor, body } => v2::Effect::Optional {
+            actor: *actor,
+            body: body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } => v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: then_body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+            else_body: else_body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        v2::Effect::BindVariable { var, expr, body } => v2::Effect::BindVariable {
+            var: *var,
+            expr: expr.clone(),
+            body: body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        v2::Effect::ForEach { over, body } => v2::Effect::ForEach {
+            over: over.clone(),
+            body: body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        v2::Effect::ScopedDuration { duration, body } => v2::Effect::ScopedDuration {
+            duration: duration.clone(),
+            body: body
+                .iter()
+                .map(rewrite_as_enters_self_counters_effect)
+                .collect(),
+        },
+        _ => eff.clone(),
+    }
 }

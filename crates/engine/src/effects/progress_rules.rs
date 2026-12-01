@@ -2997,6 +2997,95 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            EffectManaYield::AnyCombination { colors, amount } => {
+                let resolved = self
+                    .resolve_value_expr(entry.controller(), amount)?
+                    .max(0.into());
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let allowed = if colors.is_empty() {
+                    mana_domains::colored_mana()
+                } else {
+                    colors.clone()
+                };
+                if allowed.len() == 1
+                    && let Some(&only) = allowed.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else if allowed.len() == 2 {
+                    let mut iter = allowed.iter().copied();
+                    let (Some(first), Some(second)) = (iter.next(), iter.next()) else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    let Some(portion) = self
+                        .resolution_cursor_mut()
+                        .and_then(|cursor| cursor.chosen_mana_split.take())
+                    else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors: allowed,
+                                split: Some((first, second, resolved)),
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    let remainder = resolved.minus(&portion);
+                    [(first, portion), (second, remainder)]
+                        .into_iter()
+                        .filter(|(_, amt)| amt.is_positive())
+                        .collect()
+                } else {
+                    let needed = resolved.to_usize().unwrap_or(0);
+                    if needed == 0 {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    if let Some(color) = self
+                        .resolution_cursor_mut()
+                        .and_then(|cursor| cursor.chosen_effect_color.take())
+                    {
+                        if !allowed.contains(&color) {
+                            return Err(EffectError::InconsistentProgram);
+                        }
+                        self.resolution_cursor_mut()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .chosen_distinct_colors
+                            .push(color);
+                    }
+                    let picked = self
+                        .resolution_cursor()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_distinct_colors
+                        .clone();
+                    if picked.len() < needed {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors: allowed,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_distinct_colors
+                        .clear();
+                    let mut combined: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                    for c in picked {
+                        let slot = combined.entry(c).or_insert_with(|| 0.into());
+                        *slot = slot.plus(&1.into());
+                    }
+                    combined
+                }
+            }
             EffectManaYield::Choice { colors, amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
                 if !resolved.is_positive() {

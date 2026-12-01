@@ -1917,12 +1917,20 @@ pub(crate) fn apply_face_keyword(
             set_conditional_cost(program, ConditionalCastCost::Sneak(mana))
         }
         v2::KeywordKind::Mayhem => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:mayhem-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Mayhem(mana))
+            let variants = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:mayhem-cost")?;
+            if variants.len() == 1 {
+                set_conditional_cost(program, ConditionalCastCost::Mayhem(variants[0].clone()))
+            } else {
+                set_conditional_cost(program, ConditionalCastCost::MayhemHybrid(variants))
+            }
         }
         v2::KeywordKind::Mutate => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:mutate-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Mutate(mana))
+            let variants = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:mutate-cost")?;
+            if variants.len() == 1 {
+                set_conditional_cost(program, ConditionalCastCost::Mutate(variants[0].clone()))
+            } else {
+                set_conditional_cost(program, ConditionalCastCost::MutateHybrid(variants))
+            }
         }
         v2::KeywordKind::WebSlinging => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:webslinging-cost")?;
@@ -3996,12 +4004,13 @@ fn extra_cost_uses_x(cost: &ExtraActivationCost) -> bool {
     }
 }
 
-fn extract_keyword_activation_cost(
+fn extract_keyword_activation_cost_with_x(
     costs: &[v2::Cost],
     ctx: &mut LowerCtx<'_>,
     err: &'static str,
 ) -> LowerResult<(
     ManaCost,
+    u8,
     Vec<spellwake_engine::mana::HybridSymbol>,
     Vec<ExtraActivationCost>,
 )> {
@@ -4009,6 +4018,7 @@ fn extract_keyword_activation_cost(
         return Err(LoweringError::Unsupported(err));
     }
     let mut mana = ManaCost::free();
+    let mut x_symbols: u8 = 0;
     let mut hybrids = Vec::new();
     let mut snow_mana: u8 = 0;
     let mut extra_costs = Vec::new();
@@ -4017,16 +4027,41 @@ fn extract_keyword_activation_cost(
             v2::Cost::Mana(mc) if !crate::v2_lowering::cost::is_energy_only_mana_symbols(mc) => {
                 let (part, x, hybs, snow) =
                     lower_v2_mana_cost(mc).map_err(|_| LoweringError::Unsupported(err))?;
-                if x != 0 {
-                    return Err(LoweringError::Unsupported(err));
-                }
+                x_symbols = x_symbols
+                    .checked_add(x)
+                    .ok_or(LoweringError::Unsupported(err))?;
                 merge_mana_cost(&mut mana, &part);
                 hybrids.extend(hybs);
                 snow_mana = snow_mana
                     .checked_add(snow)
                     .ok_or(LoweringError::Unsupported(err))?;
             }
+            v2::Cost::ScaledMana {
+                base,
+                scale: v2::ValueExpr::Const(k),
+            } if *k > 0 && !crate::v2_lowering::cost::is_energy_only_mana_symbols(base) => {
+                let (part, x, hybs, snow) =
+                    lower_v2_mana_cost(base).map_err(|_| LoweringError::Unsupported(err))?;
+                if x != 0 || !hybs.is_empty() {
+                    return Err(LoweringError::Unsupported(err));
+                }
+                let reps = u8::try_from(*k).map_err(|_| LoweringError::Unsupported(err))?;
+                for _ in 0..reps {
+                    merge_mana_cost(&mut mana, &part);
+                    snow_mana = snow_mana
+                        .checked_add(snow)
+                        .ok_or(LoweringError::Unsupported(err))?;
+                }
+            }
             v2::Cost::PayAnyAmountLife => return Err(LoweringError::Unsupported(err)),
+            v2::Cost::Waterbend(mc) => {
+                let (part, x, hybs, snow) =
+                    lower_v2_mana_cost(mc).map_err(|_| LoweringError::Unsupported(err))?;
+                if x != 0 || !hybs.is_empty() || snow != 0 {
+                    return Err(LoweringError::Unsupported(err));
+                }
+                extra_costs.push(ExtraActivationCost::Waterbend(part));
+            }
             other => {
                 let lowered = lower_extra_cost_atom(other, ctx)
                     .map_err(|_| LoweringError::Unsupported(err))?;
@@ -4039,6 +4074,22 @@ fn extract_keyword_activation_cost(
     }
     if let Some(nz) = NonZeroU8::new(snow_mana) {
         extra_costs.push(ExtraActivationCost::PaySnowMana(nz));
+    }
+    Ok((mana, x_symbols, hybrids, extra_costs))
+}
+
+fn extract_keyword_activation_cost(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+    err: &'static str,
+) -> LowerResult<(
+    ManaCost,
+    Vec<spellwake_engine::mana::HybridSymbol>,
+    Vec<ExtraActivationCost>,
+)> {
+    let (mana, x, hybrids, extra_costs) = extract_keyword_activation_cost_with_x(costs, ctx, err)?;
+    if x != 0 {
+        return Err(LoweringError::Unsupported(err));
     }
     Ok((mana, hybrids, extra_costs))
 }
