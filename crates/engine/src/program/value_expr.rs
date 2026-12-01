@@ -2731,7 +2731,13 @@ impl ValueExpr {
                     }
                 }
                 ValueObjectRef::SacrificedCreature => {
-                    if matches!(context, BodyContext::SacrificedCreature) {
+                    if matches!(context, BodyContext::SacrificedCreature)
+                        || matches!(
+                            context,
+                            BodyContext::TriggerBound { condition, .. }
+                                if matches!(condition.event, super::TriggerEvent::Enters { .. })
+                        )
+                    {
                         Ok(())
                     } else {
                         Err(DefinitionError::InvalidInstruction)

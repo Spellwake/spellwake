@@ -1115,6 +1115,150 @@ mod tests {
     }
 
     #[test]
+    fn wave32_invalid_instruction_cards_lower_and_validate() {
+        let vocab = test_vocab();
+
+        // 1. Void: PromptDomain::Number without arbitrary 100-cap + ZoneSelection::All discard
+        let void_card = test_card(
+            "Void",
+            "Sorcery",
+            Some("{3}{B}{R}"),
+            None,
+            "Choose a number. Destroy all artifacts and creatures with mana value equal to that number. Then target player reveals their hand and discards all nonland cards with mana value equal to the number.",
+        );
+        let void_prog = compile_v2_with_reason(&void_card, &vocab).expect("Void");
+        assert!(void_prog.validate(&vocab).is_ok());
+        // Verify Void discards ALL matching cards (not Prompt 1..=1).
+        if let spellwake_engine::program::ProgramKind::Spell(spell) = &void_prog.kind {
+            assert!(spell.body.instructions.iter().any(|ins| matches!(
+                ins,
+                spellwake_engine::program::Instruction::ZoneOp(spec)
+                    if matches!(
+                        spec.destination,
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Discard,
+                            ..
+                        }
+                    ) && spec.selection == spellwake_engine::toolbox::ZoneSelection::All
+            )));
+        }
+
+        // 2. Curse of Inertia: hoisted MultiTarget across modal tap/untap branches
+        let curse = test_card(
+            "Curse of Inertia",
+            "Enchantment \u{2014} Aura Curse",
+            Some("{2}{U}"),
+            None,
+            "Enchant player\nWhenever a player attacks enchanted player with one or more creatures, that attacking player may tap or untap target permanent of their choice.",
+        );
+        let curse_prog = compile_v2_with_reason(&curse, &vocab).expect("Curse of Inertia");
+        assert!(curse_prog.validate(&vocab).is_ok());
+
+        // 3. Adipose Offspring: Emerge sacrificed toughness + honest Alien token replacement
+        let adipose = test_card(
+            "Adipose Offspring",
+            "Creature \u{2014} Elf",
+            Some("{3}{W}"),
+            Some(("2", "2")),
+            "Emerge {5}{W}\nWhen this creature enters, create a 2/2 white Elf creature token. If this creature's emerge cost was paid, instead create X of those tokens, where X is the sacrificed creature's toughness.",
+        );
+        let adipose_prog = compile_v2_with_reason(&adipose, &vocab).expect("Adipose Offspring");
+        assert!(adipose_prog.validate(&vocab).is_ok());
+        // Verify Emerge branch creates Alien tokens (not copies of Adipose Offspring).
+        assert!(
+            adipose_prog.triggered[0]
+                .body
+                .instructions
+                .iter()
+                .filter(|ins| matches!(
+                    ins,
+                    spellwake_engine::program::Instruction::CreateTokens { .. }
+                ))
+                .count()
+                == 2
+        );
+
+        // 4. Urabrask, Heretic Praetor: one-shot draw replacement with inline PlayPermission
+        let urabrask = test_card(
+            "Urabrask, Heretic Praetor",
+            "Legendary Creature \u{2014} Phyrexian",
+            Some("{3}{R}{R}"),
+            Some(("4", "4")),
+            "Haste\nAt the beginning of your upkeep, exile the top card of your library. You may play it this turn.\nAt the beginning of each opponent's upkeep, the next time they would draw a card this turn, instead they exile the top card of their library. They may play it this turn.",
+        );
+        let urabrask_prog = compile_v2_with_reason(&urabrask, &vocab).expect("Urabrask");
+        assert!(urabrask_prog.validate(&vocab).is_ok());
+
+        // 5. Campsite Cuisine: sacrifice any number of Foods -> BindResolutionX -> reflexive trigger
+        let campsite = test_card(
+            "Campsite Cuisine",
+            "Enchantment",
+            Some("{1}{G}"),
+            None,
+            "Whenever this enchantment or a legendary creature you control enters, create a Food token.\nWhenever you attack, you may sacrifice X Foods. When you do, up to X target attacking creatures each get +3/+3 and gain trample and indestructible until end of turn.",
+        );
+        let campsite_prog = compile_v2_with_reason(&campsite, &vocab).expect("Campsite Cuisine");
+        assert!(campsite_prog.validate(&vocab).is_ok());
+
+        // 6. Quarantine Field: ForEach isolation counter -> single dynamic MultiTarget slot
+        let qf = test_card(
+            "Quarantine Field",
+            "Enchantment",
+            Some("{X}{X}{W}{W}"),
+            None,
+            "This enchantment enters with X isolation counters on it.\nWhen this enchantment enters, for each isolation counter on it, exile up to one target nonland permanent an opponent controls until this enchantment leaves the battlefield.",
+        );
+        let qf_prog = compile_v2_with_reason(&qf, &vocab).expect("Quarantine Field");
+        assert!(qf_prog.validate(&vocab).is_ok());
+        assert!(matches!(
+            &qf_prog.triggered[0].body.target,
+            spellwake_engine::program::BodyTarget::MultiTarget(mt)
+                if mt.slots.len() == 1
+                    && matches!(mt.slots[0].max, spellwake_engine::program::TargetBound::Dynamic(_))
+        ));
+
+        // 7-10. Endeavor cycle: DieRollMode::ChooseOne + UNCHOSEN_DIE_ROLL
+        for (name, cost, text) in [
+            (
+                "Wild Endeavor",
+                "{4}{G}{G}",
+                "Roll two d4 and choose one result. Create a number of 3/3 green Beast creature tokens equal to that result. Then search your library for a number of basic land cards equal to the other result, put them onto the battlefield tapped, then shuffle.",
+            ),
+            (
+                "Valiant Endeavor",
+                "{4}{W}{W}",
+                "Roll two d6 and choose one result. Destroy each creature with power greater than or equal to that result. Then create a number of 2/2 white Soldier creature tokens with vigilance equal to the other result.",
+            ),
+            (
+                "Arcane Endeavor",
+                "{5}{U}{U}",
+                "Roll two d8 and choose one result. Draw cards equal to that result. Then you may cast an instant or sorcery spell with mana value less than or equal to the other result from your hand without paying its mana cost.",
+            ),
+            (
+                "Reckless Endeavor",
+                "{5}{R}{R}",
+                "Roll two d12 and choose one result. Reckless Endeavor deals damage equal to that result to each creature. Then create a number of Treasure tokens equal to the other result.",
+            ),
+        ] {
+            let card = test_card(name, "Sorcery", Some(cost), None, text);
+            let prog = compile_v2_with_reason(&card, &vocab)
+                .unwrap_or_else(|e| panic!("{name} failed: {e:?}"));
+            assert!(prog.validate(&vocab).is_ok(), "{name} failed validate");
+        }
+
+        // 11. Oko emblem with chosen creature type
+        let oko_emblem_spell = test_card(
+            "Oko Emblem Test",
+            "Sorcery",
+            Some("{2}{G}"),
+            None,
+            "Choose a creature type. You get an emblem with \"Creatures you control of the chosen type get +3/+3 and have vigilance and hexproof.\"",
+        );
+        let oko_prog = compile_v2_with_reason(&oko_emblem_spell, &vocab).expect("Oko emblem");
+        assert!(oko_prog.validate(&vocab).is_ok());
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

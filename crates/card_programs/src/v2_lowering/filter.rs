@@ -953,10 +953,16 @@ fn lower_dynamic_stat_anchor(
             | v2::PriorActionKind::LifeGainedThisWay
             | v2::PriorActionKind::LifeLostThisWay
             | v2::PriorActionKind::DamagePreventedThisWay
-            | v2::PriorActionKind::ExcessDamageThisWay
-            | v2::PriorActionKind::DieRollResult,
+            | v2::PriorActionKind::ExcessDamageThisWay,
         )
         | v2::ValueExpr::ManaPaidThisWay => Some(DynamicStatAnchor::LastActionCount),
+        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DieRollResult) => {
+            if ctx.use_unchosen_die_roll {
+                Some(DynamicStatAnchor::ChosenX)
+            } else {
+                Some(DynamicStatAnchor::LastActionCount)
+            }
+        }
         v2::ValueExpr::AggregateStat {
             op: v2::AggregateOp::Max,
             stat: ast::StatKind::Power,

@@ -75,7 +75,7 @@ impl EffectWindow {
         }
 
         if let Some(emblem_players) = &spec.as_emblem {
-            let definition = match &spec.payload {
+            let mut definition = match &spec.payload {
                 ContinuousPayload::Emblem(def) => (**def).clone(),
                 ContinuousPayload::Static(rule) => {
                     let label = spec
@@ -90,6 +90,24 @@ impl EffectWindow {
                 }
                 _ => return Err(EffectError::InconsistentProgram),
             };
+            if let Some(chosen_ct) = self.resolution_cursor().and_then(|c| {
+                c.values
+                    .get(&crate::program::CreatureTypeSlot::new(0))
+                    .copied()
+            }) && let EmblemDefinition::Authored { continuous, .. } = &mut definition
+            {
+                for ability in continuous.iter_mut() {
+                    if let crate::characteristics::StaticContinuousAbility::Battlefield {
+                        selector,
+                        ..
+                    } = ability
+                        && selector.matches_source_entry_type
+                    {
+                        selector.matches_source_entry_type = false;
+                        selector.creature_subtype = Some(chosen_ct);
+                    }
+                }
+            }
             let seats = self.eval_player_selector_at(
                 controller,
                 Some(entry),

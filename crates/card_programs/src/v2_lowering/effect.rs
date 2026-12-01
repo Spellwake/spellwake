@@ -451,6 +451,160 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2z2. Urabrask: fold trailing `Optional([MutatePlayer(GrantPlayPermission(Anaphora))])`
+        //      into preceding `NextTimeReplacement.instead` so the play permission applies to the
+        //      card exiled by the replacement when the draw is actually replaced.
+        if let v2::Effect::NextTimeReplacement {
+            player,
+            event,
+            instead,
+            duration,
+        } = &effects[i]
+            && let Some(v2::Effect::Optional { body: opt_body, .. }) = effects.get(i + 1)
+            && opt_body.len() == 1
+            && let v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
+                ..
+            } = &opt_body[0]
+            && matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
+        {
+            let mut merged_instead = instead.clone();
+            merged_instead.push(opt_body[0].clone());
+            let fused = v2::Effect::NextTimeReplacement {
+                player: *player,
+                event: event.clone(),
+                instead: merged_instead,
+                duration: duration.clone(),
+            };
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 2z3. Campsite Cuisine: `[Optional([ZoneOp(Sacrifice, Counted(filter, Var(X)))]), ReflexiveTrigger(refl)]`
+        //      on a non-X card: sacrifice any number (>=1) of matching permanents, bind `ResolutionX`
+        //      to the count sacrificed, and emit the reflexive trigger with X bound.
+        if ctx.bound_x_slot.is_none()
+            && let v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            } = &effects[i]
+            && opt_body.len() == 1
+            && let v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Sacrifice,
+                subject: sac_subject,
+                from,
+                to,
+                modifiers,
+                except,
+                count: sac_count,
+            } = &opt_body[0]
+            && let Some(sac_filter) = match (sac_subject, sac_count) {
+                (
+                    v2::SubjectRef::Counted {
+                        filter,
+                        count:
+                            v2::CountSpec {
+                                count: v2::ValueExpr::Var(v2::VarName::X),
+                                ..
+                            },
+                    },
+                    None,
+                ) => Some(filter.clone()),
+                (
+                    v2::SubjectRef::Group(filter)
+                    | v2::SubjectRef::All(filter)
+                    | v2::SubjectRef::Each(filter),
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::Var(v2::VarName::X),
+                        ..
+                    }),
+                ) => Some(filter.clone()),
+                _ => None,
+            }
+            && let Some(v2::Effect::ReflexiveTrigger(refl_body)) = effects.get(i + 1)
+        {
+            let any_num_sac = v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: vec![v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::You,
+                    op: v2::ZoneOpKind::Sacrifice,
+                    subject: v2::SubjectRef::Counted {
+                        filter: sac_filter.clone(),
+                        count: v2::CountSpec {
+                            count: v2::ValueExpr::Const(1),
+                            up_to: false,
+                            any_number: true,
+                        },
+                    },
+                    from: from.clone(),
+                    to: to.clone(),
+                    modifiers: modifiers.clone(),
+                    except: except.clone(),
+                    count: None,
+                }],
+            };
+            lower_step_with_target_dispatch(&any_num_sac, acc, ctx)?;
+            if let Some(moved_slot) = ctx.last_moved_binding {
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec {
+                    players: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    op: EnginePlayerMutation::BindResolutionX(EngineValueExpr::BoundCount {
+                        binding: moved_slot,
+                        filter: None,
+                    }),
+                })));
+            }
+            let _ = refl_body;
+            lower_step_with_target_dispatch(&effects[i + 1], acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 2z4. Endeavor cycle: `[MutatePlayer(RollDie { sides, count: 2 }), PromptChoice(ChooseCharacteristic(Number)), eff1, eff2..]`
+        //      Emit `DieRollMode::ChooseOne` (which stores chosen in `last_die_roll`/`last_action_count`
+        //      and the other die in `BindingId::UNCHOSEN_DIE_ROLL`), lower `eff1` with the chosen result,
+        //      bind `ResolutionX` to `UNCHOSEN_DIE_ROLL`, and lower `eff2..` with `use_unchosen_die_roll = true`.
+        if let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::RollDie { sides, count: 2 },
+            ..
+        } = &effects[i]
+            && let Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Number),
+            }) = effects.get(i + 1)
+            && effects.len() >= i + 4
+            && let Some(nz_sides) = std::num::NonZeroU16::new(u16::from(*sides))
+        {
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec {
+                players: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                op: EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDie {
+                        sides: nz_sides,
+                        count: EngineValueExpr::literal(2),
+                        mode: spellwake_engine::program::DieRollMode::ChooseOne,
+                        bands: Vec::new(),
+                    },
+                ),
+            })));
+            lower_step_with_target_dispatch(&effects[i + 2], acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec {
+                players: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                op: EnginePlayerMutation::BindResolutionX(EngineValueExpr::BoundCount {
+                    binding: BindingId::UNCHOSEN_DIE_ROLL,
+                    filter: None,
+                }),
+            })));
+            let prev_unchosen = ctx.use_unchosen_die_roll;
+            ctx.use_unchosen_die_roll = true;
+            let tail_res = lower_effects_into(&effects[(i + 3)..], acc, ctx);
+            ctx.use_unchosen_die_roll = prev_unchosen;
+            tail_res?;
+            i = effects.len();
+            continue;
+        }
+
         // 3a. Fuse `[GrantPlayPermission, SpendManaAsAnyType]` (directly or via `ScopedDuration`).
         if let Some(next_i) = try_fuse_grant_play_with_any_color(effects, i, acc, ctx)? {
             i = next_i;
@@ -3090,6 +3244,22 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
             && is_anaphoric_damage_target(alt_target)
         {
             *alt_target = base_target.clone();
+        }
+        // When replacing `CreateToken { spec: base_spec, .. }` with an anaphoric token copy
+        // (e.g. Adipose Offspring: "create a 2/2 white Alien creature token. If this creature's
+        // emerge cost was paid, instead create X of those tokens"), carry `base_spec` forward.
+        if let v2::Effect::CreateToken {
+            spec: base_spec, ..
+        } = &current
+        {
+            for alt_eff in &mut merged_then {
+                if let v2::Effect::CreateToken { spec: alt_spec, .. } = alt_eff
+                    && let v2::TokenSpec::CopyOf { source, .. } = alt_spec
+                    && matches!(source.as_ref(), v2::SubjectRef::Anaphora(_))
+                {
+                    *alt_spec = base_spec.clone();
+                }
+            }
         }
         if let v2::Effect::MutateObject {
             subject: base_subject,
@@ -10795,8 +10965,11 @@ fn lower_option_branches(
         type BranchTargetSig = (BodyTarget, Option<(u16, u16)>, bool, bool, bool);
         let mut shared_target: Option<BranchTargetSig> = None;
         let mut can_hoist = true;
+        let mut branch_remaps: Vec<Option<(BindingId, BindingId)>> =
+            Vec::with_capacity(branch_accs.len());
         for b_acc in &branch_accs {
             if !b_acc.target_set {
+                branch_remaps.push(None);
                 continue;
             }
             let sig = (
@@ -10807,11 +10980,57 @@ fn lower_option_branches(
                 b_acc.up_to_x_target_count,
             );
             match &shared_target {
-                None => shared_target = Some(sig),
-                Some(prev) if *prev == sig => {}
+                None => {
+                    shared_target = Some(sig);
+                    branch_remaps.push(None);
+                }
+                Some(prev) if *prev == sig => {
+                    branch_remaps.push(None);
+                }
+                Some((
+                    BodyTarget::MultiTarget(prev_mt),
+                    prev_bounds,
+                    prev_up_to_one,
+                    prev_x,
+                    prev_up_to_x,
+                )) if *prev_bounds == b_acc.target_bounds
+                    && *prev_up_to_one == b_acc.up_to_one
+                    && *prev_x == b_acc.x_target_count
+                    && *prev_up_to_x == b_acc.up_to_x_target_count
+                    && prev_mt.slots.len() == 1
+                    && prev_mt.division_slot.is_none()
+                    && prev_mt.constraints.is_empty() =>
+                {
+                    if let BodyTarget::MultiTarget(cur_mt) = &b_acc.target
+                        && cur_mt.slots.len() == 1
+                        && cur_mt.division_slot.is_none()
+                        && cur_mt.constraints.is_empty()
+                    {
+                        let mut normalized = cur_mt.slots[0].clone();
+                        let from_bid = normalized.bind_to;
+                        let to_bid = prev_mt.slots[0].bind_to;
+                        normalized.bind_to = to_bid;
+                        if normalized == prev_mt.slots[0] {
+                            branch_remaps.push(Some((from_bid, to_bid)));
+                        } else {
+                            can_hoist = false;
+                            break;
+                        }
+                    } else {
+                        can_hoist = false;
+                        break;
+                    }
+                }
                 Some(_) => {
                     can_hoist = false;
                     break;
+                }
+            }
+        }
+        if can_hoist {
+            for (b_acc, remap) in branch_accs.iter_mut().zip(branch_remaps) {
+                if let Some((from_bid, to_bid)) = remap {
+                    remap_binding_in_instructions(&mut b_acc.instructions, from_bid, to_bid);
                 }
             }
         }
@@ -14313,6 +14532,33 @@ fn lower_for_each(
                 }
                 sub_acc.target = BodyTarget::None;
                 sub_acc.target_set = false;
+            }
+            if !acc.target_set
+                && sub_acc.target_set
+                && sub_acc.up_to_one
+                && sub_acc.target_bounds.is_none()
+                && !sub_acc.x_target_count
+                && !sub_acc.up_to_x_target_count
+                && let BodyTarget::Object { zone, filter } = sub_acc.target.clone()
+            {
+                let slot_bid = ctx.alloc_binding()?;
+                let slot = TargetSlotSpec::new(
+                    SingleTargetKind::Object { zone, filter },
+                    TargetBound::Fixed(0),
+                    TargetBound::Dynamic(Box::new(count)),
+                    slot_bid,
+                );
+                acc.register_target(
+                    BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![slot]))),
+                    v2::TargetCount::Exact(1),
+                )?;
+                sync_ctx_target_flags(acc, ctx);
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+                sub_acc.up_to_one = false;
+                remap_targets_query_in_instructions(&mut sub_acc.instructions, slot_bid);
+                acc.instructions.extend(sub_acc.instructions);
+                return Ok(());
             }
             let sub_body = sub_acc.into_body()?;
             acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
@@ -23206,4 +23452,85 @@ fn lower_for_each_card_type(
         ctx.last_unchosen_binding = Some(rest_slot);
     }
     Ok(())
+}
+
+fn remap_binding_in_object_query(q: &mut ObjectQuery, from: BindingId, to: BindingId) {
+    match q {
+        ObjectQuery::Bound(b) | ObjectQuery::BoundFiltered { binding: b, .. } => {
+            if *b == from {
+                *b = to;
+            }
+        }
+        ObjectQuery::Union(xs) => {
+            for x in xs {
+                remap_binding_in_object_query(x, from, to);
+            }
+        }
+        ObjectQuery::Intersect(a, b) | ObjectQuery::Difference(a, b) => {
+            remap_binding_in_object_query(a, from, to);
+            remap_binding_in_object_query(b, from, to);
+        }
+        _ => {}
+    }
+}
+
+fn remap_binding_in_instructions(insns: &mut [Instruction], from: BindingId, to: BindingId) {
+    for ins in insns.iter_mut() {
+        match ins {
+            Instruction::MutateObject(spec) => {
+                remap_binding_in_object_query(&mut spec.source, from, to);
+            }
+            Instruction::ZoneOp(spec) => {
+                remap_binding_in_object_query(&mut spec.source, from, to);
+            }
+            Instruction::ApplyContinuous(spec) => {
+                if let Some(sel) = &mut spec.selector {
+                    remap_binding_in_object_query(sel, from, to);
+                }
+            }
+            Instruction::DealDamage(spec) => {
+                if let spellwake_engine::toolbox::DamageTargetQuery::Objects(q) =
+                    &mut spec.recipients
+                {
+                    remap_binding_in_object_query(q, from, to);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn remap_targets_query_in_object_query(q: &mut ObjectQuery, to: BindingId) {
+    match q {
+        ObjectQuery::Targets => *q = ObjectQuery::Bound(to),
+        ObjectQuery::Union(xs) => {
+            for x in xs {
+                remap_targets_query_in_object_query(x, to);
+            }
+        }
+        ObjectQuery::Intersect(a, b) | ObjectQuery::Difference(a, b) => {
+            remap_targets_query_in_object_query(a, to);
+            remap_targets_query_in_object_query(b, to);
+        }
+        _ => {}
+    }
+}
+
+fn remap_targets_query_in_instructions(insns: &mut [Instruction], to: BindingId) {
+    for ins in insns.iter_mut() {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                remap_targets_query_in_object_query(&mut spec.source, to);
+            }
+            Instruction::MutateObject(spec) => {
+                remap_targets_query_in_object_query(&mut spec.source, to);
+            }
+            Instruction::ApplyContinuous(spec) => {
+                if let Some(sel) = &mut spec.selector {
+                    remap_targets_query_in_object_query(sel, to);
+                }
+            }
+            _ => {}
+        }
+    }
 }

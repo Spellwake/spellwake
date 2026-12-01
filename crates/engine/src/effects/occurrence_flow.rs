@@ -260,6 +260,15 @@ impl EffectWindow {
                     .paid_alternative_objects
                     .insert(movement.after.id());
             }
+            if let Some(emerge_pt) = self
+                .characteristics
+                .emerge_sacrificed_pt
+                .remove(&movement.before.id())
+            {
+                self.characteristics
+                    .emerge_sacrificed_pt
+                    .insert(movement.after.id(), emerge_pt);
+            }
             let mut summary = entry.cast_summary().clone();
             if summary.chosen_x.is_none() {
                 summary.chosen_x = entry.chosen_x().cloned();

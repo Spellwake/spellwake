@@ -36,6 +36,8 @@ impl BindingId {
     pub const LAST_DAMAGED_OBJECTS: Self = Self(u16::MAX - 3);
     /// Reserved slot populated after `ApplyContinuous` with the locked object set resolved from `spec.selector`.
     pub const LAST_CONTINUOUS_AFFECTED: Self = Self(u16::MAX - 4);
+    /// Reserved slot populated after `DieRollMode::ChooseOne` with the unchosen ("other") die result.
+    pub const UNCHOSEN_DIE_ROLL: Self = Self(u16::MAX - 5);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

@@ -1945,6 +1945,7 @@ impl EffectWindow {
                                 .count()
                         }
                     },
+                    Some(ExecValue::Int(n)) => return Ok(Some(n.clone())),
                     Some(ExecValue::Piles(piles)) => piles.len(),
                     None if !snaps.is_empty() => match filter {
                         None => snaps.len(),

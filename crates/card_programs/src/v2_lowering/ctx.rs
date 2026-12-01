@@ -76,6 +76,7 @@ pub(crate) struct LowerCtx<'a> {
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
     pub has_chosen_number: bool,
+    pub use_unchosen_die_roll: bool,
     pub has_prior_damage: bool,
     /// True only when the current face has strictly one top-level ability and zero printed
     /// keywords, static abilities, or replacements, so `CopyException::HasThisAbility` is
@@ -187,6 +188,7 @@ impl<'a> LowerCtx<'a> {
             is_spell_body: false,
             last_damage_was_self: false,
             has_chosen_number: false,
+            use_unchosen_die_roll: false,
             has_prior_damage: false,
             has_only_single_ability: false,
             last_zone_put: None,
@@ -240,6 +242,7 @@ impl<'a> LowerCtx<'a> {
         self.delayed_tag_key = None;
         self.last_damage_was_self = false;
         self.has_chosen_number = false;
+        self.use_unchosen_die_roll = false;
         self.has_prior_damage = false;
         self.last_zone_put = None;
         self.inside_control_flow_depth = 0;

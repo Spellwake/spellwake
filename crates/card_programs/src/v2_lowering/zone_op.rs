@@ -1126,6 +1126,15 @@ fn lower_discard(
         );
     }
 
+    if eff_count.is_none() && matches!(subject, v2::SubjectRef::All(_) | v2::SubjectRef::Each(_)) {
+        let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let mut src = ObjectQuery::zone(QueryZone::Hand(Box::new(actor_sel)), engine_filter);
+        if let Some(eq) = exc_q {
+            src = ObjectQuery::difference(src, eq);
+        }
+        return emit_zone_op(src, ZoneSelection::All, destination, None, acc, ctx);
+    }
+
     let (min, max) = match eff_count {
         Some(cs) => lower_count_bounds(cs, acc, ctx)?,
         None => (EngineValueExpr::literal(1), EngineValueExpr::literal(1)),

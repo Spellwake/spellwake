@@ -1881,7 +1881,14 @@ fn lower_prior_action_count(
             Err(LoweringError::Unsupported("v2:value:difference-this-way"))
         }
         v2::PriorActionKind::DieRollResult => {
-            Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
+            if ctx.use_unchosen_die_roll {
+                Ok(EngineValueExpr::BoundCount {
+                    binding: spellwake_engine::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
+                    filter: None,
+                })
+            } else {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
+            }
         }
         v2::PriorActionKind::ChosenThisWay => {
             if let Some(binding) = ctx.last_moved_binding {
