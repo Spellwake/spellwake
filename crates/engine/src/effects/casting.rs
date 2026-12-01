@@ -574,6 +574,13 @@ impl EffectWindow {
                                 && permanent.current_creature_subtypes.contains(kind)
                         })
                     }
+                    crate::program::GraveyardSelfCast::ConditionalAlternative {
+                        condition, ..
+                    } => self
+                        .resolve_value_expr_at(actor, &condition.left, None)
+                        .ok()
+                        .zip(self.resolve_value_expr_at(actor, &condition.right, None).ok())
+                        .is_some_and(|(lhs, rhs)| condition.comparison.evaluate(&lhs, &rhs)),
                 })
                 || (payment.use_alternative
                     && matches!(
@@ -1510,6 +1517,17 @@ impl EffectWindow {
                         flash_extra_mana = Some(extra.clone());
                     }
                 }
+                crate::program::SelfFlashPermission::IfTargets(filter) => {
+                    if self.cast_target_matches_filter(
+                        target,
+                        &payment.permanent_targets,
+                        **filter,
+                        actor,
+                        &current,
+                    ) {
+                        flash = true;
+                    }
+                }
             }
         }
         let mut spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
@@ -1531,9 +1549,10 @@ impl EffectWindow {
             && !payment.use_alternative
         {
             match current_spell.printed_text.graveyard_self_cast.as_ref() {
-                Some(crate::program::GraveyardSelfCast::WithAlternativeCost { mana, .. }) => {
-                    Some(mana)
-                }
+                Some(
+                    crate::program::GraveyardSelfCast::WithAlternativeCost { mana, .. }
+                    | crate::program::GraveyardSelfCast::ConditionalAlternative { mana, .. },
+                ) => Some(mana),
                 _ => None,
             }
         } else {
@@ -2577,6 +2596,7 @@ impl EffectWindow {
                 Some(
                     crate::program::GraveyardSelfCast::WithExtraCost(extra)
                         | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. }
+                        | crate::program::GraveyardSelfCast::ConditionalAlternative { extra, .. }
                 ) if extra
                     .iter()
                     .any(crate::activated::ExtraActivationCost::uses_chosen_x)
@@ -3294,7 +3314,38 @@ impl EffectWindow {
                     if_targets,
                     scale,
                     colored_only,
+                    from_zone,
                 } => {
+                    let zone_ok = match from_zone {
+                        crate::program::SpellCastZoneFilter::Any => true,
+                        crate::program::SpellCastZoneFilter::Graveyard => {
+                            matches!(source.zone(), ObjectZone::Graveyard(_))
+                        }
+                        crate::program::SpellCastZoneFilter::Hand => {
+                            matches!(source.zone(), ObjectZone::Hand(_))
+                        }
+                        crate::program::SpellCastZoneFilter::Exile => {
+                            source.zone() == ObjectZone::Exile
+                        }
+                        crate::program::SpellCastZoneFilter::OwnLibrary => {
+                            source.zone() == ObjectZone::Library(source.owner())
+                        }
+                        crate::program::SpellCastZoneFilter::NotOwnersHand => {
+                            source.zone() != ObjectZone::Hand(source.owner())
+                        }
+                        crate::program::SpellCastZoneFilter::ZoneMask(mask) => {
+                            use crate::program::SpellCastZoneFilter as Z;
+                            match source.zone() {
+                                ObjectZone::Hand(_) => (mask & Z::ZONE_HAND) != 0,
+                                ObjectZone::Graveyard(_) => (mask & Z::ZONE_GRAVEYARD) != 0,
+                                ObjectZone::Exile => (mask & Z::ZONE_EXILE) != 0,
+                                ObjectZone::Library(_) => (mask & Z::ZONE_LIBRARY) != 0,
+                                ObjectZone::Command => (mask & Z::ZONE_COMMAND) != 0,
+                                _ => false,
+                            }
+                        }
+                        crate::program::SpellCastZoneFilter::LinkedExile => false,
+                    };
                     let cond_ok = match condition {
                         None => true,
                         Some(cond) => {
@@ -3313,7 +3364,7 @@ impl EffectWindow {
                             &current,
                         ),
                     };
-                    if cond_ok && target_ok {
+                    if zone_ok && cond_ok && target_ok {
                         let factor = match scale {
                             None => RulesInteger::from(1),
                             Some(expr) => {
@@ -4037,9 +4088,17 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
             }
         }
-        if resolving_cast
+        if (resolving_cast
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
+            || (via_gy_alt_cost.is_some()
+                && matches!(
+                    current_spell.printed_text.graveyard_self_cast,
+                    Some(crate::program::GraveyardSelfCast::ConditionalAlternative {
+                        exile_if_graveyard: true,
+                        ..
+                    })
+                )))
             && let StackPayload::Instructions(bound) = &mut payload
         {
             bound.exile_if_graveyard = true;

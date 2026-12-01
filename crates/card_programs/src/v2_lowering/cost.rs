@@ -11,8 +11,8 @@ use spellwake_engine::{
     activated::{
         ActivatedAbility, ActivationRestriction as EngineActivationRestriction, CostExileZone,
         CounterCostDelta, DiscardCostMode, ExtraActivationCost, GraveyardExileCost,
-        HandDiscardKeyword, LifeCostAmount, SelectedSacrificeFilter, SourceCost, TapCostCount,
-        TapCostFilter,
+        HandDiscardKeyword, LifeCostAmount, RevealCostTarget, SelectedSacrificeFilter, SourceCost,
+        TapCostCount, TapCostFilter,
     },
     characteristics::{Color, ControllerSelector, PermanentSelector},
     mana::{
@@ -761,7 +761,7 @@ fn cost_establishes_self_antecedent(
             ExtraActivationCost::SacrificeSource
                 | ExtraActivationCost::DiscardSource
                 | ExtraActivationCost::ReturnSourceToHand
-                | ExtraActivationCost::RevealSource
+                | ExtraActivationCost::RevealSource(_)
                 | ExtraActivationCost::SourceCounter { .. }
                 | ExtraActivationCost::ExileSource { .. }
                 | ExtraActivationCost::ExertSource
@@ -1272,7 +1272,9 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::RevealFromHand { count, filter } => {
             if matches!(count, v2::ValueExpr::Const(1)) && is_bare_any_card_filter(filter) {
-                return Ok(ExtraActivationCost::RevealSource);
+                return Ok(ExtraActivationCost::RevealSource(
+                    RevealCostTarget::SourceFromHand,
+                ));
             }
             if matches!(count, v2::ValueExpr::Var(v2::VarName::X))
                 && is_bare_any_card_filter(filter)
@@ -1488,9 +1490,10 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::UnattachEquipment => Ok(ExtraActivationCost::Unattach { self_source: false }),
         v2::Cost::ChooseObject(subject) => lower_choose_object_cost(subject, ctx),
-        v2::Cost::PayAnyAmountMana | v2::Cost::RevealChosenPlayer => {
-            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
-        }
+        v2::Cost::RevealChosenPlayer => Ok(ExtraActivationCost::RevealSource(
+            RevealCostTarget::ChosenPlayer,
+        )),
+        v2::Cost::PayAnyAmountMana => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
         v2::Cost::HavePlayerGainLife { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:cost:have-player-gain-life",
         )),
@@ -1794,7 +1797,45 @@ pub(crate) fn lower_additional_cast_costs(
     if costs.is_empty() {
         return Err(LoweringError::Unsupported("v2:cost:empty-additional-cast"));
     }
-    for atom in costs {
+    let mut idx = 0;
+    while idx < costs.len() {
+        let atom = &costs[idx];
+        // "Behold a <filter> and exile it": compiled as `[Behold(filter), ExileSelf]` or
+        // `[BeholdCount { count, filter }, ExileSelf]`. Lower to exiling that many matching
+        // permanents you control or cards from your hand.
+        if let Some(v2::Cost::ExileSelf) = costs.get(idx + 1)
+            && let Some((filter, nz)) = match atom {
+                v2::Cost::Behold(f) if f.zones.is_empty() && f.controller.is_none() => {
+                    Some((f, NonZeroU8::MIN))
+                }
+                v2::Cost::BeholdCount { count, filter }
+                    if filter.zones.is_empty() && filter.controller.is_none() =>
+                {
+                    let n = value_to_nonzero_u8(count, "v2:cost:behold-count")?;
+                    Some((filter, n))
+                }
+                _ => None,
+            }
+        {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            program.extra_cast_costs.push(ExtraActivationCost::Either(
+                Box::new(ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Battlefield,
+                    filter: obj_filter,
+                    count: Some(nz),
+                    exclude_source: true,
+                }),
+                Box::new(ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Hand,
+                    filter: obj_filter,
+                    count: Some(nz),
+                    exclude_source: false,
+                }),
+            ));
+            idx += 2;
+            continue;
+        }
+        idx += 1;
         if let v2::Cost::PayLife(val) = atom
             && program.additional_life_cost.is_none()
             && !program.has_type(CardType::Land)
@@ -1870,7 +1911,45 @@ fn lower_alternative_cast_cost_parts(
 ) -> LowerResult<(ManaCost, Vec<ExtraActivationCost>)> {
     let mut mana = ManaCost::free();
     let mut extra = Vec::new();
-    for atom in costs {
+    let mut idx = 0;
+    while idx < costs.len() {
+        let atom = &costs[idx];
+        // "Behold a <filter> and exile it": compiled as `[Behold(filter), ExileSelf]` or
+        // `[BeholdCount { count, filter }, ExileSelf]`. Lower to exiling that many matching
+        // permanents you control or cards from your hand.
+        if let Some(v2::Cost::ExileSelf) = costs.get(idx + 1)
+            && let Some((filter, nz)) = match atom {
+                v2::Cost::Behold(f) if f.zones.is_empty() && f.controller.is_none() => {
+                    Some((f, NonZeroU8::MIN))
+                }
+                v2::Cost::BeholdCount { count, filter }
+                    if filter.zones.is_empty() && filter.controller.is_none() =>
+                {
+                    let n = value_to_nonzero_u8(count, "v2:cost:behold-count")?;
+                    Some((filter, n))
+                }
+                _ => None,
+            }
+        {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            extra.push(ExtraActivationCost::Either(
+                Box::new(ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Battlefield,
+                    filter: obj_filter,
+                    count: Some(nz),
+                    exclude_source: true,
+                }),
+                Box::new(ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Hand,
+                    filter: obj_filter,
+                    count: Some(nz),
+                    exclude_source: false,
+                }),
+            ));
+            idx += 2;
+            continue;
+        }
+        idx += 1;
         if let v2::Cost::Mana(mc) = atom {
             let (part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
             if x != 0 || !hybrids.is_empty() {
@@ -4679,7 +4758,7 @@ pub(crate) fn is_battlefield_only_source_cost(cost: &ExtraActivationCost) -> boo
         | ExtraActivationCost::SourceCounter { .. }
         | ExtraActivationCost::DiscardSource
         | ExtraActivationCost::ExileSource { .. }
-        | ExtraActivationCost::RevealSource
+        | ExtraActivationCost::RevealSource(_)
         | ExtraActivationCost::Unattach { self_source: true } => true,
         ExtraActivationCost::Either(a, b) => {
             is_battlefield_only_source_cost(a) || is_battlefield_only_source_cost(b)

@@ -181,7 +181,8 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_)
-        | Instruction::UpdateStateTrack { .. } => true,
+        | Instruction::UpdateStateTrack { .. }
+        | Instruction::EmitReflexiveTrigger { .. } => true,
         Instruction::RepeatLoop(spec) => {
             spec.continue_if.is_none()
                 && spec.optional_repeat_by.is_none()
@@ -2680,12 +2681,13 @@ impl EffectWindow {
                     let val = self
                         .resolve_inline_value_expr_env(rep, &spec.amount, event_amount, inline_env)?
                         .max(0.into());
+                    let mut drawn_ids = Vec::new();
                     if val.is_positive() {
                         let seats =
                             self.resolve_inline_players_env(&spec.players, rep, inline_env)?;
                         for seat in seats {
                             if self.window.participants().contains(&seat) {
-                                let _ = self.draw_at_cuts(
+                                let journal = self.draw_at_cuts(
                                     seat,
                                     val.clone(),
                                     DrawOrigin::Instruction {
@@ -2694,8 +2696,19 @@ impl EffectWindow {
                                     },
                                     append,
                                 )?;
+                                for event in &journal.events {
+                                    if let crate::draw::DrawEvent::Drawn { after, .. } = event {
+                                        drawn_ids.push(after.id());
+                                    }
+                                }
                             }
                         }
+                    }
+                    if !drawn_ids.is_empty() {
+                        inline_env.last_moved.clone_from(&drawn_ids);
+                    }
+                    if let Some(binding) = spec.bind_drawn {
+                        inline_env.bindings.insert(binding, drawn_ids);
                     }
                 }
                 Instruction::MutateObject(spec) => {
@@ -3238,6 +3251,25 @@ impl EffectWindow {
                             }
                         }
                         _ => {}
+                    }
+                }
+                Instruction::EmitReflexiveTrigger { body } => {
+                    if let Some(source_id) = rep.source {
+                        let snapshot = self.rules_snapshot(None)?;
+                        let appearance = snapshot
+                            .view()
+                            .appearance(source_id)
+                            .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned());
+                        if let Some(appearance) = appearance {
+                            self.emit_from(cause.clone(), &snapshot, None, append, |_, _, _| {
+                                Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
+                                    source: Box::new(appearance.clone()),
+                                    controller: rep.controller,
+                                    body: body.clone(),
+                                    chosen_x: None,
+                                }])
+                            })?;
+                        }
                     }
                 }
                 Instruction::CreateTokens { creations } => {

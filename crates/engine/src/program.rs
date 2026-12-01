@@ -91,6 +91,14 @@ pub enum GraveyardSelfCast {
         mana: ManaCost,
         extra: Vec<crate::activated::ExtraActivationCost>,
     },
+    /// Cast from owner's graveyard for an alternative cost while `condition` holds,
+    /// optionally exiling the spell if it would be put into a graveyard (e.g. Glimpse the Cosmos).
+    ConditionalAlternative {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+        condition: Box<ResolutionCondition>,
+        exile_if_graveyard: bool,
+    },
 }
 
 /// Printed special action from hand and the corresponding exile permission.
@@ -420,6 +428,7 @@ pub enum CastReduction {
         if_targets: Option<Box<ObjectFilter>>,
         scale: Option<Box<ValueExpr>>,
         colored_only: bool,
+        from_zone: SpellCastZoneFilter,
     },
     /// Increase this spell's generic mana cost by `amount` (CR 601.2f, applied before reductions),
     /// optionally gated by `condition` or `if_targets`.
@@ -10833,6 +10842,8 @@ pub enum SelfFlashPermission {
     Condition(Box<ResolutionCondition>),
     /// May be cast as though it had flash if the caster pays this additional mana cost (CR 601.2f).
     PayExtraMana(ManaCost),
+    /// May be cast as though it had flash if it targets a permanent matching `filter` (e.g. Timely Ward).
+    IfTargets(Box<ObjectFilter>),
 }
 
 /// Authored partial definition. Only validated definitions enter EffectWindow.
@@ -12094,8 +12105,11 @@ impl Program {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(permission) = &self.graveyard_self_cast {
-            let allows_no_mana_cost =
-                matches!(permission, GraveyardSelfCast::WithAlternativeCost { .. });
+            let allows_no_mana_cost = matches!(
+                permission,
+                GraveyardSelfCast::WithAlternativeCost { .. }
+                    | GraveyardSelfCast::ConditionalAlternative { .. }
+            );
             if self.has_type(CardType::Land)
                 || (!allows_no_mana_cost && self.printed_mana_cost().is_none())
             {
@@ -12123,6 +12137,20 @@ impl Program {
                     for cost in extra {
                         cost.validate(vocabulary)?;
                     }
+                }
+                GraveyardSelfCast::ConditionalAlternative {
+                    mana,
+                    extra,
+                    condition,
+                    ..
+                } => {
+                    if !mana.valid() {
+                        return Err(DefinitionError::CastingCost);
+                    }
+                    for cost in extra {
+                        cost.validate(vocabulary)?;
+                    }
+                    condition.validate_world(vocabulary)?;
                 }
             }
         }
@@ -13116,6 +13144,11 @@ impl Program {
                         return Err(DefinitionError::CastingCost);
                     }
                 }
+                SelfFlashPermission::IfTargets(filter) => {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
             }
         }
         for ability in &self.face_up_abilities {
@@ -13748,7 +13781,9 @@ impl Program {
                         .extra_costs
                         .get(&ability.id)
                         .is_some_and(|costs| {
-                            costs.contains(&crate::activated::ExtraActivationCost::RevealSource)
+                            costs.contains(&crate::activated::ExtraActivationCost::RevealSource(
+                                crate::activated::RevealCostTarget::SourceFromHand,
+                            ))
                         }))
                     && ability.body.instructions.iter().all(|operation| {
                         let targetless_player = |player: ResolvingPlayer| {

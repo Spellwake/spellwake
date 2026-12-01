@@ -1103,6 +1103,19 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                 cost.rewrite_creature_type(change.from, change.to);
             }
         }
+        Some(crate::program::GraveyardSelfCast::ConditionalAlternative {
+            extra: costs,
+            condition,
+            ..
+        }) => {
+            for cost in costs {
+                cost.rewrite_creature_type(change.from, change.to);
+            }
+            condition.left.rewrite_creature_type(change.from, change.to);
+            condition
+                .right
+                .rewrite_creature_type(change.from, change.to);
+        }
         _ => {}
     }
     for reduction in &mut text.cast_reductions {

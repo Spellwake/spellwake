@@ -6124,7 +6124,8 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_)
-        | Instruction::UpdateStateTrack { .. } => true,
+        | Instruction::UpdateStateTrack { .. }
+        | Instruction::EmitReflexiveTrigger { .. } => true,
         Instruction::RepeatLoop(spec) => {
             spec.continue_if.is_none()
                 && spec.optional_repeat_by.is_none()

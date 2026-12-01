@@ -935,6 +935,15 @@ pub enum CostExileZone {
     BattlefieldOrGraveyard,
 }
 
+/// Target revealed as an activation cost (`ExtraActivationCost::RevealSource`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RevealCostTarget {
+    /// Reveal the ability source from hand as an activation cost.
+    SourceFromHand,
+    /// Reveal the player secretly chosen for the source permanent.
+    ChosenPlayer,
+}
+
 /// Additional non-mana cost paid atomically alongside an activated ability's `SourceCost`
 /// or as a mandatory additional cost to cast a spell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1028,8 +1037,8 @@ pub enum ExtraActivationCost {
         count: Option<std::num::NonZeroU8>,
         face_down: bool,
     },
-    /// Reveal the ability source from hand as an activation cost.
-    RevealSource,
+    /// Reveal the ability source from hand or its secretly chosen player as an activation cost.
+    RevealSource(RevealCostTarget),
     /// Sacrifice any number of matching controlled permanents (binds X to count sacrificed).
     SacrificeAnyNumber(crate::program::ObjectFilter),
     /// Exile any number of matching objects from `zone` (optionally requiring at least one).
@@ -1100,7 +1109,7 @@ impl ExtraActivationCost {
             | Self::ExileSource { .. }
             | Self::ReturnSourceToHand
             | Self::DiscardSource
-            | Self::RevealSource
+            | Self::RevealSource(_)
             | Self::ExertSource
             | Self::PayLife(_)
             | Self::PayHalfLife
@@ -1174,7 +1183,7 @@ impl ExtraActivationCost {
         matches!(
             self,
             Self::DiscardSource
-                | Self::RevealSource
+                | Self::RevealSource(RevealCostTarget::SourceFromHand)
                 | Self::ExileSource {
                     from_hand: true,
                     ..
@@ -1217,7 +1226,7 @@ impl ExtraActivationCost {
             | Self::ExileSource { .. }
             | Self::ReturnSourceToHand
             | Self::DiscardSource
-            | Self::RevealSource
+            | Self::RevealSource(_)
             | Self::ExertSource
             | Self::PayLife(_)
             | Self::PayHalfLife

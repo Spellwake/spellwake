@@ -26121,6 +26121,18 @@ fn lower_scoped_combat_tax_cost(
         v2::Cost::ScaledMana { base, scale: _ } => {
             Ok(lower_mana_expr(base).map(|m| (Some(m), None)))
         }
+        v2::Cost::PayLife(v2::ValueExpr::Mul(lhs, _)) if matches!(lhs.as_ref(), v2::ValueExpr::Const(n) if *n > 0) =>
+        {
+            let v2::ValueExpr::Const(factor) = lhs.as_ref() else {
+                unreachable!();
+            };
+            Ok(Some((
+                None,
+                Some(EngineValueExpr::Literal(
+                    spellwake_contracts::RulesInteger::from(i64::from(*factor)),
+                )),
+            )))
+        }
         v2::Cost::PayLife(val) => {
             let expr = value::lower_value_expr(val, ctx)?;
             if expr.is_world_evaluable() || expr.is_chosen_x() {
