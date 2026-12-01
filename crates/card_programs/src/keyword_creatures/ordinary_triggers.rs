@@ -45,7 +45,7 @@ pub(super) fn compile(
         creation.amount = spellwake_engine::program::ValueExpr::object_stat(spellwake_engine::program::ValueObjectRef::TriggerSource, spellwake_engine::program::ObjectStatKind::Power);
         program.triggered.push(TriggeredAbility {
             id: TriggeredAbilityId(0),
-            condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Targeted { subject: spellwake_engine::program::ObjectFilter::self_object(), by_opponent: false, spell_only: true, instant_or_sorcery_only: false }),
+            condition: spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Targeted { subject: spellwake_engine::program::ObjectFilter::self_object(), by_opponent: false, source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly, source_filter: None, only_target: false }),
             grouping: TriggerGrouping::EachOccurrence,
             body: ExecutableBody::new(BodyTarget::None, vec![
                 Instruction::MutateObject(Box::new(

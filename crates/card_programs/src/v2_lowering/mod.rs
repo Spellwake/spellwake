@@ -2710,6 +2710,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn wave_c2_parameterized_and_non_static_keywords_lower_and_validate() {
         let (inventory, vocabulary, _registry) =
             crate::keyword_creatures::tests::current_catalogue();
@@ -2794,6 +2795,211 @@ mod tests {
         assert!(
             failures.is_empty(),
             "Wave C2 cards failed lowering/validation:
+{}",
+            failures.join(
+                "
+"
+            )
+        );
+    }
+
+    #[test]
+    fn lane_c_wave3_parameterized_triggers_and_event_scopes() {
+        let mut members = vec![
+            "Angel".to_string(),
+            "Bird".to_string(),
+            "Demon".to_string(),
+            "Devil".to_string(),
+            "Dragon".to_string(),
+            "God".to_string(),
+            "Horror".to_string(),
+            "Illusion".to_string(),
+            "Monk".to_string(),
+            "Noble".to_string(),
+            "Survivor".to_string(),
+            "Druid".to_string(),
+            "Elemental".to_string(),
+            "Human".to_string(),
+            "Knight".to_string(),
+            "Ninja".to_string(),
+            "Saproling".to_string(),
+            "Scout".to_string(),
+            "Soldier".to_string(),
+            "Spirit".to_string(),
+            "Tiefling".to_string(),
+            "Warlock".to_string(),
+            "Warrior".to_string(),
+            "Wizard".to_string(),
+            "Zombie".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-c-w3-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane c w3 vocab");
+
+        let cases = [
+            // Parameterized AbilityActivated (loyalty, keyword, without tap)
+            (
+                "Gideon the Oathless",
+                "Legendary Creature \u{2014} Human Soldier",
+                Some("{2}{W}"),
+                Some(("3", "3")),
+                "Ward\u{2014}Discard a card.\nWhenever a creature an opponent controls enters, Gideon deals 1 damage to that player.\nWhenever an opponent activates a loyalty ability, Gideon deals 1 damage to that player.",
+            ),
+            (
+                "Keral Keep Disciples",
+                "Creature \u{2014} Human Monk",
+                Some("{2}{R}"),
+                Some(("3", "2")),
+                "Whenever you activate a loyalty ability of a Chandra planeswalker, this creature deals 1 damage to each opponent.",
+            ),
+            (
+                "Frenzied Raider",
+                "Creature \u{2014} Devil Warrior",
+                Some("{R}{G}"),
+                Some(("2", "2")),
+                "Whenever you activate a boast ability, put a +1/+1 counter on this creature.",
+            ),
+            (
+                "Satoru Umezawa",
+                "Legendary Creature \u{2014} Human Ninja",
+                Some("{1}{U}{B}"),
+                Some(("2", "4")),
+                "Whenever you activate a ninjutsu ability, look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. This ability triggers only once each turn.\nEach creature card in your hand has ninjutsu {2}{U}{B}.",
+            ),
+            (
+                "Powerleech",
+                "Enchantment",
+                Some("{G}{G}"),
+                None,
+                "Whenever an artifact an opponent controls becomes tapped or an opponent activates an artifact's ability without {T} in its activation cost, you gain 1 life.",
+            ),
+            // Parameterized Targeted (Aura spell, ability-only)
+            (
+                "Fugitive Druid",
+                "Creature \u{2014} Human Druid",
+                Some("{G}"),
+                Some(("1", "1")),
+                "Whenever this creature becomes the target of an Aura spell, you draw a card.",
+            ),
+            (
+                "Loki, God of Mischief",
+                "Legendary Creature \u{2014} God",
+                Some("{2}{U}{R}"),
+                Some(("3", "4")),
+                "Whenever a player or permanent becomes the target of an ability you control, draw a card. This ability triggers only once each turn.",
+            ),
+            // Parameterized BecomesAttached (target filter)
+            (
+                "Bramble Elemental",
+                "Creature \u{2014} Elemental",
+                Some("{3}{G}{G}"),
+                Some(("4", "4")),
+                "Whenever an Aura becomes attached to this creature, create two 1/1 green Saproling creature tokens.",
+            ),
+            (
+                "Siona, Captain of the Pyleas",
+                "Legendary Creature \u{2014} Human Soldier",
+                Some("{1}{G}{W}"),
+                Some(("2", "2")),
+                "When Siona enters, look at the top seven cards of your library. You may reveal an Aura card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\nWhenever an Aura you control becomes attached to a creature you control, create a 1/1 white Human Soldier creature token.",
+            ),
+            // CounterTriggerKind::LastCounterRemoved (battlefield + exiled)
+            (
+                "Orcish Mine",
+                "Enchantment \u{2014} Aura",
+                Some("{1}{R}{R}"),
+                None,
+                "Enchant land\nThis Aura enters with three ore counters on it.\nAt the beginning of your upkeep and whenever enchanted land becomes tapped, remove an ore counter from this Aura.\nWhen the last ore counter is removed from this Aura, destroy enchanted land and this Aura deals 2 damage to that land's controller.",
+            ),
+            (
+                "Veiling Oddity",
+                "Creature \u{2014} Illusion",
+                Some("{3}{U}"),
+                Some(("2", "3")),
+                "Suspend 4\u{2014}{1}{U}\nWhen the last time counter is removed from this card while it's exiled, creatures can't be blocked this turn.",
+            ),
+            // DamageTriggerRecipient (ControllerOrMatchingPermanent, SourceOwner)
+            (
+                "Flameblade Angel",
+                "Creature \u{2014} Angel",
+                Some("{4}{R}{R}"),
+                Some(("4", "4")),
+                "Flying\nWhenever a source an opponent controls deals damage to you or a permanent you control, you may have this creature deal 1 damage to that source's controller.",
+            ),
+            (
+                "The Beast, Deathless Prince",
+                "Legendary Creature \u{2014} Demon",
+                Some("{3}{B}{R}"),
+                Some(("6", "6")),
+                "When you cast this spell, gain control of target creature until end of turn. Untap it. It gains menace and haste until end of turn.\nThe Beast enters tapped with six stun counters on it.\nWhenever a creature deals combat damage to its owner, untap The Beast and draw a card.",
+            ),
+            // AttackTriggerMode::GroupAtLeastAtPlayer
+            (
+                "Landroval, Horizon Witness",
+                "Legendary Creature \u{2014} Bird Noble",
+                Some("{4}{W}"),
+                Some(("3", "4")),
+                "Flying\nWhenever two or more creatures you control attack a player, target attacking creature without flying gains flying until end of turn.",
+            ),
+            // TriggerPlayerScope::ChosenPlayer
+            (
+                "Sewer Nemesis",
+                "Creature \u{2014} Horror",
+                Some("{3}{B}"),
+                Some(("*", "*")),
+                "As this creature enters, choose a player.\nSewer Nemesis's power and toughness are each equal to the number of cards in the chosen player's graveyard.\nWhenever the chosen player casts a spell, that player mills a card.",
+            ),
+            // LandPlayedFiltered { from_zone: Exile } + SpellCast from exile
+            (
+                "Prosper, Tome-Bound",
+                "Legendary Creature \u{2014} Tiefling Warlock",
+                Some("{2}{B}{R}"),
+                Some(("1", "4")),
+                "Deathtouch\nAt the beginning of your end step, exile the top card of your library. Until the end of your next turn, you may play that card.\nWhenever you play a card from exile, create a Treasure token.",
+            ),
+            // TriggerGrouping::MaxPerTurn / OncePerInstance
+            (
+                "Acrobatic Cheerleader",
+                "Creature \u{2014} Human Survivor",
+                Some("{1}{W}"),
+                Some(("2", "2")),
+                "Survival \u{2014} At the beginning of your second main phase, if this creature is tapped, put a flying counter on it. This ability triggers only once.",
+            ),
+            // Delayed trigger target hoisting
+            (
+                "Adarkar Valkyrie",
+                "Snow Creature \u{2014} Angel",
+                Some("{4}{W}{W}"),
+                Some(("4", "5")),
+                "Flying, vigilance\n{T}: When target creature other than this creature dies this turn, return that card to the battlefield under your control.",
+            ),
+            (
+                "Saffi Eriksdotter",
+                "Legendary Creature \u{2014} Human Scout",
+                Some("{G}{W}"),
+                Some(("2", "2")),
+                "Sacrifice Saffi Eriksdotter: When target creature is put into your graveyard this turn, return that card to the battlefield.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 3 failures:
 {}",
             failures.join(
                 "

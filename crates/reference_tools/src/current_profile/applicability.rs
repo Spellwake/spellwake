@@ -725,8 +725,9 @@ native!(TriggeredAbility, self, {
         TriggerEvent::Targeted {
             subject,
             by_opponent: false,
-            spell_only: true,
-            instant_or_sorcery_only: false,
+            source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+            source_filter: None,
+            only_target: false,
         } if *subject == ObjectFilter::self_object()
             || *subject == ObjectFilter::any().attached_to_self() =>
         {
@@ -735,8 +736,9 @@ native!(TriggeredAbility, self, {
         TriggerEvent::Targeted {
             subject,
             by_opponent: true,
-            spell_only: false,
-            instant_or_sorcery_only: false,
+            source_kind: spellwake_engine::program::TargetSourceKind::Any,
+            source_filter: None,
+            only_target: false,
         } if *subject == ObjectFilter::self_object() => true,
         TriggerEvent::AnyOf(events)
             if events.iter().any(|e| {

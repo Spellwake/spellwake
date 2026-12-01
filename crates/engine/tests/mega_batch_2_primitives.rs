@@ -291,6 +291,7 @@ fn look_top_exile_free_and_ability_activated_counter_trigger_validate() {
         condition: TriggerSpec::new(TriggerEvent::AbilityActivated {
             player: PlayerRelation::Opponent,
             source_filter: ObjectFilter::any(),
+            kind: spellwake_engine::program::ActivatedAbilityKindFilter::Any,
         }),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(

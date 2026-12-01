@@ -7170,27 +7170,31 @@ impl Condition {
                 TriggerSpec::new(TriggerEvent::Targeted {
                     subject: ObjectFilter::creature().controlled(),
                     by_opponent: false,
-                    spell_only: true,
-                    instant_or_sorcery_only: true,
+                    source_kind: spellwake_engine::program::TargetSourceKind::InstantOrSorcery,
+                    source_filter: None,
+                    only_target: false,
                 })
             }
             Self::AttachedCreatureTargetedBySpell {} => TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::any().attached_to_self(),
                 by_opponent: false,
-                spell_only: true,
-                instant_or_sorcery_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                source_filter: None,
+                only_target: false,
             }),
             Self::TargetedBySpell {} => TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::self_object(),
                 by_opponent: false,
-                spell_only: true,
-                instant_or_sorcery_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                source_filter: None,
+                only_target: false,
             }),
             Self::WardTargeted {} => TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::self_object(),
                 by_opponent: true,
-                spell_only: false,
-                instant_or_sorcery_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::Any,
+                source_filter: None,
+                only_target: false,
             }),
             Self::ControlledSubtypeTargeted { subtype } => {
                 TriggerSpec::new(TriggerEvent::Targeted {
@@ -7198,8 +7202,9 @@ impl Condition {
                         .controlled()
                         .with_subtype(creature_types::id(subtype, vocabulary)?),
                     by_opponent: true,
-                    spell_only: false,
-                    instant_or_sorcery_only: false,
+                    source_kind: spellwake_engine::program::TargetSourceKind::Any,
+                    source_filter: None,
+                    only_target: false,
                 })
             }
             Self::ControlledSubtypeThreshold { subtype, minimum } => {
@@ -12590,7 +12595,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         }
         (
             TriggerEvent::Targeted {
-                instant_or_sorcery_only: true,
+                source_kind: spellwake_engine::program::TargetSourceKind::InstantOrSorcery,
                 ..
             },
             _,
@@ -12602,8 +12607,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
             TriggerEvent::Targeted {
                 subject,
                 by_opponent: false,
-                spell_only: true,
-                instant_or_sorcery_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                source_filter: None,
+                only_target: false,
             },
             _,
             _,
@@ -12614,8 +12620,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
             TriggerEvent::Targeted {
                 subject,
                 by_opponent: false,
-                spell_only: true,
-                instant_or_sorcery_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                source_filter: None,
+                only_target: false,
             },
             _,
             _,
@@ -12626,7 +12633,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
             TriggerEvent::Targeted {
                 subject,
                 by_opponent: true,
-                spell_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::Any,
                 ..
             },
             _,
@@ -12638,7 +12645,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
             TriggerEvent::Targeted {
                 subject: ObjectFilter::Clause(c),
                 by_opponent: true,
-                spell_only: false,
+                source_kind: spellwake_engine::program::TargetSourceKind::Any,
                 ..
             },
             _,
@@ -13342,7 +13349,7 @@ fn activated(abilities: &[ActivatedAbility]) -> Value {
 /// Encode the admitted trigger collection for definitions, current text and copies.
 pub fn triggered_abilities(abilities: &[TriggeredAbility]) -> Value {
     use spellwake_engine::program::TriggerGrouping;
-    json!(abilities.iter().map(|ability| json!({"id":ability.id.0,"condition":condition(&ability.condition),"grouping":match ability.grouping {TriggerGrouping::EachOccurrence=>"EachOccurrence",TriggerGrouping::OneOrMoreTogether=>"OneOrMoreTogether",TriggerGrouping::OneOrMoreOnceEachTurn=>"OneOrMoreOnceEachTurn",TriggerGrouping::OneOrMoreByPlayer=>"OneOrMoreByPlayer"},"body":body(&ability.body)})).collect::<Vec<_>>())
+    json!(abilities.iter().map(|ability| json!({"id":ability.id.0,"condition":condition(&ability.condition),"grouping":match ability.grouping {TriggerGrouping::EachOccurrence=>"EachOccurrence",TriggerGrouping::OneOrMoreTogether=>"OneOrMoreTogether",TriggerGrouping::OneOrMoreOnceEachTurn=>"OneOrMoreOnceEachTurn",TriggerGrouping::OneOrMoreByPlayer=>"OneOrMoreByPlayer",TriggerGrouping::MaxPerTurn(_)=>"MaxPerTurn",TriggerGrouping::OncePerInstance=>"OncePerInstance"},"body":body(&ability.body)})).collect::<Vec<_>>())
 }
 fn nested_mana_output(output: Output) -> Result<ManaOutput, String> {
     Ok(match output {

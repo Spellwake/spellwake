@@ -16625,6 +16625,65 @@ fn lower_delayed_trigger(
     }
 }
 
+fn hoist_delayed_trigger_target(
+    trig_spec: &v2::TriggerSpec,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<v2::TriggerSpec>> {
+    if acc.target_set || trig_spec.events.len() != 1 {
+        return Ok(None);
+    }
+    let mut cloned = trig_spec.clone();
+    let ev = &mut cloned.events[0];
+    let slot: Option<&mut v2::SubjectRef> = match ev {
+        v2::TriggerEvent::ZoneChange { subject, .. }
+        | v2::TriggerEvent::Dies { subject }
+        | v2::TriggerEvent::PermanentSacrificed { subject, .. }
+        | v2::TriggerEvent::BecomesTarget { subject, .. }
+        | v2::TriggerEvent::CounterPlaced { subject, .. }
+        | v2::TriggerEvent::CounterEvent { subject, .. }
+        | v2::TriggerEvent::LastCounterRemoved { subject, .. }
+        | v2::TriggerEvent::Blocks { subject, .. }
+        | v2::TriggerEvent::BecomesBlocked { subject, .. }
+        | v2::TriggerEvent::DealtDamage { subject, .. }
+        | v2::TriggerEvent::BecomesAttached { subject, .. }
+        | v2::TriggerEvent::SubjectState { subject, .. }
+        | v2::TriggerEvent::LoseControl { subject, .. } => Some(subject),
+        v2::TriggerEvent::Attacks {
+            subject: Some(subject),
+            ..
+        } => Some(subject),
+        v2::TriggerEvent::DealsDamage {
+            source: Some(source),
+            ..
+        } if matches!(source, v2::SubjectRef::TargetObject { .. }) => Some(source),
+        _ => None,
+    };
+    let Some(subj_slot) = slot else {
+        return Ok(None);
+    };
+    let v2::SubjectRef::TargetObject { count, .. } = subj_slot else {
+        return Ok(None);
+    };
+    if !matches!(count, v2::TargetCount::Exact(1)) {
+        return Ok(None);
+    }
+    let (bt, tc) = atoms::lower_subject_to_target(subj_slot, ctx)?;
+    if !matches!(
+        bt,
+        BodyTarget::Object {
+            zone: TargetZone::Battlefield,
+            ..
+        }
+    ) {
+        return Ok(None);
+    }
+    acc.register_target(bt, tc)?;
+    ctx.has_object_target = true;
+    *subj_slot = v2::SubjectRef::Anaphora(v2::AnaphoraRef::It);
+    Ok(Some(cloned))
+}
+
 fn lower_delayed_event_trigger(
     trig_spec: &v2::TriggerSpec,
     force_once: bool,
@@ -16634,6 +16693,8 @@ fn lower_delayed_event_trigger(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let hoisted_spec = hoist_delayed_trigger_target(trig_spec, acc, ctx)?;
+    let trig_spec = hoisted_spec.as_ref().unwrap_or(trig_spec);
     let is_target_anaphora = |subj: &v2::SubjectRef| {
         matches!(
             subj,
