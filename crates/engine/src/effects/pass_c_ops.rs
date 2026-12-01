@@ -1541,6 +1541,7 @@ impl EffectWindow {
                             return Ok(StepOutcome::Continue);
                         }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
+                        let mut unchosen_result: Option<u16> = None;
                         let final_result: u16 = match mode {
                             DieRollMode::Sum => {
                                 rolls.iter().copied().fold(0u16, u16::saturating_add)
@@ -1563,7 +1564,13 @@ impl EffectWindow {
                                             labels,
                                         )?));
                                     };
-                                    rolls.get(usize::from(idx)).copied().unwrap_or(0)
+                                    let chosen_idx = usize::from(idx);
+                                    unchosen_result = rolls
+                                        .iter()
+                                        .enumerate()
+                                        .find(|&(i, _)| i != chosen_idx)
+                                        .map(|(_, &v)| v);
+                                    rolls.get(chosen_idx).copied().unwrap_or(0)
                                 }
                             }
                         };
@@ -1571,6 +1578,14 @@ impl EffectWindow {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
                             cur.results.last_die_roll = Some(i64::from(final_result).into());
+                            if let Some(other) = unchosen_result {
+                                cur.results.last_action_count =
+                                    Some(i64::from(final_result).into());
+                                cur.env.bind(
+                                    crate::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
+                                    crate::toolbox::ExecValue::Int(i64::from(other).into()),
+                                );
+                            }
                         }
                         if let Some(band) = bands
                             .iter()

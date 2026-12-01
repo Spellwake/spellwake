@@ -1124,11 +1124,29 @@ impl EffectWindow {
             } else {
                 None
             };
-            if let CastResource::SacrificeForSpell(object) = resource {
+            if let CastResource::SacrificeForSpell(object) | CastResource::Emerge(object) = resource
+            {
                 let mana_value = self.permanent_mana_value(object);
                 let evaluated = before.view().evaluated;
                 let creature = evaluated.get(object).filter(|value| value.is_creature());
                 let stats = creature.and_then(|value| value.power_toughness.as_ref());
+                if matches!(resource, CastResource::Emerge(_))
+                    && let Some(pt) = stats
+                    && let Some(spell_obj) = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == entry)
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            _ => None,
+                        })
+                {
+                    self.characteristics.emerge_sacrificed_pt.insert(
+                        spell_obj,
+                        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+                    );
+                }
                 if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
                     payload.sacrificed_creature_power = stats.map(|pt| pt.derived.power.clone());
                     payload.sacrificed_creature_toughness =

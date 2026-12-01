@@ -2136,13 +2136,32 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    let fallback_emerge = explicit_source
+                        .or_else(|| {
+                            self.window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == entry)
+                                .and_then(|e| match e.kind() {
+                                    StackKind::TriggeredAbility { source }
+                                    | StackKind::ActivatedAbility { source } => Some(source.id()),
+                                    StackKind::CardSpell(id) => Some(*id),
+                                    _ => None,
+                                })
+                        })
+                        .and_then(|src| self.characteristics.emerge_sacrificed_pt.get(&src));
                     let value = if *stat == ObjectStatKind::Power {
-                        &payload.sacrificed_creature_power
+                        payload
+                            .sacrificed_creature_power
+                            .as_ref()
+                            .or_else(|| fallback_emerge.map(|(p, _)| p))
                     } else {
-                        &payload.sacrificed_creature_toughness
+                        payload
+                            .sacrificed_creature_toughness
+                            .as_ref()
+                            .or_else(|| fallback_emerge.map(|(_, t)| t))
                     };
                     Ok(value
-                        .as_ref()
                         .ok_or(EffectError::InconsistentProgram)?
                         .clone()
                         .max(0.into()))

@@ -1821,8 +1821,22 @@ impl StaticContinuousAbility {
                         }
                     }
                     StaticReplacementAction::ReplaceWithBody { body, .. } => {
-                        body.validate_in(vocabulary, crate::program::BodyContext::ACTIVATED)
-                            .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                        let rep_spec = crate::program::TriggerSpec::new(
+                            crate::program::TriggerEvent::StepBegan {
+                                step: crate::turn::Step::Upkeep,
+                                player: crate::program::TriggerPlayerScope::Relation(
+                                    crate::program::PlayerRelation::AnyParticipant,
+                                ),
+                            },
+                        );
+                        body.validate_in(
+                            vocabulary,
+                            crate::program::BodyContext::TriggerBound {
+                                condition: &rep_spec,
+                                grouping: crate::program::TriggerGrouping::EachOccurrence,
+                            },
+                        )
+                        .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
                         if !crate::effects::event_replacement::is_inline_replacement_body_supported(
                             body,
                         ) {

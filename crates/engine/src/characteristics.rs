@@ -216,6 +216,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) entered_from_graveyard: BTreeSet<ObjectId>,
     /// Battlefield permanents cast via an alternative or conditional keyword cost.
     pub(crate) paid_alternative_objects: BTreeSet<ObjectId>,
+    /// Power/toughness of the creature sacrificed to pay a spell's Emerge cost, keyed by spell/permanent ObjectId.
+    pub(crate) emerge_sacrificed_pt: BTreeMap<ObjectId, (RulesInteger, RulesInteger)>,
     /// Graveyard object incarnations that died (moved battlefield -> graveyard) this turn.
     pub(crate) died_this_turn: BTreeSet<ObjectId>,
     /// Graveyard object incarnations put into a graveyard from anywhere this turn.
@@ -581,6 +583,7 @@ impl Default for CharacteristicState {
             other_spells_mv_this_turn: BTreeMap::new(),
             entered_from_graveyard: BTreeSet::new(),
             paid_alternative_objects: BTreeSet::new(),
+            emerge_sacrificed_pt: BTreeMap::new(),
             died_this_turn: BTreeSet::new(),
             put_into_gy_this_turn: BTreeSet::new(),
             put_into_gy_from_library_this_turn: BTreeSet::new(),
@@ -2033,6 +2036,8 @@ impl CharacteristicState {
             .retain(|object, _| live.contains(object));
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
+        self.emerge_sacrificed_pt
+            .retain(|object, _| live.contains(object));
         self.saddled.retain(|object| live.contains(object));
         self.ring_bearer.retain(|_, object| live.contains(object));
         self.unlocked_doors

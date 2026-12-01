@@ -7273,7 +7273,9 @@ impl ExecutableBody {
                                             } => {
                                                 !selector.attached_to_source
                                                     && !selector.exclude_source
-                                                    && !selector.matches_source_entry_type
+                                                    && (!selector.matches_source_entry_type
+                                                        || defined_slots
+                                                            .contains(&CreatureTypeSlot::new(0)))
                                                     && !selector.source_has_imprinted_creature
                                                     && selector.station_at.is_none()
                                                     && !matches!(
@@ -7532,7 +7534,7 @@ impl ExecutableBody {
                             max.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             if let (ValueExpr::Literal(lo), ValueExpr::Literal(hi)) =
                                 (min.as_ref(), max.as_ref())
-                                && (lo > hi || hi.minus(lo) > 100.into())
+                                && lo > hi
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
