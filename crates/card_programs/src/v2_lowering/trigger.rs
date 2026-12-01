@@ -411,6 +411,7 @@ fn lower_triggered_ability_with_engine_guards(
     let prev_has_participant = ctx.trigger_has_participant;
     let prev_has_object_subject = ctx.trigger_has_object_subject;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_is_stack_entry = ctx.trigger_is_stack_entry;
     let prev_damage_event = ctx.trigger_damage_event;
     let prev_trigger_event_kind = ctx.trigger_event_kind;
     let prev_self_antecedent = ctx.self_antecedent;
@@ -431,6 +432,11 @@ fn lower_triggered_ability_with_engine_guards(
             .events
             .iter()
             .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+    ctx.trigger_is_stack_entry = !effective_spec.events.is_empty()
+        && effective_spec
+            .events
+            .iter()
+            .all(trigger_event_is_stack_entry);
     ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
     if !effective_spec.events.is_empty()
@@ -463,6 +469,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.trigger_is_stack_entry = prev_is_stack_entry;
     ctx.trigger_damage_event = prev_damage_event;
     ctx.trigger_event_kind = prev_trigger_event_kind;
     ctx.self_antecedent = prev_self_antecedent;
@@ -907,6 +914,7 @@ fn lower_trigger_events_inner(
         Some(cond) => {
             let prev = ctx.in_trigger;
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+            let prev_is_stack_entry = ctx.trigger_is_stack_entry;
             let prev_has_participant = ctx.trigger_has_participant;
             let prev_has_object_subject = ctx.trigger_has_object_subject;
             let prev_damage_event = ctx.trigger_damage_event;
@@ -920,6 +928,8 @@ fn lower_trigger_events_inner(
                     .events
                     .iter()
                     .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+            ctx.trigger_is_stack_entry =
+                !spec.events.is_empty() && spec.events.iter().all(trigger_event_is_stack_entry);
             let self_attached_to_filtered_host =
                 all_events_self_becomes_attached_filtered(&spec.events);
             ctx.trigger_has_participant = lowered_specs
@@ -960,6 +970,7 @@ fn lower_trigger_events_inner(
             };
             ctx.in_trigger = prev;
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
+            ctx.trigger_is_stack_entry = prev_is_stack_entry;
             ctx.trigger_has_participant = prev_has_participant;
             ctx.trigger_has_object_subject = prev_has_object_subject;
             ctx.trigger_damage_event = prev_damage_event;
@@ -6322,4 +6333,25 @@ fn is_simple_type_only_filter(f: &v2::ObjectFilter) -> bool {
         && f.stat_bounds.is_empty()
         && f.flags.is_empty()
         && f.predicates.is_empty()
+}
+
+pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {
+    match ev {
+        v2::TriggerEvent::SpellCast { .. }
+        | v2::TriggerEvent::SpellCopied { .. }
+        | v2::TriggerEvent::AbilityActivated { .. }
+        | v2::TriggerEvent::AbilityActivatedMatching { .. }
+        | v2::TriggerEvent::ActivateKeywordAbility { .. }
+        | v2::TriggerEvent::ActivateLoyaltyAbilityOf { .. }
+        | v2::TriggerEvent::ActivateAbilityWithoutTap { .. } => true,
+        v2::TriggerEvent::TargetsOnlySelf { source } => source.any_spell || source.is_ability,
+        v2::TriggerEvent::PlayerAction { action, .. } => {
+            matches!(
+                action,
+                v2::PlayerTriggerKind::ActivateExhaust
+                    | v2::PlayerTriggerKind::LoyaltyAbilityActivated
+            )
+        }
+        _ => false,
+    }
 }

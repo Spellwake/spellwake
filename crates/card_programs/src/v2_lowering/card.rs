@@ -4298,15 +4298,18 @@ fn lower_case_solve_condition(
     let prev_in_trigger = ctx.in_trigger;
     let prev_has_participant = ctx.trigger_has_participant;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_is_stack_entry = ctx.trigger_is_stack_entry;
     let prev_self_antecedent = ctx.self_antecedent;
     ctx.in_trigger = true;
     ctx.trigger_has_participant = false;
     ctx.trigger_is_spell_cast = false;
+    ctx.trigger_is_stack_entry = false;
     ctx.self_antecedent = true;
     let rc_res = lower_resolution_condition(cond, ctx);
     ctx.in_trigger = prev_in_trigger;
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.trigger_is_stack_entry = prev_is_stack_entry;
     ctx.self_antecedent = prev_self_antecedent;
     let rc = rc_res?;
     if !rc.is_trigger_world_evaluable() {
@@ -4743,6 +4746,7 @@ fn lower_die_roll_band_body(
         return Err(LoweringError::Unsupported("v2:empty-effect-body"));
     }
     let prev_has_obj = ctx.has_object_target;
+    let prev_has_spell = ctx.has_spell_target;
     let prev_player_target = ctx.last_player_target;
     let prev_last_moved = ctx.last_moved_binding;
     let prev_last_unchosen = ctx.last_unchosen_binding;
@@ -4754,6 +4758,7 @@ fn lower_die_roll_band_body(
     let prev_cf_depth = ctx.inside_control_flow_depth;
 
     ctx.has_object_target = target_is_object_like(&enclosing_target);
+    ctx.has_spell_target = super::atoms::target_is_spell_like(&enclosing_target);
     ctx.last_player_target = matches!(enclosing_target, BodyTarget::Player { .. })
         .then_some(ResolvingPlayer::TargetPlayer);
     ctx.last_moved_binding = None;
@@ -4771,6 +4776,7 @@ fn lower_die_roll_band_body(
     let res = lower_effects_into(&fused_effs, &mut band_acc, ctx);
 
     ctx.has_object_target = prev_has_obj;
+    ctx.has_spell_target = prev_has_spell;
     ctx.last_player_target = prev_player_target;
     ctx.last_moved_binding = prev_last_moved;
     ctx.last_unchosen_binding = prev_last_unchosen;
