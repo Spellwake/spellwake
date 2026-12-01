@@ -4585,6 +4585,7 @@ pub(super) fn match_trigger_event(
                         source: perm,
                         actor,
                         appearance,
+                        ..
                     } = value
                         && player_matches(*relation, controller, *actor, after)
                         && filter

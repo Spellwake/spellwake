@@ -9482,7 +9482,13 @@ fn lower_prevent_damage(
             let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
             acc.register_target(bt, tc)?;
             ctx.has_object_target = true;
-            StaticDamageRecipient::TargetObject
+            if let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec.slots.last()
+            {
+                StaticDamageRecipient::BoundTarget(slot.bind_to)
+            } else {
+                StaticDamageRecipient::TargetObject
+            }
         }
         Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
             register_filter_player_targets(f, acc, ctx)?;

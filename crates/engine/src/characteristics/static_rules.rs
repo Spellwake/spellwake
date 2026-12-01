@@ -393,6 +393,8 @@ pub enum StaticDamageRecipient {
     TargetObject,
     /// Single targeted permanent or player captured when this temporary rule was created.
     TargetAny,
+    /// Permanent or player bound to a multi-target / prompt `BindingId` captured at creation.
+    BoundTarget(crate::toolbox::BindingId),
     MatchingPermanent(crate::program::ObjectFilter),
     /// Matches either a permanent matching `permanent` or a player matching `players`.
     MatchingPermanentOrPlayer {

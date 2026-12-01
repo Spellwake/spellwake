@@ -1648,7 +1648,7 @@ pub(crate) fn apply_face_keyword(
         }
 
         // Flashback <cost>
-        v2::KeywordKind::Flashback => lower_flashback_keyword(&spec.param, program),
+        v2::KeywordKind::Flashback => lower_flashback_keyword(&spec.param, program, ctx),
 
         // Cycling <cost>
         v2::KeywordKind::Cycling => {
@@ -4213,6 +4213,7 @@ fn lower_kicker_cost(
 fn lower_flashback_keyword(
     param: &Option<v2::KeywordParam>,
     program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let Some(v2::KeywordParam::Cost(costs)) = param else {
         return Err(LoweringError::Unsupported("v2:kw:flashback-param"));
@@ -4225,6 +4226,7 @@ fn lower_flashback_keyword(
     let mut life: u16 = 0;
     let mut sac_creatures: u8 = 0;
     let mut tap_white_creatures: u8 = 0;
+    let mut extra_costs: Vec<ExtraActivationCost> = Vec::new();
 
     for atom in costs {
         match atom {
@@ -4268,7 +4270,14 @@ fn lower_flashback_keyword(
             {
                 tap_white_creatures = *n as u8;
             }
-            _ => return Err(LoweringError::Unsupported("v2:kw:flashback-non-mana")),
+            other => {
+                let lowered = lower_extra_cost_atom(other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:kw:flashback-non-mana"))?;
+                if is_battlefield_only_source_cost(&lowered) {
+                    return Err(LoweringError::Unsupported("v2:kw:flashback-non-mana"));
+                }
+                extra_costs.push(lowered);
+            }
         }
     }
 
@@ -4279,6 +4288,7 @@ fn lower_flashback_keyword(
     program.flashback_life = life;
     program.flashback_sacrifice_creatures = sac_creatures;
     program.flashback_tap_white_creatures = tap_white_creatures;
+    program.flashback_extra_costs = extra_costs;
     Ok(())
 }
 

@@ -720,6 +720,7 @@ impl EffectWindow {
                         source,
                         actor: controller,
                         appearance: Box::new(appearance),
+                        produced_types: production.produced.keys().copied().collect(),
                     });
                 }
                 Ok(values)
@@ -3837,13 +3838,19 @@ impl EffectWindow {
                     self.characteristics.fought_this_turn.insert(*opponent);
                 }
                 RulesOccurrence::PermanentTappedForMana {
-                    source, appearance, ..
+                    source,
+                    appearance,
+                    produced_types,
+                    ..
                 } => {
                     if appearance.types.contains(&CardType::Land) {
                         self.characteristics
                             .tapped_land_for_mana_this_turn
                             .insert(*source);
                     }
+                    self.characteristics
+                        .last_mana_produced_by_source
+                        .insert(*source, produced_types.clone());
                 }
                 RulesOccurrence::PowerAbilityResolved {
                     source,

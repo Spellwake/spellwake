@@ -2592,6 +2592,30 @@ impl EffectWindow {
                         **expr = ValueExpr::Literal(resolved);
                     }
                     let cursor = self.resolution_cursor().cloned();
+                    let bound_target = match &other {
+                        TemporaryRuleKind::PreventDamageShield {
+                            recipient:
+                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
+                            ..
+                        }
+                        | TemporaryRuleKind::RedirectNextDamage {
+                            from:
+                                crate::characteristics::StaticDamageRecipient::BoundTarget(binding),
+                            ..
+                        } => cursor.as_ref().and_then(|c| match c.env.get(*binding) {
+                            Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                                ids.first().copied().map(TargetRef::Object)
+                            }
+                            Some(crate::toolbox::ExecValue::Players(seats)) => {
+                                seats.first().copied().map(TargetRef::Player)
+                            }
+                            Some(crate::toolbox::ExecValue::Targets(targets)) => {
+                                targets.first().copied()
+                            }
+                            _ => None,
+                        }),
+                        _ => bound_target,
+                    };
                     let resolved_players: BTreeSet<SeatId> = match &other {
                         TemporaryRuleKind::PlayerCantGainLife { players }
                         | TemporaryRuleKind::CantCastSpells { players, .. }
@@ -3368,6 +3392,219 @@ impl EffectWindow {
                     .into_iter()
                     .collect();
                 let colors = self.land_colors_for_players(&players)?;
+                if colors.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let color = self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.chosen_effect_color);
+                let Some(color) = color else {
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                };
+                if !colors.contains(&color) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_effect_color = None;
+                [(color, resolved)].into()
+            }
+            EffectManaYield::FilterProducible {
+                filter,
+                amount,
+                include_colorless,
+            } => {
+                let resolved = self.resolve_value_expr(entry.controller(), amount)?;
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let source_id = resolve_entry_mana_source(self).map(|s| s.object.id());
+                let colors = self.producible_mana_for_filter(
+                    entry.controller(),
+                    source_id,
+                    filter,
+                    *include_colorless,
+                )?;
+                if colors.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let color = self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.chosen_effect_color);
+                let Some(color) = color else {
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                };
+                if !colors.contains(&color) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_effect_color = None;
+                [(color, resolved)].into()
+            }
+            EffectManaYield::ColorAmong {
+                filter,
+                zone,
+                amount,
+            } => {
+                let resolved = self.resolve_value_expr(entry.controller(), amount)?;
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let evaluated = self.evaluated_characteristics()?;
+                let source_id = resolve_entry_mana_source(self).map(|s| s.object.id());
+                let mut colors = BTreeSet::new();
+                let mut check_obj = |obj_id: ObjectId| {
+                    if let Some(ev) = evaluated.get(obj_id)
+                        && self.matches_object_filter(
+                            **filter,
+                            ev,
+                            entry.controller(),
+                            source_id,
+                            &BTreeSet::new(),
+                            &evaluated,
+                        )
+                    {
+                        for &c in &ev.defined.colors {
+                            let mt = match c {
+                                crate::characteristics::Color::White => {
+                                    crate::mana::ManaType::White
+                                }
+                                crate::characteristics::Color::Blue => crate::mana::ManaType::Blue,
+                                crate::characteristics::Color::Black => {
+                                    crate::mana::ManaType::Black
+                                }
+                                crate::characteristics::Color::Red => crate::mana::ManaType::Red,
+                                crate::characteristics::Color::Green => {
+                                    crate::mana::ManaType::Green
+                                }
+                            };
+                            colors.insert(mt);
+                        }
+                    }
+                };
+                match zone {
+                    crate::program::ValueZone::Battlefield => {
+                        for (&id, ev) in &evaluated.objects {
+                            if ev.zone == ObjectZone::Battlefield {
+                                check_obj(id);
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::Graveyard(rp) => {
+                        let owner =
+                            self.resolving_player_identity_at(*rp, self.resolution_cursor())?;
+                        for (&id, ev) in &evaluated.objects {
+                            if ev.zone == ObjectZone::Graveyard(owner) {
+                                check_obj(id);
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::AllGraveyards => {
+                        for (&id, ev) in &evaluated.objects {
+                            if matches!(ev.zone, ObjectZone::Graveyard(_)) {
+                                check_obj(id);
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::LinkedExile => {
+                        if let Some(src) = source_id {
+                            for (&id, ev) in &evaluated.objects {
+                                if ev.zone == ObjectZone::Exile && self.is_linked_exile_of(src, id)
+                                {
+                                    check_obj(id);
+                                }
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::Exile(rp) => {
+                        let owner = match rp {
+                            Some(p) => Some(
+                                self.resolving_player_identity_at(*p, self.resolution_cursor())?,
+                            ),
+                            None => None,
+                        };
+                        for (&id, ev) in &evaluated.objects {
+                            if ev.zone == ObjectZone::Exile && owner.is_none_or(|o| ev.owner == o) {
+                                check_obj(id);
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::Hand(rp) => {
+                        let owner =
+                            self.resolving_player_identity_at(*rp, self.resolution_cursor())?;
+                        for (&id, ev) in &evaluated.objects {
+                            if ev.zone == ObjectZone::Hand(owner) {
+                                check_obj(id);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if colors.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let color = self
+                    .resolution_cursor()
+                    .and_then(|cursor| cursor.chosen_effect_color);
+                let Some(color) = color else {
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                };
+                if !colors.contains(&color) {
+                    return Err(EffectError::InconsistentProgram);
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_effect_color = None;
+                [(color, resolved)].into()
+            }
+            EffectManaYield::TriggerProducedMana { amount } => {
+                let resolved = self.resolve_value_expr(entry.controller(), amount)?;
+                if !resolved.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let colors = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| {
+                        t.causes.members().iter().find_map(|m| match m.related {
+                            crate::occurrence::TriggerRelated::ManaSource(id) => Some(id),
+                            _ => None,
+                        })
+                    })
+                    .and_then(|id| self.characteristics.last_mana_produced_by_source.get(&id))
+                    .cloned()
+                    .unwrap_or_default();
                 if colors.is_empty() {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);

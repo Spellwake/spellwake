@@ -223,6 +223,7 @@ fn permanent(
         flashback_sacrifice_creatures: 0,
         flashback_tap_white_creatures: 0,
         flashback_life: 0,
+        flashback_extra_costs: Vec::new(),
         additional_cast_costs: vec![],
         per_extra_target_cost: None,
         can_be_commander: false,

@@ -2606,6 +2606,20 @@ pub enum EffectManaYield {
         filter: Box<ObjectFilter>,
         zone: ValueZone,
     },
+    /// Add `amount` mana of any color (or type if `include_colorless`) that a permanent matching `filter` could produce.
+    FilterProducible {
+        filter: Box<ObjectFilter>,
+        amount: ValueExpr,
+        include_colorless: bool,
+    },
+    /// Add `amount` mana of any color among objects matching `filter` in `zone`.
+    ColorAmong {
+        filter: Box<ObjectFilter>,
+        zone: ValueZone,
+        amount: ValueExpr,
+    },
+    /// Add `amount` mana of any type produced by the triggering permanent tapped for mana.
+    TriggerProducedMana { amount: ValueExpr },
 }
 
 impl EffectManaYield {
@@ -2625,6 +2639,11 @@ impl EffectManaYield {
             Self::OnePerColorAmong { filter, .. } => {
                 filter.has_target_player() || filter.uses_target_permanent()
             }
+            Self::FilterProducible { filter, amount, .. }
+            | Self::ColorAmong { filter, amount, .. } => {
+                filter.has_target_player() || filter.uses_target_permanent() || amount.uses_target()
+            }
+            Self::TriggerProducedMana { amount } => amount.uses_target(),
             _ => false,
         }
     }
@@ -5925,7 +5944,19 @@ impl ExecutableBody {
                                     f
                                 }
                                 EffectManaYield::CommanderIdentity { amount }
-                                | EffectManaYield::DistinctColors { amount } => {
+                                | EffectManaYield::DistinctColors { amount }
+                                | EffectManaYield::TriggerProducedMana { amount } => {
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    None
+                                }
+                                EffectManaYield::FilterProducible { filter, amount, .. }
+                                | EffectManaYield::ColorAmong { filter, amount, .. } => {
+                                    filter.validate_vocabulary(vocabulary)?;
                                     amount.validate_amount(
                                         &defined_slots,
                                         context,
@@ -10506,6 +10537,8 @@ pub struct Program {
     pub flashback_tap_white_creatures: u8,
     /// Life paid only when casting using this flashback cost.
     pub flashback_life: u16,
+    /// Additional non-mana costs paid when casting via flashback (CR 702.34).
+    pub flashback_extra_costs: Vec<crate::activated::ExtraActivationCost>,
     /// This spell requires discarding one other card as an additional cost.
     pub discard_cast_cost: bool,
     /// Optional filter restricting the card discarded for `discard_cast_cost`.
@@ -10818,6 +10851,7 @@ impl Program {
             flashback_sacrifice_creatures: 0,
             flashback_tap_white_creatures: 0,
             flashback_life: 0,
+            flashback_extra_costs: Vec::new(),
             sacrifice_creature_cast_cost: false,
             sacrifice_cast_cost_filter: None,
             tap_creatures_cast_cost: false,
@@ -11699,10 +11733,14 @@ impl Program {
         if (self.flashback_sacrifice_creatures != 0
             || self.flashback_tap_white_creatures != 0
             || self.flashback_life != 0
-            || self.flashback_x_mana_symbols != 0)
+            || self.flashback_x_mana_symbols != 0
+            || !self.flashback_extra_costs.is_empty())
             && self.flashback.is_none()
         {
             return Err(DefinitionError::CastingCost);
+        }
+        for cost in &self.flashback_extra_costs {
+            cost.validate(vocabulary)?;
         }
         if self.entry_counter_abilities.iter().any(|ability| matches!(ability,EntryCounterAbility::ChargePerKicker(index) | EntryCounterAbility::KickedOpposingNonbasicLands(index)
             if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_))))) {return Err(DefinitionError::InvalidInstruction);}
