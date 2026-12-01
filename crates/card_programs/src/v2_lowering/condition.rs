@@ -9,10 +9,11 @@ use spellwake_engine::{
     mana::ManaType,
     program::{
         AffectedPlayers, AttachedCountKind, BodyTarget, CombatFilter, Comparison, ControllerFilter,
-        CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectClause, ObjectColorFilter,
-        ObjectFilter as EngineObjectFilter, ObjectFilterFlags, ObjectStatKind, OpponentTurnStat,
-        PhaseCheck, PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SourceStateExpr,
-        SourceZoneFilter, SourceZoneKind, StatAggregate, SupertypeMask as EngineSupertypeMask,
+        CounterSubjectRef, EntryProvenanceKind, EventValueKind, MatchObjectRef, ObjectClause,
+        ObjectColorFilter, ObjectFilter as EngineObjectFilter, ObjectFilterFlags, ObjectStatKind,
+        OpponentTurnStat, PhaseCheck, PlayerStatExpr, ResolutionCondition, ResolvingPlayer,
+        SourceStateExpr, SourceZoneFilter, SourceZoneKind, StatAggregate,
+        SupertypeMask as EngineSupertypeMask, TurnEventAggregate, TurnEventMetric, TurnEventQuery,
         ValueExpr as EngineValueExpr, ValueObjectRef, ValueZone,
     },
     toolbox::{ConditionExpr as EngineConditionExpr, ObjectQuery, QueryZone},
@@ -2766,6 +2767,21 @@ pub(crate) fn lower_resolution_condition(
                     by_controller: false,
                     from_hand: true,
                 },
+                v2::ZoneKind::Library => {
+                    let subj = lower_match_object_ref(subject, ctx)?;
+                    return Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                        TurnEventQuery::new(
+                            TurnEventMetric::ObjectEntryProvenance {
+                                subject: subj,
+                                kind: EntryProvenanceKind::EnteredOrCastFrom(
+                                    SourceZoneKind::Library,
+                                ),
+                            },
+                            AffectedPlayers::One(ResolvingPlayer::Controller),
+                            TurnEventAggregate::Sum,
+                        ),
+                    ))));
+                }
                 _ => return Err(LoweringError::Unsupported("v2:cond:cast-from-zone")),
             };
             Ok(rc_ge_one(EngineValueExpr::SourceState(state)))
@@ -4970,27 +4986,37 @@ fn lower_player_turn_event_condition(
                         return Err(LoweringError::Unsupported("v2:cond:spell-cast-multi-zone"));
                     }
                 };
-                if matches!(
-                    player,
-                    v2::PlayerRef::EachOpponent
-                        | v2::PlayerRef::EachPlayer
-                        | v2::PlayerRef::EachOtherPlayer
-                        | v2::PlayerRef::EachOtherOpponent
-                ) || (matches!(
-                    player,
-                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
-                ) && min_count > 1)
-                {
-                    return Err(LoweringError::Unsupported("v2:cond:spell-cast-quantifier"));
-                }
-                let players = lower_world_affected_players(player, ctx)?;
                 let obj_filter = lower_object_filter(&cleaned, ctx)?;
+                let (players, aggregate) = match player {
+                    v2::PlayerRef::AnyOpponent => {
+                        (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                    }
+                    v2::PlayerRef::AnyPlayer => {
+                        (AffectedPlayers::EachPlayer, TurnEventAggregate::Max)
+                    }
+                    v2::PlayerRef::EachOpponent => {
+                        (AffectedPlayers::EachOpponent, TurnEventAggregate::Min)
+                    }
+                    v2::PlayerRef::EachPlayer => {
+                        (AffectedPlayers::EachPlayer, TurnEventAggregate::Min)
+                    }
+                    v2::PlayerRef::EachOtherPlayer => {
+                        (AffectedPlayers::EachOtherPlayer, TurnEventAggregate::Min)
+                    }
+                    other => (
+                        lower_world_affected_players(other, ctx)?,
+                        TurnEventAggregate::Sum,
+                    ),
+                };
                 return Ok(rc_ge_u16(
-                    EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: Some(Box::new(obj_filter)),
+                            from_zone,
+                        },
                         players,
-                        filter: Box::new(obj_filter),
-                        from_zone,
-                    }),
+                        aggregate,
+                    ))),
                     min_count,
                 ));
             }
@@ -5011,12 +5037,62 @@ fn lower_player_turn_event_condition(
                         from_zone: None,
                     }),
                 )),
-                v2::PlayerRef::AnyOpponent
-                | v2::PlayerRef::EachOpponent
-                | v2::PlayerRef::AnyPlayer
-                | v2::PlayerRef::EachPlayer
-                | v2::PlayerRef::EachOtherPlayer
-                | v2::PlayerRef::EachOtherOpponent => {
+                v2::PlayerRef::AnyOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: None,
+                            from_zone: None,
+                        },
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::AnyPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: None,
+                            from_zone: None,
+                        },
+                        AffectedPlayers::EachPlayer,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: None,
+                            from_zone: None,
+                        },
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Min,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: None,
+                            from_zone: None,
+                        },
+                        AffectedPlayers::EachPlayer,
+                        TurnEventAggregate::Min,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachOtherPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::SpellsCast {
+                            filter: None,
+                            from_zone: None,
+                        },
+                        AffectedPlayers::EachOtherPlayer,
+                        TurnEventAggregate::Min,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachOtherOpponent => {
                     Err(LoweringError::Unsupported("v2:cond:spell-cast-quantifier"))
                 }
                 other => {
@@ -5076,7 +5152,33 @@ fn lower_player_turn_event_condition(
                         PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::Discarded),
                     )))
                 }
-                _ => Err(LoweringError::Unsupported("v2:cond:card-discarded-player")),
+                v2::PlayerRef::AnyOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::CardsDiscarded,
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::AnyPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::CardsDiscarded,
+                        AffectedPlayers::EachPlayer,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                other => {
+                    let rp = lower_world_resolving_player(other, ctx)?;
+                    Ok(rc_ge_u16(
+                        EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                            TurnEventMetric::CardsDiscarded,
+                            AffectedPlayers::One(rp),
+                            TurnEventAggregate::Sum,
+                        ))),
+                        min_count,
+                    ))
+                }
             }
         }
         v2::TurnEventKind::LifeGained => {
@@ -5093,7 +5195,33 @@ fn lower_player_turn_event_condition(
                         PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::GainedLife),
                     )))
                 }
-                _ => Err(LoweringError::Unsupported("v2:cond:life-gained-player")),
+                v2::PlayerRef::AnyOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LifeGained,
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::AnyPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LifeGained,
+                        AffectedPlayers::EachPlayer,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                other => {
+                    let rp = lower_world_resolving_player(other, ctx)?;
+                    Ok(rc_ge_u16(
+                        EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                            TurnEventMetric::LifeGained,
+                            AffectedPlayers::One(rp),
+                            TurnEventAggregate::Sum,
+                        ))),
+                        min_count,
+                    ))
+                }
             }
         }
         v2::TurnEventKind::LifeLost => {
@@ -5114,7 +5242,41 @@ fn lower_player_turn_event_condition(
                     EngineValueExpr::PlayerStat(PlayerStatExpr::MaxPlayerLifeLostThisTurn),
                     min_count,
                 )),
-                _ => Err(LoweringError::Unsupported("v2:cond:life-lost-player")),
+                v2::PlayerRef::AnyOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LifeLost,
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachOtherPlayer => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LifeLost,
+                        AffectedPlayers::EachOtherPlayer,
+                        TurnEventAggregate::Max,
+                    ))),
+                    min_count,
+                )),
+                v2::PlayerRef::EachOpponent => Ok(rc_ge_u16(
+                    EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                        TurnEventMetric::LifeLost,
+                        AffectedPlayers::EachOpponent,
+                        TurnEventAggregate::Min,
+                    ))),
+                    min_count,
+                )),
+                other => {
+                    let rp = lower_world_resolving_player(other, ctx)?;
+                    Ok(rc_ge_u16(
+                        EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                            TurnEventMetric::LifeLost,
+                            AffectedPlayers::One(rp),
+                            TurnEventAggregate::Sum,
+                        ))),
+                        min_count,
+                    ))
+                }
             }
         }
         v2::TurnEventKind::CreatureDied => {
@@ -5523,6 +5685,28 @@ fn lower_permanent_entered_this_turn_condition(
             }),
             min_count,
         ));
+    }
+
+    if ctx.in_trigger && min_count == 1 && filter.zones.len() == 1 {
+        let origin = match filter.zones[0].zone {
+            v2::ZoneKind::Graveyard => Some(SourceZoneKind::Graveyard),
+            v2::ZoneKind::Exile => Some(SourceZoneKind::Exile),
+            v2::ZoneKind::Hand => Some(SourceZoneKind::Hand),
+            v2::ZoneKind::Library => Some(SourceZoneKind::Library),
+            _ => None,
+        };
+        if let Some(origin_zone) = origin {
+            return Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectEntryProvenance {
+                        subject: MatchObjectRef::TriggerSubject,
+                        kind: EntryProvenanceKind::EnteredOrCastFrom(origin_zone),
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))));
+        }
     }
 
     if !plain_no_extras {
@@ -6030,9 +6214,23 @@ fn lower_player_check_condition(
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife),
             ))),
-            _ => Err(LoweringError::Unsupported(
-                "v2:cond:player:lost-life-this-turn-other",
-            )),
+            v2::PlayerRef::EachOtherPlayer => Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::LifeLost,
+                    AffectedPlayers::EachOtherPlayer,
+                    TurnEventAggregate::Max,
+                ),
+            )))),
+            other => {
+                let rp = lower_world_resolving_player(other, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::LifeLost,
+                        AffectedPlayers::One(rp),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
+            }
         },
         v2::PlayerConditionKind::PlayedLandThisTurn => match player {
             v2::PlayerRef::You => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
@@ -6074,7 +6272,28 @@ fn lower_player_check_condition(
                     noncombat_only: false,
                 }),
             )),
-            _ => Err(LoweringError::Unsupported("v2:cond:player:dealt-damage")),
+            other => {
+                let (players, aggregate) = match other {
+                    v2::PlayerRef::AnyPlayer => {
+                        (AffectedPlayers::EachPlayer, TurnEventAggregate::Max)
+                    }
+                    p => (
+                        lower_world_affected_players(p, ctx)?,
+                        TurnEventAggregate::Sum,
+                    ),
+                };
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::DamageDealtToPlayer {
+                            combat_only,
+                            noncombat_only: false,
+                            source_filter: None,
+                        },
+                        players,
+                        aggregate,
+                    ),
+                ))))
+            }
         },
         v2::PlayerConditionKind::LifeAboveStarting { margin } => {
             if player != v2::PlayerRef::You {
@@ -6112,14 +6331,41 @@ fn lower_player_check_condition(
                     filter: Box::new(EngineObjectFilter::creature()),
                 }),
             )),
-            v2::PlayerRef::AnyOpponent
-            | v2::PlayerRef::EachOpponent
-            | v2::PlayerRef::AnyPlayer
-            | v2::PlayerRef::EachPlayer
-            | v2::PlayerRef::EachOtherPlayer
-            | v2::PlayerRef::EachOtherOpponent => Err(LoweringError::Unsupported(
-                "v2:cond:player:attacked-with-count-quantifier",
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::AttackedWith { filter: None },
+                    AffectedPlayers::EachOpponent,
+                    TurnEventAggregate::Max,
+                ))),
+                min_count,
             )),
+            v2::PlayerRef::AnyPlayer => Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::AttackedWith { filter: None },
+                    AffectedPlayers::EachPlayer,
+                    TurnEventAggregate::Max,
+                ))),
+                min_count,
+            )),
+            v2::PlayerRef::EachOpponent => Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::AttackedWith { filter: None },
+                    AffectedPlayers::EachOpponent,
+                    TurnEventAggregate::Min,
+                ))),
+                min_count,
+            )),
+            v2::PlayerRef::EachPlayer => Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::AttackedWith { filter: None },
+                    AffectedPlayers::EachPlayer,
+                    TurnEventAggregate::Min,
+                ))),
+                min_count,
+            )),
+            v2::PlayerRef::EachOtherPlayer | v2::PlayerRef::EachOtherOpponent => Err(
+                LoweringError::Unsupported("v2:cond:player:attacked-with-count-quantifier"),
+            ),
             other => {
                 let rp = lower_world_resolving_player(other, ctx)?;
                 Ok(rc_ge_u16(
@@ -6134,9 +6380,21 @@ fn lower_player_check_condition(
         v2::PlayerConditionKind::AttackedThisStep => {
             Err(LoweringError::Unsupported("v2:cond:player:attacked-step"))
         }
-        v2::PlayerConditionKind::PlayedFromExileThisTurn => Err(LoweringError::Unsupported(
-            "v2:cond:player:played-from-exile",
-        )),
+        v2::PlayerConditionKind::PlayedFromExileThisTurn => {
+            let (players, aggregate) = match player {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(TurnEventMetric::PlayedFromExile, players, aggregate),
+            ))))
+        }
         v2::PlayerConditionKind::NoOtherCreaturesAttacking => Err(LoweringError::Unsupported(
             "v2:cond:player:no-other-attacking",
         )),
@@ -6156,9 +6414,21 @@ fn lower_player_check_condition(
                 right: EngineValueExpr::literal(RulesInteger::from(i64::from(min_power))),
             })
         }
-        v2::PlayerConditionKind::SurveilledThisTurn => Err(LoweringError::Unsupported(
-            "v2:cond:player:surveilled-this-turn",
-        )),
+        v2::PlayerConditionKind::SurveilledThisTurn => {
+            let (players, aggregate) = match player {
+                v2::PlayerRef::AnyOpponent => {
+                    (AffectedPlayers::EachOpponent, TurnEventAggregate::Max)
+                }
+                v2::PlayerRef::AnyPlayer => (AffectedPlayers::EachPlayer, TurnEventAggregate::Max),
+                other => (
+                    lower_world_affected_players(other, ctx)?,
+                    TurnEventAggregate::Sum,
+                ),
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(TurnEventMetric::Surveilled, players, aggregate),
+            ))))
+        }
         v2::PlayerConditionKind::LifeAtMostHalfStarting => match player {
             v2::PlayerRef::You => Ok(ResolutionCondition {
                 left: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
@@ -6430,6 +6700,17 @@ fn lower_subject_check_condition(
                         from_hand: false,
                     },
                 )))
+            } else if let Ok(subj) = lower_match_object_ref(subject, ctx) {
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::ObjectEntryProvenance {
+                            subject: subj,
+                            kind: EntryProvenanceKind::WasCast,
+                        },
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
             } else {
                 Err(LoweringError::Unsupported("v2:cond:subject:was-cast"))
             }
@@ -6583,6 +6864,17 @@ fn lower_subject_check_condition(
                 Ok(rc_eq_zero(EngineValueExpr::EventValue(
                     EventValueKind::TriggeringSpellManaSpent,
                 )))
+            } else if let Ok(subj) = lower_match_object_ref(subject, ctx) {
+                Ok(rc_eq_zero(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::ObjectEntryProvenance {
+                            subject: subj,
+                            kind: EntryProvenanceKind::WasCastWithMana,
+                        },
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:cond:subject:not-cast-or-no-mana",
@@ -7344,6 +7636,16 @@ fn lower_event_check_condition(
             v2::KeywordKind::Tribute => Ok(rc_ge_one(EngineValueExpr::SourceState(
                 SourceStateExpr::TributePaid,
             ))),
+            v2::KeywordKind::Devour => Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectEntryProvenance {
+                        subject: MatchObjectRef::AbilitySource,
+                        kind: EntryProvenanceKind::DevouredCreature,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            )))),
             _ => Err(LoweringError::Unsupported(
                 "v2:cond:event:keyword-cost-paid",
             )),

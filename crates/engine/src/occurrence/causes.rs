@@ -57,6 +57,9 @@ impl TriggerCauseMember {
                 spellwake_contracts::RulesInteger::from_usize(creatures.len())
             }
             TriggerRelated::LifeChanged(change) => change.amount.clone(),
+            TriggerRelated::LibraryAction(lib) => {
+                spellwake_contracts::RulesInteger::from_usize(lib.looked_top_first.len())
+            }
             TriggerRelated::DamageDealtToPermanent { amount, .. }
             | TriggerRelated::CombatDamageToPlayer { amount, .. }
             | TriggerRelated::CombatDamageToPlaneswalker { amount, .. }

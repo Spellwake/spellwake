@@ -119,6 +119,7 @@ pub(crate) struct TurnDamageRecord {
     pub target_player: Option<SeatId>,
     pub target_object: Option<ObjectId>,
     pub combat: bool,
+    pub amount: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +127,7 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
     pub(crate) previous_controller: Option<SeatId>,
     pub(crate) from_battlefield: bool,
+    pub(crate) from_zone: Option<crate::program::SourceZoneKind>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
     pub(crate) supertypes: crate::program::SupertypeMask,
@@ -346,6 +348,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) searched_library_this_turn: BTreeSet<SeatId>,
     /// Seats that scried or surveilled during the current turn.
     pub(crate) scried_or_surveilled_this_turn: BTreeSet<SeatId>,
+    /// Seats that surveilled during the current turn.
+    pub(crate) surveilled_players_this_turn: BTreeSet<SeatId>,
+    /// Seats that played a land or cast a spell from exile during the current turn.
+    pub(crate) played_from_exile_this_turn: BTreeSet<SeatId>,
+    /// Detailed token-creation records per creator during the current turn.
+    pub(crate) tokens_created_records_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     /// Player who held the monarch designation as the current turn began.
     pub(crate) monarch_at_turn_start: Option<SeatId>,
     /// Permanent game-long player designation for `ThresholdDesignation::EnduringStory` (mirrors `city_blessing`).
@@ -655,6 +663,9 @@ impl Default for CharacteristicState {
             spells_cast_this_game: 0,
             searched_library_this_turn: BTreeSet::new(),
             scried_or_surveilled_this_turn: BTreeSet::new(),
+            surveilled_players_this_turn: BTreeSet::new(),
+            played_from_exile_this_turn: BTreeSet::new(),
+            tokens_created_records_this_turn: BTreeMap::new(),
             monarch_at_turn_start: None,
             enduring_story_players: BTreeSet::new(),
             haunting_target: BTreeMap::new(),
@@ -1514,6 +1525,9 @@ impl CharacteristicState {
         self.attacked_planeswalker_controller_this_turn.clear();
         self.searched_library_this_turn.clear();
         self.scried_or_surveilled_this_turn.clear();
+        self.surveilled_players_this_turn.clear();
+        self.played_from_exile_this_turn.clear();
+        self.tokens_created_records_this_turn.clear();
         self.times_tapped_this_turn.clear();
         self.times_counters_put_on_object_this_turn.clear();
         self.counters_put_by_kind_this_turn.clear();

@@ -892,6 +892,9 @@ impl EffectWindow {
                     .count();
                 Ok(RulesInteger::from_usize(count))
             }
+            ValueExpr::TurnEvent(query) => {
+                self.resolve_turn_event_query(controller, query, cursor, resolve_ability_source())
+            }
             ValueExpr::BoundInt(_)
             | ValueExpr::BoundCount { .. }
             | ValueExpr::BoundStat { .. }
@@ -5071,5 +5074,424 @@ impl EffectWindow {
                 }
             },
         }
+    }
+}
+
+impl EffectWindow {
+    fn resolve_turn_event_query(
+        &self,
+        controller: SeatId,
+        query: &crate::program::TurnEventQuery,
+        cursor: Option<&ResolutionCursor>,
+        ability_source: Option<ObjectId>,
+    ) -> Result<RulesInteger, EffectError> {
+        use crate::characteristics::world_eval::{
+            aggregate_turn_event_values, matches_cast_spell_record, matches_turn_damage_record,
+            matches_zone_move_record, object_satisfies_entry_provenance,
+        };
+        use crate::program::{
+            AffectedPlayers, MatchObjectRef, ResolvingPlayer, SourceZoneFilter, TurnEventMetric,
+            ValueObjectRef,
+        };
+
+        let seats: Vec<SeatId> = match query.players {
+            AffectedPlayers::BoundSlot(slot) => cursor
+                .map(|c| c.env.players(slot).to_vec())
+                .unwrap_or_default(),
+            AffectedPlayers::One(role) => {
+                vec![if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                }]
+            }
+            AffectedPlayers::EachPlayer => self.window.participants().to_vec(),
+            AffectedPlayers::EachOtherPlayer => self
+                .window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&p| p != controller)
+                .collect(),
+            AffectedPlayers::EachOpponent => self
+                .combat_rules
+                .opponents(self.window.participants(), controller)?,
+            AffectedPlayers::OpponentsOf(role) => {
+                let base = if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                };
+                self.combat_rules
+                    .opponents(self.window.participants(), base)?
+            }
+            AffectedPlayers::EachPlayerExcept(role) => {
+                let base = if role == ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(role, cursor)?
+                };
+                self.window
+                    .participants()
+                    .iter()
+                    .copied()
+                    .filter(|&p| p != base)
+                    .collect()
+            }
+        };
+
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), controller)?;
+        let evaluated = match &query.metric {
+            TurnEventMetric::CountersPlaced {
+                filter: Some(_), ..
+            }
+            | TurnEventMetric::DamageDealtToPlayer {
+                source_filter: Some(_),
+                ..
+            }
+            | TurnEventMetric::DamageDealtToObject { .. }
+            | TurnEventMetric::ObjectEntryProvenance {
+                subject: MatchObjectRef::AttachedHost,
+                ..
+            } => Some(self.evaluated_characteristics()?),
+            _ => None,
+        };
+
+        let mut per_seat_values = Vec::with_capacity(seats.len());
+        for seat in seats {
+            let val: RulesInteger = match &query.metric {
+                TurnEventMetric::LifeLost => self
+                    .characteristics
+                    .life_lost_this_turn
+                    .get(&seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                TurnEventMetric::LifeGained => self
+                    .characteristics
+                    .life_gained_this_turn
+                    .get(&seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                TurnEventMetric::CardsDrawn => self
+                    .characteristics
+                    .cards_drawn_this_turn_counts
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CardsDiscarded => self
+                    .characteristics
+                    .cards_discarded_this_turn
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only,
+                    noncombat_only,
+                    source_filter,
+                } => {
+                    if !*combat_only && !*noncombat_only && source_filter.is_none() {
+                        let dmg = self
+                            .characteristics
+                            .damage_dealt_to_player_this_turn
+                            .get(&seat)
+                            .copied()
+                            .unwrap_or(0);
+                        RulesInteger::from(i64::from(dmg))
+                    } else {
+                        let sum: u64 = self
+                            .characteristics
+                            .turn_damage_records
+                            .iter()
+                            .filter(|rec| {
+                                rec.target_player == Some(seat)
+                                    && (!*combat_only || rec.combat)
+                                    && (!*noncombat_only || !rec.combat)
+                                    && matches_turn_damage_record(
+                                        rec,
+                                        source_filter.as_deref(),
+                                        seat,
+                                        ability_source,
+                                        &opponents,
+                                        evaluated
+                                            .as_ref()
+                                            .and_then(|ev| ev.get(rec.source))
+                                            .map(|o| &o.current_names),
+                                    )
+                            })
+                            .map(|rec| u64::from(rec.amount))
+                            .sum();
+                        RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                    }
+                }
+                TurnEventMetric::DamageDealtToObject {
+                    subject,
+                    combat_only,
+                    noncombat_only,
+                    source_filter,
+                } => {
+                    let target_id: Option<ObjectId> = match subject {
+                        ValueObjectRef::AbilitySource => ability_source,
+                        ValueObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                _ => None,
+                            }),
+                        ValueObjectRef::AttachedHost => ability_source.and_then(|src| {
+                            evaluated.as_ref().and_then(|ev| ev.get(src)).and_then(|o| {
+                                match o.attached_to {
+                                    Some(TargetRef::Object(id)) => Some(id),
+                                    _ => None,
+                                }
+                            })
+                        }),
+                        ValueObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| m.subject_object_id()),
+                        _ => None,
+                    };
+                    if let Some(target_id) = target_id {
+                        let sum: u64 = self
+                            .characteristics
+                            .turn_damage_records
+                            .iter()
+                            .filter(|rec| {
+                                rec.target_object == Some(target_id)
+                                    && (!*combat_only || rec.combat)
+                                    && (!*noncombat_only || !rec.combat)
+                                    && matches_turn_damage_record(
+                                        rec,
+                                        source_filter.as_deref(),
+                                        seat,
+                                        ability_source,
+                                        &opponents,
+                                        evaluated
+                                            .as_ref()
+                                            .and_then(|ev| ev.get(rec.source))
+                                            .map(|o| &o.current_names),
+                                    )
+                            })
+                            .map(|rec| u64::from(rec.amount))
+                            .sum();
+                        RulesInteger::from(i64::try_from(sum).unwrap_or(i64::MAX))
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::SpellsCast { filter, from_zone } => {
+                    if let Some(records) = self.characteristics.cast_spells_this_turn.get(&seat) {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().map_or_else(
+                                    || {
+                                        from_zone.is_none_or(|z| match z {
+                                            SourceZoneFilter::Graveyard => rec.from_graveyard,
+                                            SourceZoneFilter::Exile => rec.from_exile,
+                                            SourceZoneFilter::Hand => rec.from_hand,
+                                            _ => true,
+                                        })
+                                    },
+                                    |flt| {
+                                        matches_cast_spell_record(
+                                            *flt,
+                                            rec,
+                                            *from_zone,
+                                            ability_source,
+                                        )
+                                    },
+                                )
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::GraveyardArrivals { filter, from_zones } => {
+                    let count = self
+                        .characteristics
+                        .cards_put_into_graveyard_this_turn
+                        .iter()
+                        .filter(|rec| {
+                            rec.owner == seat
+                                && (from_zones.is_empty()
+                                    || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
+                                && filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                        })
+                        .count();
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::CountersPlaced { kind, filter } => {
+                    let excluded = BTreeSet::new();
+                    let mut total: u64 = 0;
+                    for (&(obj_id, placer, ck), &amt) in
+                        &self.characteristics.counters_put_by_controller_this_turn
+                    {
+                        if placer != seat {
+                            continue;
+                        }
+                        if kind.is_some_and(|want| want != ck) {
+                            continue;
+                        }
+                        if let Some(flt) = filter.as_deref()
+                            && let Some(ev) = evaluated.as_ref()
+                            && let Some(perm) = ev.get(obj_id)
+                            && !self.matches_object_filter(
+                                *flt,
+                                perm,
+                                seat,
+                                ability_source,
+                                &excluded,
+                                ev,
+                            )
+                        {
+                            continue;
+                        }
+                        total = total.saturating_add(u64::from(amt));
+                    }
+                    RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::TokensCreated { filter } => {
+                    if let Some(records) = self
+                        .characteristics
+                        .tokens_created_records_this_turn
+                        .get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::PermanentsSacrificed { filter } => {
+                    if let Some(records) = self.characteristics.sacrificed_this_turn.get(&seat) {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::AttackedWith { filter } => {
+                    if let Some(records) =
+                        self.characteristics.attacked_records_this_turn.get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
+                }
+                TurnEventMetric::Surveilled => i64::from(
+                    self.characteristics
+                        .surveilled_players_this_turn
+                        .contains(&seat),
+                )
+                .into(),
+                TurnEventMetric::PlayedFromExile => i64::from(
+                    self.characteristics
+                        .played_from_exile_this_turn
+                        .contains(&seat),
+                )
+                .into(),
+                TurnEventMetric::ObjectEntryProvenance { subject, kind } => {
+                    let ids: Vec<ObjectId> = match subject {
+                        MatchObjectRef::AbilitySource => ability_source.into_iter().collect(),
+                        MatchObjectRef::AttachedHost => ability_source
+                            .and_then(|src| {
+                                evaluated
+                                    .as_ref()
+                                    .and_then(|ev| ev.get(src))
+                                    .and_then(|o| match o.attached_to {
+                                        Some(TargetRef::Object(id)) => Some(id),
+                                        _ => None,
+                                    })
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TargetObject => self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                TargetRef::Stack(sid) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .find(|se| se.id() == sid)
+                                    .and_then(|se| match se.kind() {
+                                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                                        crate::stack_window::StackKind::ActivatedAbility {
+                                            source,
+                                        }
+                                        | crate::stack_window::StackKind::TriggeredAbility {
+                                            source,
+                                        } => Some(source.id()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            })
+                            .into_iter()
+                            .collect(),
+                        MatchObjectRef::TriggerSubject => cursor
+                            .or_else(|| self.resolution_cursor())
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| {
+                                t.causes
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| m.subject_object_id())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let matched_count = ids
+                        .into_iter()
+                        .filter(|&oid| {
+                            object_satisfies_entry_provenance(&self.characteristics, oid, *kind)
+                        })
+                        .count();
+                    RulesInteger::from_usize(matched_count)
+                }
+            };
+            per_seat_values.push(val);
+        }
+        Ok(aggregate_turn_event_values(
+            per_seat_values,
+            query.aggregate,
+        ))
     }
 }
