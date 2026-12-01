@@ -1293,6 +1293,37 @@ impl EffectWindow {
             quoted
         };
         let quoted = if granting_effect.is_none()
+            && let Some(increase_expr) = current
+                .printed_text
+                .activation_cost_increases
+                .get(&selected.id)
+        {
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &evaluated.objects,
+                source,
+                controller: actor,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: None,
+                defending_player: None,
+            };
+            let increase =
+                crate::characteristics::eval_world_value_expr(&ctx, increase_expr).max(0.into());
+            let mut increased = quoted;
+            increased.generic = increased.generic.plus(&increase);
+            increased
+        } else {
+            quoted
+        };
+        let quoted = if granting_effect.is_none()
             && let Some((target_filter, discount)) = current
                 .printed_text
                 .activation_target_cost_reductions
@@ -2219,6 +2250,139 @@ impl EffectWindow {
                     .is_some_and(RulesInteger::is_positive)
             {
                 return Err(EffectError::ActivationConditionNotMet);
+            }
+            cost_before = next.rules_snapshot(None)?;
+        }
+        let put_zone_costs: &[crate::activated::PutZoneActivationCost] = current
+            .printed_text
+            .put_zone_activation_costs
+            .get(&selected.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        if !put_zone_costs.is_empty() {
+            let mut sel_cursor: &[ObjectId] = match &origin {
+                ActivationOrigin::SelectedCost { objects, .. }
+                    if !selected.source_cost.uses_selected_cost_origin() =>
+                {
+                    objects.as_slice()
+                }
+                ActivationOrigin::SelectedCostWithTargets {
+                    objects,
+                    extra_objects,
+                    ..
+                }
+                | ActivationOrigin::SlotTargets {
+                    objects,
+                    extra_objects,
+                    ..
+                } => {
+                    if !extra_objects.is_empty() {
+                        extra_objects.as_slice()
+                    } else if !selected.source_cost.uses_selected_cost_origin() {
+                        objects.as_slice()
+                    } else {
+                        &[]
+                    }
+                }
+                _ => &[],
+            };
+            let cause = crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability };
+            let excluded = BTreeSet::new();
+            for pz in put_zone_costs {
+                let ids: Vec<ObjectId> = if pz.self_source {
+                    vec![source]
+                } else {
+                    let n = usize::from(pz.count.get());
+                    if sel_cursor.len() < n {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let (picked, rest) = sel_cursor.split_at(n);
+                    sel_cursor = rest;
+                    let eval_now = next.evaluated_characteristics()?;
+                    for &id in picked {
+                        let card = next
+                            .window
+                            .cards()
+                            .get(id)
+                            .ok_or(EffectError::InvalidCastResource)?;
+                        if pz.from_linked_exile {
+                            if card.zone() != ObjectZone::Exile
+                                || !next
+                                    .characteristics
+                                    .linked_exiles
+                                    .get(&source)
+                                    .is_some_and(|v| v.contains(&id))
+                            {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                        } else {
+                            let expected_zone = match pz.from_zone {
+                                crate::activated::CostExileZone::Hand => ObjectZone::Hand(actor),
+                                crate::activated::CostExileZone::Graveyard => {
+                                    ObjectZone::Graveyard(actor)
+                                }
+                                crate::activated::CostExileZone::Battlefield => {
+                                    ObjectZone::Battlefield
+                                }
+                                crate::activated::CostExileZone::BattlefieldOrGraveyard => {
+                                    if card.zone() != ObjectZone::Battlefield
+                                        && card.zone() != ObjectZone::Graveyard(actor)
+                                    {
+                                        return Err(EffectError::InvalidCastResource);
+                                    }
+                                    card.zone()
+                                }
+                            };
+                            if card.zone() != expected_zone {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                        }
+                        if let Some(filter) = &pz.filter {
+                            let subj = eval_now.get(id).ok_or(EffectError::InvalidCastResource)?;
+                            if !next.matches_object_filter(
+                                *filter,
+                                subj,
+                                actor,
+                                Some(source),
+                                &excluded,
+                                &eval_now,
+                            ) {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                        }
+                    }
+                    picked.to_vec()
+                };
+                let pairs: Vec<(ObjectId, crate::object_identity::ObjectDestination)> =
+                    ids.into_iter().map(|id| (id, pz.to_dest)).collect();
+                let before = next.rules_snapshot(turn)?;
+                let (window, movements) = next.window.pay_selected_activation_costs(
+                    entry,
+                    actor,
+                    crate::program::ZoneActionKind::ExileCost,
+                    &pairs,
+                )?;
+                next.window = window;
+                next.emit_from(
+                    cause.clone(),
+                    &before,
+                    turn,
+                    &mut append,
+                    |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    m,
+                                    crate::occurrence::ZoneReason::ExileCost,
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    },
+                )?;
             }
             cost_before = next.rules_snapshot(None)?;
         }

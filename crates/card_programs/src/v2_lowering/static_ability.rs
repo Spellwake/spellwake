@@ -514,18 +514,83 @@ fn rebuild_group_subject(orig: &v2::SubjectRef, flt: v2::ObjectFilter) -> v2::Su
     }
 }
 
-fn compound_subject_has_ambiguous_trailing_controller(parts: &[v2::SubjectRef]) -> bool {
+fn normalize_compound_static_subjects(parts: &[v2::SubjectRef]) -> Option<Vec<v2::SubjectRef>> {
+    if parts.is_empty() {
+        return None;
+    }
     let mut seen_unscoped_group = false;
+    let mut ambiguous = false;
     for part in parts {
         if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = part {
             if f.controller.is_none() && f.owner.is_none() {
                 seen_unscoped_group = true;
             } else if seen_unscoped_group {
-                return true;
+                ambiguous = true;
             }
         }
     }
-    false
+    if !ambiguous {
+        return Some(parts.to_vec());
+    }
+    // Propagate a shared trailing controller/owner modifier across conjunct groups
+    // (e.g. "Creatures and nonbasic lands your opponents control enter tapped").
+    let all_groups = parts.iter().all(|p| {
+        matches!(
+            p,
+            v2::SubjectRef::Group(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Each(_)
+        )
+    });
+    if !all_groups {
+        return None;
+    }
+    let (trailing_ctrl, trailing_owner) = match parts.last()? {
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            (f.controller, f.owner)
+        }
+        _ => return None,
+    };
+    if trailing_ctrl.is_none() && trailing_owner.is_none() {
+        return None;
+    }
+    let earlier_all_unscoped = parts[..parts.len() - 1].iter().all(|p| match p {
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            f.controller.is_none() && f.owner.is_none()
+        }
+        _ => false,
+    });
+    if !earlier_all_unscoped {
+        return None;
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for (idx, part) in parts.iter().enumerate() {
+        if idx + 1 == parts.len() {
+            out.push(part.clone());
+        } else {
+            let updated = match part {
+                v2::SubjectRef::Group(f) => {
+                    let mut nf = f.as_ref().clone();
+                    nf.controller = trailing_ctrl;
+                    nf.owner = trailing_owner;
+                    v2::SubjectRef::Group(Box::new(nf))
+                }
+                v2::SubjectRef::All(f) => {
+                    let mut nf = f.as_ref().clone();
+                    nf.controller = trailing_ctrl;
+                    nf.owner = trailing_owner;
+                    v2::SubjectRef::All(Box::new(nf))
+                }
+                v2::SubjectRef::Each(f) => {
+                    let mut nf = f.as_ref().clone();
+                    nf.controller = trailing_ctrl;
+                    nf.owner = trailing_owner;
+                    v2::SubjectRef::Each(Box::new(nf))
+                }
+                _ => part.clone(),
+            };
+            out.push(updated);
+        }
+    }
+    Some(out)
 }
 
 /// Lower a `v2::StaticAbility` directly onto a permanent or spell [`Program`].
@@ -548,8 +613,8 @@ pub(crate) fn lower_static_into_program(
             grant_keywords,
             scale,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::ContinuousModifyPT {
                         subject: part.clone(),
@@ -569,8 +634,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             keywords,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::GrantKeywords {
                         subject: part.clone(),
@@ -587,8 +652,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             ability: face,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::GrantAbility {
                         subject: part.clone(),
@@ -605,8 +670,8 @@ pub(crate) fn lower_static_into_program(
             subject: Some(v2::SubjectRef::Compound(parts)),
             rule,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::RuleRestriction {
                         subject: Some(part.clone()),
@@ -623,8 +688,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             rule,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SubjectRule {
                         subject: part.clone(),
@@ -640,8 +705,8 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::RemoveAllAbilities {
             subject: v2::SubjectRef::Compound(parts),
             except_mana,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::RemoveAllAbilities {
                         subject: part.clone(),
@@ -657,8 +722,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             power,
             toughness,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetBasePT {
                         subject: part.clone(),
@@ -677,8 +742,8 @@ pub(crate) fn lower_static_into_program(
             count,
             additional,
             condition,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::EntersWithCountersStatic {
                         subject: part.clone(),
@@ -697,8 +762,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             subtypes,
             keep_existing,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetSubtypes {
                         subject: part.clone(),
@@ -715,8 +780,8 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             card_types,
             keep_existing,
-        } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
-            for part in parts {
+        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+            for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetCardTypes {
                         subject: part.clone(),
@@ -1744,6 +1809,10 @@ pub(crate) fn lower_static_into_program(
             }
             if let Some(combined_rule) = try_combine_win_lose_compound(parts, ctx)? {
                 return push_static_ability(program, combined_rule.0, combined_rule.1);
+            }
+            if let Some(reduction) = try_lower_optional_cost_reduction_compound(parts, ctx)? {
+                program.cast_reductions.push(reduction);
+                return Ok(());
             }
             if let [
                 v2::StaticAbility::ZoneCastPermission {
@@ -4084,11 +4153,10 @@ fn lower_zoned_subject_selectors(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Vec<PermanentSelector>> {
     if let v2::SubjectRef::Compound(parts) = subject
-        && !parts.is_empty()
-        && !compound_subject_has_ambiguous_trailing_controller(parts)
+        && let Some(expanded) = normalize_compound_static_subjects(parts)
     {
-        let mut selectors = Vec::with_capacity(parts.len());
-        for part in parts {
+        let mut selectors = Vec::with_capacity(expanded.len());
+        for part in &expanded {
             selectors.push(lower_subject_to_zoned_permanent_selector(part, ctx)?);
         }
         return Ok(selectors);
@@ -4451,7 +4519,11 @@ fn extract_per_attacker_scaled_mana<'a>(
     {
         return None;
     }
-    let [v2::FilterPredicate::TargetsSubject(scale_target)] = f.predicates.as_slice() else {
+    let [
+        v2::FilterPredicate::TargetsSubject(scale_target)
+        | v2::FilterPredicate::AttackingTarget(scale_target),
+    ] = f.predicates.as_slice()
+    else {
         return None;
     };
     let targets_match = match (target, scale_target.as_ref()) {
@@ -7522,6 +7594,42 @@ fn lower_rule_restriction_into_program(
                 StaticContinuousAbility::DamageRule {
                     id: ctx.alloc_static_id(),
                     rule: StaticDamageRule::DamageCannotBePrevented,
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CombatDamageCantBePrevented if subject.is_none() => {
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDamageRule::CombatDamageCannotBePrevented {
+                        controlled_creatures_only: false,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CombatDamageByFilterCantBePrevented(f)
+            if subject.is_none()
+                && f.controller == Some(ControllerRelation::You)
+                && ((f.any_types == AstCardTypeMask::CREATURE && f.all_types.is_empty())
+                    || (f.all_types == AstCardTypeMask::CREATURE && f.any_types.is_empty()))
+                && f.forbidden_types.is_empty()
+                && f.subtypes.is_empty()
+                && f.forbidden_subtypes.is_empty()
+                && f.predicates.is_empty()
+                && f.flags.is_empty() =>
+        {
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDamageRule::CombatDamageCannotBePrevented {
+                        controlled_creatures_only: true,
+                    },
                 },
                 cond,
             )
@@ -12750,6 +12858,112 @@ fn lower_filter_rule_into_program(
         v2::FilterStaticKind::AttachmentRestriction => Err(LoweringError::Unsupported(
             "v2:static-attachment-restriction",
         )),
+    }
+}
+
+fn try_lower_optional_cost_reduction_compound(
+    parts: &[v2::StaticAbility],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<CastReduction>> {
+    let [
+        v2::StaticAbility::AdditionalCost {
+            costs,
+            optional: true,
+            spell_filter: None,
+        },
+        v2::StaticAbility::CostModifier {
+            self_spell: true,
+            delta,
+            less: true,
+            scale: Some(v2::ValueExpr::PriorActionCount(_)),
+            min_mana: None,
+            condition: None,
+            ..
+        },
+    ] = parts
+    else {
+        return Ok(None);
+    };
+    let [cost_atom] = costs.as_slice() else {
+        return Ok(None);
+    };
+    let Ok(per_card) = lower_pure_generic_mana_u8(delta, "v2:static-self-cost-delta") else {
+        return Ok(None);
+    };
+    if per_card == 0 {
+        return Ok(None);
+    }
+    match cost_atom {
+        v2::Cost::Exile {
+            count: v2::ValueExpr::Var(v2::VarName::X),
+            filter,
+            from,
+        } => {
+            if matches!(
+                from.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Graveyard,
+                    owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                }]
+            ) && ((filter.any_types == AstCardTypeMask::CREATURE && filter.all_types.is_empty())
+                || (filter.all_types == AstCardTypeMask::CREATURE && filter.any_types.is_empty()))
+                && filter.forbidden_types.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.predicates.is_empty()
+            {
+                return Ok(Some(CastReduction::ExileGraveyardCreatures { per_card }));
+            }
+            if matches!(
+                from.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                }]
+            ) && filter.any_types.is_empty()
+                && filter.all_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.predicates.is_empty()
+                && let Some(color) = single_color_from_mask(filter.any_colors)
+            {
+                return Ok(Some(CastReduction::ExileHandCards { color, per_card }));
+            }
+            Ok(None)
+        }
+        v2::Cost::Sacrifice {
+            count: v2::ValueExpr::Var(v2::VarName::X),
+            filter,
+        } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(Some(CastReduction::SacrificePermanents {
+                filter: Box::new(ef),
+                per_card,
+            }))
+        }
+        v2::Cost::TapUntapped {
+            count: v2::ValueExpr::Var(v2::VarName::X),
+            filter,
+        } if ((filter.any_types == AstCardTypeMask::CREATURE && filter.all_types.is_empty())
+            || (filter.all_types == AstCardTypeMask::CREATURE && filter.any_types.is_empty()))
+            && filter.forbidden_types.is_empty()
+            && filter.subtypes.is_empty()
+            && filter.predicates.is_empty() =>
+        {
+            Ok(Some(CastReduction::TapCreatures { per_card }))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn single_color_from_mask(mask: AstColorMask) -> Option<spellwake_engine::characteristics::Color> {
+    use spellwake_engine::characteristics::Color;
+    match mask.0 {
+        1 => Some(Color::White),
+        2 => Some(Color::Blue),
+        4 => Some(Color::Black),
+        8 => Some(Color::Red),
+        16 => Some(Color::Green),
+        _ => None,
     }
 }
 

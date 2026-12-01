@@ -159,6 +159,7 @@ pub(crate) fn lower_activated_ability(
     let mut all_restrictions: Vec<v2::ActivationRestriction> = restrictions.to_vec();
     let mut exec_effects: Vec<v2::Effect> = Vec::with_capacity(body.len());
     let mut inline_cost_reduction: Option<EngineValueExpr> = None;
+    let mut inline_cost_increase: Option<EngineValueExpr> = None;
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
     for eff in body {
@@ -173,6 +174,27 @@ pub(crate) fn lower_activated_ability(
             && let Some(mt) = single_color_mask_to_mana_type(*mask)
         {
             spend_only_color_on_x = Some(mt);
+        } else if let Some((delta, scale, condition)) = extract_inline_self_cost_increase(eff) {
+            let mut inc = lower_inline_activation_cost_reduction(delta, scale, ctx)?;
+            if let Some(cond) = condition {
+                let rc = lower_resolution_condition(cond, ctx)?;
+                if !rc.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:cost-increase-cond-nonworld",
+                    ));
+                }
+                inc = EngineValueExpr::conditional(
+                    rc.left,
+                    rc.comparison,
+                    rc.right,
+                    inc,
+                    EngineValueExpr::Literal(RulesInteger::from(0)),
+                );
+            }
+            inline_cost_increase = Some(match inline_cost_increase {
+                Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(inc)),
+                None => inc,
+            });
         } else if let Some((delta, scale, condition)) = extract_inline_self_cost_reduction(eff) {
             if let Some(v2::ConditionExpr::TargetsFilter { subject, filter }) = condition
                 && scale.is_none()
@@ -282,6 +304,7 @@ pub(crate) fn lower_activated_ability(
 
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
+        && inline_cost_increase.is_none()
         && inline_target_cost_reduction.is_none()
         && spend_only_color_on_x.is_none()
         && let Some(mana_outputs) =
@@ -307,8 +330,43 @@ pub(crate) fn lower_activated_ability(
     let res: LowerResult<()> = (|| {
         let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
         let from_graveyard = is_graveyard_activated_ability(cost, &exec_effects, program);
+        let mut filtered_costs: Vec<v2::Cost> = Vec::with_capacity(cost.len());
+        let mut put_zone_costs: Vec<spellwake_engine::activated::PutZoneActivationCost> =
+            Vec::new();
+        for c in cost {
+            if let v2::Cost::ScaledMana { base, scale } = c
+                && let Ok(unit) = lower_pure_generic_discount_u8(Some(base))
+            {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let scale_res = crate::v2_lowering::value::lower_value_expr(scale, ctx);
+                ctx.self_antecedent = prev_self;
+                let mut scale_expr = scale_res?;
+                if scale_expr.is_world_evaluable() {
+                    if unit > 1 {
+                        scale_expr = EngineValueExpr::Scale {
+                            expr: Box::new(scale_expr),
+                            factor: RulesInteger::from(i64::from(unit)),
+                        };
+                    }
+                    inline_cost_increase = Some(match inline_cost_increase.take() {
+                        Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(scale_expr)),
+                        None => scale_expr,
+                    });
+                    continue;
+                }
+            }
+            if let v2::Cost::PutZone { subject, dest } = c
+                && !is_process_exiled_card_cost(subject, dest)
+                && let Some(pz) = try_lower_put_zone_activation_cost(subject, dest, ctx)?
+            {
+                put_zone_costs.push(pz);
+                continue;
+            }
+            filtered_costs.push(c.clone());
+        }
         let (mana_cost, source_cost, hybrids, extra_costs) =
-            lower_activation_cost_parts(cost, from_graveyard, ctx)?;
+            lower_activation_cost_parts(&filtered_costs, from_graveyard, ctx)?;
         if let Some(only_mt) = spend_only_color_on_x {
             let has_snow = extra_costs
                 .iter()
@@ -509,6 +567,12 @@ pub(crate) fn lower_activated_ability(
         if let Some(red) = inline_cost_reduction {
             program.activation_cost_reductions.insert(id, red);
         }
+        if let Some(inc) = inline_cost_increase {
+            program.activation_cost_increases.insert(id, inc);
+        }
+        if !put_zone_costs.is_empty() {
+            program.put_zone_activation_costs.insert(id, put_zone_costs);
+        }
         if let Some(tred) = inline_target_cost_reduction {
             program.activation_target_cost_reductions.insert(id, tred);
         }
@@ -633,6 +697,157 @@ fn cost_establishes_self_antecedent(
                 }
         )
     })
+}
+
+fn extract_inline_self_cost_increase(
+    eff: &v2::Effect,
+) -> Option<(
+    Option<&v2::ManaCost>,
+    Option<&v2::ValueExpr>,
+    Option<&v2::ConditionExpr>,
+)> {
+    match eff {
+        v2::Effect::ApplyContinuous {
+            effect,
+            duration: v2::Duration::Permanent | v2::Duration::Instant,
+        } => {
+            if let v2::StaticAbility::ActivationCostModifier {
+                scope: v2::ActivationCostScope::ThisAbility,
+                activator: None,
+                delta,
+                less: false,
+                scale,
+                min_mana: None,
+                condition,
+            } = effect.as_ref()
+            {
+                return Some((Some(delta), scale.as_ref(), condition.as_ref()));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn try_lower_put_zone_activation_cost(
+    subject: &v2::SubjectRef,
+    dest: &v2::ZoneDest,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<spellwake_engine::activated::PutZoneActivationCost>> {
+    use spellwake_engine::activated::{CostExileZone, PutZoneActivationCost};
+    use spellwake_engine::object_identity::ObjectDestination;
+
+    let to_dest = match (dest.zone, dest.library_position) {
+        (v2::ZoneKind::Library, Some(v2::LibraryPosition::Top)) => ObjectDestination::LibraryTop,
+        (v2::ZoneKind::Library, Some(v2::LibraryPosition::Bottom)) => {
+            ObjectDestination::LibraryBottom
+        }
+        (v2::ZoneKind::Graveyard, None) => ObjectDestination::Graveyard,
+        _ => return Ok(None),
+    };
+
+    if matches!(subject, v2::SubjectRef::SelfObject)
+        && matches!(
+            to_dest,
+            ObjectDestination::LibraryTop | ObjectDestination::LibraryBottom
+        )
+    {
+        return Ok(Some(PutZoneActivationCost {
+            self_source: true,
+            from_linked_exile: false,
+            from_zone: CostExileZone::Battlefield,
+            to_dest,
+            count: NonZeroU8::MIN,
+            filter: None,
+        }));
+    }
+
+    let (flt, count_u8): (&v2::ObjectFilter, u8) = match subject {
+        v2::SubjectRef::Group(f) => (f.as_ref(), 1),
+        v2::SubjectRef::Counted {
+            filter,
+            count:
+                v2::CountSpec {
+                    count: v2::ValueExpr::Const(n),
+                    up_to: false,
+                    any_number: false,
+                },
+        } if *n >= 1 => {
+            let Ok(n_u8) = u8::try_from(*n) else {
+                return Ok(None);
+            };
+            (filter.as_ref(), n_u8)
+        }
+        _ => return Ok(None),
+    };
+    let Some(count) = NonZeroU8::new(count_u8) else {
+        return Ok(None);
+    };
+
+    let is_linked_exile = flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF);
+    if is_linked_exile && to_dest == ObjectDestination::Graveyard {
+        let mut stripped = flt.clone();
+        stripped.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+        stripped.zones.clear();
+        let obj_filter = if stripped.is_empty()
+            || (stripped.any_card
+                && stripped.any_types.is_empty()
+                && stripped.all_types.is_empty()
+                && stripped.forbidden_types.is_empty()
+                && stripped.subtypes.is_empty()
+                && stripped.predicates.is_empty())
+        {
+            None
+        } else {
+            Some(lower_object_filter(&stripped, ctx)?)
+        };
+        return Ok(Some(PutZoneActivationCost {
+            self_source: false,
+            from_linked_exile: true,
+            from_zone: CostExileZone::Battlefield,
+            to_dest,
+            count,
+            filter: obj_filter,
+        }));
+    }
+
+    let from_zone = match flt.zones.as_slice() {
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Hand,
+                owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+            },
+        ] => CostExileZone::Hand,
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+            },
+        ] => CostExileZone::Graveyard,
+        _ => return Ok(None),
+    };
+    let mut stripped = flt.clone();
+    stripped.zones.clear();
+    let obj_filter = if stripped.is_empty()
+        || (stripped.any_card
+            && stripped.any_types.is_empty()
+            && stripped.all_types.is_empty()
+            && stripped.forbidden_types.is_empty()
+            && stripped.subtypes.is_empty()
+            && stripped.predicates.is_empty())
+    {
+        None
+    } else {
+        Some(lower_object_filter(&stripped, ctx)?)
+    };
+    Ok(Some(PutZoneActivationCost {
+        self_source: false,
+        from_linked_exile: false,
+        from_zone,
+        to_dest,
+        count,
+        filter: obj_filter,
+    }))
 }
 
 fn extract_inline_self_cost_reduction(

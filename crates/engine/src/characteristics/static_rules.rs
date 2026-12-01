@@ -516,6 +516,8 @@ pub enum StaticDamageRule {
     LethalUsesPower,
     /// Damage can't be prevented while this permanent is on the battlefield.
     DamageCannotBePrevented,
+    /// Combat damage (all, or dealt by controlled creatures) can't be prevented.
+    CombatDamageCannotBePrevented { controlled_creatures_only: bool },
     /// Generalized static damage replacement or modification rule (CR 614.1, 616.1).
     ModifyDamage {
         source: Option<crate::program::ObjectFilter>,

@@ -2045,12 +2045,18 @@ impl EffectWindow {
             }
             _ => 0,
         };
-        if payment
-            .objects
+        let has_hand_exile_reduction = current_spell
+            .printed_text
+            .cast_reductions
             .iter()
-            .filter(|resource| matches!(resource, CastResource::ExileHandForAlternative(_)))
-            .count()
-            != required_hand_exiles
+            .any(|r| matches!(r, crate::program::CastReduction::ExileHandCards { .. }));
+        if !has_hand_exile_reduction
+            && payment
+                .objects
+                .iter()
+                .filter(|resource| matches!(resource, CastResource::ExileHandForAlternative(_)))
+                .count()
+                != required_hand_exiles
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -2943,6 +2949,36 @@ impl EffectWindow {
                             .objects
                             .iter()
                             .filter(|r| matches!(r, CastResource::ExileCreatureForReduction(_)))
+                            .count(),
+                    )
+                    .times(&i64::from(*per_card).into())
+                }
+                crate::program::CastReduction::ExileHandCards { per_card, .. } => {
+                    RulesInteger::from_usize(
+                        payment
+                            .objects
+                            .iter()
+                            .filter(|r| matches!(r, CastResource::ExileHandForAlternative(_)))
+                            .count(),
+                    )
+                    .times(&i64::from(*per_card).into())
+                }
+                crate::program::CastReduction::SacrificePermanents { per_card, .. } => {
+                    RulesInteger::from_usize(
+                        payment
+                            .objects
+                            .iter()
+                            .filter(|r| matches!(r, CastResource::SacrificeForSpell(_)))
+                            .count(),
+                    )
+                    .times(&i64::from(*per_card).into())
+                }
+                crate::program::CastReduction::TapCreatures { per_card } => {
+                    RulesInteger::from_usize(
+                        payment
+                            .objects
+                            .iter()
+                            .filter(|r| matches!(r, CastResource::TapCreatureForSpell(_)))
                             .count(),
                     )
                     .times(&i64::from(*per_card).into())

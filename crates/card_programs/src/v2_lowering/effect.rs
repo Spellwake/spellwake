@@ -3091,6 +3091,40 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
         {
             *alt_target = base_target.clone();
         }
+        if let v2::Effect::MutateObject {
+            subject: base_subject,
+            ..
+        } = &current
+            && matches!(
+                base_subject,
+                v2::SubjectRef::SelfObject
+                    | v2::SubjectRef::Group(_)
+                    | v2::SubjectRef::All(_)
+                    | v2::SubjectRef::Each(_)
+            )
+        {
+            for alt_eff in &mut merged_then {
+                if let v2::Effect::MutateObject {
+                    subject: alt_subject,
+                    ..
+                } = alt_eff
+                    && matches!(
+                        alt_subject,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThoseCreatures
+                                | v2::AnaphoraRef::ThosePermanents
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::Them
+                        )
+                    )
+                {
+                    *alt_subject = base_subject.clone();
+                }
+            }
+        }
         let final_then = match bind_wrap {
             Some((var, expr)) => vec![v2::Effect::BindVariable {
                 var,

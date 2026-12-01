@@ -2824,6 +2824,24 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
+        .contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
+        && ctx.state.times_counters_put_on_object_this_turn(id) == 0
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
+        && !ctx
+            .state
+            .battle_protectors
+            .get(&id)
+            .is_some_and(|&prot| prot != ctx.controller)
+    {
+        return false;
+    }
+    if clause
+        .flags
         .contains(ObjectFilterFlags::COIN_FLIP_TAILS_THIS_WAY)
         && ctx.state.last_coin_flip_results.last() != Some(&false)
     {
@@ -6834,6 +6852,20 @@ fn matches_selector_state_flags(
     }
     if flags.contains(ObjectFilterFlags::FIRST_TIME_COUNTERS_PUT_THIS_TURN)
         && !state.is_some_and(|st| st.times_counters_put_on_object_this_turn(id) == 1)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
+        && !state.is_some_and(|st| st.times_counters_put_on_object_this_turn(id) >= 1)
+    {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
+        && !state.is_some_and(|st| {
+            st.battle_protectors
+                .get(&id)
+                .is_some_and(|&prot| prot != controller)
+        })
     {
         return false;
     }

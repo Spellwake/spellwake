@@ -911,6 +911,19 @@ impl ActivatedAbility {
     }
 }
 /// Source zone for an exile cost atom.
+/// Activation cost that moves one or more objects (or the source itself) to a specific destination zone
+/// (e.g. putting a card from hand on top of library, cards from graveyard on bottom of library,
+/// source on bottom of library, or a card exiled with the source into its owner's graveyard).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PutZoneActivationCost {
+    pub self_source: bool,
+    pub from_linked_exile: bool,
+    pub from_zone: CostExileZone,
+    pub to_dest: crate::object_identity::ObjectDestination,
+    pub count: std::num::NonZeroU8,
+    pub filter: Option<crate::program::ObjectFilter>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostExileZone {
     Battlefield,

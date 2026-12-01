@@ -903,6 +903,8 @@ pub(crate) fn rewrite_program(
     program.cast_reductions = text.cast_reductions;
     program.extra_activation_costs = text.extra_activation_costs;
     program.activation_cost_reductions = text.activation_cost_reductions;
+    program.activation_cost_increases = text.activation_cost_increases;
+    program.put_zone_activation_costs = text.put_zone_activation_costs;
     program.activation_target_cost_reductions = text.activation_target_cost_reductions;
     program.extra_cast_costs = text.extra_cast_costs;
     program.zone_replacements = text.zone_replacements;

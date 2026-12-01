@@ -1008,7 +1008,7 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             }
         }
-        let unpreventable = inputs
+        let mut unpreventable: BTreeSet<crate::damage::DamageSourceId> = inputs
             .iter()
             .filter(|input| {
                 self.damage_source_keywords(&evaluated, &input.source)
@@ -1018,6 +1018,52 @@ impl EffectWindow {
             })
             .map(|input| input.source.id())
             .collect();
+        if kind == DamageKind::Combat {
+            let mut no_prevent_creature_controllers = BTreeSet::new();
+            for p in evaluated.objects.values() {
+                if p.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(ctrl) = p.controller else {
+                    continue;
+                };
+                if p.printed_text
+                    .continuous
+                    .iter()
+                    .chain(&p.printed_text.additional_battlefield_abilities)
+                    .any(|ab| {
+                        (p.abilities.continuous == Some(ab.id())
+                            || p.abilities
+                                .additional_battlefield_abilities
+                                .contains(&ab.id()))
+                            && matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::DamageRule {
+                                    rule: crate::characteristics::StaticDamageRule::CombatDamageCannotBePrevented {
+                                        controlled_creatures_only: true,
+                                    },
+                                    ..
+                                }
+                            )
+                    })
+                {
+                    no_prevent_creature_controllers.insert(ctrl);
+                }
+            }
+            if !no_prevent_creature_controllers.is_empty() {
+                for input in &inputs {
+                    if let DamageSource::Object { object, .. } = &input.source
+                        && let Some(src_obj) = evaluated.get(object.id())
+                        && src_obj.is_creature()
+                        && src_obj
+                            .controller
+                            .is_some_and(|c| no_prevent_creature_controllers.contains(&c))
+                    {
+                        unpreventable.insert(input.source.id());
+                    }
+                }
+            }
+        }
         let (mut batch, append) = self.damage_state.begin_batch(origin, kind, inputs)?;
         batch.disallow_prevention_from(&unpreventable);
         let static_no_prevent = evaluated.objects.values().any(|p| {
@@ -1036,7 +1082,18 @@ impl EffectWindow {
                                 crate::characteristics::StaticContinuousAbility::DamageRule {
                                     rule: crate::characteristics::StaticDamageRule::DamageCannotBePrevented,
                                     ..
-                                }
+                                } | crate::characteristics::StaticContinuousAbility::DamageRule {
+                                    rule: crate::characteristics::StaticDamageRule::CombatDamageCannotBePrevented {
+                                        controlled_creatures_only: false,
+                                    },
+                                    ..
+                                } if kind == DamageKind::Combat || matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: crate::characteristics::StaticDamageRule::DamageCannotBePrevented,
+                                        ..
+                                    }
+                                )
                             )
                     })
         }) || self.temporary_rules.iter().any(|active| {
@@ -1048,7 +1105,16 @@ impl EffectWindow {
                             rule: crate::characteristics::StaticDamageRule::DamageCannotBePrevented,
                             ..
                         }
-                    )
+                    ) || (kind == DamageKind::Combat
+                        && matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::DamageRule {
+                                rule: crate::characteristics::StaticDamageRule::CombatDamageCannotBePrevented {
+                                    controlled_creatures_only: false,
+                                },
+                                ..
+                            }
+                        ))
                 })
         });
         if self.damage_state.prevention_disallowed_this_turn || static_no_prevent {
