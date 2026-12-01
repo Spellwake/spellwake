@@ -1876,7 +1876,15 @@ impl TemporaryRuleKind {
                     | ResolvingPlayer::ExiledTargetController
             )
         };
-        let players_use_target = |players: AffectedPlayers| matches!(players, AffectedPlayers::One(p) if is_target_player(p));
+        let players_use_target = |players: AffectedPlayers| {
+            matches!(
+                players,
+                AffectedPlayers::One(p)
+                    | AffectedPlayers::OpponentsOf(p)
+                    | AffectedPlayers::EachPlayerExcept(p)
+                    if is_target_player(p)
+            )
+        };
         let filter_uses_target =
             |f: &ObjectFilter| f.has_target_player() || f.uses_target_permanent();
         let recipient_uses_target = |r: &crate::characteristics::StaticDamageRecipient| {
@@ -2841,7 +2849,8 @@ impl Instruction {
                             crate::token::AttackingDefenderScope::Player(p)
                                 | crate::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(p)
                         ) if is_target_player(p)
-                    ) || c.amount.uses_target()
+                    ) || matches!(c.recipients, crate::token::TokenRecipients::Player(p) if is_target_player(p))
+                        || c.amount.uses_target()
                         || match &c.base_size {
                             Some(crate::token::TokenSize::AtCreation(e)) => e.uses_target(),
                             Some(crate::token::TokenSize::AtCreationPair { power, toughness }) => {
@@ -6551,8 +6560,9 @@ impl ExecutableBody {
                             definition
                                 .validate(vocabulary)
                                 .map_err(|_| DefinitionError::InvalidInstruction)?;
-                            match spec.source.to_move_subject() {
-                                Some(MoveSubjectRef::TargetObject) => match &self.target {
+                            match (&spec.source, spec.source.to_move_subject()) {
+                                (crate::toolbox::ObjectQuery::Bound(_), _) => None,
+                                (_, Some(MoveSubjectRef::TargetObject)) => match &self.target {
                                     BodyTarget::Object {
                                         zone: TargetZone::Battlefield,
                                         ..
@@ -6562,28 +6572,35 @@ impl ExecutableBody {
                                     }
                                     _ => return Err(DefinitionError::OperandFamily),
                                 },
-                                Some(
-                                    MoveSubjectRef::AbilitySource | MoveSubjectRef::AttachedHost,
+                                (
+                                    _,
+                                    Some(
+                                        MoveSubjectRef::AbilitySource
+                                        | MoveSubjectRef::AttachedHost,
+                                    ),
                                 ) => {
                                     if !context.has_source() {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::TriggeringObject) => {
+                                (_, Some(MoveSubjectRef::TriggeringObject)) => {
                                     if !matches!(context, BodyContext::TriggerBound { .. }) {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     None
                                 }
-                                Some(MoveSubjectRef::RevealedCard) | None => {
+                                (_, Some(MoveSubjectRef::RevealedCard) | None) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                Some(
-                                    MoveSubjectRef::CreatedTokens
-                                    | MoveSubjectRef::LastMoved
-                                    | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                (
+                                    _,
+                                    Some(
+                                        MoveSubjectRef::CreatedTokens
+                                        | MoveSubjectRef::LastMoved
+                                        | MoveSubjectRef::RememberedFirst
+                                        | MoveSubjectRef::RememberedSecond,
+                                    ),
                                 ) => None,
                             }
                         }

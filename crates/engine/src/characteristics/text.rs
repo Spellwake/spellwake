@@ -1,5 +1,5 @@
 //! Semantic creature-type substitutions in printed definitions, never raw text.
-use super::{StaticContinuousAbility, StaticRestriction, types::*};
+use super::{Color, ColorFilter, StaticContinuousAbility, StaticRestriction, types::*};
 use crate::mana::ManaOutput;
 use crate::program::{ExecutableBody, Instruction};
 use spellwake_contracts::creature_types::CreatureTypeId;
@@ -266,6 +266,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             | ResolvedPartSpec::Color(_)
             | ResolvedPartSpec::ChosenColor { .. }
             | ResolvedPartSpec::ChosenBasicLandType { .. }
+            | ResolvedPartSpec::WordTextChange(_)
             | ResolvedPartSpec::ProtectionFromEachOpponent
             | ResolvedPartSpec::CannotBeTargetedByColors(_)
             | ResolvedPartSpec::CannotBeTargetedBySpellsOfColors(_)
@@ -795,6 +796,97 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
 pub(super) fn apply(change: CreatureTypeTextChange, object: &mut ObjectCharacteristics) {
     words(change, &mut object.current_creature_subtypes);
     printed(change, &mut object.printed_text);
+}
+
+fn color_protection_keyword(color: Color) -> KeywordAbility {
+    match color {
+        Color::White => KeywordAbility::ProtectionFromWhite,
+        Color::Blue => KeywordAbility::ProtectionFromBlue,
+        Color::Black => KeywordAbility::ProtectionFromBlack,
+        Color::Red => KeywordAbility::ProtectionFromRed,
+        Color::Green => KeywordAbility::ProtectionFromGreen,
+    }
+}
+
+fn basic_landwalk_keyword(lt: crate::land::BasicLandType) -> KeywordAbility {
+    match lt {
+        crate::land::BasicLandType::Plains => KeywordAbility::Plainswalk,
+        crate::land::BasicLandType::Island => KeywordAbility::Islandwalk,
+        crate::land::BasicLandType::Swamp => KeywordAbility::Swampwalk,
+        crate::land::BasicLandType::Mountain => KeywordAbility::Mountainwalk,
+        crate::land::BasicLandType::Forest => KeywordAbility::Forestwalk,
+    }
+}
+
+fn rewrite_selector_word_change(change: WordTextChange, sel: &mut PermanentSelector) {
+    match change {
+        WordTextChange::Color { from, to } => {
+            let swap_mask = |mask: &mut u8| {
+                if *mask & from.bit() != 0 {
+                    *mask = (*mask & !from.bit()) | to.bit();
+                }
+            };
+            match &mut sel.color {
+                ColorFilter::Has(c) | ColorFilter::Lacks(c) if *c == from => *c = to,
+                ColorFilter::AnyOf(m) | ColorFilter::LacksAll(m) => swap_mask(m),
+                _ => {}
+            }
+        }
+        WordTextChange::BasicLandType { from, to } => {
+            let from_lt = from.land_type();
+            let to_lt = to.land_type();
+            if sel.land_subtype == Some(from_lt) {
+                sel.land_subtype = Some(to_lt);
+            }
+            for set in [
+                &mut sel.required_subtypes,
+                &mut sel.any_subtypes,
+                &mut sel.forbidden_subtypes,
+            ] {
+                if set.remove(&SelectorSubtype::Land(from_lt)) {
+                    set.insert(SelectorSubtype::Land(to_lt));
+                }
+            }
+        }
+    }
+    for branch in &mut sel.any_of {
+        rewrite_selector_word_change(change, branch);
+    }
+}
+
+pub(super) fn apply_word_change(change: WordTextChange, object: &mut ObjectCharacteristics) {
+    match change {
+        WordTextChange::Color { from, to } => {
+            if from == to {
+                return;
+            }
+            let from_kw = color_protection_keyword(from);
+            let to_kw = color_protection_keyword(to);
+            if object.keywords.remove(&from_kw) {
+                object.keywords.insert(to_kw);
+            }
+        }
+        WordTextChange::BasicLandType { from, to } => {
+            if from == to {
+                return;
+            }
+            let from_kw = basic_landwalk_keyword(from);
+            let to_kw = basic_landwalk_keyword(to);
+            if object.keywords.remove(&from_kw) {
+                object.keywords.insert(to_kw);
+            }
+        }
+    }
+    if let Some(StaticContinuousAbility::Battlefield { selector, .. }) =
+        &mut object.printed_text.continuous
+    {
+        rewrite_selector_word_change(change, selector);
+    }
+    for ability in &mut object.printed_text.additional_battlefield_abilities {
+        if let StaticContinuousAbility::Battlefield { selector, .. } = ability {
+            rewrite_selector_word_change(change, selector);
+        }
+    }
 }
 /// Apply the same semantic text transformation to a literal creation template.
 pub(crate) fn rewrite_program(

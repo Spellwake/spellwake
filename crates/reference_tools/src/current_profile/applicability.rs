@@ -972,7 +972,8 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::GrantRestriction(_)
         | ResolvedPart::GrantStatic(_)
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
-        | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
+        | ResolvedPart::CompoundAbilities(_)
+        | ResolvedPart::WordTextChange(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
         ResolvedPart::Control(_)
         | ResolvedPart::Text(_)

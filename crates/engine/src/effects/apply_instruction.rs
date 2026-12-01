@@ -406,6 +406,7 @@ impl EffectWindow {
             chosen_basic_land_type,
             &opponents,
             subject_object,
+            self.resolution_cursor().map(|c| &c.env),
             |expr| {
                 self.resolve_value_expr(entry.controller(), expr)
                     .map_err(|_| {

@@ -3781,6 +3781,7 @@ fn apply_part(
                 .retain(|color| !colors.contains(color)),
         },
         ResolvedPart::Text(change) => super::text::apply(*change, object),
+        ResolvedPart::WordTextChange(change) => super::text::apply_word_change(*change, object),
         ResolvedPart::Names(change) => match change {
             NameOperation::Set(names) => object.current_names = names.clone(),
             NameOperation::Add(names) => object.current_names.add(names),
