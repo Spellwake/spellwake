@@ -1129,8 +1129,13 @@ impl EnchantedLandManaBonus {
 pub enum TriggeredManaRule {
     /// Whenever controller taps a land for mana while monarch, add one chosen color.
     LandTappedWhileMonarch,
-    /// Whenever controller taps a land for mana, add one mana of any type that land produced.
-    LandTappedSameType,
+    /// Whenever a land (controller's only when `controller_only`, optionally matching `land_subtype`)
+    /// is tapped for mana, that player adds `bonus` (or one mana of any type that land produced when `None`).
+    LandTappedBonus {
+        controller_only: bool,
+        land_subtype: Option<crate::land::LandType>,
+        bonus: Option<ManaType>,
+    },
     /// Whenever a land sharing a name with an imprinted card is tapped for mana, its controller adds that type.
     ImprintedLandTappedSameType,
     /// Whenever controller taps a permanent for `{C}`, add an additional `{C}`.
@@ -1147,7 +1152,7 @@ impl TriggeredManaRule {
     pub fn valid(&self) -> bool {
         match self {
             Self::LandTappedWhileMonarch
-            | Self::LandTappedSameType
+            | Self::LandTappedBonus { .. }
             | Self::ImprintedLandTappedSameType
             | Self::PermanentTappedForColorless
             | Self::LandTappedChosenColor { .. } => true,
@@ -1253,8 +1258,8 @@ pub enum SpecialColorYield {
         amount: u8,
         colors: BTreeSet<ManaType>,
     },
-    /// Add the fixed color or the color selected as this permanent entered.
-    EntryChosenColor { fixed: ManaType },
+    /// Add the optional fixed color or the color selected as this permanent entered.
+    EntryChosenColor { fixed: Option<ManaType> },
     /// Tap, choose a player, and that player chooses one color for their mana.
     ChosenPlayerColor,
     /// Pay one of two colors and tap to add any two-mana bundle of those colors.
@@ -1275,6 +1280,17 @@ pub enum DynamicManaYield {
     /// Choose `fulfilled` if controlled lands satisfy every subtype group in `requirements`, else `normal`.
     ConditionalControlledLandTypes {
         requirements: Vec<BTreeSet<crate::land::LandType>>,
+        normal: BTreeMap<ManaType, RulesInteger>,
+        fulfilled: BTreeMap<ManaType, RulesInteger>,
+    },
+    /// Add an amount of `mana_type` equal to the world-evaluable `amount` expression.
+    ScaledExpr {
+        mana_type: ManaType,
+        amount: Box<crate::program::ValueExpr>,
+    },
+    /// Add `fulfilled` if `condition` holds on the current board, else `normal`.
+    ConditionalBundle {
+        condition: Box<crate::toolbox::ConditionExpr>,
         normal: BTreeMap<ManaType, RulesInteger>,
         fulfilled: BTreeMap<ManaType, RulesInteger>,
     },
@@ -1438,7 +1454,7 @@ impl ManaOutput {
     #[must_use]
     pub fn entry_chosen_fixed_color(&self) -> Option<ManaType> {
         match self {
-            Self::SpecialColor(SpecialColorYield::EntryChosenColor { fixed }) => Some(*fixed),
+            Self::SpecialColor(SpecialColorYield::EntryChosenColor { fixed }) => *fixed,
             Self::Modified { output, .. } => output.entry_chosen_fixed_color(),
             _ => None,
         }
@@ -1499,7 +1515,9 @@ impl ManaOutput {
                 SpecialColorYield::ColorCombination { amount, colors } => {
                     *amount > 0 && !colors.is_empty() && !colors.contains(&ManaType::Colourless)
                 }
-                SpecialColorYield::EntryChosenColor { fixed } => *fixed != ManaType::Colourless,
+                SpecialColorYield::EntryChosenColor { fixed } => {
+                    fixed.is_none_or(|f| f != ManaType::Colourless)
+                }
                 SpecialColorYield::HybridFilter { colors } => {
                     colors[0] != colors[1] && !colors.contains(&ManaType::Colourless)
                 }
@@ -1518,6 +1536,20 @@ impl ManaOutput {
                 } => {
                     !requirements.is_empty()
                         && requirements.iter().all(|group| !group.is_empty())
+                        && !normal.is_empty()
+                        && !fulfilled.is_empty()
+                        && normal
+                            .values()
+                            .chain(fulfilled.values())
+                            .all(RulesInteger::is_positive)
+                }
+                DynamicManaYield::ScaledExpr { amount, .. } => amount.is_world_evaluable(),
+                DynamicManaYield::ConditionalBundle {
+                    condition,
+                    normal,
+                    fulfilled,
+                } => {
+                    condition.is_world_evaluable()
                         && !normal.is_empty()
                         && !fulfilled.is_empty()
                         && normal

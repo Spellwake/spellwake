@@ -2608,7 +2608,9 @@ pub(crate) fn count_permanents(
 ) -> RulesInteger {
     let battlefield = cards
         .iter()
-        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .filter(|card| {
+            card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
+        })
         .map(|card| card.id())
         .collect();
     count_matching(

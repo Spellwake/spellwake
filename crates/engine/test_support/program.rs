@@ -8150,7 +8150,11 @@ pub fn decode_for_owner(
                     ManaOutput::Triggered(TriggeredManaRule::ImprintedLandTappedSameType)
                 }
                 Output::LandTappedSameType => {
-                    ManaOutput::Triggered(TriggeredManaRule::LandTappedSameType)
+                    ManaOutput::Triggered(TriggeredManaRule::LandTappedBonus {
+                        controller_only: true,
+                        land_subtype: None,
+                        bonus: None,
+                    })
                 }
                 Output::PermanentTappedForColorless => {
                     ManaOutput::Triggered(TriggeredManaRule::PermanentTappedForColorless)
@@ -8245,7 +8249,7 @@ pub fn decode_for_owner(
                 },
                 Output::EntryChosenColor { fixed } => {
                     ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColor {
-                        fixed: mana(&fixed)?,
+                        fixed: Some(mana(&fixed)?),
                     })
                 }
                 Output::Conditional {
@@ -13474,7 +13478,13 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             TriggeredManaRule::ImprintedLandTappedSameType => {
                 json!({"tag":"ImprintedLandTappedSameType"})
             }
-            TriggeredManaRule::LandTappedSameType => json!({"tag":"LandTappedSameType"}),
+            TriggeredManaRule::LandTappedBonus {
+                controller_only,
+                land_subtype,
+                bonus,
+            } => {
+                json!({"tag":"LandTappedBonus","controller_only":controller_only,"land_subtype":land_subtype.map(|s| format!("{s:?}")),"bonus":bonus.map(|b| format!("{b:?}"))})
+            }
             TriggeredManaRule::PermanentTappedForColorless => {
                 json!({"tag":"PermanentTappedForColorless"})
             }
@@ -13535,6 +13545,16 @@ fn mana_output_view(output: &ManaOutput) -> Value {
                 fulfilled,
             } => {
                 json!({"tag":"ConditionalControlledLandTypes", "requirements":requirements.iter().map(land_type_values).collect::<Vec<_>>(), "normal":normal.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>(), "fulfilled":fulfilled.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>()})
+            }
+            DynamicManaYield::ScaledExpr { mana_type, amount } => {
+                json!({"tag":"ScaledExpr", "mana_type":format!("{mana_type:?}"), "amount":format!("{amount:?}")})
+            }
+            DynamicManaYield::ConditionalBundle {
+                condition,
+                normal,
+                fulfilled,
+            } => {
+                json!({"tag":"ConditionalBundle", "condition":format!("{condition:?}"), "normal":normal.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>(), "fulfilled":fulfilled.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>()})
             }
         },
         ManaOutput::Modified {

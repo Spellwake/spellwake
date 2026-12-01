@@ -18504,9 +18504,10 @@ fn wave24_mana_rule_and_multi_target_lowering() {
 {T}: Add one mana of the chosen color.
 {T}: Add two mana of the chosen color. Spend this mana only to activate abilities of land sources.",
     );
-    assert_eq!(sunken_citadel.activated.len(), 2);
+    assert_eq!(sunken_citadel.mana.len(), 1);
+    assert_eq!(sunken_citadel.activated.len(), 1);
     assert!(
-        sunken_citadel.activated[1]
+        sunken_citadel.activated[0]
             .body
             .instructions
             .iter()

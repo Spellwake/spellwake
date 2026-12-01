@@ -2716,6 +2716,14 @@ fn lower_face_v2_inner(
             }
             v2::Ability::Triggered { trigger, body } => {
                 let fused_body = normalize_triggered_body_effects(trigger, body);
+                if !is_spell && let Some(rule) = try_lower_triggered_mana_rule(trigger, &fused_body)
+                {
+                    program.mana.push(ManaAbility {
+                        id: ctx.alloc_mana_id(),
+                        output: ManaOutput::Triggered(rule),
+                    });
+                    continue;
+                }
                 if is_spell && let Some((step, own_step_only)) = extract_spell_delayed_step(trigger)
                 {
                     clear_ctx_body_state(&mut ctx);
@@ -5873,4 +5881,119 @@ fn take_granted_spell_keyword(
         return Some(GrantedSpellKeyword::Dredge(n));
     }
     None
+}
+
+fn try_lower_triggered_mana_rule(
+    trigger: &v2::TriggerSpec,
+    body: &[v2::Effect],
+) -> Option<spellwake_engine::mana::TriggeredManaRule> {
+    if trigger.intervening_if.is_some() || trigger.events.len() != 1 || body.len() != 1 {
+        return None;
+    }
+    let v2::TriggerEvent::PlayerObjectEvent {
+        player,
+        kind: v2::PlayerObjectTriggerKind::TappedForMana,
+        filter,
+    } = &trigger.events[0]
+    else {
+        return None;
+    };
+    let controller_only = match player {
+        v2::PlayerRef::You => true,
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => false,
+        _ => return None,
+    };
+    let f = filter.as_ref()?;
+    if !f.forbidden_types.is_empty()
+        || !f.required_supertypes.is_empty()
+        || !f.forbidden_supertypes.is_empty()
+        || !f.forbidden_subtypes.is_empty()
+        || !f.any_colors.is_empty()
+        || !f.forbidden_colors.is_empty()
+        || f.color_arity.is_some()
+        || f.owner.is_some()
+        || !f.zones.is_empty()
+        || f.combat.is_some()
+        || f.tapped.is_some()
+        || f.token.is_some()
+        || !f.required_keywords.is_empty()
+        || !f.forbidden_keywords.is_empty()
+        || !f.stat_bounds.is_empty()
+        || !f.predicates.is_empty()
+        || !f.flags.is_empty()
+        || !matches!(
+            f.controller,
+            None | Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+        )
+    {
+        return None;
+    }
+    let types = f.all_types.union(f.any_types);
+    let land_subtype = if f.subtypes.is_empty() {
+        if types != spellwake_oracle_compiler::ast::CardTypeMask::LAND {
+            return None;
+        }
+        None
+    } else if f.subtypes.len() == 1 && !f.subtypes_match_any {
+        if !(types.is_empty() || types == spellwake_oracle_compiler::ast::CardTypeMask::LAND) {
+            return None;
+        }
+        let lt = match f.subtypes[0].as_str() {
+            "Plains" => spellwake_engine::land::LandType::Plains,
+            "Island" => spellwake_engine::land::LandType::Island,
+            "Swamp" => spellwake_engine::land::LandType::Swamp,
+            "Mountain" => spellwake_engine::land::LandType::Mountain,
+            "Forest" => spellwake_engine::land::LandType::Forest,
+            "Desert" => spellwake_engine::land::LandType::Desert,
+            "Gate" => spellwake_engine::land::LandType::Gate,
+            "Locus" => spellwake_engine::land::LandType::Locus,
+            "Cave" => spellwake_engine::land::LandType::Cave,
+            _ => return None,
+        };
+        Some(lt)
+    } else {
+        return None;
+    };
+    let v2::Effect::MutatePlayer {
+        player: recipient,
+        mutation: v2::PlayerMutation::AddMana(spec),
+        duration: v2::Duration::Instant,
+    } = &body[0]
+    else {
+        return None;
+    };
+    let recipient_ok = if controller_only {
+        matches!(recipient, v2::PlayerRef::You | v2::PlayerRef::ThatPlayer)
+    } else {
+        matches!(recipient, v2::PlayerRef::ThatPlayer)
+    };
+    if !recipient_ok {
+        return None;
+    }
+    let bonus = match spec {
+        v2::ManaSpec::ColorFromDomain {
+            amount: v2::ValueExpr::Const(1),
+            domain: v2::ManaColorDomain::ProducedBySubject(_),
+        }
+        | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1)) => None,
+        v2::ManaSpec::Exact(mc) => {
+            let bundle = crate::v2_lowering::cost::lower_v2_mana_bundle(mc).ok()?;
+            if bundle.len() == 1 {
+                let (&mt, qty) = bundle.iter().next()?;
+                if *qty == RulesInteger::from(1) {
+                    Some(mt)
+                } else {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some(spellwake_engine::mana::TriggeredManaRule::LandTappedBonus {
+        controller_only,
+        land_subtype,
+        bonus,
+    })
 }

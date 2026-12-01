@@ -102,36 +102,22 @@ impl EffectWindow {
                 .plus(&doubling_factor(doublers - doublers_before_addition));
         }
         if counters.plus_one.is_positive() {
-            counters.plus_one = if self.permanent_counter_prevented(
+            counters.plus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::PlusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::PlusOne,
-                    counters.plus_one,
-                )
-            };
+                counters.plus_one,
+                entering,
+            );
         }
         if counters.minus_one.is_positive() {
-            counters.minus_one = if self.permanent_counter_prevented(
+            counters.minus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
                 CounterKind::MinusOne,
-            ) {
-                0.into()
-            } else {
-                self.apply_static_counter_modifiers(
-                    battlefield_before,
-                    object,
-                    CounterKind::MinusOne,
-                    counters.minus_one,
-                )
-            };
+                counters.minus_one,
+                entering,
+            );
         }
         Ok(counters)
     }
@@ -142,16 +128,29 @@ impl EffectWindow {
         object: ObjectId,
         kind: CounterKind,
         mut amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
     ) -> RulesInteger {
-        if !amount.is_positive()
-            || self.permanent_counter_prevented(battlefield_before, object, kind)
+        if !amount.is_positive() {
+            return 0.into();
+        }
+        let selector_eval = if let Some(entering_obj) = entering
+            && !battlefield_before.objects.contains_key(&object)
         {
+            let mut with_entering = battlefield_before.clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
+        } else {
+            std::borrow::Cow::Borrowed(battlefield_before)
+        };
+        if self.permanent_counter_prevented(&selector_eval, object, kind) {
             return 0.into();
         }
         let mut total_add = 0i64;
         let mut factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
-        let target_ctrl = battlefield_before.get(object).and_then(|p| p.controller);
+        let target_ctrl = entering
+            .or_else(|| battlefield_before.get(object))
+            .and_then(|p| p.controller);
         for source in battlefield_before
             .objects
             .values()
@@ -195,7 +194,7 @@ impl EffectWindow {
                     && counter_kind.is_none_or(|k| k == kind)
                     && crate::characteristics::selector_matches_permanent(
                         self.window.cards(),
-                        battlefield_before,
+                        &selector_eval,
                         source.object,
                         source_ctrl,
                         selector,
@@ -278,6 +277,7 @@ impl EffectWindow {
                 destination,
                 kind,
                 multiplied,
+                None,
             );
             if !added.is_positive() {
                 continue;
@@ -446,6 +446,7 @@ impl EffectWindow {
                 object,
                 kind,
                 multiplied,
+                None,
             );
             if let Some(max) =
                 self.permanent_counter_max_cap(&before.view().evaluated, object, kind)
