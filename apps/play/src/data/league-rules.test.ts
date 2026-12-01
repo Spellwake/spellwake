@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { previewEntriesOf } from "../league/demo-league";
 import {
   competitionPlaces,
   highestSeasonPayout,
@@ -111,16 +110,5 @@ describe("standings", () => {
     expect(competitionPlaces([2240, 2240, 1420, 1420, 1420, 1000])).toEqual([
       1, 1, 3, 3, 3, 6,
     ]);
-  });
-
-  test("you sit where your rating puts you, and not at all before playing", () => {
-    const modern = previewEntriesOf("Modern");
-    const at = modern.findIndex((entry) => entry.isYou);
-    expect(modern[at - 1]!.rating).toBeGreaterThanOrEqual(1240);
-    expect(modern[at + 1]!.rating).toBeLessThan(1240);
-    expect(previewEntriesOf("Pioneer").some((entry) => entry.isYou)).toBe(
-      false,
-    );
-    expect(previewEntriesOf("Premodern")).toEqual([]);
   });
 });

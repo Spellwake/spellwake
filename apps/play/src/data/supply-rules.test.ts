@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { previewTerms } from "../market/demo-supply";
 import {
   ballotDates,
   boughtMessage,
@@ -78,31 +77,6 @@ describe("buying packs", () => {
       expect(quantityProblem(text)).toBe(
         "Enter a whole number from 1 to 1000.",
       );
-  });
-
-  test("a total is summed pack by pack, never quantity times the first price", () => {
-    const item = {
-      id: "x",
-      setCode: "FDN",
-      setName: "Foundations",
-      product: "Play Booster",
-      stock: 420,
-      base: 1000,
-      packEquivalentUnits: 1,
-      packId: "p",
-    };
-    expect(previewTerms(item, 0, 1).total).toBe(1000);
-    // Smooth V2 convex curve: pack 1 = 1000, pack 2 (419/420 remaining) = ceil(1000 * 421 / 420) = 1003 -> 2003.
-    expect(previewTerms(item, 0, 2).total).toBe(2003);
-    // Another buyer took one: the same two packs now cost more (1003 + 1005 = 2008).
-    expect(previewTerms(item, 1, 2)).toMatchObject({
-      remaining: 419,
-      total: 2008,
-    });
-    expect(previewTerms(item, 419, 2)).toMatchObject({
-      remaining: 1,
-      total: null,
-    });
   });
 
   test("the toast names the packs bought", () => {

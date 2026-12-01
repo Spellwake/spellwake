@@ -297,7 +297,10 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     vec2 uv = vUv;
     vec2 aspUv = vec2(uv.x, uv.y * 1.396);
 
-    vec3 albedo = texture2D(uCardTex, uv).rgb;
+    // Decode sRGB card scan to linear deterministically so ACES + colorspace_fragment
+    // never double-gamma wash out card art or black rules ink.
+    vec3 srgbAlbedo = texture2D(uCardTex, uv).rgb;
+    vec3 albedo = pow(max(srgbAlbedo, vec3(0.0)), vec3(2.2));
     vec4 mask = texture2D(uMaskTex, uv);
     vec4 normData = texture2D(uNormalTex, uv);
 
@@ -388,17 +391,17 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
       float spec1 = ggxSpec(N, V, L1, 0.18);
       float spec2 = ggxSpec(N, V, L2, 0.24);
       float spec3 = ggxSpec(N, V, L3, 0.26);
-      float shadowRichness = mix(1.14, 0.64, smoothstep(0.06, 0.82, luma));
-      float foilMask = foilRegion * mix(shadowRichness, 1.02, frameMask * 0.84);
-      col *= mix(1.0, 0.64, clamp(foilMask * 0.78, 0.0, 0.82));
-      float grateMod = 0.64 + 0.72 * fineGrate.x;
-      vec3 foilColor = (rain1 * (0.09 + 0.86 * band1) + rain2 * (0.04 + 0.46 * band2)) * grateMod;
-      vec3 tintedFoil = foilColor * mix(vec3(1.0), albedo * 1.18 + 0.24, artMask * 0.48);
-      col += tintedFoil * foilMask * (0.56 + 0.38 * fresnel) * fx;
-      col += mix(rain1, vec3(1.0, 0.98, 0.94), 0.22) * foilMask * (spec1 * 0.30 + spec2 * 0.18 + spec3 * 0.11) * fx;
-      col += mix(vec3(1.0, 0.98, 0.95), rain1, 0.50) * edgeMag * foilMask * (0.24 + 0.50 * band1) * fx;
-      col += mix(vec3(0.95, 0.97, 1.0), rain1, 0.44) * rimBevel * (0.52 + 0.44 * band1) * fx;
-      col += rain1 * textProtect * (1.0 - darkInk) * 0.018 * (0.25 + band1) * fx;
+      float shadowRichness = mix(1.08, 0.56, smoothstep(0.06, 0.82, luma));
+      float foilMask = foilRegion * mix(shadowRichness, 0.92, frameMask * 0.76);
+      col *= mix(1.0, 0.78, clamp(foilMask * 0.62, 0.0, 0.68));
+      float grateMod = 0.68 + 0.60 * fineGrate.x;
+      vec3 foilColor = (rain1 * (0.05 + 0.72 * band1) + rain2 * (0.025 + 0.36 * band2)) * grateMod;
+      vec3 tintedFoil = foilColor * mix(vec3(1.0), albedo * 1.12 + 0.14, artMask * 0.58);
+      col += tintedFoil * foilMask * (0.34 + 0.34 * fresnel) * fx;
+      col += mix(rain1, vec3(1.0, 0.98, 0.94), 0.22) * foilMask * (spec1 * 0.18 + spec2 * 0.11 + spec3 * 0.07) * fx;
+      col += mix(vec3(1.0, 0.98, 0.95), rain1, 0.50) * edgeMag * foilMask * (0.16 + 0.34 * band1) * fx;
+      col += mix(vec3(0.95, 0.97, 1.0), rain1, 0.44) * rimBevel * (0.42 + 0.38 * band1) * fx;
+      col += rain1 * textProtect * (1.0 - darkInk) * 0.012 * (0.20 + band1) * fx;
       col += vec3(0.86, 0.90, 0.98) * outerBorder * ggxSpec(N0, V, L1, 0.38) * 0.07;
     }
     else if (uFinish == 2) {
@@ -1204,7 +1207,8 @@ function buildCardTextures(
     }
   }
   const cardTex = new THREE.CanvasTexture(albedoCanvas);
-  cardTex.colorSpace = THREE.SRGBColorSpace;
+  // Keep raw sRGB bytes and linearize explicitly in FOIL_FRAGMENT_SHADER.
+  cardTex.colorSpace = THREE.NoColorSpace;
   cardTex.anisotropy = Math.min(maxAnisotropy, 8);
   cardTex.minFilter = THREE.LinearMipmapLinearFilter;
   cardTex.magFilter = THREE.LinearFilter;
@@ -1401,11 +1405,11 @@ export function mountFoilCardStage(
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.max(180, host.clientWidth || 268);
-  const height = Math.round((width * 88) / 63);
+  const height = Math.max(180, host.clientHeight || Math.round((width * 88) / 63));
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, height, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   if (options.canvasClassName) {
     renderer.domElement.className = options.canvasClassName;
@@ -1413,8 +1417,9 @@ export function mountFoilCardStage(
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(28, CARD_W / CARD_H, 0.1, 20);
-  camera.position.set(0, 0, 2.74);
+  const camera = new THREE.PerspectiveCamera(28, width / height, 0.1, 20);
+  // Analytic framing for CARD_H=1.396 at fov=28° with clearance for max ±16° tilt.
+  camera.position.set(0, 0, 3.3);
 
   const geometry = createCardGeometry(Boolean(options.squareCorners));
   const neonRgb = NEON_RGB[currentNeon];
@@ -1429,8 +1434,8 @@ export function mountFoilCardStage(
     uTime: { value: 0 },
     uTiltX: { value: 0 },
     uTiltY: { value: 0 },
-    uEffectIntensity: { value: 1.0 },
-    uStudioMode: { value: 0.35 },
+    uEffectIntensity: { value: 0.78 },
+    uStudioMode: { value: 0.25 },
     uLightSweep: { value: 0.15 },
     uLight1: { value: new THREE.Vector3(1.6, 2.2, 2.8) },
     uLight2: { value: new THREE.Vector3(-2.1, 1.4, 2.2) },
@@ -1512,6 +1517,8 @@ export function mountFoilCardStage(
       if (disposed) return;
       const rect = entries[0]?.contentRect;
       if (!rect || rect.width < 16 || rect.height < 16) return;
+      camera.aspect = rect.width / rect.height;
+      camera.updateProjectionMatrix();
       renderer.setSize(Math.round(rect.width), Math.round(rect.height), false);
       if (reducedMotion && baked) renderFrame(performance.now(), false);
     });

@@ -13,6 +13,8 @@ export const group = style({
   fontWeight: 600,
   lineHeight: 1,
   color: t.color.ink,
+  userSelect: "none",
+  WebkitUserSelect: "none",
 });
 export const cell = style({
   display: "inline-grid",
@@ -57,8 +59,8 @@ export const input = style({ display: "block", placeItems: "normal" });
 export const increment = style({
   selectors: {
     "&:enabled": {
-      borderColor: t.color.goldEdge,
-      color: t.color.gold,
+      borderColor: "rgba(255, 255, 255, 0.16)",
+      color: t.color.ink,
     },
   },
 });

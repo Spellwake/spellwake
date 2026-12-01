@@ -7,6 +7,10 @@ export {
   type SelectMenuProps,
   type SelectOption,
 } from "./select-menu/SelectMenu";
+export {
+  MultiSelect,
+  type MultiSelectProps,
+} from "./select-menu/MultiSelect";
 export { RangeSlider, type RangeSliderProps } from "./preferences/RangeSlider";
 export {
   SettingSwitch,
@@ -30,6 +34,11 @@ export {
   type FeedbackMessagesProps,
   type FeedbackItem,
 } from "./feedback/FeedbackMessages";
+export {
+  Toaster,
+  toast,
+  type SpellwakeToasterProps,
+} from "./feedback/Toaster";
 export {
   SectionNavigation,
   type SectionLink,
@@ -64,6 +73,10 @@ export {
   type DialogProps,
   type OverlayPresentationKind,
 } from "./overlays/Dialog";
+export {
+  SplitStageDialog,
+  type SplitStageDialogProps,
+} from "./overlays/SplitStageDialog";
 export { PlayerAvatar, type PlayerAvatarProps } from "./identity/PlayerAvatar";
 export {
   PlayerIdentity,

@@ -11,7 +11,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Box,
   PackageOpen,
-  Plus,
   RefreshCw,
   ShoppingBag,
   Sparkles,
@@ -40,7 +39,6 @@ import {
 } from "@spellwake/sealed-products";
 import { inferPackTier } from "@spellwake/booster-pack";
 import { useAccount } from "../../auth/AccountProvider";
-import { useDemoCollection } from "../../collection/demo-collection";
 import { ownerBearer } from "../../data/account";
 import { usePackProducts } from "../../data/economy-queries";
 import { useFullMtgSealedIndex } from "../../data/sealed-index";
@@ -209,7 +207,6 @@ export function SealedVaultModal({
 }): ReactElement | null {
   const navigate = useNavigate();
   const { state: accountState, services } = useAccount();
-  const isPreview = accountState.status === "unconfigured";
   const owner =
     accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
@@ -244,7 +241,6 @@ export function SealedVaultModal({
     return map;
   }, [serverCatalog.data]);
   const fullIndex = useFullMtgSealedIndex(open);
-  const [, updateDemoCollection] = useDemoCollection();
 
   const [filter, setFilter] = useState<CategoryFilter>("all");
   const [search, setSearch] = useState<string>("");
@@ -261,7 +257,6 @@ export function SealedVaultModal({
     );
   const [isLoadingSet, setIsLoadingSet] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [openSourceKind, setOpenSourceKind] = useState<
     "mtgjson-live" | "offline-fallback" | null
   >(null);
@@ -377,7 +372,6 @@ export function SealedVaultModal({
     setOpenProgress(0);
     setResult(null);
     setLoadError(null);
-    setAddedNotice(null);
     setPackIndex(0);
     setSelectedCardPos(1);
     if (next?.builtinDef) {
@@ -415,7 +409,6 @@ export function SealedVaultModal({
     overrideCatalog?: ReadonlyMap<string, SealedProductDefinition>,
   ): Promise<void> => {
     setLoadError(null);
-    setAddedNotice(null);
     const meta = itemBySku.get(skuKey);
     let catalogToUse: ReadonlyMap<string, SealedProductDefinition> | null =
       overrideCatalog && overrideCatalog.has(skuKey) && overrideCatalog !== UNIVERSAL_SEALED_CATALOG
@@ -510,32 +503,6 @@ export function SealedVaultModal({
           : "This sealed SKU has no card-producing contents in MTGJSON yet.",
       );
     }
-  };
-
-  const addToPreviewShelf = (item: VaultListItem): void => {
-    const packId = `vault-${item.skuKey}`;
-    updateDemoCollection((existing) => {
-      const hasPack = existing.packs.some((p) => p.id === packId);
-      return {
-        ...existing,
-        packs: hasPack
-          ? existing.packs.map((p) =>
-              p.id === packId ? { ...p, owned: p.owned + 1 } : p,
-            )
-          : [
-              ...existing.packs,
-              {
-                id: packId,
-                product: item.title,
-                setName: item.setName,
-                setCode: item.setCode,
-                owned: 1,
-                held: 0,
-              },
-            ],
-      };
-    });
-    setAddedNotice(`Added 1x ${item.title} to your preview Packs shelf.`);
   };
 
   const activePack = result?.packs[packIndex] ?? null;
@@ -722,38 +689,26 @@ export function SealedVaultModal({
                     >
                       {isLoadingSet
                         ? "Loading MTGJSON v5…"
-                        : isPreview
-                          ? "Open Live (MTGJSON v5)"
-                          : "Open Preview Pack"}
+                        : "Open Preview Pack"}
                     </ActionButton>
                   )}
-                  {isPreview ? (
-                    <ActionButton
-                      treatment="compact-form"
-                      icon={<Plus />}
-                      onClick={() => addToPreviewShelf(selectedItem)}
-                    >
-                      Add to Preview Shelf
-                    </ActionButton>
-                  ) : (
-                    <ActionButton
-                      treatment="compact-form"
-                      emphasis="primary"
-                      icon={<ShoppingBag />}
-                      onClick={() => {
-                        onClose();
-                        void navigate(
-                          `/market/supply?q=${encodeURIComponent(selectedItem.setName)}`,
-                        );
-                      }}
-                    >
-                      {supplyMatch
-                        ? `Buy in Supply (${supplyMatch.name})`
-                        : serverCatalogMatch
-                          ? `Browse Live Supply (${BigInt(serverCatalogMatch.basePriceCoins).toLocaleString()} coins)`
-                          : "Browse Live Supply"}
-                    </ActionButton>
-                  )}
+                  <ActionButton
+                    treatment="compact-form"
+                    emphasis="primary"
+                    icon={<ShoppingBag />}
+                    onClick={() => {
+                      onClose();
+                      void navigate(
+                        `/market/supply?q=${encodeURIComponent(selectedItem.setName)}`,
+                      );
+                    }}
+                  >
+                    {supplyMatch
+                      ? `Buy in Supply (${supplyMatch.name})`
+                      : serverCatalogMatch
+                        ? `Browse Live Supply (${BigInt(serverCatalogMatch.basePriceCoins).toLocaleString()} coins)`
+                        : "Browse Live Supply"}
+                  </ActionButton>
                   {result && (
                     <ActionButton
                       treatment="compact-form"
@@ -769,7 +724,6 @@ export function SealedVaultModal({
                 </div>
 
                 {loadError && <p className={s.badgeWarn}>{loadError}</p>}
-                {addedNotice && <p className={s.subtitle}>{addedNotice}</p>}
 
                 <div className={s.manifestBox}>
                   <h4 className={s.manifestTitle}>

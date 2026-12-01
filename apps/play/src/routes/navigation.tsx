@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Calendar, Scale, Swords, Trophy } from "lucide-react";
+import { Calendar, ClipboardList, Scale, Swords, Trophy } from "lucide-react";
 import {
   CardsIcon,
   DecksIcon,
@@ -16,6 +16,7 @@ export type SectionLink = {
   path: string;
   label: string;
   icon: ReactElement;
+  placement?: "top" | "bottom";
 };
 export type Destination = {
   id: "open-play" | "collection" | "market" | "league";
@@ -60,13 +61,19 @@ export const destinations: readonly Destination[] = [
     path: "/market/listings",
     icon: <Scale />,
     sections: [
-      { path: "/market/listings", label: "Listings", icon: <ListingsIcon /> },
+      { path: "/market/listings", label: "Market", icon: <ListingsIcon /> },
       {
         path: "/market/predictions",
         label: "Predictions",
         icon: <PredictionsIcon />,
       },
       { path: "/market/supply", label: "Supply", icon: <SupplyIcon /> },
+      {
+        path: "/market/my-market",
+        label: "My listings",
+        icon: <ClipboardList />,
+        placement: "bottom",
+      },
     ],
   },
   {

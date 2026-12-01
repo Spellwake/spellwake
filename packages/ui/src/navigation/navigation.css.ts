@@ -37,6 +37,8 @@ export const theme = style({
 });
 const focus = { outline: `2px solid ${t.color.focus}`, outlineOffset: "-3px" };
 export const rail = style({
+  display: "flex",
+  flexDirection: "column",
   background: n.panel,
   backdropFilter: t.effect.backdrop,
   WebkitBackdropFilter: t.effect.backdrop,
@@ -45,8 +47,13 @@ export const rail = style({
   width: "260px",
   maxWidth: "100%",
   flexShrink: 0,
-  padding: "28px 0 0 0",
+  padding: "28px 0 18px 0",
   font: `500 22px/1.2 ${t.font.display}`,
+});
+export const railBottom = style({
+  marginTop: "auto",
+  paddingTop: "12px",
+  borderTop: `1px solid rgba(246, 233, 211, 0.12)`,
 });
 /** Lets a host draw its own surface behind the rail, such as glass over artwork. */
 export const clearRail = style({

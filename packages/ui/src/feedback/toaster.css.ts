@@ -1,0 +1,88 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
+
+/**
+ * Frosted smoked-obsidian styling for Sonner toasts, matching Spellwake's
+ * Market & obsidian glass aesthetic.
+ */
+export const toaster = style({
+  fontFamily: t.font.face,
+});
+
+export const toast = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
+  padding: "13px 16px",
+  borderRadius: "12px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  background: "rgba(22, 26, 36, 0.9)",
+  backdropFilter: "blur(20px) saturate(145%)",
+  WebkitBackdropFilter: "blur(20px) saturate(145%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(250, 238, 214, 0.12), 0 18px 46px rgba(0, 0, 0, 0.56)",
+  color: "#f4efe4",
+  fontFamily: t.font.face,
+  fontSize: "14px",
+  fontWeight: 500,
+  lineHeight: 1.38,
+  userSelect: "none",
+  WebkitUserSelect: "none",
+});
+
+export const title = style({
+  color: "#f6f2e8",
+  fontWeight: 500,
+});
+
+export const description = style({
+  color: "#b8b2a5",
+  fontSize: "13px",
+});
+
+export const success = style({
+  borderColor: "rgba(130, 206, 152, 0.34)",
+});
+
+export const warning = style({
+  borderColor: "rgba(228, 184, 108, 0.38)",
+});
+
+export const error = style({
+  borderColor: "rgba(233, 138, 122, 0.42)",
+});
+
+export const closeButton = style({
+  order: 3,
+  marginLeft: "auto",
+  display: "grid",
+  placeItems: "center",
+  width: "24px",
+  height: "24px",
+  padding: 0,
+  borderRadius: "6px",
+  border: 0,
+  background: "transparent",
+  color: "#9a9488",
+  cursor: "pointer",
+  flexShrink: 0,
+  selectors: {
+    "&:hover": {
+      background: "rgba(255, 255, 255, 0.1)",
+      color: "#f6f2e8",
+    },
+  },
+});
+
+globalStyle(`[data-sonner-toast] [data-icon]`, {
+  flexShrink: 0,
+});
+globalStyle(`[data-sonner-toast][data-type="success"] [data-icon]`, {
+  color: "#8cd4a0",
+});
+globalStyle(`[data-sonner-toast][data-type="warning"] [data-icon]`, {
+  color: "#e6c37a",
+});
+globalStyle(`[data-sonner-toast][data-type="error"] [data-icon]`, {
+  color: "#e98a7a",
+});

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -94,9 +96,18 @@ import {
   type TabletopEventKind,
 } from "../../match/tabletop-feedback";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
-import { MatchDevDirector } from "./MatchDevDirector";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
+
+/**
+ * DEMO_DATA_MUST_DELETE: DEV-only 3D match director panel. Tree-shaken out of
+ * production builds because `import.meta.env.DEV` is statically `false`.
+ */
+const MatchDevDirector = import.meta.env.DEV
+  ? lazy(async () => ({
+      default: (await import("./MatchDevDirector")).MatchDevDirector,
+    }))
+  : null;
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import { CardInspectOverlay } from "./CardInspectOverlay";
@@ -1915,30 +1926,32 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
             </button>
           </div>
         )}
-        {devEnabled && (
-          <MatchDevDirector
-            devControls={source.devControls}
-            devOptions={devOptions}
-            setDevOptions={setDevOptions}
-            preferences={preferences}
-            onPreferenceChange={(patch) =>
-              storePrefs({ ...preferences, ...patch })
-            }
-            rooms={roomCatalog.rooms}
-            tableView={tableView}
-            onTableViewChange={setView}
-            viewerSeatId={snapshot.viewerSeatId}
-            cosmeticsOverride={devCosmeticsOverride}
-            onCosmeticsOverrideChange={setDevCosmeticsOverride}
-            cameraCueOverride={devCameraCueOverride}
-            onCameraCueOverrideChange={setDevCameraCueOverride}
-            cameraTuning={devCameraTuning}
-            onCameraTuningChange={setDevCameraTuning}
-            sceneHandle={sceneHandleState}
-            sceneMetrics={sceneMetrics}
-            onPassAction={() => void source.sendAction({ kind: "pass" })}
-            onTriggerVfx={triggerTabletopEffect}
-          />
+        {devEnabled && MatchDevDirector && (
+          <Suspense fallback={null}>
+            <MatchDevDirector
+              devControls={source.devControls}
+              devOptions={devOptions}
+              setDevOptions={setDevOptions}
+              preferences={preferences}
+              onPreferenceChange={(patch) =>
+                storePrefs({ ...preferences, ...patch })
+              }
+              rooms={roomCatalog.rooms}
+              tableView={tableView}
+              onTableViewChange={setView}
+              viewerSeatId={snapshot.viewerSeatId}
+              cosmeticsOverride={devCosmeticsOverride}
+              onCosmeticsOverrideChange={setDevCosmeticsOverride}
+              cameraCueOverride={devCameraCueOverride}
+              onCameraCueOverrideChange={setDevCameraCueOverride}
+              cameraTuning={devCameraTuning}
+              onCameraTuningChange={setDevCameraTuning}
+              sceneHandle={sceneHandleState}
+              sceneMetrics={sceneMetrics}
+              onPassAction={() => void source.sendAction({ kind: "pass" })}
+              onTriggerVfx={triggerTabletopEffect}
+            />
+          </Suspense>
         )}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">

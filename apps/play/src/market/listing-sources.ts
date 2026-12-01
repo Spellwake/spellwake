@@ -62,6 +62,18 @@ export type Listing = {
   listedAt: number | null;
 };
 
+/** An open coin-escrowed marketplace buy order (anonymous buyer). */
+export type BuyOrder = {
+  id: string;
+  assetId: string;
+  item: ListingItem;
+  quantity: number;
+  unitPriceCoins: number;
+  totalCoins: number;
+  isMine: boolean;
+  createdAt: number | null;
+};
+
 /** Something you own that a listing can offer: one printing and finish, or one pack product. */
 export type ListableAsset = {
   id: string;
@@ -77,17 +89,96 @@ export const SORT_LABELS: Record<ListingSort, string> = {
   "price-desc": "Price: High to low",
   "name-asc": "Name: A – Z",
 };
-export type ListingKind = "all" | "cards" | "packs";
+/**
+ * All 22 canonical Magic sealed product lines (`services/application/src/sealed_products.rs`)
+ * plus All products, Single cards, and All sealed products.
+ */
+export type ListingKind =
+  | "all"
+  | "cards"
+  | "sealed"
+  | "draft_booster"
+  | "play_booster"
+  | "set_booster"
+  | "collector_booster"
+  | "jumpstart_booster"
+  | "theme_booster"
+  | "micro_booster"
+  | "promo_pack"
+  | "tournament_pack"
+  | "prerelease_pack"
+  | "booster_box"
+  | "bundle"
+  | "gift_bundle"
+  | "commander_deck"
+  | "precon_deck"
+  | "starter_kit"
+  | "duel_deck"
+  | "secret_lair"
+  | "box_set"
+  | "anthology_box"
+  | "multiplayer_box"
+  | "sealed_case";
+
 export const KIND_LABELS: Record<ListingKind, string> = {
-  all: "All items",
-  cards: "Cards",
-  packs: "Packs",
+  all: "All products",
+  cards: "Single cards",
+  sealed: "All sealed products",
+  play_booster: "Play Booster",
+  draft_booster: "Draft Booster",
+  set_booster: "Set Booster",
+  collector_booster: "Collector Booster",
+  jumpstart_booster: "Jumpstart Booster",
+  theme_booster: "Theme Booster",
+  micro_booster: "Micro Booster",
+  promo_pack: "Promo Pack",
+  tournament_pack: "Tournament Pack",
+  prerelease_pack: "Prerelease Pack",
+  booster_box: "Booster Box",
+  bundle: "Bundle",
+  gift_bundle: "Gift Bundle",
+  commander_deck: "Commander Deck",
+  precon_deck: "Precon Deck",
+  starter_kit: "Starter Kit",
+  duel_deck: "Duel Deck",
+  secret_lair: "Secret Lair",
+  box_set: "Box Set",
+  anthology_box: "Anthology Box",
+  multiplayer_box: "Multiplayer Box",
+  sealed_case: "Sealed Case",
 };
-export type Finish = "any" | "nonfoil" | "foil";
+
+/**
+ * Exact 11 Spellwake WebGL2 card foil treatments (`apps/play/src/cosmetics/card-foils.ts`
+ * & `CardFinish` in `services/application/src/sealed_products.rs`) plus Any finish.
+ */
+export type Finish =
+  | "any"
+  | "nonfoil"
+  | "traditional"
+  | "etched"
+  | "galaxy"
+  | "surge"
+  | "fractured"
+  | "halo"
+  | "gilded"
+  | "neon_ink"
+  | "pattern_foil"
+  | "double_rainbow";
+
 export const FINISH_LABELS: Record<Finish, string> = {
-  any: "Any",
+  any: "Any finish",
   nonfoil: "Nonfoil",
-  foil: "Foil",
+  traditional: "Traditional Foil",
+  etched: "Etched Foil",
+  galaxy: "Galaxy Foil",
+  surge: "Surge Foil",
+  fractured: "Fractured Foil",
+  halo: "Halo Foil",
+  gilded: "Gilded Foil",
+  neon_ink: "Neon Ink Foil",
+  pattern_foil: "Pattern Foil",
+  double_rainbow: "Double Rainbow (Serialized)",
 };
 
 /** The card filters of Collection, plus Finish and the total price. */
@@ -181,6 +272,17 @@ export type ListingsSource =
       }) => Promise<
         { ok: true; orderId: string } | { ok: false; message: string }
       >;
+      /** Open marketplace buy orders (public + your own). */
+      buyOrders?: readonly BuyOrder[];
+      /** Cancel one of your own open buy orders, releasing escrowed coins. */
+      cancelBuyOrder?: (
+        orderId: string,
+      ) => Promise<{ ok: true } | { ok: false; message: string }>;
+      /** Fill an open buy order by selling `quantity` owned copies into it. */
+      fillBuyOrder?: (
+        orderId: string,
+        quantity: number,
+      ) => Promise<{ ok: true } | { ok: false; message: string }>;
       create: (assetId: string, quantity: number, total: number) => void;
       cancel: (listingId: string) => void;
       /** Asks again about an unconfirmed command, never sending a new one. */
@@ -241,9 +343,28 @@ function cardMatches(card: ListingCard, query: ListingQuery): boolean {
     if (query.manaMin !== null && card.manaValue < query.manaMin) return false;
     if (query.manaMax !== null && card.manaValue > query.manaMax) return false;
   }
-  if (query.finish !== "any" && card.finish.toLowerCase() !== query.finish)
-    return false;
+  if (query.finish !== "any") {
+    const normalized = card.finish.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const matchesFinish =
+      query.finish === "traditional"
+        ? normalized === "foil" || normalized === "traditional" || normalized === "traditional_foil"
+        : normalized === query.finish ||
+          normalized.includes(query.finish.replace(/_/g, " "));
+    if (!matchesFinish) return false;
+  }
   return true;
+}
+
+function sealedMatchesKind(product: string, kind: ListingKind): boolean {
+  const lower = product.toLowerCase();
+  if (kind === "sealed") return true;
+  const label = KIND_LABELS[kind].toLowerCase();
+  if (lower.includes(label)) return true;
+  if (kind === "booster_box") return lower.includes("box") || lower.includes("display");
+  if (kind === "prerelease_pack") return lower.includes("prerelease");
+  if (kind === "commander_deck") return lower.includes("commander");
+  if (kind === "sealed_case") return lower.includes("case") || lower.includes("carton");
+  return false;
 }
 
 /**
@@ -263,7 +384,10 @@ export function matchListings(
     const { item } = listing;
     if (query.mine && !listing.isMine) return false;
     if (query.kind === "cards" && item.kind !== "card") return false;
-    if (query.kind === "packs" && item.kind !== "pack") return false;
+    if (query.kind !== "all" && query.kind !== "cards") {
+      if (item.kind !== "pack") return false;
+      if (!sealedMatchesKind(item.product, query.kind)) return false;
+    }
     if (
       needle &&
       ![listingName(item), item.setName, item.setCode ?? ""].some((text) =>
@@ -280,8 +404,19 @@ export function matchListings(
       if (query.priceMax !== null && listing.total > query.priceMax)
         return false;
     }
-    if (query.kind === "cards" && item.kind === "card")
+    const hasCardFacet =
+      query.format !== null ||
+      query.colors.length > 0 ||
+      query.colorless ||
+      query.types.length > 0 ||
+      query.rarities.length > 0 ||
+      query.manaMin !== null ||
+      query.manaMax !== null ||
+      query.finish !== "any";
+    if (query.kind === "cards" || (query.kind === "all" && hasCardFacet)) {
+      if (item.kind !== "card") return false;
       return cardMatches(item, query);
+    }
     return true;
   });
   return sortListings(matched, query.sort);
@@ -339,7 +474,7 @@ export function listingSets(
   >();
   for (const { item } of listings) {
     if (kind === "cards" && item.kind !== "card") continue;
-    if (kind === "packs" && item.kind !== "pack") continue;
+    if (kind !== "all" && kind !== "cards" && item.kind !== "pack") continue;
     sets.set(listingSetKey(item), {
       key: listingSetKey(item),
       name: item.setName,

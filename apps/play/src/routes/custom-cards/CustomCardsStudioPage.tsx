@@ -63,9 +63,9 @@ import { processFaceArtFile } from "../../custom-cards/art-processor";
 import { useAuthenticatedCustomArt } from "../../data/custom-art-cache";
 import {
   createEmptyDraftFace,
-  type DemoVaultCard,
   type StudioDraftFace,
-} from "../../data/demo-custom-cards";
+  type VaultCard,
+} from "../../custom-cards/studio-draft";
 import { AstInspectDrawer } from "./AstInspectDrawer";
 import {
   ImportCardModal,
@@ -119,7 +119,7 @@ export interface CustomCardsStudioSource {
   apiOrigin: string;
   bearer: string | null;
   isPatron: boolean;
-  cards: DemoVaultCard[];
+  cards: VaultCard[];
   activeCount: number;
   activeLimit: number;
   isLoading: boolean;
@@ -164,15 +164,14 @@ interface StudioDraft {
 }
 
 function summaryToDraft(
-  card: DemoVaultCard,
+  card: VaultCard,
   apiOrigin: string,
 ): StudioDraft {
   const rev = card.currentRevision;
   const faces: StudioDraftFace[] = rev.faces.map((face, idx) => {
     const artMeta = rev.art.find((a) => a.faceIndex === idx);
-    const demoUrl = card.demoArtUrls?.[idx as 0 | 1] ?? null;
     const remotePath =
-      !demoUrl && artMeta?.hasArt && apiOrigin
+      artMeta?.hasArt && apiOrigin
         ? `/v1/custom-cards/revisions/${rev.revisionId}/art/${idx}`
         : null;
     return {
@@ -188,7 +187,7 @@ function summaryToDraft(
       flavorText: rev.flavorTexts[idx] ?? "",
       frameAccent: rev.visualFrameAccents[idx] ?? "auto",
       artist: artMeta?.artist ?? "",
-      artUrl: demoUrl ?? remotePath,
+      artUrl: remotePath,
       artMimeType: artMeta?.mimeType ?? null,
       artBase64: null,
       copyFromRevisionId: artMeta?.hasArt ? rev.revisionId : null,
@@ -486,7 +485,7 @@ export function CustomCardsStudioPage({
     if (!needsTwo) setActiveFaceIndex(0);
   };
 
-  const handleSelectVaultCard = (card: DemoVaultCard) => {
+  const handleSelectVaultCard = (card: VaultCard) => {
     setDraft(summaryToDraft(card, source.apiOrigin));
     setActiveFaceIndex(0);
     setDirty(false);
@@ -511,7 +510,7 @@ export function CustomCardsStudioPage({
     setPlayPopoverOpen(false);
   };
 
-  const handleDuplicateCard = (card: DemoVaultCard) => {
+  const handleDuplicateCard = (card: VaultCard) => {
     const cloned = summaryToDraft(card, source.apiOrigin);
     cloned.cardId = null;
     cloned.revisionId = null;

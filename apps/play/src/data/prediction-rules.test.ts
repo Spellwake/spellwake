@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { publishPredictionSchema } from "@spellwake/application-contracts";
 import { betFromPositions } from "../market/connected-predictions";
-import { previewSideQuote } from "../market/demo-predictions";
 import {
   amountProblem,
   betStatus,
@@ -132,16 +131,6 @@ describe("betting amounts", () => {
     expect(amountProblem("-3", 8000)).toBe("Enter a whole number.");
     expect(amountProblem("9000", 8000)).toBe("Not enough coins.");
     expect(amountProblem("200", 8000)).toBeNull();
-  });
-
-  test("the preview takes the whole amount or names why not", () => {
-    const liquidity = { yes: 40, no: null, limit: 3000 };
-    expect(previewSideQuote(liquidity, "yes", 200)).toMatchObject({
-      kind: "ready",
-      win: 500,
-    });
-    expect(previewSideQuote(liquidity, "no", 200).kind).toBe("unavailable");
-    expect(previewSideQuote(liquidity, "yes", 3001).kind).toBe("too-much");
   });
 });
 

@@ -17,6 +17,7 @@ export function SectionRail({
     label: section.label,
     icon: section.icon,
     path: section.path,
+    ...(section.placement ? { placement: section.placement } : {}),
   }));
   return (
     <SectionNavigation

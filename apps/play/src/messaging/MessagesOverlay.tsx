@@ -16,10 +16,8 @@ import {
   type MessagesView,
 } from "../routes/messages/MessagesPanel";
 import { useConnectedMessaging } from "./connected-messaging";
-import { useDemoMessaging } from "./demo-messaging";
 import type { MessagingSource } from "./messaging-sources";
 import { useConnectedUpdates } from "./connected-updates";
-import { useDemoUpdates } from "./demo-updates";
 import type { UpdatesSource } from "./updates-source";
 import { tradePath } from "../trade/trade-sources";
 
@@ -124,18 +122,7 @@ function Host({
   return <div ref={panel}>{body}</div>;
 }
 
-const useIsPreview = (): boolean =>
-  useAccount().state.status === "unconfigured";
 const OTHER_VIEWS = new Set(["updates", "requests", "find", "open"]);
-function PreviewHost(props: {
-  value: string;
-  updates: UpdatesSource;
-  trigger: RefObject<HTMLElement | null>;
-}) {
-  const view = props.value;
-  const source = useDemoMessaging(OTHER_VIEWS.has(view) ? null : view);
-  return <Host {...props} source={source} />;
-}
 function AccountHost(props: {
   value: string;
   updates: UpdatesSource;
@@ -155,44 +142,26 @@ export function MessagesOverlay({
   updates: UpdatesSource;
 }): ReactElement | null {
   const [value] = useMessagesParam();
-  const isPreview = useIsPreview();
   if (!value) return null;
-  return isPreview ? (
-    <PreviewHost value={value} updates={updates} trigger={trigger} />
-  ) : (
-    <AccountHost value={value} updates={updates} trigger={trigger} />
-  );
+  return <AccountHost value={value} updates={updates} trigger={trigger} />;
 }
 
-/**
- * The account's updates for the header and Messages, read once for both. The
- * preview's stand-in is used only in a build with no application API.
- */
+/** The account's updates for the header and Messages, read once for both. */
 export function useUpdates(): UpdatesSource {
-  const isPreview = useIsPreview();
-  // `?updates=none` shows the preview with no updates.
-  const [param] = useQueryState("updates", parseAsString);
-  const preview = useDemoUpdates(param === "none" ? "none" : "some");
-  const account = useConnectedUpdates();
-  return isPreview ? preview : account;
+  return useConnectedUpdates();
 }
 
 /**
  * Total unread badge count for the header utility cluster:
- * preview uses preview updates only; connected mode combines non-DM updates,
- * unread direct messages, and incoming friend requests.
+ * combines non-DM updates, unread direct messages, and incoming friend requests.
  */
 export function useMessagingUnreadCount(updates: UpdatesSource): number {
   const { state } = useAccount();
-  const isPreview = state.status === "unconfigured";
   const isConnectedReady =
-    !isPreview &&
-    state.status === "ready" &&
-    state.session.state !== "needs_registration";
+    state.status === "ready" && state.session.state !== "needs_registration";
   const status = useSocialStatus(null, isConnectedReady);
   const threads = useSocialPeople("threads", "", isConnectedReady);
   const updatesUnread = updates.status === "ready" ? updates.unread : 0;
-  if (isPreview) return updatesUnread;
   const unreadDms = Number(status.data?.unreadMessages ?? 0);
   const seenPeople = new Set<string>();
   let incomingRequests = 0;

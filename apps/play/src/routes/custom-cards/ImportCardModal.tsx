@@ -16,7 +16,7 @@ import {
   prepareVisionOcrUpload,
   processFaceArtFile,
 } from "../../custom-cards/art-processor";
-import type { StudioDraftFace } from "../../data/demo-custom-cards";
+import type { StudioDraftFace } from "../../custom-cards/studio-draft";
 import * as s from "./custom-cards-studio.css";
 
 export interface ImportedStudioCardPayload {

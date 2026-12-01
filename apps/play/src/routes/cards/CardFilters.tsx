@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type ReactElement } from "react";
-import { ChevronDown } from "lucide-react";
-import { Checkbox, SelectMenu, TextField } from "@spellwake/ui";
+import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
+import { motion } from "motion/react";
+import { Checkbox, MultiSelect, SelectMenu, TextField } from "@spellwake/ui";
 import {
   CARD_COLORS,
   CARD_TYPES,
@@ -13,9 +13,32 @@ import {
   type Rarity,
 } from "../../collection/card-sources";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
+import { useScryfallSets } from "../../data/scryfall-sets";
 import * as s from "./cards.css";
 
 const ALL_FORMATS = "All formats";
+/**
+ * Authoritative Spellwake paper-true constructed format catalog
+ * (docs/formats-and-limited-plan.md). Explicitly excludes Arena-only digital
+ * formats (Alchemy, Historic, Timeless, Brawl).
+ */
+const SPELLWAKE_FORMATS = [
+  "Commander",
+  "Standard",
+  "Pioneer",
+  "Modern",
+  "Legacy",
+  "Vintage",
+  "Pauper",
+  "Premodern",
+  "Pre-FIRE Modern",
+  "Canadian Highlander",
+  "PreDH",
+  "Pauper Commander",
+  "Duel Commander",
+  "Old School 93/94",
+  "Oathbreaker",
+] as const;
 const toggle = <T,>(list: readonly T[], value: T): T[] =>
   list.includes(value)
     ? list.filter((item) => item !== value)
@@ -45,7 +68,6 @@ export function CardFilters({
 }): ReactElement {
   const id = useId();
   const [setSearch, setSetSearch] = useState("");
-  const [isTypeOpen, setIsTypeOpen] = useState(false);
   const [min, setMin] = useState(query.manaMin?.toString() ?? "");
   const [max, setMax] = useState(query.manaMax?.toString() ?? "");
   // Reset filters, or a removed chip, clears the typed bounds too.
@@ -70,11 +92,49 @@ export function CardFilters({
     if (a !== null && b !== null && b < a) return;
     onChange({ manaMin: a, manaMax: b });
   };
+  const scryfallSets = useScryfallSets();
+  const allSets = useMemo(() => {
+    const scryfallByCode = new Map(
+      scryfallSets.map((set) => [set.key.toUpperCase(), set] as const),
+    );
+    const byKey = new Map<
+      string,
+      { key: string; name: string; code: string | null }
+    >();
+    // Enrich any local listing set whose name is just its 3-letter code
+    // (e.g. "2X2" -> "Double Masters 2022", "2XM" -> "Double Masters")
+    // using Scryfall's authoritative full set name.
+    for (const set of sets) {
+      const upper = set.key.toUpperCase();
+      const sf = scryfallByCode.get(upper);
+      const enrichedName =
+        sf && (set.name === set.code || set.name.toUpperCase() === upper)
+          ? sf.name
+          : set.name;
+      byKey.set(upper, {
+        key: set.key,
+        name: enrichedName,
+        code: set.code ?? sf?.code ?? null,
+      });
+    }
+    for (const set of scryfallSets) {
+      if (!byKey.has(set.key)) {
+        byKey.set(set.key, { key: set.key, name: set.name, code: set.code });
+      }
+    }
+    return [...byKey.values()];
+  }, [sets, scryfallSets]);
   const needle = setSearch.trim().toLowerCase();
-  const shownSets = sets.filter(
-    (set) =>
-      set.name.toLowerCase().includes(needle) ||
-      (set.code ?? "").toLowerCase().includes(needle),
+  const shownSets = useMemo(
+    () =>
+      allSets
+        .filter(
+          (set) =>
+            set.name.toLowerCase().includes(needle) ||
+            (set.code ?? "").toLowerCase().includes(needle),
+        )
+        .slice(0, needle ? 80 : 60),
+    [allSets, needle],
   );
 
   return (
@@ -88,7 +148,20 @@ export function CardFilters({
             <SelectMenu
               label="Format"
               value={query.format ?? ALL_FORMATS}
-              options={[ALL_FORMATS, ...facets.formats].map((value) => ({
+              options={[
+                ALL_FORMATS,
+                ...Array.from(
+                  new Set([
+                    ...SPELLWAKE_FORMATS,
+                    ...facets.formats.filter(
+                      (f) =>
+                        !/^(alchemy|historic|timeless|brawl|standardbrawl)$/i.test(
+                          f,
+                        ),
+                    ),
+                  ]),
+                ),
+              ].map((value) => ({
                 value,
                 label: value,
               }))}
@@ -145,18 +218,33 @@ export function CardFilters({
                   ["color", "Color"],
                   ["identity", "Color identity"],
                 ] as const
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={query.colorMode === mode}
-                  className={s.segment}
-                  onClick={() => onChange({ colorMode: mode })}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([mode, label]) => {
+                const active = query.colorMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={s.segment}
+                    onClick={() => onChange({ colorMode: mode })}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId={`${id}-color-mode-pill`}
+                        className={s.segmentThumb}
+                        transition={{
+                          type: "spring",
+                          stiffness: 520,
+                          damping: 38,
+                        }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className={s.segmentLabel}>{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className={s.symbols} role="group" aria-label="Colors">
@@ -174,15 +262,19 @@ export function CardFilters({
                 <img src={manaSymbolUrl(color)} alt="" />
               </button>
             ))}
+            <button
+              type="button"
+              className={s.symbol}
+              aria-pressed={query.colorless}
+              aria-label="Colorless"
+              onClick={() => onChange({ colorless: !query.colorless })}
+            >
+              <img src={manaSymbolUrl("C")} alt="" />
+            </button>
           </div>
-          {query.colors.length > 0 && (
+          {(query.colors.length > 0 || query.colorless) && (
             <p className={s.quiet}>Contains any selected color</p>
           )}
-          <Checkbox
-            checked={query.colorless}
-            label="Colorless"
-            onCheckedChange={(checked) => onChange({ colorless: checked })}
-          />
         </section>
       )}
       {facets.type && (
@@ -190,45 +282,13 @@ export function CardFilters({
           <h3 className={s.facetLabel} id={`${id}-type`}>
             Card type
           </h3>
-          <button
-            type="button"
-            className={s.typeTrigger}
-            aria-expanded={isTypeOpen}
-            aria-controls={`${id}-types`}
-            onClick={() => setIsTypeOpen((open) => !open)}
-          >
-            <span className={s.typeChosen}>
-              {query.types.length > 0 ? (
-                query.types.map((type) => (
-                  <span key={type} className={s.typePill}>
-                    {type}
-                  </span>
-                ))
-              ) : (
-                <span className={s.typeAny}>Any type</span>
-              )}
-            </span>
-            <ChevronDown className={s.chevron} aria-hidden="true" />
-          </button>
-          {isTypeOpen && (
-            <div
-              className={s.typeList}
-              id={`${id}-types`}
-              role="group"
-              aria-label="Card types"
-            >
-              {CARD_TYPES.map((type) => (
-                <Checkbox
-                  key={type}
-                  checked={query.types.includes(type)}
-                  label={type}
-                  onCheckedChange={() =>
-                    onChange({ types: toggle(query.types, type) })
-                  }
-                />
-              ))}
-            </div>
-          )}
+          <MultiSelect
+            label="Card type"
+            options={CARD_TYPES}
+            values={query.types}
+            placeholder="Any type"
+            onValuesChange={(types) => onChange({ types })}
+          />
         </section>
       )}
       {facets.rarity && (

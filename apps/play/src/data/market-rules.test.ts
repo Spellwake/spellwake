@@ -74,10 +74,9 @@ const query = (patch: Partial<ListingQuery>): ListingQuery => ({
 const ids = (listings: readonly Listing[]) => listings.map((l) => l.id);
 
 describe("matching listings", () => {
-  test("card-only filters never hide packs while All items or Packs is chosen", () => {
-    const red = query({ colors: ["R"], finish: "foil", manaMin: 3 });
-    expect(ids(matchListings(market, { ...red, kind: "all" }))).toContain("c");
-    expect(ids(matchListings(market, { ...red, kind: "packs" }))).toEqual([
+  test("card-only filters apply when Cards is chosen and never hide sealed when Sealed is chosen", () => {
+    const red = query({ colors: ["R"], finish: "traditional", manaMin: 3 });
+    expect(ids(matchListings(market, { ...red, kind: "sealed" }))).toEqual([
       "c",
     ]);
     expect(ids(matchListings(market, { ...red, kind: "cards" }))).toEqual([]);
@@ -88,7 +87,7 @@ describe("matching listings", () => {
       ids(matchListings(market, query({ kind: "cards", colors: ["U"] }))),
     ).toEqual(["b"]);
     expect(
-      ids(matchListings(market, query({ kind: "cards", finish: "foil" }))),
+      ids(matchListings(market, query({ kind: "cards", finish: "traditional" }))),
     ).toEqual(["b"]);
     expect(
       ids(matchListings(market, query({ kind: "cards", colorless: true }))),

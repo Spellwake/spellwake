@@ -6,6 +6,7 @@ import {
   type RouteObject,
 } from "react-router-dom";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
+import { Toaster } from "@spellwake/ui";
 import { AppShell } from "../components/shell/AppShell";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
@@ -21,6 +22,7 @@ import {
 import { LobbyRoute } from "../lobby/LobbyRoutes";
 import {
   ListingsRoute,
+  MyMarketRoute,
   PredictionsRoute,
   SupplyRoute,
 } from "../market/MarketRoutes";
@@ -45,7 +47,8 @@ const entry = { frame: "focus" } satisfies FrameHandle;
 const immersive = { frame: "immersive" } satisfies FrameHandle;
 
 /**
- * Development-only probes for stressing individual layouts. A production build drops them.
+ * Development-only 3D tabletop game engine probes. A production build drops them.
+ * DEMO_DATA_MUST_DELETE once live match wiring replaces local 3D engine harnesses.
  */
 const probes: RouteObject[] = import.meta.env.DEV
   ? [
@@ -69,84 +72,6 @@ const probes: RouteObject[] = import.meta.env.DEV
         lazy: async () => ({
           Component: (await import("./probes/SceneHarnessProbe"))
             .SceneHarnessProbe,
-        }),
-      },
-      {
-        path: "probe/obsidian-ui",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/ObsidianGalleryProbe"))
-            .ObsidianGalleryProbe,
-        }),
-      },
-      {
-        path: "probe/cosmetics-showcase",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/CosmeticsShowcaseProbe"))
-            .CosmeticsShowcaseProbe,
-        }),
-      },
-      {
-        path: "probe/entry",
-        handle: entry,
-        lazy: async () => ({
-          Component: (await import("./probes/EntryProbe")).EntryProbe,
-        }),
-      },
-      {
-        path: "probe/messages",
-        lazy: async () => ({
-          Component: (await import("./probes/MessagesProbe")).MessagesProbe,
-        }),
-      },
-      {
-        path: "probe/lobby",
-        lazy: async () => ({
-          Component: (await import("./probes/LobbyProbe")).LobbyProbe,
-        }),
-      },
-      {
-        path: "probe/market",
-        lazy: async () => ({
-          Component: (await import("./probes/MarketProbe")).MarketProbe,
-        }),
-      },
-      {
-        path: "probe/league",
-        lazy: async () => ({
-          Component: (await import("./probes/LeagueProbe")).LeagueProbe,
-        }),
-      },
-      {
-        path: "probe/predictions",
-        lazy: async () => ({
-          Component: (await import("./probes/PredictionsProbe"))
-            .PredictionsProbe,
-        }),
-      },
-      {
-        path: "probe/supply",
-        lazy: async () => ({
-          Component: (await import("./probes/SupplyProbe")).SupplyProbe,
-        }),
-      },
-      {
-        path: "probe/trade",
-        lazy: async () => ({
-          Component: (await import("./probes/TradeProbe")).TradeProbe,
-        }),
-      },
-      {
-        path: "probe/collection",
-        lazy: async () => ({
-          Component: (await import("./probes/CollectionProbe")).CollectionProbe,
-        }),
-      },
-      {
-        path: "probe/account",
-        lazy: async () => ({
-          Component: (await import("./probes/AccountProbe")).AccountProbe,
         }),
       },
     ]
@@ -189,6 +114,7 @@ const router = createBrowserRouter(
         { path: "market/listings", element: gated(<ListingsRoute />) },
         { path: "market/predictions", element: gated(<PredictionsRoute />) },
         { path: "market/supply", element: gated(<SupplyRoute />) },
+        { path: "market/my-market", element: gated(<MyMarketRoute />) },
         { path: "league/season", element: gated(<SeasonRoute />) },
         { path: "league/events", element: gated(<EventsRoute />) },
         { path: "league/standings", element: gated(<StandingsRoute />) },
@@ -282,6 +208,7 @@ export function Application(): ReactElement {
       <NuqsAdapter>
         <RouterProvider router={router} />
       </NuqsAdapter>
+      <Toaster />
     </AccountProvider>
   );
 }

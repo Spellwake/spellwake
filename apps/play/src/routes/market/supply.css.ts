@@ -13,9 +13,9 @@ const TWO = "supply (inline-size < 64rem)";
 const ONE = "supply (inline-size < 40rem)";
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
-const champagne = "#e7cf9f";
-const edge = "#cdb48a";
-const rule = "#a698774c";
+const champagne = "#e2c489";
+const edge = "rgba(255, 255, 255, 0.12)";
+const rule = "rgba(255, 255, 255, 0.08)";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -41,12 +41,14 @@ export const banner = style({
   display: "grid",
   gridTemplateColumns: "auto minmax(0,1fr) auto",
   alignItems: "center",
-  gap: "8px 34px",
-  padding: "18px 26px",
-  border: `1.5px solid ${edge}`,
-  borderRadius: "12px",
-  background: "linear-gradient(180deg,#0d1218e6,#0a0e13f0)",
-  boxShadow: "0 16px 40px #0007",
+  gap: "8px 30px",
+  padding: "20px 26px",
+  border: `1px solid ${edge}`,
+  borderRadius: "16px",
+  background: "rgba(17, 21, 29, 0.80)",
+  backdropFilter: "blur(18px) saturate(135%)",
+  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  boxShadow: "0 18px 46px rgba(0, 0, 0, 0.44)",
   "@container": {
     [ONE]: {
       gridTemplateColumns: "auto minmax(0,1fr)",
@@ -106,28 +108,50 @@ export const gallery = style({
   padding: 0,
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0,1fr))",
-  gap: "44px 28px",
+  gap: "20px",
   "@container": {
     [TWO]: { gridTemplateColumns: "repeat(2, minmax(0,1fr))" },
-    [ONE]: { gridTemplateColumns: "minmax(0,1fr)", gap: "26px" },
+    [ONE]: { gridTemplateColumns: "minmax(0,1fr)", gap: "16px" },
   },
 });
 export const tile = style({
   display: "grid",
-  gridTemplateColumns: "minmax(0,152px) minmax(0,1fr)",
-  alignItems: "start",
-  // Narrower where three tiles share a tablet's width, so a set name keeps its words whole.
-  gap: "clamp(14px, 1.9cqi, 30px)",
+  gridTemplateColumns: "minmax(0,136px) minmax(0,1fr)",
+  alignItems: "center",
+  gap: "20px",
   minWidth: 0,
-  selectors: { '&[data-kind="set"]': { gridTemplateColumns: "minmax(0,1fr)" } },
+  padding: "18px 20px",
+  borderRadius: "16px",
+  border: `1px solid ${edge}`,
+  background: "rgba(17, 21, 29, 0.78)",
+  backdropFilter: "blur(18px) saturate(135%)",
+  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.40)",
+  transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+  selectors: {
+    '&[data-kind="set"]': { gridTemplateColumns: "minmax(0,1fr)" },
+    "&:hover": {
+      borderColor: "rgba(255, 255, 255, 0.22)",
+      boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
+      transform: "translateY(-1px)",
+    },
+  },
 });
-export const art = style({ display: "block", minWidth: 0 });
+export const art = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: 0,
+  padding: "12px",
+  borderRadius: "12px",
+  backgroundColor: "#10131a",
+  border: "1px solid rgba(255, 255, 255, 0.06)",
+});
 export const copy = style({
   display: "grid",
-  alignContent: "start",
-  gap: "10px",
+  alignContent: "center",
+  gap: "8px",
   minWidth: 0,
-  paddingTop: "22px",
 });
 export const name = style({
   margin: 0,

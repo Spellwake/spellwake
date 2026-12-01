@@ -1,8 +1,20 @@
+/**
+ * ============================================================================
+ * DEMO_DATA_MUST_DELETE — TEMPORARY 3D TABLETOP ENGINE DEV HARNESS ONLY
+ * ============================================================================
+ * This file contains temporary DEV-only demo match state and Scryfall card
+ * images solely for iterating on the 3D tabletop game engine (`MatchTable`).
+ * It is NEVER bundled into production builds (`import.meta.env.DEV` gated in
+ * `MatchRoutes.tsx` and `Application.tsx`).
+ *
+ * DELETE this file, `DevDemoMatch_MUST_DELETE.tsx`, `preview-table.ts`, and
+ * `dev-scenarios.ts` once live match wiring replaces local 3D engine testing.
+ * ============================================================================
+ */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
-import { useDemoIdentity } from "../account/demo-account";
 import { CENTRED } from "../account/portrait-crop";
 import { useBuilderCatalogue } from "../data/builder-catalogue";
 import {
@@ -167,7 +179,15 @@ export function useDemoMatch(
     })),
   );
 
-  const identity = useDemoIdentity();
+  if (!import.meta.env.DEV) {
+    throw new Error(
+      "DEMO_DATA_MUST_DELETE: useDemoMatch cannot run in production.",
+    );
+  }
+  const identity = {
+    portrait: null as { artUrl: string; crop: typeof CENTRED } | null,
+    sealId: "default-unbadged" as PortraitSealId,
+  };
   const seatNames = useMemo(
     () =>
       new Map<string, string>(

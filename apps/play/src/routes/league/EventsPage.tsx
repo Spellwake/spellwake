@@ -25,7 +25,6 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
-  buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
@@ -171,27 +170,6 @@ type ActiveHold = {
   eventId: string;
 };
 
-const PREVIEW_TROPHIES: readonly AccountTrophy[] = [
-  {
-    id: "00000000-0000-4000-8000-000000000901",
-    eventKind: "limited_pod",
-    sourceEventId: "00000000-0000-4000-8000-000000000801",
-    formatKey: "draft",
-    title: "Foundations Friday Night Draft",
-    recordLabel: "3-0",
-    awardedAt: "2026-11-21T23:30:00Z",
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000902",
-    eventKind: "weekly_swiss",
-    sourceEventId: "00000000-0000-4000-8000-000000000802",
-    formatKey: "modern",
-    title: "Weekly Modern Swiss",
-    recordLabel: "4-0",
-    awardedAt: "2026-11-18T22:15:00Z",
-  },
-];
-
 function formatStart(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -242,7 +220,6 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
  */
 export function EventsPage(): ReactElement {
   const { state: accountState, services } = useAccount();
-  const isPreview = accountState.status === "unconfigured";
   const owner =
     accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
@@ -275,7 +252,7 @@ export function EventsPage(): ReactElement {
 
   const calendarQuery = useQuery({
     queryKey: ["collection-event-calendar", owner?.accountId],
-    enabled: !isPreview && !!owner && !!services,
+    enabled: !!owner && !!services,
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
@@ -297,7 +274,7 @@ export function EventsPage(): ReactElement {
 
   const trophiesQuery = useQuery({
     queryKey: ["account-trophies", owner?.accountId],
-    enabled: !isPreview && !!owner && !!services,
+    enabled: !!owner && !!services,
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return [];
@@ -316,7 +293,7 @@ export function EventsPage(): ReactElement {
       owner?.accountId,
       rosterEvent?.limitedEventId ?? null,
     ],
-    enabled: !isPreview && !!owner && !!services && !!rosterEvent,
+    enabled: !!owner && !!services && !!rosterEvent,
     staleTime: 10_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !rosterEvent) return null;
@@ -358,32 +335,12 @@ export function EventsPage(): ReactElement {
     );
   }, [rosterEvent, rosterQuery.data]);
 
-  const events = useMemo<readonly DisplayEvent[]>(() => {
-    if (isPreview) {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      return buildUpcomingCollectionCalendar(todayIso, 14).map((ev) => ({
-        id: ev.idempotencyKey,
-        title: ev.title,
-        eventKind: ev.kind,
-        formatKey: ev.formatKey,
-        setCode: ev.setCode,
-        startsAt: ev.startsAtIso,
-        state: "scheduled",
-        limitedEventId: null,
-        swissTournamentId: null,
-        entryCoins: ev.entryCoins,
-        burnCoins: ev.burnCoins,
-        requiredProductKind: ev.requiredProductKind,
-        requiredProductQty: ev.requiredProductQty,
-        entrySummary: formatEventEntrySummary(ev),
-      }));
-    }
-    return (calendarQuery.data ?? []).map(mapServerOccurrence);
-  }, [isPreview, calendarQuery.data]);
+  const events = useMemo<readonly DisplayEvent[]>(
+    () => (calendarQuery.data ?? []).map(mapServerOccurrence),
+    [calendarQuery.data],
+  );
 
-  const trophies: readonly AccountTrophy[] = isPreview
-    ? PREVIEW_TROPHIES
-    : (trophiesQuery.data ?? []);
+  const trophies: readonly AccountTrophy[] = trophiesQuery.data ?? [];
 
   const eligibleDecks = useMemo(() => {
     if (!swissRegisterEvent) return [];
@@ -549,11 +506,11 @@ export function EventsPage(): ReactElement {
 
   const eventsPanel = (
     <>
-      {!isPreview && calendarQuery.isPending ? (
+      {calendarQuery.isPending ? (
         <LoadingState label="Loading upcoming events…">
           <LoadingShape width={280} height={40} />
         </LoadingState>
-      ) : !isPreview && calendarQuery.isError ? (
+      ) : calendarQuery.isError ? (
         <EmptyState
           title="Events unavailable"
           description="Couldn’t load the scheduled Collection Play event calendar."
@@ -701,7 +658,7 @@ export function EventsPage(): ReactElement {
 
   const trophiesPanel = (
     <>
-      {!isPreview && trophiesQuery.isPending ? (
+      {trophiesQuery.isPending ? (
         <LoadingState label="Loading trophies…">
           <LoadingShape width={240} height={36} />
         </LoadingState>

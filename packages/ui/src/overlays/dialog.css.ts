@@ -3,12 +3,11 @@ import { controlTokens as t } from "../controls.css";
 import { settleTransition, standardMotion } from "../control-motion";
 
 const glassDialogSurface = {
-  background: "rgba(13, 17, 25, 0.78)",
-  backdropFilter: "blur(24px) saturate(175%)",
-  WebkitBackdropFilter: "blur(24px) saturate(175%)",
-  border: `1px solid ${t.color.headerEdge}`,
-  boxShadow:
-    "inset 0 1px 0 rgba(250, 238, 214, 0.18), 0 28px 72px rgba(0, 0, 0, 0.68)",
+  background: "rgba(25, 29, 39, 0.96)",
+  backdropFilter: "blur(24px) saturate(145%)",
+  WebkitBackdropFilter: "blur(24px) saturate(145%)",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  boxShadow: "0 28px 72px rgba(0, 0, 0, 0.68)",
   color: t.color.ink,
   fontFamily: t.font.face,
   WebkitFontSmoothing: "antialiased" as const,

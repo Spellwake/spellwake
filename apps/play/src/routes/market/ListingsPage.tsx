@@ -15,17 +15,14 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Plus } from "lucide-react";
+import { Plus, SlidersHorizontal } from "lucide-react";
 import {
   ActionButton,
-  Checkbox,
   CoinAmount,
   Dialog,
   EmptyState,
   FeedbackMessages,
   FilterChip,
-  ListingItemSummary,
-  ListingRow,
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
@@ -45,6 +42,8 @@ import {
   nextSelection,
   purchasedMessage,
   SORT_LABELS,
+  type BuyOrder,
+  type Finish,
   type Listing,
   type ListingKind,
   type ListingQuery,
@@ -58,12 +57,18 @@ import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
 import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
-import { BuyDialog, CancelDialog, COIN, summaryItem } from "./ListingDialogs";
+import {
+  BuyDialog,
+  CancelDialog,
+  COIN,
+  ListingArt,
+  SellToBuyOrderDialog,
+} from "./ListingDialogs";
 import { ListingFilters } from "./ListingFilters";
 import * as s from "./market.css";
 
 const KINDS = Object.keys(KIND_LABELS) as ListingKind[];
-const FINISHES = ["any", "nonfoil", "foil"] as const;
+const FINISHES = Object.keys(FINISH_LABELS) as Finish[];
 const SORTS = Object.keys(SORT_LABELS) as ListingSort[];
 const GAP_COPY = {
   "signed-out": {
@@ -97,12 +102,18 @@ const queryParsers = {
   listing: parseAsString,
 };
 
+const isSpecialFinish = (finish: string): boolean =>
+  finish.trim().length > 0 && finish.toLowerCase() !== "nonfoil";
+
+const formatQuantity = (kind: "card" | "pack", qty: number): string =>
+  kind === "pack"
+    ? `${qty} ${qty === 1 ? "pack" : "packs"}`
+    : `${qty} ${qty === 1 ? "copy" : "copies"}`;
+
 /**
- * Market Listings, as approved (market-listings-approval-v1): whole lots in
- * rows beside a persistent inspector. Buying asks first; your own active
- * listings can only be cancelled, and asking first again. Create listing
- * chooses one owned printing or pack, then its quantity and total. Every
- * command keeps its dialog open until its outcome is known.
+ * Unified Market screen: clean product grid + frosted Bid/Ask inspector.
+ * All product-type, finish, set, color, rarity, and price filters live inside
+ * the Filters drawer so the toolbar stays uncluttered as MTG product types scale.
  */
 export function ListingsPage({
   source,
@@ -116,15 +127,17 @@ export function ListingsPage({
   const [isInspecting, setIsInspecting] = useState(false);
   const [buying, setBuying] = useState<Listing | null>(null);
   const [cancelling, setCancelling] = useState<Listing | null>(null);
+  const [sellingOrder, setSellingOrder] = useState<BuyOrder | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [orderNotice, setOrderNotice] = useState<string | null>(null);
+  const [buyQty, setBuyQty] = useState(1);
   const filtersButton = useRef<HTMLButtonElement>(null);
   const actionButton = useRef<HTMLButtonElement>(null);
-  /** Where a closing Buy or Cancel dialog returns focus: the action, or the list heading once nothing is left. */
   const returnTarget = useRef<HTMLElement | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const buyOrderButton = useRef<HTMLButtonElement>(null);
+  const sellOrderButton = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const scrollRegion = useRef<HTMLDivElement>(null);
 
@@ -204,9 +217,11 @@ export function ListingsPage({
     },
     [setParams],
   );
-  /** Reset filters clears every facet that applies, keeping the search and the kind. */
+
   const resetFilters = (): void =>
     update({
+      kind: "all",
+      mine: false,
       format: null,
       sets: [],
       colors: [],
@@ -219,16 +234,15 @@ export function ListingsPage({
       priceMin: null,
       priceMax: null,
     });
+
   const select = (id: string | null) =>
     void setParams({ listing: id }, { history: "replace" });
 
-  // The rows last shown, so a removed listing hands selection to its neighbour.
   const lastShown = useRef<readonly Listing[]>([]);
   useEffect(() => {
     if (shown.length > 0) lastShown.current = shown;
   }, [shown]);
 
-  // A completed command: its toast, and where selection goes.
   const completed = ready?.completed ?? null;
   const handled = useRef<typeof completed>(null);
   useEffect(() => {
@@ -245,21 +259,17 @@ export function ListingsPage({
       select(next);
       if (!next) returnTarget.current = listHeading.current;
     } else {
-      // A new listing shows among your own, with nothing hiding it.
       setIsCreating(false);
       void setParams({
         ...Object.fromEntries(
           Object.keys(queryParsers).map((key) => [key, null]),
         ),
-        mine: true,
         sort: params.sort,
         listing: completed.listingId,
       });
     }
-    // Selection follows each outcome once; later renders leave it alone.
   }, [completed, params.sort, setParams]);
 
-  // The chosen row scrolls into view without taking keyboard focus.
   const selectedId = selected?.id ?? null;
   useEffect(() => {
     if (!selectedId) return;
@@ -268,9 +278,49 @@ export function ListingsPage({
       ?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
 
+  useEffect(() => {
+    setBuyQty(1);
+  }, [selected?.id]);
+
+  // Index open buy orders by assetId, highest bid first.
+  const buyOrdersByAsset = useMemo(() => {
+    const map = new Map<string, BuyOrder[]>();
+    for (const order of ready?.buyOrders ?? []) {
+      const list = map.get(order.assetId) ?? [];
+      list.push(order);
+      map.set(order.assetId, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => b.unitPriceCoins - a.unitPriceCoins);
+    }
+    return map;
+  }, [ready?.buyOrders]);
+
   const operation = ready?.operation ?? null;
-  const count = listingFilterCount(query);
+  const count =
+    listingFilterCount(query) +
+    (query.kind !== "all" ? 1 : 0) +
+    (query.mine ? 1 : 0);
+
   const chips: { key: string; label: string; remove: () => void }[] = [
+    ...(query.kind !== "all"
+      ? [
+          {
+            key: "kind",
+            label: KIND_LABELS[query.kind],
+            remove: () => update({ kind: "all" }),
+          },
+        ]
+      : []),
+    ...(query.mine
+      ? [
+          {
+            key: "mine",
+            label: "My listings",
+            remove: () => update({ mine: false }),
+          },
+        ]
+      : []),
     ...query.sets.map((key) => ({
       key: `set-${key}`,
       label: sets.find((set) => set.key === key)?.code ?? key,
@@ -286,62 +336,57 @@ export function ListingsPage({
           },
         ]
       : []),
-    ...(query.kind === "cards"
+    ...(query.format
       ? [
-          ...(query.format
-            ? [
-                {
-                  key: "format",
-                  label: query.format,
-                  remove: () => update({ format: null }),
-                },
-              ]
-            : []),
-          ...query.colors.map((color) => ({
-            key: `color-${color}`,
-            label: COLOR_NAMES[color],
-            remove: () =>
-              update({ colors: query.colors.filter((c) => c !== color) }),
-          })),
-          ...(query.colorless
-            ? [
-                {
-                  key: "colorless",
-                  label: "Colorless",
-                  remove: () => update({ colorless: false }),
-                },
-              ]
-            : []),
-          ...query.types.map((type) => ({
-            key: `type-${type}`,
-            label: type,
-            remove: () =>
-              update({ types: query.types.filter((t) => t !== type) }),
-          })),
-          ...query.rarities.map((rarity) => ({
-            key: `rarity-${rarity}`,
-            label: RARITY_NAMES[rarity],
-            remove: () =>
-              update({ rarities: query.rarities.filter((r) => r !== rarity) }),
-          })),
-          ...(query.manaMin !== null || query.manaMax !== null
-            ? [
-                {
-                  key: "mana",
-                  label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
-                  remove: () => update({ manaMin: null, manaMax: null }),
-                },
-              ]
-            : []),
-          ...(query.finish !== "any"
-            ? [
-                {
-                  key: "finish",
-                  label: FINISH_LABELS[query.finish],
-                  remove: () => update({ finish: "any" }),
-                },
-              ]
-            : []),
+          {
+            key: "format",
+            label: query.format,
+            remove: () => update({ format: null }),
+          },
+        ]
+      : []),
+    ...query.colors.map((color) => ({
+      key: `color-${color}`,
+      label: COLOR_NAMES[color],
+      remove: () =>
+        update({ colors: query.colors.filter((c) => c !== color) }),
+    })),
+    ...(query.colorless
+      ? [
+          {
+            key: "colorless",
+            label: "Colorless",
+            remove: () => update({ colorless: false }),
+          },
+        ]
+      : []),
+    ...query.types.map((type) => ({
+      key: `type-${type}`,
+      label: type,
+      remove: () => update({ types: query.types.filter((t) => t !== type) }),
+    })),
+    ...query.rarities.map((rarity) => ({
+      key: `rarity-${rarity}`,
+      label: RARITY_NAMES[rarity],
+      remove: () =>
+        update({ rarities: query.rarities.filter((r) => r !== rarity) }),
+    })),
+    ...(query.manaMin !== null || query.manaMax !== null
+      ? [
+          {
+            key: "mana",
+            label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
+            remove: () => update({ manaMin: null, manaMax: null }),
+          },
+        ]
+      : []),
+    ...(query.finish !== "any"
+      ? [
+          {
+            key: "finish",
+            label: FINISH_LABELS[query.finish],
+            remove: () => update({ finish: "any" }),
+          },
         ]
       : []),
   ];
@@ -424,243 +469,543 @@ export function ListingsPage({
       />
     ) : null;
 
+  const canSelectListingQty = (listing: Listing): boolean =>
+    !listing.isMine &&
+    Boolean(ready?.buyPartial) &&
+    listing.quantity > 1 &&
+    listing.total !== null &&
+    listing.total % listing.quantity === 0;
+
+  const listingUnitPrice = (listing: Listing): number | null => {
+    if (listing.total === null || listing.quantity < 1) return null;
+    if (listing.quantity === 1) return listing.total;
+    return listing.total % listing.quantity === 0
+      ? listing.total / listing.quantity
+      : null;
+  };
+
+  const activeListingQty = selected
+    ? canSelectListingQty(selected)
+      ? Math.max(1, Math.min(selected.quantity, buyQty))
+      : selected.quantity
+    : 1;
+
+  const activeListingTotal = selected
+    ? selected.total !== null
+      ? canSelectListingQty(selected)
+        ? (selected.total / selected.quantity) * activeListingQty
+        : selected.total
+      : null
+    : null;
+
+  const selectedOrders = useMemo(() => {
+    if (!selected?.assetId) return [];
+    return buyOrdersByAsset.get(selected.assetId) ?? [];
+  }, [selected?.assetId, buyOrdersByAsset]);
+
+  const topBidByAsset = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [assetId, orders] of buyOrdersByAsset.entries()) {
+      const top = orders.find((o) => !o.isMine) ?? orders[0];
+      if (top) map.set(assetId, top.unitPriceCoins);
+    }
+    return map;
+  }, [buyOrdersByAsset]);
+
+  const lowestAskByAsset = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const listing of ready?.listings ?? []) {
+      if (!listing.assetId || listing.isMine) continue;
+      const unit = listingUnitPrice(listing);
+      if (unit === null) continue;
+      const prev = map.get(listing.assetId);
+      if (prev === undefined || unit < prev) map.set(listing.assetId, unit);
+    }
+    return map;
+  }, [ready?.listings]);
+
+  const highestBid = selectedOrders[0] ?? null;
+  const bestFillableBid =
+    selectedOrders.find((order) => !order.isMine) ?? null;
+  const totalBidQuantity = selectedOrders.reduce(
+    (sum, order) => sum + order.quantity,
+    0,
+  );
+
+  const [packTilt, setPackTilt] = useState<{ rx: number; ry: number } | null>(
+    null,
+  );
+  const selectedUnitPrice = selected ? listingUnitPrice(selected) : null;
+  const selectedShowPerEach =
+    selected !== null && selectedUnitPrice !== null && selected.quantity > 1;
+
   const inspector = selected ? (
     <div className={s.inspectorBody}>
-      <ListingItemSummary
-        item={summaryItem(selected.item, selected.quantity)}
-        seller={selected.seller.name}
-        layout="inspector"
-      />
-      <div className={s.inspectorPrice}>
-        <CoinAmount amount={selected.total} iconSrc={COIN} />
+      <div
+        className={s.inspectorArtStage}
+        onPointerMove={
+          selected.item.kind === "pack"
+            ? (event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const nx =
+                  ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 -
+                  1;
+                const ny =
+                  ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 -
+                  1;
+                setPackTilt({ rx: -ny * 12, ry: nx * 15 });
+              }
+            : undefined
+        }
+        onPointerLeave={
+          selected.item.kind === "pack" ? () => setPackTilt(null) : undefined
+        }
+      >
+        <div className={s.inspectorArtGlow} aria-hidden="true" />
+        <span className={s.cardBadgeRow}>
+          <span>
+            {selected.isMine && <span className={s.mineBadge}>Yours</span>}
+          </span>
+          {selected.item.kind === "card" &&
+            isSpecialFinish(selected.item.finish) && (
+              <span className={s.foilPill}>{selected.item.finish}</span>
+            )}
+        </span>
+        <div
+          className={s.inspectorArtFrame}
+          style={
+            selected.item.kind === "pack"
+              ? {
+                  transform: packTilt
+                    ? `perspective(820px) rotateX(${packTilt.rx.toFixed(2)}deg) rotateY(${packTilt.ry.toFixed(2)}deg) scale(1.03)`
+                    : "perspective(820px) rotateX(0deg) rotateY(0deg) scale(1)",
+                  transition: packTilt
+                    ? "transform 80ms linear"
+                    : "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }
+              : undefined
+          }
+        >
+          <ListingArt item={selected.item} interactiveFoil hideFinishTag />
+        </div>
       </div>
-      {selected.isMine ? (
-        <ActionButton
-          ref={actionButton}
-          className={s.inspectorAction}
-          data-tone="danger"
-          aria-haspopup="dialog"
-          disabled={!ready?.canTrade}
-          onClick={() => {
-            returnTarget.current = actionButton.current;
-            setCancelling(selected);
-          }}
-        >
-          Cancel listing
-        </ActionButton>
-      ) : (
-        <ActionButton
-          ref={actionButton}
-          className={s.inspectorAction}
-          aria-haspopup="dialog"
-          onClick={() => {
-            returnTarget.current = actionButton.current;
-            setBuying(selected);
-          }}
-        >
-          Buy
-        </ActionButton>
+
+      <div className={s.inspectorHeader}>
+        <h3 className={s.inspectorTitle}>{listingName(selected.item)}</h3>
+        <p className={s.inspectorEyebrow}>
+          {selected.item.kind === "card"
+            ? isSpecialFinish(selected.item.finish)
+              ? `${selected.item.setCode ?? selected.item.setName} · ${selected.item.finish}`
+              : (selected.item.setCode ?? selected.item.setName)
+            : selected.item.setName}
+        </p>
+      </div>
+
+      <div className={s.bidAskCard}>
+        <div className={s.bidAskHead}>
+          <span className={s.bidAskLabel}>
+            {selected.isMine ? "Your listing" : "Buy now"}
+          </span>
+          <span className={s.bidAskSub}>
+            {`${formatQuantity(selected.item.kind, selected.quantity)} at price`}
+          </span>
+        </div>
+        <div className={s.bidAskPrice}>
+          <CoinAmount
+            amount={selectedShowPerEach ? selectedUnitPrice : selected.total}
+            iconSrc={COIN}
+          />
+          {selectedShowPerEach && (
+            <span className={s.productPriceUnit}>/ ea</span>
+          )}
+        </div>
+
+        {canSelectListingQty(selected) && (
+          <div
+            className={s.qtyStepper}
+            role="group"
+            aria-label="Select quantity"
+          >
+            <span className={s.specLabel}>Quantity</span>
+            <div className={s.qtyControls}>
+              <button
+                type="button"
+                className={s.qtyBtn}
+                aria-label="Decrease quantity"
+                disabled={activeListingQty <= 1}
+                onClick={() => setBuyQty((q) => Math.max(1, q - 1))}
+              >
+                −
+              </button>
+              <span className={s.qtyValue}>{activeListingQty}</span>
+              <button
+                type="button"
+                className={s.qtyBtn}
+                aria-label="Increase quantity"
+                disabled={activeListingQty >= selected.quantity}
+                onClick={() =>
+                  setBuyQty((q) => Math.min(selected.quantity, q + 1))
+                }
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className={s.qtyMaxBtn}
+                disabled={activeListingQty === selected.quantity}
+                onClick={() => setBuyQty(selected.quantity)}
+              >
+                Max
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selected.isMine ? (
+          <button
+            ref={actionButton}
+            type="button"
+            className={s.inspectorAction}
+            data-tone="danger"
+            aria-haspopup="dialog"
+            disabled={!ready?.canTrade}
+            onClick={() => {
+              returnTarget.current = actionButton.current;
+              setCancelling(selected);
+            }}
+          >
+            Cancel listing
+          </button>
+        ) : (
+          <button
+            ref={actionButton}
+            type="button"
+            className={s.inspectorAction}
+            aria-haspopup="dialog"
+            onClick={() => {
+              returnTarget.current = actionButton.current;
+              setBuying(selected);
+            }}
+          >
+            {activeListingTotal !== null ? (
+              <>
+                {canSelectListingQty(selected)
+                  ? `Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`
+                  : `Buy for ${activeListingTotal.toLocaleString("en-US")}`}
+                <img className={s.inlineCoinBtn} src={COIN} alt="" />
+              </>
+            ) : (
+              "Buy"
+            )}
+          </button>
+        )}
+      </div>
+
+      {ready?.placeBuyOrder && (
+        <div className={s.bidAskCard}>
+          <div className={s.bidAskHead}>
+            <span className={s.bidAskLabel}>Buy orders</span>
+            <span className={s.bidAskSub}>
+              {selectedOrders.length > 0
+                ? `${totalBidQuantity} requested`
+                : "No open bids"}
+            </span>
+          </div>
+
+          {highestBid && (
+            <div className={s.bidAskPrice}>
+              <CoinAmount amount={highestBid.unitPriceCoins} iconSrc={COIN} />
+              <span className={s.productPriceUnit}>/ ea</span>
+            </div>
+          )}
+
+          <div
+            className={
+              bestFillableBid && ready.fillBuyOrder
+                ? s.bidAskActions
+                : undefined
+            }
+          >
+            {bestFillableBid && ready.fillBuyOrder && (
+              <button
+                ref={sellOrderButton}
+                type="button"
+                className={s.inspectorActionSecondary}
+                aria-haspopup="dialog"
+                onClick={() => setSellingOrder(bestFillableBid)}
+              >
+                {`Sell now ${bestFillableBid.unitPriceCoins.toLocaleString("en-US")}`}
+                <img className={s.inlineCoin} src={COIN} alt="" />
+              </button>
+            )}
+            <button
+              ref={buyOrderButton}
+              type="button"
+              className={s.inspectorActionSecondary}
+              aria-haspopup="dialog"
+              disabled={buyOrderTargets.length === 0}
+              onClick={() => setIsPlacingOrder(true)}
+            >
+              Place bid
+            </button>
+          </div>
+        </div>
       )}
     </div>
   ) : null;
 
   const isEmptyMarket = ready !== null && ready.listings.length === 0;
   const arrival = useArrival(shown.length > 0);
+  const showDesktopInspector = !isCompact && selected !== null;
+
   return (
-    <section className={cards.page} aria-label="Listings">
-      <div className={cards.main}>
-        <div className={s.toolbar}>
-          <div className={s.search}>
-            <TextField
-              type="search"
-              label="Search listings"
-              placeholder="Search listings…"
-              value={query.search}
-              onValueChange={(value) => update({ search: value })}
-              hideLabel
-              treatment="compact-form"
+    <section className={s.ledgerPage} aria-label="Market">
+      <div
+        className={s.toolbar}
+        role="toolbar"
+        aria-label="Market controls"
+        aria-controls="market-listings-grid"
+      >
+        <div className={s.search}>
+          <TextField
+            type="search"
+            label="Search market"
+            placeholder="Search cards, sealed products, sets…"
+            value={query.search}
+            onValueChange={(value) => update({ search: value })}
+            hideLabel
+            treatment="compact-form"
+          />
+        </div>
+
+        <button
+          ref={filtersButton}
+          type="button"
+          className={s.capsule}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={s.chevronIcon} aria-hidden="true" />
+          Filters
+          {count > 0 && <span className={s.capsuleCount}>{count}</span>}
+        </button>
+
+        <div className={s.toolbarSpacer} aria-hidden="true" />
+
+        <div
+          className={s.toolbarActions}
+          role="group"
+          aria-label="Market actions"
+        >
+          <div className={s.sortWrap}>
+            <SelectMenu
+              label="Sort listings"
+              {...(isPhone ? {} : { valuePrefix: "Sort: " })}
+              value={query.sort}
+              options={sorts.map((sort) => ({
+                value: sort,
+                label: SORT_LABELS[sort],
+              }))}
+              onValueChange={(value) => update({ sort: value as ListingSort })}
+              disabled={!ready}
             />
           </div>
-          <SelectMenu
-            label="Item type"
-            value={query.kind}
-            options={KINDS.map((kind) => ({
-              value: kind,
-              label: KIND_LABELS[kind],
-            }))}
-            onValueChange={(value) => update({ kind: value as ListingKind })}
-            disabled={!ready}
-          />
           <button
-            ref={filtersButton}
-            type="button"
-            className={cards.filtersButton}
-            aria-expanded={isFilterOpen}
-            aria-haspopup="dialog"
-            disabled={!ready}
-            onClick={() => setIsFilterOpen((open) => !open)}
-          >
-            {count > 0 ? `Filters (${count})` : "Filters"}
-            <ChevronDown className={cards.chevron} aria-hidden="true" />
-          </button>
-          <ActionButton
             ref={createButton}
-            className={s.create}
-            treatment="compact-form"
-            icon={<Plus aria-hidden="true" />}
+            type="button"
+            className={s.primaryPill}
             aria-haspopup="dialog"
             disabled={!ready?.canTrade}
             onClick={() => setIsCreating(true)}
           >
-            Create listing
-          </ActionButton>
+            <Plus className={s.chevronIcon} aria-hidden="true" />
+            New listing
+          </button>
         </div>
-        <div className={s.secondRow}>
-          <div className={s.secondRowStart}>
-            <Checkbox
-              treatment="outline"
-              label="Only my listings"
-              checked={query.mine}
-              onCheckedChange={(checked) => update({ mine: checked })}
-            />
-            {ready?.placeBuyOrder && (
-              <ActionButton
-                ref={buyOrderButton}
-                treatment="compact-form"
-                aria-haspopup="dialog"
-                disabled={buyOrderTargets.length === 0}
-                onClick={() => setIsPlacingOrder(true)}
-              >
-                Place buy order
-              </ActionButton>
-            )}
-          </div>
-          <SelectMenu
-            label="Sort listings"
-            // A phone keeps the sort beside Only my listings, so it drops "Sort: ".
-            {...(isPhone ? {} : { valuePrefix: "Sort: " })}
-            value={query.sort}
-            options={sorts.map((sort) => ({
-              value: sort,
-              label: SORT_LABELS[sort],
-            }))}
-            onValueChange={(value) => update({ sort: value as ListingSort })}
-            disabled={!ready}
-          />
-        </div>
-        {chips.length > 0 && (
-          <div className={cards.chips} aria-label="Active filters" role="group">
-            <AnimatePresence initial={false}>
-              {chips.map((chip) => (
-                <FilterChip
-                  key={chip.key}
-                  label={chip.label}
-                  onRemove={chip.remove}
-                />
-              ))}
-            </AnimatePresence>
-            <button
-              type="button"
-              className={cards.clearFilters}
-              onClick={resetFilters}
-            >
-              Clear filters
-            </button>
-          </div>
-        )}
-        <h2 ref={listHeading} className={s.srOnly} tabIndex={-1}>
-          Listings
-        </h2>
-        {shown.length > 0 ? (
-          <div
-            ref={scrollRegion}
-            className={s.rows}
-            role="region"
-            aria-label="Listing rows"
-          >
-            {shown.map((listing, index) => (
-              <motion.div
-                key={listing.id}
-                data-listing={listing.id}
-                {...arrival.item(index)}
-              >
-                <ListingRow
-                  item={summaryItem(listing.item, listing.quantity)}
-                  seller={listing.seller.name}
-                  price={{ amount: listing.total, iconSrc: COIN }}
-                  selected={!isCompact && listing.id === selected?.id}
-                  onSelect={() => {
-                    select(listing.id);
-                    if (isCompact) setIsInspecting(true);
-                  }}
-                />
-              </motion.div>
-            ))}
-            {ready?.isAppending && (
-              <p className={cards.appending} role="status">
-                <span className={cards.smallSpinner} aria-hidden="true" />
-                Loading more listings…
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className={`${cards.center} ${s.quiet}`}>
-            {source.status === "loading" ||
-            (ready?.isAppending && ready.listings.length === 0) ? (
-              <p className={cards.loading} role="status">
-                <span className={cards.spinner} aria-hidden="true" />
-                Loading listings…
-              </p>
-            ) : source.status === "signed-out" ||
-              source.status === "unregistered" ? (
-              <EmptyState {...GAP_COPY[source.status]} />
-            ) : source.status === "unavailable" ||
-              ready?.isUnread ? null : query.mine &&
-              !ready?.listings.some((listing) => listing.isMine) ? (
-              <EmptyState title="No active listings." />
-            ) : isEmptyMarket ? (
-              <EmptyState title="No listings yet." />
-            ) : (
-              <EmptyState
-                title="No matching listings."
-                // Clear filters keeps the search, so it is offered only when filters narrow the list.
-                {...(count > 0
-                  ? {
-                      action: (
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={resetFilters}
-                        >
-                          Clear filters
-                        </ActionButton>
-                      ),
-                    }
-                  : {})}
-              />
-            )}
-          </div>
-        )}
       </div>
 
-      <aside
-        className={cards.inspector}
-        aria-label="Selected listing"
-        inert={(isFilterOpen && !isCompact) || undefined}
-        data-covered={(isFilterOpen && !isCompact) || undefined}
-      >
-        {!isCompact && selected && (
-          // Choosing another listing settles its details in; nothing slides out.
-          <motion.div
-            key={selected.id}
-            className={s.inspectorSettle}
-            initial={{ opacity: 0, y: m.travel / 3 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: m.duration.marker, ease: m.ease.arrive }}
+      {chips.length > 0 && (
+        <div className={cards.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={cards.clearFilters}
+            onClick={resetFilters}
           >
-            {inspector}
-          </motion.div>
+            Clear filters
+          </button>
+        </div>
+      )}
+
+      <div
+        className={showDesktopInspector ? s.splitGrid : s.splitGridSolo}
+      >
+        <div
+          className={s.productScroll}
+          id="market-listings-grid"
+          ref={scrollRegion}
+        >
+          <h2 ref={listHeading} className={s.srOnly} tabIndex={-1}>
+            Listings
+          </h2>
+
+          {shown.length > 0 ? (
+            <div
+              className={s.productGrid}
+              role="region"
+              aria-label="Marketplace listings"
+            >
+              {shown.map((listing, index) => {
+                const isSelected = !isCompact && listing.id === selected?.id;
+                const name = listingName(listing.item);
+                const isFoil =
+                  listing.item.kind === "card" &&
+                  isSpecialFinish(listing.item.finish);
+                const unitPrice = listingUnitPrice(listing);
+                const showPerEach = unitPrice !== null && listing.quantity > 1;
+                const topBid = listing.assetId
+                  ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
+                  : null;
+                return (
+                  <motion.div
+                    key={listing.id}
+                    data-listing={listing.id}
+                    {...arrival.item(index)}
+                  >
+                    <button
+                      type="button"
+                      className={s.productCard}
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        select(listing.id);
+                        if (isCompact) setIsInspecting(true);
+                      }}
+                    >
+                      <span className={s.productArtBox}>
+                        <span className={s.cardBadgeRow}>
+                          <span>
+                            {listing.isMine && (
+                              <span className={s.mineBadge}>Yours</span>
+                            )}
+                          </span>
+                          {isFoil && listing.item.kind === "card" && (
+                            <span className={s.foilPill}>
+                              {listing.item.finish}
+                            </span>
+                          )}
+                        </span>
+                        <span className={s.productArtInner}>
+                          <ListingArt item={listing.item} hideFinishTag />
+                        </span>
+                      </span>
+
+                      <span className={s.productBody}>
+                        <span className={s.productPriceRow}>
+                          <span className={s.productPrice}>
+                            <CoinAmount
+                              amount={showPerEach ? unitPrice : listing.total}
+                              iconSrc={COIN}
+                            />
+                            {showPerEach && (
+                              <span className={s.productPriceUnit}>/ ea</span>
+                            )}
+                          </span>
+                          {topBid && (
+                            <span className={s.productBidHint}>
+                              {`Bid ${topBid.unitPriceCoins.toLocaleString("en-US")}`}
+                              <img
+                                className={s.inlineCoin}
+                                src={COIN}
+                                alt=""
+                              />
+                            </span>
+                          )}
+                        </span>
+                        <span className={s.productTitle}>{name}</span>
+                        <span className={s.productMeta}>
+                          {listing.item.kind === "card"
+                            ? `${listing.item.setCode ?? listing.item.setName} · ${listing.quantity} listed`
+                            : `${formatQuantity("pack", listing.quantity)} listed`}
+                        </span>
+                      </span>
+                    </button>
+                  </motion.div>
+                );
+              })}
+              {ready?.isAppending && (
+                <p className={cards.appending} role="status">
+                  <span className={cards.smallSpinner} aria-hidden="true" />
+                  Loading more listings…
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className={`${cards.center} ${s.quiet}`}>
+              {source.status === "loading" ||
+              (ready?.isAppending && ready.listings.length === 0) ? (
+                <p className={cards.loading} role="status">
+                  <span className={cards.spinner} aria-hidden="true" />
+                  Loading listings…
+                </p>
+              ) : source.status === "signed-out" ||
+                source.status === "unregistered" ? (
+                <EmptyState {...GAP_COPY[source.status]} />
+              ) : source.status === "unavailable" ||
+                ready?.isUnread ? null : query.mine &&
+                !ready?.listings.some((listing) => listing.isMine) ? (
+                <EmptyState title="No active listings." />
+              ) : isEmptyMarket ? (
+                <EmptyState title="No listings yet." />
+              ) : (
+                <EmptyState
+                  title="No matching listings."
+                  {...(count > 0
+                    ? {
+                        action: (
+                          <ActionButton
+                            treatment="compact-form"
+                            onClick={resetFilters}
+                          >
+                            Clear filters
+                          </ActionButton>
+                        ),
+                      }
+                    : {})}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {showDesktopInspector && (
+          <aside
+            className={s.inspectorCard}
+            aria-label="Selected listing"
+            inert={isFilterOpen || undefined}
+            data-covered={isFilterOpen || undefined}
+          >
+            <motion.div
+              key={selected.id}
+              className={s.inspectorSettle}
+              initial={{ opacity: 0, y: m.travel / 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: m.duration.marker, ease: m.ease.arrive }}
+            >
+              {inspector}
+            </motion.div>
+          </aside>
         )}
-      </aside>
+      </div>
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel
@@ -702,6 +1047,7 @@ export function ListingsPage({
           <BuyDialog
             open={buying !== null || operation?.kind === "buy"}
             listing={buying}
+            initialQuantity={activeListingQty}
             operation={operation}
             balance={ready.balance}
             canTrade={ready.canTrade}
@@ -745,9 +1091,26 @@ export function ListingsPage({
           <CreateListingDialog
             open={isCreating || operation?.kind === "create"}
             assets={ready.assets}
+            buyTargets={buyOrderTargets}
+            balance={ready.balance}
+            topBidByAsset={topBidByAsset}
+            lowestAskByAsset={lowestAskByAsset}
             operation={operation}
             canTrade={ready.canTrade}
             onCreate={ready.create}
+            {...(ready.placeBuyOrder
+              ? {
+                  onPlaceBuyOrder: async (input) => {
+                    const res = await ready.placeBuyOrder!(input);
+                    if (res.ok) {
+                      setOrderNotice(
+                        `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins).`,
+                      );
+                    }
+                    return res;
+                  },
+                }
+              : {})}
             onCheck={ready.checkStatus}
             onDismissRejection={ready.dismissOperation}
             onClose={() => setIsCreating(false)}
@@ -757,12 +1120,15 @@ export function ListingsPage({
             <BuyOrderDialog
               open={isPlacingOrder}
               targets={buyOrderTargets}
+              initialAssetId={selected?.assetId ?? null}
               balance={ready.balance}
+              lowestAsk={selectedUnitPrice}
+              highestBid={highestBid?.unitPriceCoins ?? null}
               onPlace={async (input) => {
                 const res = await ready.placeBuyOrder!(input);
                 if (res.ok) {
                   setOrderNotice(
-                    `Buy order placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins escrowed).`,
+                    `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} coins).`,
                   );
                 }
                 return res;
@@ -771,11 +1137,29 @@ export function ListingsPage({
               returnFocusRef={buyOrderButton}
             />
           )}
+          {ready.fillBuyOrder && (
+            <SellToBuyOrderDialog
+              open={sellingOrder !== null}
+              order={sellingOrder}
+              onSell={async (order, qty) => {
+                const res = await ready.fillBuyOrder!(order.id, qty);
+                if (res.ok) {
+                  const payout = qty * order.unitPriceCoins;
+                  setOrderNotice(
+                    `Sold ${qty} × ${listingName(order.item)} for ${payout.toLocaleString("en-US")} coins.`,
+                  );
+                }
+                return res;
+              }}
+              onClose={() => setSellingOrder(null)}
+              returnFocusRef={sellOrderButton}
+            />
+          )}
         </>
       )}
 
       <FeedbackMessages
-        label="Listings messages"
+        label="Market messages"
         presentation="toast"
         items={messages}
       />

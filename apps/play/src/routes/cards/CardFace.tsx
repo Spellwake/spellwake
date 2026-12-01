@@ -42,6 +42,7 @@ export function CardFace({
   borderColor,
   squareCorners = false,
   interactiveFoil = false,
+  hideFinishTag = false,
   reportStatus = false,
   onStateChange,
   loading = "lazy",
@@ -64,6 +65,8 @@ export function CardFace({
   squareCorners?: boolean | undefined;
   /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
   interactiveFoil?: boolean;
+  /** Suppresses the small corner finish tag when the host renders its own stage badge. */
+  hideFinishTag?: boolean;
   /** Says "Loading artwork…" over the frame while the face loads, as the inspector does. */
   reportStatus?: boolean;
   onStateChange?: (state: ArtState) => void;
@@ -71,6 +74,7 @@ export function CardFace({
 }): ReactElement {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ArtState>(url ? "loading" : "none");
+  const [stageReady, setStageReady] = useState(false);
   const retryTimerRef = useRef<number | null>(null);
   const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
   const foilId = treatment.finish;
@@ -78,8 +82,9 @@ export function CardFace({
   const resolvedPattern = patternKind ?? treatment.patternKind;
   const isFoil = foilId !== "nonfoil";
   const resolvedSerial = treatment.serialNumber ?? serialNumber ?? null;
-  const wantsInteractiveStage =
-    interactiveFoil && (isFoil || Boolean(resolvedSerial) || squareCorners);
+  // Mount the interactive 3D WebGL2 stage for ALL cards when interactiveFoil is enabled
+  // (foil finishes AND nonfoil cardstock/holo-stamp).
+  const wantsInteractiveStage = interactiveFoil;
 
   useEffect(() => {
     if (retryTimerRef.current !== null) {
@@ -88,6 +93,7 @@ export function CardFace({
     }
     setAttempt(0);
     setState(url ? "loading" : "none");
+    setStageReady(false);
     return () => {
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
@@ -116,6 +122,7 @@ export function CardFace({
         <img
           key={source}
           className={s.faceImage}
+          style={stageReady && wantsInteractiveStage ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
           loading={loading}
@@ -142,7 +149,7 @@ export function CardFace({
       )}
       {source && state === "loaded" && wantsInteractiveStage && (
         <>
-          {isFoil && (
+          {isFoil && !stageReady && (
             <span
               className={s.foilOverlay}
               data-foil={foilId}
@@ -158,15 +165,20 @@ export function CardFace({
               {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
               {...(borderColor ? { borderColor } : {})}
               {...(squareCorners ? { squareCorners } : {})}
+              onReady={() => setStageReady(true)}
             />
           </Suspense>
         </>
       )}
-      {source && isFoil && state === "loaded" && !wantsInteractiveStage && (
-        <span className={s.foilTag} aria-hidden="true">
-          {FOIL_FINISH_SPECS[foilId].shortLabel}
-        </span>
-      )}
+      {source &&
+        isFoil &&
+        state === "loaded" &&
+        !wantsInteractiveStage &&
+        !hideFinishTag && (
+          <span className={s.foilTag} aria-hidden="true">
+            {FOIL_FINISH_SPECS[foilId].shortLabel}
+          </span>
+        )}
       {source &&
         resolvedSerial &&
         state === "loaded" &&

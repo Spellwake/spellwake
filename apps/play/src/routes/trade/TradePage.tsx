@@ -22,8 +22,6 @@ import {
 } from "@spellwake/ui";
 import { CroppedArt } from "../../account/Portrait";
 import type { Portrait } from "../../account/account-sources";
-import { useDemoIdentity } from "../../account/demo-account";
-import { useAccount } from "../../auth/AccountProvider";
 import { CONNECTED_IDENTITY } from "../../account/connected-account";
 import { PackWrapper } from "../packs/PackWrapper";
 import {
@@ -111,10 +109,7 @@ function Face({ portrait }: { portrait: Portrait | null }): ReactNode {
   );
 }
 function useOwnPortrait(): Portrait | null {
-  const preview = useDemoIdentity();
-  return useAccount().state.status === "unconfigured"
-    ? preview.portrait
-    : CONNECTED_IDENTITY.portrait;
+  return CONNECTED_IDENTITY.portrait;
 }
 
 /**

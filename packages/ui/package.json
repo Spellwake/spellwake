@@ -20,6 +20,7 @@
     "interestfor": "1.0.14",
     "lucide-react": "1.66.0",
     "motion": "12.42.2",
+    "sonner": "^2.0.8",
     "vaul": "1.1.2"
   },
   "peerDependencies": {

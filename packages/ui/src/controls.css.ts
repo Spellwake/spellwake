@@ -21,28 +21,25 @@ import {
  */
 export const controlTokens = createGlobalTheme(":root", {
   color: {
-    ink: "#f7f1e6",
-    muted: "#bfb7a9",
-    hint: "#9b9488",
-    gold: "#f4da98",
-    edge: "rgba(248, 234, 204, 0.20)",
-    fieldEdge: "rgba(248, 234, 204, 0.18)",
-    formEdge: "rgba(248, 234, 204, 0.24)",
-    goldEdge: "rgba(232, 196, 122, 0.82)",
-    field: "rgba(7, 10, 17, 0.54)",
-    surface:
-      "linear-gradient(180deg, rgba(16, 22, 34, 0.56) 0%, rgba(9, 13, 21, 0.48) 100%)",
-    emphasis: "rgba(226, 188, 114, 0.18)",
-    menu: "linear-gradient(180deg, rgba(18, 24, 36, 0.86) 0%, rgba(10, 14, 22, 0.90) 100%)",
-    highlight: "rgba(255, 246, 224, 0.10)",
-    hover:
-      "linear-gradient(180deg, rgba(32, 41, 58, 0.74) 0%, rgba(18, 24, 36, 0.66) 100%)",
-    focus: "#f4da98",
-    headerEdge: "rgba(248, 234, 204, 0.24)",
-    headerFill:
-      "linear-gradient(180deg, rgba(20, 26, 38, 0.58) 0%, rgba(11, 15, 24, 0.52) 100%)",
-    headerField: "rgba(8, 12, 20, 0.56)",
-    primaryFill: "linear-gradient(180deg, #fae5b2 0%, #c49648 100%)",
+    ink: "#f6f2e8",
+    muted: "#aca69a",
+    hint: "#858077",
+    gold: "#e2c489",
+    edge: "rgba(255, 255, 255, 0.11)",
+    fieldEdge: "rgba(255, 255, 255, 0.12)",
+    formEdge: "rgba(255, 255, 255, 0.14)",
+    goldEdge: "rgba(239, 233, 216, 0.42)",
+    field: "rgba(10, 12, 18, 0.76)",
+    surface: "rgba(255, 255, 255, 0.05)",
+    emphasis: "rgba(239, 233, 216, 0.12)",
+    menu: "rgba(21, 25, 35, 0.95)",
+    highlight: "rgba(255, 255, 255, 0.07)",
+    hover: "rgba(255, 255, 255, 0.10)",
+    focus: "rgba(239, 233, 216, 0.72)",
+    headerEdge: "rgba(255, 255, 255, 0.12)",
+    headerFill: "rgba(18, 22, 31, 0.84)",
+    headerField: "rgba(10, 12, 18, 0.76)",
+    primaryFill: "#efe9d8",
   },
   font: {
     face: '"Inter", system-ui, -apple-system, sans-serif',
@@ -62,29 +59,29 @@ export const controlTokens = createGlobalTheme(":root", {
   },
   space: { xs: "6px", sm: "10px", md: "16px", lg: "22px", xl: "28px" },
   preference: {
-    fill: "linear-gradient(90deg, #c49648, #fae5b2)",
-    rail: "rgba(248, 234, 204, 0.18)",
-    cropRail: "rgba(248, 234, 204, 0.16)",
-    thumb: "linear-gradient(180deg, #fff0c9, #c49648)",
-    thumbEdge: "rgba(255, 250, 234, 0.88)",
-    on: "rgba(226, 188, 114, 0.72)",
-    off: "rgba(248, 234, 204, 0.18)",
-    offThumb: "#dcd4c4",
-    offEdge: "rgba(248, 234, 204, 0.30)",
-    cropEdge: "rgba(248, 234, 204, 0.24)",
-    cropSurface: "rgba(12, 16, 24, 0.58)",
-    optionInk: "#f7f1e6",
-    thumbHalo: "0 0 14px rgba(232, 192, 114, 0.44)",
-    railHeight: "7px",
-    railThumb: "22px",
+    fill: "#efe9d8",
+    rail: "rgba(255, 255, 255, 0.14)",
+    cropRail: "rgba(255, 255, 255, 0.14)",
+    thumb: "#f6f2e8",
+    thumbEdge: "rgba(255, 255, 255, 0.85)",
+    on: "#efe9d8",
+    off: "rgba(255, 255, 255, 0.14)",
+    offThumb: "#c9c4b8",
+    offEdge: "rgba(255, 255, 255, 0.22)",
+    cropEdge: "rgba(255, 255, 255, 0.16)",
+    cropSurface: "rgba(16, 19, 26, 0.82)",
+    optionInk: "#f6f2e8",
+    thumbHalo: "0 0 12px rgba(239, 233, 216, 0.30)",
+    railHeight: "6px",
+    railThumb: "20px",
     cropHeight: "6px",
     cropThumb: "20px",
-    switchWidth: "54px",
-    switchHeight: "30px",
-    switchThumb: "22px",
+    switchWidth: "50px",
+    switchHeight: "28px",
+    switchThumb: "20px",
     switchInset: "4px",
-    radioSize: "24px",
-    radioDot: "11px",
+    radioSize: "22px",
+    radioDot: "10px",
     optionGap: "16px",
     radioGap: "14px",
     adjustButton: "38px",
@@ -98,14 +95,13 @@ export const controlTokens = createGlobalTheme(":root", {
   ring: {
     line: "2px",
     offset: "2px",
-    glow: "0 0 0 1px rgba(232, 192, 114, 0.40), 0 0 18px rgba(232, 192, 114, 0.24)",
+    glow: "0 0 0 1px rgba(239, 233, 216, 0.28)",
   },
-  effect: { backdrop: "blur(14px) saturate(160%)" },
+  effect: { backdrop: "blur(18px) saturate(140%)" },
 });
 
 const t = controlTokens;
-const topBevel =
-  "inset 0 1px 0 rgba(255, 248, 228, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.44)";
+const topBevel = "inset 0 1px 0 rgba(255, 255, 255, 0.06)";
 const focus = {
   outline: `${t.ring.line} solid ${t.color.focus}`,
   outlineOffset: t.ring.offset,
@@ -126,7 +122,7 @@ const base = style({
   color: t.color.ink,
   border: `1px solid ${t.color.edge}`,
   borderRadius: t.size.radius,
-  boxShadow: `${topBevel}, 0 10px 26px rgba(0, 0, 0, 0.40)`,
+  boxShadow: `${topBevel}, 0 6px 18px rgba(0, 0, 0, 0.28)`,
 });
 
 export const button = style([
@@ -137,40 +133,41 @@ export const button = style([
     justifyContent: "center",
     gap: t.space.sm,
     paddingInline: t.space.lg,
+    borderRadius: "999px",
     cursor: "pointer",
-    letterSpacing: "0.01em",
+    userSelect: "none",
+    WebkitUserSelect: "none",
+    letterSpacing: "0.005em",
     "@media": {
       [standardMotion]: {
         transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
-        selectors: { "&:enabled:active": { transform: "scale(.97)" } },
+        selectors: { "&:enabled:active": { transform: "scale(.98)" } },
       },
     },
     selectors: {
       "&:enabled:hover": {
         background: t.color.hover,
-        borderColor: "rgba(234, 200, 132, 0.52)",
-        boxShadow: `${topBevel}, 0 12px 30px rgba(0, 0, 0, 0.46), 0 0 18px rgba(232, 192, 114, 0.14)`,
+        borderColor: "rgba(255, 255, 255, 0.22)",
+        boxShadow: `${topBevel}, 0 8px 22px rgba(0, 0, 0, 0.34)`,
       },
-      "&:enabled:active": { background: t.color.menu },
+      "&:enabled:active": { background: "rgba(255, 255, 255, 0.14)" },
       "&:focus-visible": focus,
-      "&:disabled": { opacity: 0.44, cursor: "default" },
+      "&:disabled": { opacity: 0.42, cursor: "default" },
     },
   },
 ]);
 
 export const emphasis = style({
-  color: "#151008",
+  color: "#14120e",
   fontWeight: 600,
   background: t.color.primaryFill,
-  borderColor: t.color.goldEdge,
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 253, 244, 0.72), 0 10px 26px rgba(0, 0, 0, 0.46), 0 0 22px rgba(232, 192, 114, 0.26)",
+  borderColor: "#efe9d8",
+  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
   selectors: {
     "&:enabled:hover": {
-      background: "linear-gradient(180deg, #fff0c9 0%, #d5a756 100%)",
-      borderColor: "#fae5b2",
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 253, 246, 0.84), 0 12px 30px rgba(0, 0, 0, 0.50), 0 0 28px rgba(232, 192, 114, 0.38)",
+      background: "#f7f3e8",
+      borderColor: "#f7f3e8",
+      boxShadow: "0 10px 26px rgba(0, 0, 0, 0.40)",
     },
   },
 });
@@ -181,7 +178,7 @@ export const headerButton = style({
   height: t.size.compact,
   fontSize: t.font.small,
   background: t.color.headerFill,
-  borderColor: t.color.goldEdge,
+  borderColor: t.color.edge,
   color: t.color.ink,
 });
 
@@ -189,15 +186,14 @@ export const formButton = style({ borderColor: t.color.formEdge });
 
 export const formPrimary = style({
   background: t.color.primaryFill,
-  borderColor: t.color.goldEdge,
-  color: "#151008",
+  borderColor: "#efe9d8",
+  color: "#14120e",
   fontWeight: 600,
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 253, 244, 0.72), 0 10px 26px rgba(0, 0, 0, 0.46)",
+  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
   selectors: {
     "&:enabled:hover": {
-      background: "linear-gradient(180deg, #fff0c9 0%, #d5a756 100%)",
-      borderColor: "#fae5b2",
+      background: "#f7f3e8",
+      borderColor: "#f7f3e8",
     },
   },
 });
@@ -361,12 +357,14 @@ export const trigger = style([
     gap: t.space.sm,
     paddingInline: "18px",
     cursor: "pointer",
+    userSelect: "none",
+    WebkitUserSelect: "none",
     textAlign: "left",
     borderColor: t.color.fieldEdge,
     selectors: {
       "&:hover": {
         background: t.color.hover,
-        borderColor: "rgba(234, 200, 132, 0.52)",
+        borderColor: "rgba(255, 255, 255, 0.22)",
       },
       "&:focus-visible": focus,
       '&[data-state="open"]': {
@@ -436,11 +434,13 @@ export const option = style({
   borderRadius: "8px",
   outline: "none",
   cursor: "pointer",
+  userSelect: "none",
+  WebkitUserSelect: "none",
   color: t.color.ink,
   selectors: {
     '&[data-state="checked"]': {
       background: t.color.emphasis,
-      color: t.color.gold,
+      color: "#f6f2e8",
       fontWeight: 600,
     },
     "&[data-highlighted]": { background: t.color.highlight },

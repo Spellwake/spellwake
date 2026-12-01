@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { EconomyCommand } from "@spellwake/application-contracts";
+import {
+  isUnlimitedBasicLandPrinting,
+  type EconomyCommand,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { useAccountSummary } from "../data/account";
 import { useEconomyCommand } from "../data/economy-commands";
@@ -255,6 +258,16 @@ export function useConnectedListings(): ListingsSource {
         const item = itemOf(entry.asset);
         const available = exact(entry.available);
         if (!item || available === null || available < 1) return [];
+        if (
+          item.kind === "card" &&
+          isUnlimitedBasicLandPrinting({
+            setCode: item.setCode,
+            collectorNumber: item.number,
+            finish: item.finish,
+          })
+        ) {
+          return [];
+        }
         return [{ id: entry.assetId, item, available }];
       }),
     );

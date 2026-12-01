@@ -26,27 +26,36 @@ export function FilterPanel({
   }, []);
   useEffect(() => {
     const onClose = () => close.current();
+    const isNestedMenuOpen = () =>
+      Boolean(
+        document.querySelector(
+          '[data-radix-popper-content-wrapper], [data-radix-select-viewport], [role="listbox"]',
+        ),
+      );
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !isNestedMenuOpen()) onClose();
     };
     const onPress = (event: PointerEvent) => {
+      // If any Radix Select / Popover / Listbox is currently open, this press
+      // is interacting with or dismissing that menu (Radix mounts a full-screen
+      // dismiss layer outside `panel`), so never close FilterPanel on the same press.
+      if (isNestedMenuOpen()) return;
       const target = event.target as Element | null;
-      // Menus open from the panel render elsewhere; pressing in them is not outside.
       if (
         target &&
+        target.isConnected &&
         !panel.current?.contains(target) &&
-        !target.closest(
-          "[data-radix-popper-content-wrapper], [role=listbox]",
-        ) &&
         !target.closest("[aria-haspopup=dialog]")
       )
         onClose();
     };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPress);
+    // Capture phase ensures we see any open Radix Select / Popover BEFORE
+    // Radix's own dismiss listener unmounts it on the same pointerdown/Escape.
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPress, true);
     return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPress, true);
     };
   }, []);
   return (

@@ -3,9 +3,11 @@ import { SelectMenu, TextField } from "@spellwake/ui";
 import type { CardQuery } from "../../collection/card-sources";
 import {
   FINISH_LABELS,
+  KIND_LABELS,
   readWhole,
   type Finish,
   type ListingFacets,
+  type ListingKind,
   type ListingQuery,
 } from "../../market/listing-sources";
 import { CardFilters } from "../cards/CardFilters";
@@ -36,7 +38,7 @@ export function ListingFilters({
   onChange: (next: Partial<ListingQuery>) => void;
 }): ReactElement {
   const id = useId();
-  const isCards = query.kind === "cards";
+  const showCardFacets = query.kind === "all" || query.kind === "cards";
   const [min, setMin] = useState(query.priceMin?.toString() ?? "");
   const [max, setMax] = useState(query.priceMax?.toString() ?? "");
   // Reset filters, or a removed chip, clears the typed bounds too.
@@ -65,14 +67,31 @@ export function ListingFilters({
 
   return (
     <>
+      <section className={s.facet} aria-labelledby={`${id}-kind`}>
+        <h3 className={s.facetLabel} id={`${id}-kind`}>
+          Product type
+        </h3>
+        <div>
+          <SelectMenu
+            label="Product type"
+            value={query.kind}
+            options={(Object.keys(KIND_LABELS) as ListingKind[]).map(
+              (value) => ({ value, label: KIND_LABELS[value] }),
+            )}
+            onValueChange={(value) =>
+              onChange({ kind: value as ListingKind })
+            }
+          />
+        </div>
+      </section>
       <CardFilters
         query={cardQuery}
-        facets={isCards ? facets : NO_CARD_FACETS}
+        facets={showCardFacets ? facets : NO_CARD_FACETS}
         sets={sets}
         // Card filters never change the sort, which is Listings' own.
         onChange={(next) => onChange(next as Partial<Omit<CardQuery, "sort">>)}
       />
-      {isCards && (
+      {showCardFacets && (
         <section className={s.facet} aria-labelledby={`${id}-finish`}>
           <h3 className={s.facetLabel} id={`${id}-finish`}>
             Finish

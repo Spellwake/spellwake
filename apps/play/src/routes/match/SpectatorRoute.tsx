@@ -14,11 +14,9 @@ import { ownerBearer } from "../../data/account";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import * as frame from "../../components/shell/frames.css";
 import { useConnectedReplay } from "../../match/connected-replay";
-import { useDemoReplay } from "../../match/demo-replay";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
   buildBroadcastOverlayModel,
-  MIN_SPECTATOR_DELAY_SECONDS,
   type SpectatorWindowPolicy,
 } from "../../match/spectator-overlay";
 import { seatBoard, type TableView } from "../../match/table-model";
@@ -226,39 +224,6 @@ function ReadySpectator({
   );
 }
 
-function PreviewSpectator(): ReactElement {
-  const navigate = useNavigate();
-  const source = useDemoReplay("steps");
-  const previewPolicy = useMemo<SpectatorWindowPolicy>(
-    () => ({
-      allowSpectators: true,
-      delaySeconds: MIN_SPECTATOR_DELAY_SECONDS,
-      organizerZeroDelay: false,
-      revealHandsAfterDelay: true,
-      broadcastOverlayEnabled: true,
-      isOrganizer: false,
-    }),
-    [],
-  );
-  if (source.status !== "ready") {
-    return (
-      <section className={s.empty} aria-label="Spectator">
-        <EmptyState
-          title="Spectator unavailable"
-          description="No preview broadcast is available."
-        />
-      </section>
-    );
-  }
-  return (
-    <ReadySpectator
-      source={source}
-      serverPolicy={previewPolicy}
-      onBack={() => void navigate("/league/standings")}
-    />
-  );
-}
-
 /** Mounted only after the server spectator stream window policy has explicitly authorized spectating. */
 function AuthorizedConnectedSpectator({
   matchId,
@@ -389,8 +354,6 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
 /** Delayed Live Spectator / Broadcast Caster route (`/spectate/:matchId`). */
 export function SpectatorRoute(): ReactElement {
   const { matchId } = useParams();
-  const isPreview = useAccount().state.status === "unconfigured";
-  if (isPreview) return <PreviewSpectator />;
   if (!matchId) {
     return (
       <section className={s.empty} aria-label="Spectator unavailable">

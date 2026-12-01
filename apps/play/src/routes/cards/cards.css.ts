@@ -371,10 +371,10 @@ export const foilOverlay = style({
 
 export const foilCanvasHost = style({
   position: "absolute",
-  inset: 0,
-  borderRadius: "inherit",
-  overflow: "hidden",
-  background: "#0a0c10",
+  inset: "-16%",
+  borderRadius: 0,
+  overflow: "visible",
+  background: "transparent",
   opacity: 0,
   cursor: "grab",
   transition: `opacity ${m.duration.feedback}s ${arrive}`,
@@ -668,51 +668,67 @@ export const panel = style({
   width: "396px",
   display: "flex",
   flexDirection: "column",
-  border: `1.5px solid ${champagne}`,
-  borderRadius: "14px",
-  background: "#0b1016",
-  boxShadow: "0 24px 60px #000c",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: "16px",
+  background: "rgba(21, 25, 35, 0.94)",
+  backdropFilter: "blur(22px) saturate(140%)",
+  WebkitBackdropFilter: "blur(22px) saturate(140%)",
+  boxShadow: "0 24px 64px rgba(0, 0, 0, 0.64)",
 });
 export const panelHead = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   padding: "20px 18px 14px 26px",
-  borderBottom: `1px solid ${rule}`,
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
 });
 export const panelTitle = style({
   margin: 0,
-  font: `34px/1 ${shellTokens.serif}`,
-  fontWeight: 400,
-  color: shellTokens.ink,
+  font: `30px/1.1 ${shellTokens.serif}`,
+  fontWeight: 500,
+  color: "#f6f2e8",
 });
 export const close = style({
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "44px",
-  height: "44px",
-  border: 0,
-  borderRadius: "10px",
-  background: "#ffffff12",
-  color: shellTokens.ink,
+  width: "36px",
+  height: "36px",
+  padding: 0,
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: "9px",
+  background: "rgba(255, 255, 255, 0.05)",
+  color: "#c8c2b6",
   cursor: "pointer",
+  userSelect: "none",
+  WebkitUserSelect: "none",
   selectors: {
-    "&:hover": { background: "#ffffff1f" },
+    "&:hover": {
+      background: "rgba(255, 255, 255, 0.12)",
+      borderColor: "rgba(255, 255, 255, 0.18)",
+      color: "#f6f2e8",
+    },
     "&:focus-visible": focus,
   },
+});
+globalStyle(`${close} svg`, {
+  width: "18px",
+  height: "18px",
+  display: "block",
+  flexShrink: 0,
 });
 export const panelScroll = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "4px 26px 10px",
+  scrollbarGutter: "stable",
+  padding: "4px 20px 10px 26px",
   scrollbarWidth: "thin",
-  scrollbarColor: "#71674f transparent",
+  scrollbarColor: "rgba(255, 255, 255, 0.22) transparent",
 });
 export const panelFoot = style({
-  padding: "18px 26px 22px",
-  borderTop: `1px solid ${rule}`,
+  padding: "16px 26px 20px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
 });
 globalStyle(`${panelFoot} > button`, { width: "100%" });
 
@@ -763,34 +779,54 @@ export const quiet = style({
   color: "#cfc4b1",
 });
 
-/** Color or Color identity: two segments, the chosen one filled. */
+/** Color or Color identity: two segments, animated sliding warm-ivory pill. */
 export const segments = style({
+  position: "relative",
   display: "grid",
   gridTemplateColumns: "auto auto",
   padding: "3px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "10px",
-  background: "#0b1016",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: "999px",
+  background: "#10131a",
 });
 export const segment = style({
+  position: "relative",
   appearance: "none",
-  minHeight: "40px",
-  padding: "0 12px",
+  minHeight: "34px",
+  padding: "0 13px",
   border: 0,
-  borderRadius: "8px",
+  borderRadius: "999px",
   background: "none",
-  color: shellTokens.ink,
-  font: `19px/1 ${shellTokens.serif}`,
+  color: "#aca69a",
+  fontFamily: t.font.face,
+  fontSize: "13.5px",
+  fontWeight: 500,
   whiteSpace: "nowrap",
   cursor: "pointer",
+  userSelect: "none",
+  WebkitUserSelect: "none",
+  transition: "color 160ms ease",
   selectors: {
+    "&:hover": { color: "#f6f2e8" },
     "&:focus-visible": focus,
     '&[aria-checked="true"]': {
-      background: "linear-gradient(180deg,#f1dcae,#d9bd85)",
-      color: "#1b1710",
+      color: "#14120e",
+      fontWeight: 600,
     },
   },
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
+});
+export const segmentThumb = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: "999px",
+  background: "#efe9d8",
+  zIndex: 0,
+  pointerEvents: "none",
+});
+export const segmentLabel = style({
+  position: "relative",
+  zIndex: 1,
 });
 export const symbols = style({ display: "flex", gap: "14px" });
 export const symbol = style({

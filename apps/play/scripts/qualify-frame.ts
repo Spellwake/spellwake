@@ -19,10 +19,6 @@ import {
 } from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import {
-  createDemoSeed,
-  createStressDecks,
-} from "../src/collection/data/demo-seed";
 
 const [origin, outputArgument, darkArt, brightArt, filter] =
   process.argv.slice(2);
@@ -219,18 +215,6 @@ const TRADE_PATH = "/collection/trade/mira";
 /** The Collection shelf's first example deck, filled with the approved reference list. */
 const BUILDER_DECK_ID = "00000000-0000-4000-8100-000000000001";
 const BUILDER_PATH = `/decks/${BUILDER_DECK_ID}`;
-const BUILDER_LIST: readonly (readonly [string, number])[] = [
-  ["Skirk Prospector", 4],
-  ["Mogg War Marshal", 4],
-  ["Goblin Instigator", 4],
-  ["Goblin Warchief", 4],
-  ["Goblin Chieftain", 4],
-  ["Goblin Matron", 4],
-  ["Lightning Bolt", 4],
-  ["Shock", 4],
-  ["Krenko's Command", 4],
-  ["Mountain", 20],
-];
 const cases: Case[] = [
   ...viewports.map((viewport): Case => ({
     viewport,
@@ -1106,45 +1090,7 @@ const cases: Case[] = [
   },
 ];
 
-const library = (decks: Decks): string | null => {
-  if (decks === "six") return null;
-  if (decks === "builder")
-    return JSON.stringify({
-      version: 1,
-      decks: createDemoSeed().decks.map((deck) => {
-        const id = deck.id.replace("-8000-", "-8100-");
-        return {
-          ...deck,
-          id,
-          mode: "collection",
-          ...(id === BUILDER_DECK_ID
-            ? {
-                format: "Modern",
-                entries: BUILDER_LIST.map(([name, quantity]) => ({
-                  id: crypto.randomUUID(),
-                  name,
-                  quantity: String(quantity),
-                  section: "main",
-                })),
-              }
-            : {}),
-        };
-      }),
-    });
-  const now = "2026-11-01T00:00:00.000Z";
-  return JSON.stringify({
-    version: 1,
-    decks:
-      decks === "none"
-        ? []
-        : createStressDecks(160).map((deck) => ({
-            ...deck,
-            mode: "collection",
-            createdAt: now,
-            updatedAt: now,
-          })),
-  });
-};
+const library = (_decks: Decks): string | null => null;
 
 type Finding = { check: string; detail: string };
 

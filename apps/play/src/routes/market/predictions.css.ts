@@ -17,18 +17,18 @@ const ONE = `${page} (inline-size < 44rem)`;
 const HEAD_STACK = `${page} (inline-size < 60rem)`;
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
-const champagne = "#e7cf9f";
-const gold = "#d9b878";
-const edge = "#cdb48a";
-const quietEdge = "#8f8064";
-const rule = "#a698774c";
-const muted = "#b9ae99";
+const champagne = "#efe9d8";
+const gold = "#efe9d8";
+const edge = "rgba(255, 255, 255, 0.22)";
+const quietEdge = "rgba(255, 255, 255, 0.10)";
+const rule = "rgba(255, 255, 255, 0.08)";
+const muted = "#aca69a";
 const danger = "#e98a7a";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
 } as const;
-const panel = "linear-gradient(180deg,#0d1218e6,#0a0e13f0)";
+const panel = "rgba(17, 21, 29, 0.78)";
 
 export const root = style({
   containerName: page,
@@ -170,16 +170,19 @@ export const card = style({
   display: "flex",
   flexDirection: "column",
   minWidth: 0,
-  padding: "24px 28px 20px",
-  border: `1.5px solid ${quietEdge}80`,
-  borderRadius: "14px",
+  padding: "24px 26px 20px",
+  border: `1px solid ${quietEdge}`,
+  borderRadius: "16px",
   background: panel,
-  boxShadow: "0 16px 40px #0007",
-  transition: `border-color 180ms ease-out, box-shadow 180ms ease-out`,
+  backdropFilter: "blur(18px) saturate(135%)",
+  WebkitBackdropFilter: "blur(18px) saturate(135%)",
+  boxShadow: "0 18px 46px rgba(0, 0, 0, 0.44)",
+  transition: `border-color 180ms ease-out, box-shadow 180ms ease-out, transform 180ms ease-out`,
   selectors: {
     "&:hover, &:focus-within": {
       borderColor: edge,
-      boxShadow: `0 16px 40px #0007, 0 0 0 1px ${edge}33, 0 0 28px ${gold}26`,
+      boxShadow: "0 22px 54px rgba(0, 0, 0, 0.56)",
+      transform: "translateY(-1px)",
     },
   },
   "@container": { [ONE]: { padding: "18px 18px 14px" } },
@@ -195,12 +198,12 @@ export const art = style({
   display: "block",
   overflow: "hidden",
   flexShrink: 0,
-  width: "100px",
+  width: "96px",
   aspectRatio: "1",
-  borderRadius: "6px",
-  border: `1px solid ${edge}66`,
-  background: "radial-gradient(circle at 50% 35%,#3a3020,#14110c 70%)",
-  boxShadow: "0 6px 18px #0009",
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  background: "#10131a",
+  boxShadow: "0 8px 20px rgba(0, 0, 0, 0.46)",
   "@container": { [ONE]: { width: "76px" } },
 });
 export const artSmall = style({ width: "72px" });

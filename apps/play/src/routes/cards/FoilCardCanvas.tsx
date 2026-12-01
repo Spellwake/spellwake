@@ -28,6 +28,7 @@ export function FoilCardCanvas({
   serialNumber,
   borderColor,
   squareCorners,
+  onReady,
 }: {
   url: string;
   finish: FoilFinishId;
@@ -36,46 +37,63 @@ export function FoilCardCanvas({
   serialNumber?: string | null;
   borderColor?: CardBorderColor | null;
   squareCorners?: boolean;
+  onReady?: () => void;
 }): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<FoilCardHandle | null>(null);
   const finishRef = useRef(finish);
   const neonRef = useRef(neonColor);
   const patternRef = useRef(patternKind);
+  const onReadyRef = useRef(onReady);
   finishRef.current = finish;
   neonRef.current = neonColor;
   patternRef.current = patternKind;
+  onReadyRef.current = onReady;
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
+    let rafId: number | null = null;
     setReady(false);
 
-    void loadFoilCardStage()
-      .then((mod) => {
+    // Defer WebGL2 context creation & GLSL compilation until after the click /
+    // dialog-open paint settles so switching cards or opening modals never
+    // blocks the main thread. Rapidly switching items cancels before WebGL runs.
+    const timer = window.setTimeout(() => {
+      rafId = window.requestAnimationFrame(() => {
         if (cancelled || !hostRef.current) return;
-        handleRef.current = mod.mountFoilCardStage(hostRef.current, {
-          url,
-          finish: finishRef.current,
-          ...(neonRef.current ? { neonColor: neonRef.current } : {}),
-          ...(patternRef.current ? { patternKind: patternRef.current } : {}),
-          ...(serialNumber ? { serialNumber } : {}),
-          ...(borderColor ? { borderColor } : {}),
-          ...(squareCorners ? { squareCorners } : {}),
-          canvasClassName: s.foilCanvas,
-          onReady: () => {
-            if (!cancelled) setReady(true);
-          },
-        });
-      })
-      .catch(() => {
-        // Keep CSS fallback visible if WebGL chunk fails to load.
+        void loadFoilCardStage()
+          .then((mod) => {
+            if (cancelled || !hostRef.current) return;
+            handleRef.current = mod.mountFoilCardStage(hostRef.current, {
+              url,
+              finish: finishRef.current,
+              ...(neonRef.current ? { neonColor: neonRef.current } : {}),
+              ...(patternRef.current ? { patternKind: patternRef.current } : {}),
+              ...(serialNumber ? { serialNumber } : {}),
+              ...(borderColor ? { borderColor } : {}),
+              ...(squareCorners ? { squareCorners } : {}),
+              canvasClassName: s.foilCanvas,
+              onReady: () => {
+                if (!cancelled) {
+                  setReady(true);
+                  onReadyRef.current?.();
+                }
+              },
+            });
+          })
+          .catch(() => {
+            // Keep CSS fallback visible if WebGL chunk fails to load.
+          });
       });
+    }, 120);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       handleRef.current?.dispose();
       handleRef.current = null;
       setReady(false);

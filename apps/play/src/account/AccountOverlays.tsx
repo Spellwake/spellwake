@@ -19,15 +19,10 @@ import {
   useConnectedPublicProfile,
   type RegisteredSession,
 } from "./connected-account";
-import { useDemoAccountSettings, useDemoPublicProfile } from "./demo-account";
 import {
   useConnectedCosmetics,
   useConnectedDefaultSettings,
 } from "../cosmetics/connected-cosmetics";
-import {
-  useDemoCosmetics,
-  useDemoDefaultSettings,
-} from "../cosmetics/demo-cosmetics";
 import {
   COSMETIC_VIEWS,
   CosmeticsDialog,
@@ -73,9 +68,6 @@ type Closable = {
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 };
-function PreviewDefaults(props: Closable): ReactElement {
-  return <DefaultSettingsDialog {...props} source={useDemoDefaultSettings()} />;
-}
 function AccountDefaults(props: Closable): ReactElement {
   return (
     <DefaultSettingsDialog {...props} source={useConnectedDefaultSettings()} />
@@ -85,9 +77,6 @@ type CosmeticsProps = Closable & {
   view: CosmeticView;
   onViewChange: (view: CosmeticView) => void;
 };
-function PreviewCosmetics(props: CosmeticsProps): ReactElement {
-  return <CosmeticsDialog {...props} source={useDemoCosmetics()} />;
-}
 function AccountCosmetics(props: CosmeticsProps): ReactElement {
   return <CosmeticsDialog {...props} source={useConnectedCosmetics()} />;
 }
@@ -104,9 +93,6 @@ type SettingsProps = {
   onSectionChange: (section: AccountSection) => void;
   onClose: () => void;
 };
-function PreviewSettings(props: SettingsProps): ReactElement {
-  return <AccountSettingsDialog {...props} source={useDemoAccountSettings()} />;
-}
 function SignedInSettings({
   owner,
   services,
@@ -124,7 +110,6 @@ function SignedInSettings({
 }
 function AccountSettings(props: SettingsProps): ReactElement {
   const { state, services } = useAccount();
-  if (state.status === "unconfigured") return <PreviewSettings {...props} />;
   if (state.status === "ready" && state.session.accountId && services)
     return (
       <SignedInSettings {...props} owner={state.session} services={services} />
@@ -138,21 +123,6 @@ function AccountSettings(props: SettingsProps): ReactElement {
           ? "unregistered"
           : "unavailable";
   return <AccountSettingsDialog {...props} source={{ status: gap }} />;
-}
-
-function PreviewProfile({
-  playerId,
-  onClose,
-}: {
-  playerId: string;
-  onClose: () => void;
-}): ReactElement {
-  return (
-    <PublicProfileDialog
-      source={useDemoPublicProfile(playerId)}
-      onClose={onClose}
-    />
-  );
 }
 
 function ConnectedProfile({
@@ -182,8 +152,6 @@ function AccountProfile({
   onClose: () => void;
 }): ReactElement {
   const { state, services } = useAccount();
-  if (state.status === "unconfigured")
-    return <PreviewProfile playerId={playerId} onClose={onClose} />;
   if (state.status === "ready" && state.session.accountId && services)
     return (
       <ConnectedProfile
@@ -218,7 +186,6 @@ export function AccountOverlays({
     parseAsBoolean,
   );
   const [policy, setPolicy] = useQueryState("policy", policySection);
-  const isPreview = useAccount().state.status === "unconfigured";
   return (
     <>
       {policy && (
@@ -237,34 +204,20 @@ export function AccountOverlays({
           onClose={() => void setOpen(null)}
         />
       )}
-      {isDefaultsOpen &&
-        (isPreview ? (
-          <PreviewDefaults
-            returnFocusRef={accountButton}
-            onClose={() => void setDefaults(null)}
-          />
-        ) : (
-          <AccountDefaults
-            returnFocusRef={accountButton}
-            onClose={() => void setDefaults(null)}
-          />
-        ))}
-      {view &&
-        (isPreview ? (
-          <PreviewCosmetics
-            returnFocusRef={accountButton}
-            view={view}
-            onViewChange={(next) => void setView(next)}
-            onClose={() => void setView(null)}
-          />
-        ) : (
-          <AccountCosmetics
-            returnFocusRef={accountButton}
-            view={view}
-            onViewChange={(next) => void setView(next)}
-            onClose={() => void setView(null)}
-          />
-        ))}
+      {isDefaultsOpen && (
+        <AccountDefaults
+          returnFocusRef={accountButton}
+          onClose={() => void setDefaults(null)}
+        />
+      )}
+      {view && (
+        <AccountCosmetics
+          returnFocusRef={accountButton}
+          view={view}
+          onViewChange={(next) => void setView(next)}
+          onClose={() => void setView(null)}
+        />
+      )}
       {player && (
         <AccountProfile
           playerId={player}
