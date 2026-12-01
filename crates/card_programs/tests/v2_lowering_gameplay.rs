@@ -18481,5 +18481,108 @@ fn wave23_x_cant_be_zero_cumulative_upkeep_and_phantom_target_lowering() {
     }
 }
 
+#[test]
+fn wave24_mana_rule_and_multi_target_lowering() {
+    let vocab = test_vocab();
+
+    // 1. Sunken Citadel: SourceChosenColor mana yield with land-ability spending restriction.
+    let sunken_citadel = compile_card(
+        &vocab,
+        "Sunken Citadel",
+        "Land — Cave",
+        None,
+        None,
+        "This land enters tapped. As it enters, choose a color.
+{T}: Add one mana of the chosen color.
+{T}: Add two mana of the chosen color. Spend this mana only to activate abilities of land sources.",
+    );
+    assert_eq!(sunken_citadel.activated.len(), 2);
+    assert!(
+        sunken_citadel.activated[1]
+            .body
+            .instructions
+            .iter()
+            .any(|ins| matches!(
+                ins,
+                spellwake_engine::program::Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::PlayerMutation::AddMana(
+                            spellwake_engine::program::EffectManaYield::SourceChosenColor {
+                                restriction: Some(_),
+                                ..
+                            }
+                        )
+                    )
+            )),
+        "Sunken Citadel second ability must carry SourceChosenColor with a land-ability restriction"
+    );
+
+    // 2. Klauth & Leyline Immersion: plain `any_spell` -> ManaRestriction::CastSpell, plus ColorCombination for 5-mana any-combination.
+    let klauth = compile_card(
+        &vocab,
+        "Klauth, Unrivaled Ancient",
+        "Legendary Creature — Dragon",
+        Some("{5}{R}{G}"),
+        Some(("4", "4")),
+        "Flying, haste
+Whenever Klauth attacks, add X mana in any combination of colors, where X is the total power of attacking creatures. Spend this mana only to cast spells. Until end of turn, you don't lose this mana as steps and phases end.",
+    );
+    assert_eq!(klauth.triggered.len(), 1);
+
+    let leyline_immersion = compile_card(
+        &vocab,
+        "Leyline Immersion",
+        "Enchantment — Aura",
+        Some("{3}{G}"),
+        None,
+        "Enchant legendary creature
+Enchanted creature has ward {2} and \"{T}: Add five mana in any combination of colors. Spend this mana only to cast spells.\"",
+    );
+    assert!(leyline_immersion.continuous.is_some());
+
+    // 3. Thieving Varmint: `owner: NotYou` lowers via existing SpellCastMode::NotOwned.
+    let thieving_varmint = compile_card(
+        &vocab,
+        "Thieving Varmint",
+        "Creature — Rogue",
+        Some("{1}{B}"),
+        Some(("2", "1")),
+        "Deathtouch, lifelink
+{T}, Pay 1 life: Add two mana of any one color. Spend this mana only to cast spells you don't own.",
+    );
+    assert_eq!(thieving_varmint.activated.len(), 1);
+
+    // 4. Compel Brutality: two-target planeswalker loyalty damage mode.
+    let compel_brutality = compile_card(
+        &vocab,
+        "Compel Brutality",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Choose one —
+• Target creature you control deals damage equal to its power to target creature or planeswalker an opponent controls.
+• Target planeswalker you control deals damage equal to its loyalty to target creature or planeswalker an opponent controls.",
+    );
+    assert!(
+        matches!(compel_brutality.kind, spellwake_engine::program::ProgramKind::Spell(ref s) if s.modes.is_some())
+    );
+
+    // 5. Shower of Coals: Threshold conditional damage sharing AnnouncedTargets.
+    let shower_of_coals = compile_card(
+        &vocab,
+        "Shower of Coals",
+        "Sorcery",
+        Some("{3}{R}{R}"),
+        None,
+        "Shower of Coals deals 2 damage to each of up to three targets.
+Threshold — Shower of Coals deals 4 damage to each of those permanents and/or players instead if there are seven or more cards in your graveyard.",
+    );
+    assert!(matches!(
+        shower_of_coals.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

@@ -8770,6 +8770,30 @@ fn lower_damage_recipients(
                     });
                 }
             }
+            if !*another
+                && acc.target_set
+                && acc.target == BodyTarget::SINGLE_ANY_TARGET
+                && ctx.inside_control_flow_depth > 0
+                && let Some((min_targets, max_targets)) = damage_announced_bounds(*count)
+                && acc.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::DealDamage(spec)
+                            if matches!(
+                                spec.recipients,
+                                DamageTargetQuery::AnnouncedTargets {
+                                    min_targets: prev_min,
+                                    max_targets: prev_max,
+                                } if prev_min == min_targets && prev_max == max_targets
+                            )
+                    )
+                })
+            {
+                return Ok(DamageTargetQuery::AnnouncedTargets {
+                    min_targets,
+                    max_targets,
+                });
+            }
             if !acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)) {
                 let (min, max) = atoms::lower_target_count_bounds(*count)?;
                 let slot_id = ctx.alloc_binding()?;
@@ -21488,6 +21512,28 @@ fn try_lower_source_bound_damage_expr(
                 query: Box::new(ObjectQuery::Bound(src_slot_id)),
                 op: spellwake_engine::program::QueryAggregateOp::Stat {
                     stat: atoms::lower_stat_kind(*stat),
+                    op: StatAggregate::Sum,
+                },
+            })
+        }
+        v2::ValueExpr::CounterCount {
+            subject,
+            kind: v2::CounterKind::Loyalty,
+        } if matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::SameTarget
+            ) | v2::SubjectRef::SelfObject
+        ) =>
+        {
+            Some(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::Bound(src_slot_id)),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat: ObjectStatKind::Loyalty,
                     op: StatAggregate::Sum,
                 },
             })

@@ -453,7 +453,10 @@ pub(crate) fn lower_mana_spec(
         }
         v2::ManaSpec::ChosenColor(amount) => {
             let lowered = lower_value_expr(amount, ctx)?;
-            Ok(EffectManaYield::SourceChosenColor { amount: lowered })
+            Ok(EffectManaYield::SourceChosenColor {
+                amount: lowered,
+                restriction: None,
+            })
         }
         v2::ManaSpec::ThatColor(_) => Err(LoweringError::Unsupported("v2:mana-spec:that-color")),
         v2::ManaSpec::Either(lhs, rhs) => {
@@ -524,7 +527,10 @@ pub(crate) fn lower_mana_spec(
                         LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
                     )?;
                     let total = scale_expr(lowered_scale, factor);
-                    Ok(EffectManaYield::SourceChosenColor { amount: total })
+                    Ok(EffectManaYield::SourceChosenColor {
+                        amount: total,
+                        restriction: None,
+                    })
                 }
                 v2::ManaSpec::DifferentColors(amount) => {
                     if lower_value_const(amount) != Some(1) {

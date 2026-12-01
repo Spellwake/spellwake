@@ -7272,6 +7272,16 @@ fn try_apply_mana_restriction_to_yield(
             };
             true
         }
+        EffectManaYield::SourceChosenColor {
+            amount,
+            restriction: None,
+        } => {
+            *yield_kind = EffectManaYield::SourceChosenColor {
+                amount,
+                restriction: Some(restriction),
+            };
+            true
+        }
         EffectManaYield::RetainedUntilCleanup(mut inner) => {
             let applied = try_apply_mana_restriction_to_yield(&mut inner, restriction);
             *yield_kind = EffectManaYield::RetainedUntilCleanup(inner);
