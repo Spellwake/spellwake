@@ -678,36 +678,17 @@ impl EffectWindow {
                 .ok_or(EffectError::InconsistentProgram)?;
             self.record_mana_lots(appearance, recipient, &produced, effect)?;
         }
-        let was_snow = sacrificed_source
+        let source_traits = sacrificed_source
             .as_ref()
-            .map(|source| source.was_snow)
-            .unwrap_or_else(|| {
-                before.evaluated.get(source).is_some_and(|object| {
-                    object
-                        .current_supertypes
-                        .contains(&crate::program::Supertype::Snow)
-                })
-            });
-        let was_treasure = sacrificed_source
-            .as_ref()
-            .map(|source| source.was_treasure)
-            .unwrap_or_else(|| {
-                before.evaluated.get(source).is_some_and(|object| {
-                    object
-                        .current_artifact_subtypes
-                        .contains(&crate::program::ArtifactSubtype::Treasure)
-                })
-            });
-        let was_creature = sacrificed_source
-            .as_ref()
-            .map(|source| source.was_creature)
+            .map(|source| source.source_traits.clone())
             .unwrap_or_else(|| {
                 before
                     .evaluated
                     .get(source)
-                    .is_some_and(|object| object.is_creature())
+                    .map(super::mana_provenance::mana_source_traits_for_evaluated)
+                    .unwrap_or_default()
             });
-        self.record_mana_source_traits(recipient, &produced, was_snow, was_treasure, was_creature);
+        self.record_mana_source_traits(recipient, &produced, &source_traits);
         let production = self.credit_mana(
             source,
             ability,
@@ -998,16 +979,10 @@ impl EffectWindow {
             &payment.restricted_mana,
             Some(&payment.from_lots),
         )?;
-        let (spent_snow, spent_treasure, spent_creature) =
-            self.consume_mana_source_traits(payment.payer, &payment.spend);
+        let spent_traits = self.consume_mana_source_traits(payment.payer, &payment.spend);
         if casting {
-            self.window.record_cast_mana_summary(
-                payment.source,
-                &payment.spend,
-                spent_snow,
-                spent_treasure,
-                spent_creature,
-            )?;
+            self.window
+                .record_cast_mana_summary(payment.source, &payment.spend, spent_traits)?;
             self.floating_mana.remember_cast(payment.source, spent);
         }
         self.debit_mana(payment.payer, &payment.spend);
@@ -3111,6 +3086,9 @@ impl EffectWindow {
                             .entry(owner)
                             .or_insert(0);
                         *count = count.saturating_add(1);
+                        self.characteristics
+                            .cards_left_graveyard_records_this_turn
+                            .push(appearance_to_zone_move_record(change, &change.before));
                     }
                     match change.reason {
                         crate::occurrence::ZoneReason::Discard { player }
@@ -3122,6 +3100,17 @@ impl EffectWindow {
                                 .entry(player)
                                 .or_insert(0);
                             *count = count.saturating_add(1);
+                            if matches!(
+                                change.reason,
+                                crate::occurrence::ZoneReason::CycleDiscard { .. }
+                            ) {
+                                let cycled = self
+                                    .characteristics
+                                    .cards_cycled_this_turn
+                                    .entry(player)
+                                    .or_insert(0);
+                                *cycled = cycled.saturating_add(1);
+                            }
                         }
                         crate::occurrence::ZoneReason::Sacrifice { player } => {
                             let count = self

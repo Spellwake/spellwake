@@ -105,21 +105,13 @@ impl EffectWindow {
             .and_then(|_| before.view().appearance(source.id()))
             .map(Box::new);
         let was_artifact = source_view.has_type(CardType::Artifact);
-        let was_snow = source_view
-            .current_supertypes
-            .contains(&crate::program::Supertype::Snow);
-        let was_treasure = source_view
-            .current_artifact_subtypes
-            .contains(&crate::program::ArtifactSubtype::Treasure);
-        let was_creature = source_view.is_creature();
+        let source_traits = super::mana_provenance::mana_source_traits_for_evaluated(&source_view);
         let names = source_view.current_names;
         let source_tap = SacrificedManaSource {
             tapped: tap,
             was_land,
             was_artifact,
-            was_snow,
-            was_treasure,
-            was_creature,
+            source_traits,
             names,
             spend_effect,
             source_appearance,

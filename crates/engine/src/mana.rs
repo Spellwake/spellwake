@@ -348,9 +348,7 @@ pub struct CastManaSummary {
     pub total_mana: RulesInteger,
     pub colors_spent: BTreeSet<crate::characteristics::Color>,
     pub mana_by_type: BTreeMap<ManaType, RulesInteger>,
-    pub snow_mana: RulesInteger,
-    pub treasure_mana: RulesInteger,
-    pub creature_mana: RulesInteger,
+    pub mana_by_source_trait: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
     pub cast_from_exile: bool,
     pub cast_from_graveyard: bool,
     pub cast_from_outside_hand: bool,
@@ -374,9 +372,7 @@ impl Default for CastManaSummary {
             total_mana: 0.into(),
             colors_spent: BTreeSet::new(),
             mana_by_type: BTreeMap::new(),
-            snow_mana: 0.into(),
-            treasure_mana: 0.into(),
-            creature_mana: 0.into(),
+            mana_by_source_trait: BTreeMap::new(),
             cast_from_exile: false,
             cast_from_graveyard: false,
             cast_from_outside_hand: false,
@@ -394,12 +390,17 @@ impl Default for CastManaSummary {
     }
 }
 impl CastManaSummary {
+    pub fn mana_spent_from(&self, trait_kind: crate::program::ManaSourceTrait) -> RulesInteger {
+        self.mana_by_source_trait
+            .get(&trait_kind)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
+
     pub(crate) fn record_spend(
         &mut self,
         spend: &[ManaSpend],
-        snow: RulesInteger,
-        treasure: RulesInteger,
-        creature: RulesInteger,
+        source_traits: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
     ) {
         for unit in spend {
             if !unit.amount.is_positive() {
@@ -422,14 +423,14 @@ impl CastManaSummary {
                 self.colors_spent.insert(color);
             }
         }
-        if snow.is_positive() {
-            self.snow_mana = self.snow_mana.plus(&snow);
-        }
-        if treasure.is_positive() {
-            self.treasure_mana = self.treasure_mana.plus(&treasure);
-        }
-        if creature.is_positive() {
-            self.creature_mana = self.creature_mana.plus(&creature);
+        for (trait_kind, amount) in source_traits {
+            if amount.is_positive() {
+                let slot = self
+                    .mana_by_source_trait
+                    .entry(trait_kind)
+                    .or_insert_with(|| 0.into());
+                *slot = slot.plus(&amount);
+            }
         }
     }
 }

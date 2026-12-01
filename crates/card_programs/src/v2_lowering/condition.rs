@@ -4179,11 +4179,22 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::DieRollExtremeResult { .. }
         | v2::ConditionExpr::DealtDamageByFilterCountThisTurn { .. }
         | v2::ConditionExpr::AttackedWithExactlyOneOther { .. }
-        | v2::ConditionExpr::FirstLandPlayedFilterThisTurn(_)
         | v2::ConditionExpr::SacrificedFilterToActivate(_)
         | v2::ConditionExpr::PlayerPutCardIntoZoneThisWay { .. }
         | v2::ConditionExpr::CastAnotherSpellNamedThisGame(_) => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
+        }
+        v2::ConditionExpr::FirstLandPlayedFilterThisTurn(filter) => {
+            if super::value::is_plain_land_filter(filter) {
+                let expected = if ctx.in_trigger { 1 } else { 0 };
+                Ok(ResolutionCondition {
+                    left: EngineValueExpr::PlayerStat(PlayerStatExpr::PlayedLandThisTurn),
+                    comparison: Comparison::Equal,
+                    right: EngineValueExpr::literal(expected),
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
+            }
         }
         v2::ConditionExpr::CastSpellOrPutPermanentLastTurn { player, .. } => {
             let rp = lower_world_resolving_player(*player, ctx)
@@ -4415,7 +4426,6 @@ pub(crate) fn lower_resolution_condition(
             }
         }
         v2::ConditionExpr::RolledExactValueCount { .. }
-        | v2::ConditionExpr::PlayerCycledThisTurn { .. }
         | v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
@@ -4427,17 +4437,73 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::LibraryContainsExactChosenCount { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectUnattachedFrom(_)
-        | v2::ConditionExpr::SubjectHadFilter(_, _)
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
         | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
         | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
         | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
         | v2::ConditionExpr::RevealedExactChosenCount { .. }
-        | v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
         | v2::ConditionExpr::CantPerformAction { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:cond"))
+        }
+        v2::ConditionExpr::PlayerCycledThisTurn { player, min_count } => {
+            let players = match player {
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AffectedPlayers::EachPlayer,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    AffectedPlayers::EachOpponent
+                }
+                other => AffectedPlayers::One(
+                    lower_world_resolving_player(*other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?,
+                ),
+            };
+            Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::CardsCycled,
+                    players,
+                    TurnEventAggregate::Max,
+                ))),
+                *min_count,
+            ))
+        }
+        v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn {
+            player,
+            filter,
+            min_count,
+        } => {
+            let players = match player {
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AffectedPlayers::EachPlayer,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    AffectedPlayers::EachOpponent
+                }
+                other => AffectedPlayers::One(
+                    lower_world_resolving_player(*other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?,
+                ),
+            };
+            let ef = if filter.is_empty() {
+                None
+            } else {
+                Some(Box::new(lower_object_filter(filter, ctx).map_err(
+                    |_| LoweringError::Unsupported("v2:stage4c:cond"),
+                )?))
+            };
+            Ok(rc_ge_u16(
+                EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::GraveyardDepartures { filter: ef },
+                    players,
+                    TurnEventAggregate::Max,
+                ))),
+                *min_count,
+            ))
+        }
+        v2::ConditionExpr::SubjectHadFilter(subj, filter) => {
+            let mref = lower_match_object_ref(subj, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let ef = lower_object_filter(filter, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(mref, ef)))
         }
         v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(player) => {
             let rp = lower_world_resolving_player(*player, ctx)
@@ -7823,38 +7889,11 @@ fn lower_filter_check_condition(
                 ));
             }
             let threshold = value.max(1);
-            let types = filter.all_types.union(filter.any_types);
-            if filter.subtypes.len() == 1
-                && filter.subtypes[0].eq_ignore_ascii_case("treasure")
-                && filter.required_supertypes.is_empty()
-                && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
+            if let Some(source) = super::value::extract_mana_source_trait_from_clean_filter(filter)
             {
-                let kind = if ctx.trigger_is_spell_cast {
-                    EventValueKind::TriggeringSpellTreasureManaSpent
-                } else {
-                    EventValueKind::TreasureManaSpentToCast
-                };
-                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
-            }
-            if filter.subtypes.is_empty()
-                && filter.required_supertypes == ast::SupertypeMask::SNOW
-                && types.is_empty()
-            {
-                let kind = if ctx.trigger_is_spell_cast {
-                    EventValueKind::TriggeringSpellSnowManaSpent
-                } else {
-                    EventValueKind::SnowManaSpentToCast
-                };
-                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
-            }
-            if filter.subtypes.is_empty()
-                && filter.required_supertypes.is_empty()
-                && types == ast::CardTypeMask::CREATURE
-            {
-                let kind = if ctx.trigger_is_spell_cast {
-                    EventValueKind::TriggeringSpellCreatureManaSpent
-                } else {
-                    EventValueKind::CreatureManaSpentToCast
+                let kind = EventValueKind::ManaSpentFromTrait {
+                    source,
+                    triggering_spell: ctx.trigger_is_spell_cast,
                 };
                 return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
             }
@@ -8061,9 +8100,14 @@ fn lower_event_check_condition(
             }
             if snow_count > 0 {
                 let expr = if ctx.trigger_is_spell_cast && !has_non_snow {
-                    EngineValueExpr::EventValue(EventValueKind::TriggeringSpellSnowManaSpent)
+                    EngineValueExpr::EventValue(EventValueKind::ManaSpentFromTrait {
+                        source: spellwake_engine::program::ManaSourceTrait::Snow,
+                        triggering_spell: true,
+                    })
                 } else {
-                    EngineValueExpr::SourceState(SourceStateExpr::SnowManaSpentToCast)
+                    EngineValueExpr::SourceState(SourceStateExpr::ManaSpentFromTrait(
+                        spellwake_engine::program::ManaSourceTrait::Snow,
+                    ))
                 };
                 checks.push(rc_ge_u16(expr, snow_count));
             }

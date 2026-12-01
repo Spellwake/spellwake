@@ -2351,14 +2351,10 @@ impl StackWindow {
         &mut self,
         id: StackEntryId,
         spend: &[crate::mana::ManaSpend],
-        snow: RulesInteger,
-        treasure: RulesInteger,
-        creature: RulesInteger,
+        source_traits: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
     ) -> Result<(), StackWindowError> {
         if let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == id) {
-            entry
-                .cast_summary
-                .record_spend(spend, snow, treasure, creature);
+            entry.cast_summary.record_spend(spend, source_traits);
         }
         Ok(())
     }

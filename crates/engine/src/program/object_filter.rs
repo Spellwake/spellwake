@@ -1515,6 +1515,8 @@ pub enum FilterStatKind {
     TotalPowerAndToughness,
     /// Number of cards in the candidate object's controller's graveyard.
     ObjectControllerGraveyardSize,
+    /// Number of lands the candidate object's controller controls.
+    ObjectControllerLandCount,
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
