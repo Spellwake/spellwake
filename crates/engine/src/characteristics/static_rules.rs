@@ -616,6 +616,44 @@ pub enum ReplaceableEvent {
     Proliferate {
         player: crate::program::AffectedPlayers,
     },
+    /// Step-beginning replacement for matching players (CR 614.1, e.g. Fasting).
+    BeginStep {
+        player: crate::program::AffectedPlayers,
+        step: crate::turn::Step,
+    },
+}
+
+/// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManaReplacementEffect {
+    /// Multiply each mana produced by `factor` (e.g. Nyxbloom Ancient = 3, Mana Reflection = 2).
+    Multiply(u8),
+    /// Replace produced mana type (and optionally total amount) with `mana_type`.
+    /// When `colored_only` is true, colorless mana is left unchanged (e.g. False Dawn).
+    OverrideType {
+        mana_type: crate::mana::ManaType,
+        override_amount: bool,
+        colored_only: bool,
+    },
+    /// Replace produced mana with mana of a color of the producing player's choice (Pulse of Llanowar, Harvest Mage).
+    OverrideAnyColor { override_amount: bool },
+    /// Map matching basic land subtypes to replacement mana types (Reality Twist, Naked Singularity).
+    BasicLandMap(Vec<(crate::land::BasicLandType, crate::mana::ManaType)>),
+}
+
+/// Static or temporary replacement modifying mana produced by tapping permanents or abilities (CR 614.1, 106.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManaProductionReplacement {
+    /// Permanent tapped for mana that this rule matches, or `None` for any spell/ability mana production.
+    pub source_filter: Option<PermanentSelector>,
+    /// Player whose mana production is matched.
+    pub player: crate::program::PlayerRelation,
+    /// Minimum total mana produced required for the replacement to apply (e.g. `Some(2)` for Damping Sphere).
+    pub min_mana: Option<u8>,
+    /// Whether only tapping a permanent for mana triggers this replacement (true for lands/permanents tapped for mana).
+    pub tap_only: bool,
+    /// Transformation applied to the produced mana.
+    pub effect: ManaReplacementEffect,
 }
 
 /// Replacement transformation applied by [`StaticContinuousAbility::EventReplacement`].
@@ -1137,6 +1175,11 @@ pub enum StaticContinuousAbility {
         condition: Option<Box<crate::toolbox::ConditionExpr>>,
         action: StaticReplacementAction,
     },
+    /// Static or temporary replacement modifying mana produced by tapping permanents or abilities (CR 614.1, 106.12).
+    ManaReplacement {
+        id: StaticAbilityId,
+        rule: Box<ManaProductionReplacement>,
+    },
 }
 
 impl StaticContinuousAbility {
@@ -1154,7 +1197,8 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
-            | Self::EventReplacement { id, .. } => *id,
+            | Self::EventReplacement { id, .. }
+            | Self::ManaReplacement { id, .. } => *id,
         }
     }
 
@@ -1171,7 +1215,8 @@ impl StaticContinuousAbility {
             | Self::Restriction { id, .. }
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
-            | Self::EventReplacement { id, .. } => *id = new_id,
+            | Self::EventReplacement { id, .. }
+            | Self::ManaReplacement { id, .. } => *id = new_id,
         }
         self
     }
@@ -1184,7 +1229,8 @@ impl StaticContinuousAbility {
             Self::Battlefield { .. }
             | Self::UntapRule { .. }
             | Self::DamageRule { .. }
-            | Self::EventReplacement { .. } => true,
+            | Self::EventReplacement { .. }
+            | Self::ManaReplacement { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1481,6 +1527,11 @@ impl StaticContinuousAbility {
                             definition.rewrite_creature_types(change);
                         }
                     }
+                }
+            }
+            Self::ManaReplacement { rule, .. } => {
+                if let Some(sel) = &mut rule.source_filter {
+                    crate::characteristics::text::rewrite_selector_creature_type(change, sel);
                 }
             }
             Self::Restriction { rule, .. } => match rule {
@@ -1860,6 +1911,22 @@ impl StaticContinuousAbility {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
                     _ => {}
+                }
+                return Ok(());
+            }
+            Self::ManaReplacement { rule, .. } => {
+                if let Some(sel) = &rule.source_filter {
+                    sel.validate(vocabulary)?;
+                }
+                if let ManaReplacementEffect::Multiply(factor) = rule.effect
+                    && factor <= 1
+                {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                if let ManaReplacementEffect::BasicLandMap(entries) = &rule.effect
+                    && entries.is_empty()
+                {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
                 }
                 return Ok(());
             }

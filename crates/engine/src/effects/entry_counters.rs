@@ -1643,6 +1643,35 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let extra_counters = self.copy_entry_counters.remove(&object).unwrap_or(0)
             + usize::from(return_with_counters);
+        if let Some((rider_body, donor)) = self.pending_copy_riders.remove(&object) {
+            let rider_entry = spell
+                .map(crate::stack_window::StackEntry::id)
+                .or_else(|| {
+                    self.window
+                        .resolving()
+                        .map(crate::stack_window::StackEntry::id)
+                })
+                .unwrap_or_else(StackEntryId::entry_replacement_creator);
+            let rep = super::event_replacement::EventBodyReplacement {
+                source: Some(object),
+                ability: crate::characteristics::StaticAbilityId(0),
+                controller,
+                affected_player: controller,
+                optional: false,
+                body: *rider_body,
+            };
+            let mut rider_append = RulesJournal::default();
+            self.execute_inline_replacement_body_with_subject(
+                &rep,
+                Some(donor),
+                None,
+                crate::occurrence::EventCause::Instruction {
+                    entry: rider_entry,
+                    instruction: 0,
+                },
+                &mut rider_append,
+            )?;
+        }
         if extra_counters > 0
             && self
                 .current_characteristics(object)?

@@ -21692,5 +21692,190 @@ fn lane_b_wave_b1_palace_jailer_returns_exiled_creature_when_opponent_becomes_mo
     assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
 }
 
+#[test]
+fn lane_b_wave2_mana_production_replacements_nyxbloom_and_contamination() {
+    let vocab = test_vocab();
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let nyxbloom = compile_card(
+        &vocab,
+        "Nyxbloom Ancient",
+        "Enchantment Creature \u{2014} Elemental",
+        Some("{4}{G}{G}{G}"),
+        Some(("5", "5")),
+        "Trample\nIf you tap a permanent for mana, it produces three times as much of that mana instead.",
+    );
+    let contamination = compile_card(
+        &vocab,
+        "Contamination",
+        "Enchantment",
+        Some("{2}{B}"),
+        None,
+        "At the beginning of your upkeep, sacrifice this enchantment unless you sacrifice a creature.\nIf a land is tapped for mana, it produces {B} instead of any other type and amount.",
+    );
+
+    // 1. Nyxbloom Ancient triples Forest mana from {G} to {G}{G}{G}.
+    let game_nyx = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: nyxbloom,
+            },
+        ],
+        &[],
+        10,
+    );
+    let forest_id = object(&game_nyx, 1).id();
+    let game_nyx = advance(
+        &game_nyx,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: forest_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game_nyx.execution().mana(ALICE, ManaType::Green),
+        3.into(),
+        "Nyxbloom Ancient must triple tapped land mana to 3 green"
+    );
+
+    // 2. Contamination overrides Forest mana from {G} to {B}.
+    let game_cont = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: contamination,
+            },
+        ],
+        &[],
+        10,
+    );
+    let forest_id2 = object(&game_cont, 1).id();
+    let game_cont = advance(
+        &game_cont,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: forest_id2,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game_cont.execution().mana(ALICE, ManaType::Green),
+        0.into(),
+        "Contamination must replace green mana"
+    );
+    assert_eq!(
+        game_cont.execution().mana(ALICE, ManaType::Black),
+        1.into(),
+        "Contamination must produce black mana instead"
+    );
+}
+
+#[test]
+fn lane_b_wave2_vesuva_enters_tapped_as_copy_of_land() {
+    let vocab = test_vocab();
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let vesuva = compile_card(
+        &vocab,
+        "Vesuva",
+        "Land",
+        None,
+        None,
+        "You may have this land enter tapped as a copy of any land on the battlefield.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vesuva,
+            },
+        ],
+        &[],
+        10,
+    );
+    let forest_id = object(&game, 1).id();
+    let vesuva_id = object(&game, 2).id();
+    game = advance(&game, ALICE, GameCommand::PlayLand { land: vesuva_id }).into_state();
+    // Choose to copy the Forest on the battlefield.
+    if let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::ZoneReplacement(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::ZoneReplacement(
+                        spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(forest_id)),
+                    ),
+                );
+            }
+            other => {
+                panic!("expected ZoneReplacement EntryCopy decision for Vesuva, got {other:?}")
+            }
+        }
+    }
+    let vesuva_obj = object(&game, 2);
+    assert_eq!(vesuva_obj.zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        vesuva_obj.tapped(),
+        Some(true),
+        "Vesuva must enter tapped when copying a land"
+    );
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let view = eval.get(vesuva_obj.id()).unwrap();
+    assert!(
+        view.current_land_subtypes
+            .iter()
+            .any(|lt| lt.basic() == Some(spellwake_engine::land::BasicLandType::Forest)),
+        "Vesuva must have copied Forest land subtype"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

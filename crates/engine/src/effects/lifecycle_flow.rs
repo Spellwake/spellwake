@@ -184,6 +184,21 @@ impl EffectWindow {
                     rule: crate::characteristics::StaticDrawRule::SkipControllerDrawStep,
                     ..
                 } if step == Step::Draw => Ok(rule_ctrl == active),
+                crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event:
+                        crate::characteristics::ReplaceableEvent::BeginStep {
+                            player,
+                            step: skipped,
+                        },
+                    ..
+                } if *skipped == step => Ok(match player {
+                    crate::program::AffectedPlayers::One(
+                        crate::program::ResolvingPlayer::Controller,
+                    ) => rule_ctrl == active,
+                    crate::program::AffectedPlayers::EachOpponent => rule_ctrl != active,
+                    crate::program::AffectedPlayers::EachPlayer => true,
+                    _ => false,
+                }),
                 _ => Ok(false),
             }
         };
@@ -236,12 +251,79 @@ impl EffectWindow {
             > 0)
     }
 
-    /// Consume one pending one-shot skip for `(active, step)` if no static rule is already skipping it (CR 614.10).
+    /// Consume one pending one-shot skip for `(active, step)` if no static rule is already skipping it (CR 614.10),
+    /// and execute any active `ReplaceableEvent::BeginStep` replacement body (e.g. Fasting).
     pub(crate) fn consume_skipped_step(
         &mut self,
         active: SeatId,
         step: Step,
     ) -> Result<bool, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut step_replacements: Vec<super::event_replacement::EventBodyReplacement> = Vec::new();
+        for object in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(rule_ctrl) = object.controller else {
+                continue;
+            };
+            for ability in object.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    id,
+                    event:
+                        crate::characteristics::ReplaceableEvent::BeginStep {
+                            player,
+                            step: skipped,
+                        },
+                    action:
+                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                            optional,
+                            body,
+                        },
+                    ..
+                } = ability
+                    && *skipped == step
+                {
+                    let matches_player = match player {
+                        crate::program::AffectedPlayers::One(
+                            crate::program::ResolvingPlayer::Controller,
+                        ) => rule_ctrl == active,
+                        crate::program::AffectedPlayers::EachOpponent => rule_ctrl != active,
+                        crate::program::AffectedPlayers::EachPlayer => true,
+                        _ => false,
+                    };
+                    if matches_player {
+                        step_replacements.push(super::event_replacement::EventBodyReplacement {
+                            source: Some(object.object),
+                            ability: *id,
+                            controller: rule_ctrl,
+                            affected_player: active,
+                            optional: *optional,
+                            body: (**body).clone(),
+                        });
+                    }
+                }
+            }
+        }
+        if !step_replacements.is_empty() {
+            let mut append = RulesJournal::default();
+            for rep in &step_replacements {
+                self.execute_inline_replacement_body(
+                    rep,
+                    EventCause::StepBegan {
+                        position: crate::turn::TurnPosition {
+                            number: self.current_turn_number,
+                            step,
+                            cleanup_iteration: 0,
+                            additional_damage: false,
+                        },
+                    },
+                    &mut append,
+                )?;
+            }
+            return Ok(false);
+        }
         if self.has_static_skip_step(active, step)? {
             return Ok(false);
         }

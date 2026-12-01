@@ -6,6 +6,7 @@ use crate::program::{EntryCopyRule, Supertype};
 pub(super) struct EntryCopyResult {
     pub(super) definition: Arc<Program>,
     pub(super) extra_counters: usize,
+    pub(super) on_copy_rider: Option<(Box<ExecutableBody>, ObjectId)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +183,7 @@ impl EntryCopyPool {
         Ok(EntryCopyResult {
             definition,
             extra_counters: previous.map_or(0, |copy| copy.extra_counters),
+            on_copy_rider: previous.and_then(|copy| copy.on_copy_rider.clone()),
         })
     }
 
@@ -524,9 +526,17 @@ impl EntryCopyPool {
                 }
             }
         }
+        let on_copy_rider = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec
+                .on_copy_rider
+                .as_ref()
+                .map(|body| (body.clone(), donor)),
+            _ => previous.and_then(|copy| copy.on_copy_rider.clone()),
+        };
         Ok(EntryCopyResult {
             definition,
             extra_counters,
+            on_copy_rider,
         })
     }
 }

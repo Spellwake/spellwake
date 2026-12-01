@@ -294,6 +294,7 @@ impl EffectWindow {
         } else {
             None
         };
+        let entry_id = entry.id();
         let player = exploring
             .as_ref()
             .and_then(|source| {
@@ -303,6 +304,78 @@ impl EffectWindow {
                     .and_then(GameObject::controller)
             })
             .unwrap_or(entry.controller());
+        if let Some(source) = &exploring {
+            let evaluated = self.evaluated_characteristics()?;
+            if let Some(src_view) = evaluated.get(source.id()) {
+                let excluded = BTreeSet::new();
+                let mut pre_explore_bodies: Vec<super::event_replacement::EventBodyReplacement> =
+                    Vec::new();
+                for perm in evaluated
+                    .objects
+                    .values()
+                    .filter(|p| p.zone == ObjectZone::Battlefield)
+                {
+                    let Some(ctrl) = perm.controller else {
+                        continue;
+                    };
+                    for ab in perm.active_battlefield_rules() {
+                        if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                            id,
+                            event: crate::characteristics::ReplaceableEvent::Explore { filter },
+                            action:
+                                crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                    optional,
+                                    body,
+                                },
+                            ..
+                        } = ab
+                        {
+                            let matches_ctrl = filter.any_clause(|c| match c.controller {
+                                crate::program::ControllerFilter::Any => true,
+                                crate::program::ControllerFilter::You => {
+                                    src_view.controller == Some(ctrl)
+                                }
+                                crate::program::ControllerFilter::Opponent => {
+                                    src_view.controller.is_some_and(|s| s != ctrl)
+                                }
+                                crate::program::ControllerFilter::EnchantedPlayer => false,
+                                _ => true,
+                            });
+                            if matches_ctrl
+                                && filter.matches_static_characteristics(
+                                    src_view,
+                                    &excluded,
+                                    || self.permanent_mana_value(source.id()),
+                                )
+                            {
+                                pre_explore_bodies.push(
+                                    super::event_replacement::EventBodyReplacement {
+                                        source: Some(perm.object),
+                                        ability: *id,
+                                        controller: ctrl,
+                                        affected_player: player,
+                                        optional: *optional,
+                                        body: (**body).clone(),
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+                for rep in &pre_explore_bodies {
+                    self.execute_inline_replacement_body_with_subject(
+                        rep,
+                        Some(source.id()),
+                        None,
+                        EventCause::Instruction {
+                            entry: entry_id,
+                            instruction: 0,
+                        },
+                        append,
+                    )?;
+                }
+            }
+        }
         let top_card = self.window.cards().library(player).first().copied();
         let extra_explores = match &exploring {
             Some(source) => self.extra_explore_count(source)?,

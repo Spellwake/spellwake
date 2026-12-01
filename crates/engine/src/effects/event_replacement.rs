@@ -215,7 +215,10 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
             is_supported_inline_zone_selection(&spec.selection)
                 && is_supported_inline_object_query(&spec.source)
                 && spec.bind_snapshots.is_none()
-                && spec.shuffle_library.is_none()
+                && spec
+                    .shuffle_library
+                    .as_ref()
+                    .is_none_or(is_supported_inline_player_selector)
                 && match &spec.destination {
                     crate::toolbox::ZoneDest::None
                     | crate::toolbox::ZoneDest::RevealOnly
@@ -254,6 +257,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                         crate::toolbox::LibraryOrderPos::Top
                             | crate::toolbox::LibraryOrderPos::Bottom
                             | crate::toolbox::LibraryOrderPos::BottomRandom
+                            | crate::toolbox::LibraryOrderPos::ShuffleInto
                             | crate::toolbox::LibraryOrderPos::NthFromTop(_)
                     ),
                     _ => false,
@@ -4472,5 +4476,213 @@ impl EffectWindow {
                 })
                 .collect()
         })
+    }
+
+    /// Collect all active `StaticContinuousAbility::ManaReplacement` rules from battlefield
+    /// permanents and active temporary static rules.
+    fn collect_active_mana_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Vec<(
+        ObjectId,
+        SeatId,
+        crate::characteristics::ManaProductionReplacement,
+    )> {
+        use crate::characteristics::StaticContinuousAbility;
+        let mut out = Vec::new();
+        for permanent in evaluated.objects.values() {
+            if permanent.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = permanent.controller else {
+                continue;
+            };
+            for ability in permanent.active_battlefield_rules() {
+                if let StaticContinuousAbility::ManaReplacement { rule, .. } = ability {
+                    out.push((permanent.object, ctrl, rule.as_ref().clone()));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(StaticContinuousAbility::ManaReplacement { rule, .. }) =
+                self.active_temporary_static(active, evaluated)
+            {
+                out.push((
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    (**rule).clone(),
+                ));
+            }
+        }
+        out
+    }
+
+    fn mana_replacement_matches(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        rule_owner: (ObjectId, SeatId),
+        rule: &crate::characteristics::ManaProductionReplacement,
+        mana_source: ObjectId,
+        actor: SeatId,
+        tap_mana: bool,
+    ) -> bool {
+        let (rule_source, rule_controller) = rule_owner;
+        if rule.tap_only && !tap_mana {
+            return false;
+        }
+        let player_ok = match rule.player {
+            crate::program::PlayerRelation::Controller => actor == rule_controller,
+            crate::program::PlayerRelation::Opponent => actor != rule_controller,
+            crate::program::PlayerRelation::AnyParticipant => true,
+        };
+        if !player_ok {
+            return false;
+        }
+        if let Some(selector) = &rule.source_filter {
+            return crate::characteristics::selector_matches_permanent(
+                self.window.cards(),
+                evaluated,
+                rule_source,
+                rule_controller,
+                selector,
+                mana_source,
+                &self.name_rules,
+            );
+        }
+        true
+    }
+
+    /// Check if an active `ManaReplacementEffect::OverrideAnyColor` applies to a fixed tap-mana
+    /// production so the player can interactively choose the replacement color.
+    pub(super) fn active_any_color_mana_override(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        mana_source: ObjectId,
+        actor: SeatId,
+        tap_mana: bool,
+        total_amount: &RulesInteger,
+    ) -> Option<bool> {
+        use crate::characteristics::ManaReplacementEffect;
+        for (rule_source, rule_controller, rule) in self.collect_active_mana_replacements(evaluated)
+        {
+            if let ManaReplacementEffect::OverrideAnyColor { override_amount } = rule.effect
+                && self.mana_replacement_matches(
+                    evaluated,
+                    (rule_source, rule_controller),
+                    &rule,
+                    mana_source,
+                    actor,
+                    tap_mana,
+                )
+                && rule
+                    .min_mana
+                    .is_none_or(|min| *total_amount >= RulesInteger::from(i64::from(min)))
+            {
+                return Some(override_amount);
+            }
+        }
+        None
+    }
+
+    /// Apply active `StaticContinuousAbility::ManaReplacement` rules to mana about to be added
+    /// to a player's mana pool (CR 614.1, 106.12).
+    pub(super) fn apply_mana_production_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        mana_source: ObjectId,
+        actor: SeatId,
+        tap_mana: bool,
+        mut produced: BTreeMap<crate::mana::ManaType, RulesInteger>,
+    ) -> BTreeMap<crate::mana::ManaType, RulesInteger> {
+        use crate::characteristics::ManaReplacementEffect;
+        if produced.is_empty() {
+            return produced;
+        }
+        let rules = self.collect_active_mana_replacements(evaluated);
+        if rules.is_empty() {
+            return produced;
+        }
+        for (rule_source, rule_controller, rule) in rules {
+            if !self.mana_replacement_matches(
+                evaluated,
+                (rule_source, rule_controller),
+                &rule,
+                mana_source,
+                actor,
+                tap_mana,
+            ) {
+                continue;
+            }
+            let total = produced
+                .values()
+                .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+            if let Some(min) = rule.min_mana
+                && total < RulesInteger::from(i64::from(min))
+            {
+                continue;
+            }
+            match rule.effect {
+                ManaReplacementEffect::Multiply(factor) => {
+                    let mult = RulesInteger::from(i64::from(factor));
+                    for amount in produced.values_mut() {
+                        *amount = amount.times(&mult);
+                    }
+                }
+                ManaReplacementEffect::OverrideType {
+                    mana_type,
+                    override_amount,
+                    colored_only,
+                } => {
+                    if colored_only {
+                        let colourless = produced.remove(&crate::mana::ManaType::Colourless);
+                        let colored_total = produced
+                            .values()
+                            .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+                        produced.clear();
+                        if let Some(c) = colourless
+                            && c.is_positive()
+                        {
+                            produced.insert(crate::mana::ManaType::Colourless, c);
+                        }
+                        if colored_total.is_positive() {
+                            let amt = if override_amount {
+                                RulesInteger::from(1)
+                            } else {
+                                colored_total
+                            };
+                            let entry = produced.entry(mana_type).or_insert_with(|| 0.into());
+                            *entry = entry.plus(&amt);
+                        }
+                    } else {
+                        produced.clear();
+                        let amt = if override_amount {
+                            RulesInteger::from(1)
+                        } else {
+                            total
+                        };
+                        if amt.is_positive() {
+                            produced.insert(mana_type, amt);
+                        }
+                    }
+                }
+                ManaReplacementEffect::BasicLandMap(entries) => {
+                    if let Some(source_obj) = evaluated.get(mana_source)
+                        && let Some((_, replacement_type)) = entries.iter().find(|(blt, _)| {
+                            source_obj
+                                .current_land_subtypes
+                                .iter()
+                                .any(|lt| lt.basic() == Some(*blt))
+                        })
+                    {
+                        produced.clear();
+                        if total.is_positive() {
+                            produced.insert(*replacement_type, total);
+                        }
+                    }
+                }
+                ManaReplacementEffect::OverrideAnyColor { .. } => {}
+            }
+        }
+        produced
     }
 }

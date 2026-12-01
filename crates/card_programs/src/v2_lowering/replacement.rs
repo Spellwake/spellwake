@@ -845,11 +845,21 @@ fn lower_replacement_with_condition(
                     "v2:replacement-conditional-enter-copy",
                 ));
             }
-            lower_enter_as_copy(*optional, filter, exceptions, program, ctx)
+            lower_enter_as_copy(*optional, filter, exceptions, &[], program, ctx)
         }
-        v2::Replacement::EnterAsCopyWithRider { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-enter-as-copy-rider",
-        )),
+        v2::Replacement::EnterAsCopyWithRider {
+            optional,
+            filter,
+            exceptions,
+            rider,
+        } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-conditional-enter-copy",
+                ));
+            }
+            lower_enter_as_copy(*optional, filter, exceptions, rider, program, ctx)
+        }
         v2::Replacement::LoseLifeInsteadOfGain(_)
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
@@ -915,7 +925,8 @@ fn lower_replacement_with_condition(
             "v2:replacement-commander-tax-life-instead",
         )),
         v2::Replacement::LandTappedManaOverride { .. }
-        | v2::Replacement::PermanentTappedManaMultiply { .. } => {
+        | v2::Replacement::PermanentTappedManaMultiply { .. }
+        | v2::Replacement::ColoredManaOverride { .. } => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
             let cond = match condition {
                 Some(c) => Some(lower_static_source_condition(c, ctx)?),
@@ -928,9 +939,6 @@ fn lower_replacement_with_condition(
         )),
         v2::Replacement::UntapRemoveCountersInstead { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-untap-remove-counters-instead",
-        )),
-        v2::Replacement::ColoredManaOverride { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-colored-mana-override",
         )),
         v2::Replacement::TriggerOnPlayerDrawAdditional { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-trigger-on-player-draw-additional",
@@ -1224,7 +1232,7 @@ fn lower_enters_with_counters(
         ));
     };
     let selector = lower_subject_to_permanent_selector(subj, ctx)?;
-    let rule = build_others_enter_with_counters_rule(selector, ek, count, ctx)?;
+    let rule = build_others_enter_with_counters_rule(selector, ek, count, false, ctx)?;
     let static_cond = match condition {
         Some(c) => Some(lower_static_source_condition(c, ctx)?),
         None => None,
@@ -1288,6 +1296,7 @@ pub(super) fn build_others_enter_with_counters_rule(
     selector: spellwake_engine::characteristics::PermanentSelector,
     ek: EngineCounterKind,
     count: &v2::ValueExpr,
+    allow_resolution_expr: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticModifierRule> {
     if let Some(n) = lower_value_const(count) {
@@ -1305,7 +1314,7 @@ pub(super) fn build_others_enter_with_counters_rule(
         }
     }
     let expr = lower_value_expr(count, ctx)?;
-    if !expr.is_world_evaluable() {
+    if !allow_resolution_expr && !expr.is_world_evaluable() {
         return Err(LoweringError::Unsupported(
             "v2:replacement-others-counters-nonworld",
         ));
@@ -1347,12 +1356,32 @@ fn lower_as_enters(
                 continue;
             }
             if let Some(tap) = extract_optional_hand_reveal_entry_tap(opt_body, ctx) {
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
                 i += 2;
                 continue;
             }
             if let Some(tap) = extract_optional_behold_entry_tap(opt_body, ctx) {
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
                 i += 2;
                 continue;
             }
@@ -1392,7 +1421,17 @@ fn lower_as_enters(
                 && let Some(tap) =
                     try_lower_as_enters_reveal_unless_pair(opt_body, unless_cond, ctx)
             {
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
                 i += 2;
                 continue;
             }
@@ -1402,7 +1441,17 @@ fn lower_as_enters(
             if let Some((tap, kind, amount)) =
                 try_lower_as_enters_reveal_counter_pair(opt_body, next_eff, ctx)
             {
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
                 program
                     .entry_counter_abilities
                     .push(EntryCounterAbility::RevealOrControlCounter { kind, amount });
@@ -1644,7 +1693,17 @@ fn lower_as_enters(
                         ));
                     }
                 };
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
             }
             v2::Effect::BindVariable { var, expr, body } if !body.is_empty() => {
                 let substituted: Vec<v2::Effect> = body
@@ -1712,7 +1771,17 @@ fn lower_as_enters(
                 let tap = extract_reveal_filter_entry_tap(filter, true, ctx).ok_or(
                     LoweringError::Unsupported("v2:replacement-as-enters-effect"),
                 )?;
-                set_entry_tap(program, tap)?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, tap)
+                {
+                    if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                        i += 1;
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-entry-tap-conflict",
+                    ));
+                }
             }
             v2::Effect::Unless {
                 body,
@@ -1726,9 +1795,29 @@ fn lower_as_enters(
                 if let Some(life) = extract_optional_pay_life_u8(unless) {
                     set_entry_tap(program, EntryTap::UnlessPayLife(life))?;
                 } else if let Some(tap) = extract_optional_hand_reveal_entry_tap(unless, ctx) {
-                    set_entry_tap(program, tap)?;
+                    if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                        set_entry_tap(program, tap)
+                    {
+                        if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                            i += 1;
+                            continue;
+                        }
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-entry-tap-conflict",
+                        ));
+                    }
                 } else if let Some(tap) = extract_optional_behold_entry_tap(unless, ctx) {
-                    set_entry_tap(program, tap)?;
+                    if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                        set_entry_tap(program, tap)
+                    {
+                        if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                            i += 1;
+                            continue;
+                        }
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-entry-tap-conflict",
+                        ));
+                    }
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-as-enters-effect",
@@ -1976,7 +2065,10 @@ fn try_lower_as_enters_body(
     let ProgramKind::Permanent(perm) = &program.kind else {
         return Ok(false);
     };
-    if perm.as_enters_body.is_some() {
+    let can_append = perm.as_enters_body.as_ref().is_some_and(|existing| {
+        existing.require_condition.is_none() && existing.fallback_dest.is_none()
+    });
+    if perm.as_enters_body.is_some() && !can_append {
         return Ok(false);
     }
 
@@ -2077,6 +2169,13 @@ fn try_lower_as_enters_body(
     });
 
     if let ProgramKind::Permanent(perm) = &mut program.kind {
+        if let Some(existing) = perm.as_enters_body.as_mut()
+            && require_condition.is_none()
+            && fallback_dest.is_none()
+        {
+            existing.body.instructions.extend(exec_body.instructions);
+            return Ok(true);
+        }
         perm.as_enters_body = Some(Box::new(AsEntersSpec {
             body: Box::new(exec_body),
             require_condition,
@@ -3249,6 +3348,7 @@ fn lower_enter_as_copy(
     optional: bool,
     filter: &v2::ObjectFilter,
     exceptions: &[v2::CopyException],
+    rider: &[v2::Effect],
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -3535,6 +3635,43 @@ fn lower_enter_as_copy(
                     "v2:stage4c:entry-copy-additional-counters-other-power",
                 ));
             }
+        }
+    }
+
+    if !rider.is_empty() {
+        let mut remaining_rider: Vec<v2::Effect> = Vec::new();
+        for eff in rider {
+            if matches!(
+                eff,
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation: v2::ObjectMutation::Tap,
+                    duration: v2::Duration::Instant,
+                }
+            ) {
+                spec.enters_tapped = true;
+            } else {
+                remaining_rider.push(eff.clone());
+            }
+        }
+        if !remaining_rider.is_empty() {
+            let prev_self = ctx.self_antecedent;
+            let prev_in_trigger = ctx.in_trigger;
+            ctx.self_antecedent = true;
+            ctx.in_trigger = true;
+            let body_res = lower_effect_body(&remaining_rider, ctx);
+            ctx.self_antecedent = prev_self;
+            ctx.in_trigger = prev_in_trigger;
+            let mut exec_body = body_res?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None
+                || !is_supported_inline_replacement_body(&exec_body)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-enter-as-copy-rider",
+                ));
+            }
+            spec.on_copy_rider = Some(Box::new(exec_body));
         }
     }
 
@@ -3848,7 +3985,8 @@ fn lower_replacement_to_static_ability(
                 ));
             }
             let selector = lower_subject_to_permanent_selector(subj, ctx)?;
-            let rule = build_others_enter_with_counters_rule(selector, ek, count, ctx)?;
+            let allow_res = ctx.is_spell_body || ctx.in_trigger;
+            let rule = build_others_enter_with_counters_rule(selector, ek, count, allow_res, ctx)?;
             Ok(StaticContinuousAbility::Modifier {
                 id: ctx.alloc_static_id(),
                 rule,
@@ -3965,23 +4103,71 @@ fn lower_replacement_to_static_ability(
                     "v2:replacement-permanent-tapped-mana-multiply",
                 ));
             }
-            Err(LoweringError::Unsupported(
-                "v2:replacement-permanent-tapped-mana-multiply",
-            ))
+            Ok(StaticContinuousAbility::ManaReplacement {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::ManaProductionReplacement {
+                        source_filter: Some(PermanentSelector::default()),
+                        player: PlayerRelation::Controller,
+                        min_mana: None,
+                        tap_only: true,
+                        effect: spellwake_engine::characteristics::ManaReplacementEffect::Multiply(
+                            *factor,
+                        ),
+                    },
+                ),
+            })
+        }
+        v2::Replacement::ColoredManaOverride { color } => {
+            let colors = lower_color_set(*color);
+            if colors.len() != 1 {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-colored-mana-override",
+                ));
+            }
+            let mana_type = match *colors.iter().next().unwrap() {
+                spellwake_engine::characteristics::Color::White => {
+                    spellwake_engine::mana::ManaType::White
+                }
+                spellwake_engine::characteristics::Color::Blue => {
+                    spellwake_engine::mana::ManaType::Blue
+                }
+                spellwake_engine::characteristics::Color::Black => {
+                    spellwake_engine::mana::ManaType::Black
+                }
+                spellwake_engine::characteristics::Color::Red => {
+                    spellwake_engine::mana::ManaType::Red
+                }
+                spellwake_engine::characteristics::Color::Green => {
+                    spellwake_engine::mana::ManaType::Green
+                }
+            };
+            Ok(StaticContinuousAbility::ManaReplacement {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::ManaProductionReplacement {
+                        source_filter: None,
+                        player: PlayerRelation::Controller,
+                        min_mana: None,
+                        tap_only: false,
+                        effect:
+                            spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
+                                mana_type,
+                                override_amount: false,
+                                colored_only: true,
+                            },
+                    },
+                ),
+            })
         }
         v2::Replacement::LandTappedManaOverride {
             player,
             filter,
             min_mana,
-            produce: _,
-            override_amount: _,
+            produce,
+            override_amount,
         } => {
-            if min_mana.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-land-tapped-mana-override",
-                ));
-            }
-            let mut selector = if filter.is_empty() {
+            let selector = if filter.is_empty() {
                 PermanentSelector {
                     required_types: BTreeSet::from([CardType::Land]),
                     ..PermanentSelector::default()
@@ -3989,19 +4175,44 @@ fn lower_replacement_to_static_ability(
             } else {
                 lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?
             };
-            if let Some(p) = player {
-                let ctrl = lower_player_ref_to_controller_selector(*p)?;
-                if selector.controller == ControllerSelector::Any {
-                    selector.controller = ctrl;
-                } else if selector.controller != ctrl {
+            let player_rel = match player {
+                None => PlayerRelation::AnyParticipant,
+                Some(p) => lower_replacement_player_relation(*p)?,
+            };
+            let effect = match produce {
+                v2::ManaSpec::Exact(mc) => {
+                    let mana_type = lower_single_mana_type(mc).ok_or(
+                        LoweringError::Unsupported("v2:replacement-land-tapped-mana-override"),
+                    )?;
+                    spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
+                        mana_type,
+                        override_amount: *override_amount,
+                        colored_only: false,
+                    }
+                }
+                v2::ManaSpec::AnyColor { .. } => {
+                    spellwake_engine::characteristics::ManaReplacementEffect::OverrideAnyColor {
+                        override_amount: *override_amount,
+                    }
+                }
+                _ => {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-land-tapped-mana-override",
                     ));
                 }
-            }
-            Err(LoweringError::Unsupported(
-                "v2:replacement-land-tapped-mana-override",
-            ))
+            };
+            Ok(StaticContinuousAbility::ManaReplacement {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::ManaProductionReplacement {
+                        source_filter: Some(selector),
+                        player: player_rel,
+                        min_mana: *min_mana,
+                        tap_only: true,
+                        effect,
+                    },
+                ),
+            })
         }
         v2::Replacement::Rule(v2::ReplacementRuleKind::ManaOverride(mc)) => {
             lower_mana_override_static(mc, ctx)
@@ -5751,6 +5962,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                         LibraryOrderPos::Top
                             | LibraryOrderPos::Bottom
                             | LibraryOrderPos::BottomRandom
+                            | LibraryOrderPos::ShuffleInto
                             | LibraryOrderPos::NthFromTop(_)
                     ),
                     _ => false,
@@ -7079,6 +7291,32 @@ fn try_lower_event_replacement_static(
         } => ReplaceableEvent::Proliferate {
             player: lower_world_affected_players(*player, ctx)?,
         },
+        v2::TriggerEvent::SubjectState {
+            subject,
+            event: v2::SubjectTriggerKind::Explores,
+        } => {
+            let filter = match subject {
+                v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                    lower_object_filter(f, ctx)?
+                }
+                _ => return Ok(None),
+            };
+            ReplaceableEvent::Explore { filter }
+        }
+        v2::TriggerEvent::StepBegins { step, owner } => {
+            let engine_step = lower_step(*step)?;
+            let player = match owner {
+                v2::StepOwner::Your => AffectedPlayers::One(ResolvingPlayer::Controller),
+                v2::StepOwner::EachOpponent => AffectedPlayers::EachOpponent,
+                v2::StepOwner::Each | v2::StepOwner::Next => AffectedPlayers::EachPlayer,
+                _ => return Ok(None),
+            };
+            ReplaceableEvent::BeginStep {
+                player,
+                step: engine_step,
+            }
+        }
         v2::TriggerEvent::Dies { subject } => {
             let filter = match subject {
                 v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
@@ -7099,8 +7337,41 @@ fn try_lower_event_replacement_static(
     };
 
     let (optional, body_slice): (bool, &[v2::Effect]) = match instead {
+        [
+            v2::Effect::Optional { body: opt_body, .. },
+            v2::Effect::IfPrevious {
+                succeeded: true,
+                body: follow_body,
+            },
+        ] if matches!(replaceable, ReplaceableEvent::BeginStep { .. })
+            && matches!(
+                opt_body.as_slice(),
+                [v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::SkipNextStep(_),
+                    ..
+                }]
+            ) =>
+        {
+            (true, follow_body.as_slice())
+        }
         [v2::Effect::Optional { body, .. }] => (true, body.as_slice()),
         slice => (false, slice),
+    };
+    let body_slice: &[v2::Effect] = if matches!(replaceable, ReplaceableEvent::Explore { .. })
+        && body_slice.len() >= 2
+        && matches!(
+            body_slice.last(),
+            Some(v2::Effect::MutateObject {
+                mutation: v2::ObjectMutation::KeywordAction {
+                    kind: v2::ObjectKeywordAction::Explore,
+                    ..
+                },
+                ..
+            })
+        ) {
+        &body_slice[..body_slice.len() - 1]
+    } else {
+        body_slice
     };
 
     if matches!(replaceable, ReplaceableEvent::CreateTokens { .. })
@@ -7217,20 +7488,94 @@ fn lower_player_ref_to_controller_selector(
     }
 }
 
+fn lower_single_mana_type(mc: &v2::ManaCost) -> Option<spellwake_engine::mana::ManaType> {
+    use spellwake_engine::mana::ManaType;
+    if mc.symbols.len() != 1 {
+        return None;
+    }
+    match mc.symbols[0] {
+        v2::ManaSymbol::White => Some(ManaType::White),
+        v2::ManaSymbol::Blue => Some(ManaType::Blue),
+        v2::ManaSymbol::Black => Some(ManaType::Black),
+        v2::ManaSymbol::Red => Some(ManaType::Red),
+        v2::ManaSymbol::Green => Some(ManaType::Green),
+        v2::ManaSymbol::Colorless | v2::ManaSymbol::Generic(1) => Some(ManaType::Colourless),
+        _ => None,
+    }
+}
+
 fn lower_mana_override_static(
-    _mc: &v2::ManaCost,
-    _ctx: &mut LowerCtx<'_>,
+    mc: &v2::ManaCost,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticContinuousAbility> {
-    Err(LoweringError::Unsupported("v2:replacement-mana-override"))
+    let mana_type = lower_single_mana_type(mc)
+        .ok_or(LoweringError::Unsupported("v2:replacement-mana-override"))?;
+    Ok(StaticContinuousAbility::ManaReplacement {
+        id: ctx.alloc_static_id(),
+        rule: Box::new(
+            spellwake_engine::characteristics::ManaProductionReplacement {
+                source_filter: Some(PermanentSelector {
+                    required_types: BTreeSet::from([CardType::Land]),
+                    ..PermanentSelector::default()
+                }),
+                player: PlayerRelation::AnyParticipant,
+                min_mana: None,
+                tap_only: true,
+                effect: spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
+                    mana_type,
+                    override_amount: false,
+                    colored_only: false,
+                },
+            },
+        ),
+    })
 }
 
 fn lower_basic_land_mana_overrides(
-    _mappings: &[(String, v2::ManaCost)],
-    _ctx: &mut LowerCtx<'_>,
+    mappings: &[(String, v2::ManaCost)],
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Vec<StaticContinuousAbility>> {
-    Err(LoweringError::Unsupported(
-        "v2:replacement-basic-land-mana-override",
-    ))
+    let mut entries = Vec::with_capacity(mappings.len());
+    for (land_name, mc) in mappings {
+        let blt = match land_name.to_ascii_lowercase().as_str() {
+            "plains" => spellwake_engine::land::BasicLandType::Plains,
+            "island" | "islands" => spellwake_engine::land::BasicLandType::Island,
+            "swamp" | "swamps" => spellwake_engine::land::BasicLandType::Swamp,
+            "mountain" | "mountains" => spellwake_engine::land::BasicLandType::Mountain,
+            "forest" | "forests" => spellwake_engine::land::BasicLandType::Forest,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-basic-land-mana-override",
+                ));
+            }
+        };
+        let mana_type = lower_single_mana_type(mc).ok_or(LoweringError::Unsupported(
+            "v2:replacement-basic-land-mana-override",
+        ))?;
+        entries.push((blt, mana_type));
+    }
+    if entries.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:replacement-basic-land-mana-override",
+        ));
+    }
+    Ok(vec![StaticContinuousAbility::ManaReplacement {
+        id: ctx.alloc_static_id(),
+        rule: Box::new(
+            spellwake_engine::characteristics::ManaProductionReplacement {
+                source_filter: Some(PermanentSelector {
+                    required_types: BTreeSet::from([CardType::Land]),
+                    ..PermanentSelector::default()
+                }),
+                player: PlayerRelation::AnyParticipant,
+                min_mana: None,
+                tap_only: true,
+                effect: spellwake_engine::characteristics::ManaReplacementEffect::BasicLandMap(
+                    entries,
+                ),
+            },
+        ),
+    }])
 }
 
 fn lower_modify_damage_op(add: i16, factor: u8) -> LowerResult<StaticDamageOp> {
