@@ -6197,7 +6197,10 @@ fn lower_temp_subject_rule(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof {
+                            selector: Box::new(sel),
+                            include_shroud: false,
+                        },
                     }),
                     duration,
                 ),
@@ -7808,29 +7811,165 @@ fn lower_rule_restriction_into_program(
             )),
         },
         v2::RuleRestrictionKind::CantTransform => {
-            if let Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) =
-                subject
-                && f.controller == Some(ControllerRelation::You)
-                && f.subtypes.len() == 1
-                && f.forbidden_subtypes.len() == 1
-                && f.any_types.0 == 0
-                && f.all_types.0 == 0
-                && f.forbidden_types.0 == 0
-                && f.predicates.is_empty()
-                && let Some(subtype) = ctx.vocab.resolve_label(&f.subtypes[0])
-                && let Some(except) = ctx.vocab.resolve_label(&f.forbidden_subtypes[0])
-            {
-                let cond = lower_opt_static_cond(condition, ctx)?;
-                return push_static_ability(
-                    program,
-                    StaticContinuousAbility::Restriction {
-                        id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::PreventControlledTransform { subtype, except },
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventControlledTransform {
+                        selector: Box::new(sel),
+                        face_up_only: false,
+                        during_controller_turn_only: false,
                     },
-                    cond,
-                );
-            }
-            Err(LoweringError::Unsupported("v2:static-rule-restriction"))
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantBeTurnedFaceUp { during_your_turn } => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventControlledTransform {
+                        selector: Box::new(sel),
+                        face_up_only: true,
+                        during_controller_turn_only: *during_your_turn,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::ActivatedAbilitiesWithTapCantBeActivated => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventMatchingActivations {
+                        selector: Box::new(sel),
+                        tap_cost_only: true,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantBeEnchanted | v2::RuleRestrictionKind::CantBeEquipped => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CantBeTargetedByExtended {
+                        selector: Box::new(sel),
+                        any_spell: false,
+                        non_colors: EngineColorMask::EMPTY,
+                        opponent_spells_of_colors: EngineColorMask::EMPTY,
+                        other_auras: false,
+                        source_filter: None,
+                        abilities_from_filter: None,
+                        only_targets_subtype: None,
+                        cant_be_enchanted: matches!(rule, v2::RuleRestrictionKind::CantBeEnchanted),
+                        cant_be_equipped: matches!(rule, v2::RuleRestrictionKind::CantBeEquipped),
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantBecomeSuspected => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventCounters {
+                        selector: Some(Box::new(sel)),
+                        players: None,
+                        counter_kind: Some(EngineCounterKind::Suspect),
+                        prevent_removal: false,
+                        max_counters: None,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CountersCantBeRemoved(ck) => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            let engine_ck = super::atoms::lower_counter_kind(ck)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventCounters {
+                        selector: Some(Box::new(sel)),
+                        players: None,
+                        counter_kind: Some(engine_ck),
+                        prevent_removal: true,
+                        max_counters: None,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantHaveMoreThanCounters { kind, max } => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            let engine_ck = super::atoms::lower_counter_kind(kind)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventCounters {
+                        selector: Some(Box::new(sel)),
+                        players: None,
+                        counter_kind: Some(engine_ck),
+                        prevent_removal: false,
+                        max_counters: Some(*max),
+                    },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::DamageDoesntCauseLifeLoss
+            if matches!(
+                subject,
+                None | Some(v2::SubjectRef::Player(v2::PlayerRef::You))
+            ) =>
+        {
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::ControllerLifeTotalCantChange { damage_only: true },
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof {
+            by: v2::PlayerRef::You,
+            shroud,
+            ..
+        } => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::IgnoreOpponentsHexproof {
+                        selector: Box::new(sel),
+                        include_shroud: *shroud,
+                    },
+                },
+                cond,
+            )
         }
         v2::RuleRestrictionKind::DamageCantBePrevented => {
             if matches!(subject, Some(v2::SubjectRef::SelfObject)) && condition.is_none() {
@@ -7902,7 +8041,10 @@ fn lower_rule_restriction_into_program(
             let restriction = if non_mana_only {
                 StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
             } else {
-                StaticRestriction::PreventMatchingActivations(Box::new(sel))
+                StaticRestriction::PreventMatchingActivations {
+                    selector: Box::new(sel),
+                    tap_cost_only: false,
+                }
             };
             push_static_ability(
                 program,
@@ -8056,6 +8198,8 @@ fn lower_rule_restriction_into_program(
                             source_filter: spec.source_filter,
                             abilities_from_filter: spec.abilities_from_filter,
                             only_targets_subtype: spec.only_targets_subtype,
+                            cant_be_enchanted: false,
+                            cant_be_equipped: false,
                         },
                     },
                     cond,
@@ -8255,6 +8399,8 @@ fn lower_rule_restriction_into_program(
                             source_filter: None,
                             abilities_from_filter: None,
                             only_targets_subtype: None,
+                            cant_be_enchanted: false,
+                            cant_be_equipped: false,
                         },
                     },
                     cond,
@@ -8277,7 +8423,10 @@ fn lower_rule_restriction_into_program(
                 program,
                 StaticContinuousAbility::Restriction {
                     id: ctx.alloc_static_id(),
-                    rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                    rule: StaticRestriction::IgnoreOpponentsHexproof {
+                        selector: Box::new(sel),
+                        include_shroud: false,
+                    },
                 },
                 cond,
             )
@@ -8288,6 +8437,8 @@ fn lower_rule_restriction_into_program(
                     selector: None,
                     players: Some(lower_static_player_relation(*p)?),
                     counter_kind: None,
+                    prevent_removal: false,
+                    max_counters: None,
                 },
                 _ => {
                     let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
@@ -8295,6 +8446,8 @@ fn lower_rule_restriction_into_program(
                         selector: Some(Box::new(sel)),
                         players: None,
                         counter_kind: None,
+                        prevent_removal: false,
+                        max_counters: None,
                     }
                 }
             };
@@ -8340,6 +8493,8 @@ fn lower_rule_restriction_into_program(
                     selector: None,
                     players: Some(lower_static_player_relation(*p)?),
                     counter_kind: Some(ek),
+                    prevent_removal: false,
+                    max_counters: None,
                 },
                 _ => {
                     if !ek.is_permanent() {
@@ -8352,6 +8507,8 @@ fn lower_rule_restriction_into_program(
                         selector: Some(Box::new(sel)),
                         players: None,
                         counter_kind: Some(ek),
+                        prevent_removal: false,
+                        max_counters: None,
                     }
                 }
             };
@@ -8377,7 +8534,10 @@ fn lower_rule_restriction_into_program(
                     program,
                     StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof {
+                            selector: Box::new(sel),
+                            include_shroud: false,
+                        },
                     },
                     cond,
                 )
@@ -8621,7 +8781,11 @@ fn lower_combat_rule_to_static_parts(
             }
             v2::SubjectRef::Player(v2::PlayerRef::ItsOwner) => {
                 Ok(vec![StaticPart::BlockingRestriction(
-                    BlockingRestriction::CannotAttackOwner,
+                    BlockingRestriction::CannotAttackRestricted {
+                        owner: true,
+                        during_extra_turns: false,
+                        already_attacked_this_turn: false,
+                    },
                 )])
             }
             _ => Err(LoweringError::Unsupported("v2:static-cant-attack-target")),
@@ -8649,7 +8813,48 @@ fn lower_combat_rule_to_static_parts(
         )),
         v2::RuleRestrictionKind::AllAbleMustBlockSelf(flt) => {
             Ok(vec![StaticPart::BlockingRestriction(
-                BlockingRestriction::MustBeBlockedByAllMatching(lower_object_filter(flt, ctx)?),
+                BlockingRestriction::MustBeBlockedByMatching {
+                    filter: lower_object_filter(flt, ctx)?,
+                    all: true,
+                },
+            )])
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByFilter(flt) => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByMatching {
+                    filter: lower_object_filter(flt, ctx)?,
+                    all: false,
+                },
+            )])
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByExactly(1) => Ok(vec![
+            StaticPart::BlockingRestriction(BlockingRestriction::MustBeBlocked),
+            StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMoreThan(1)),
+        ]),
+        v2::RuleRestrictionKind::MustBeBlockedByExactly(2) => Ok(vec![
+            StaticPart::BlockingRestriction(BlockingRestriction::MustBeBlockedByTwoOrMore),
+            StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMoreThan(2)),
+        ]),
+        v2::RuleRestrictionKind::MustBeBlockedByExactly(3) => Ok(vec![
+            StaticPart::BlockingRestriction(BlockingRestriction::AtLeastThreeBlockers),
+            StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMoreThan(3)),
+        ]),
+        v2::RuleRestrictionKind::CantAttackDuringExtraTurns => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::CannotAttackRestricted {
+                    owner: false,
+                    during_extra_turns: true,
+                    already_attacked_this_turn: false,
+                },
+            )])
+        }
+        v2::RuleRestrictionKind::CantAttackPlayerAlreadyAttackedThisTurn => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::CannotAttackRestricted {
+                    owner: false,
+                    during_extra_turns: false,
+                    already_attacked_this_turn: true,
+                },
             )])
         }
         v2::RuleRestrictionKind::CantBeRegenerated { this_turn: false } => {
@@ -8926,6 +9131,8 @@ fn lower_player_restriction_into_program(
                     selector: None,
                     players: Some(rel),
                     counter_kind: Some(EngineCounterKind::Poison),
+                    prevent_removal: false,
+                    max_counters: None,
                 },
             }
         }
@@ -8942,7 +9149,7 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::LifeTotalCantChange => match player {
             v2::PlayerRef::You => StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
-                rule: StaticRestriction::ControllerLifeTotalCantChange,
+                rule: StaticRestriction::ControllerLifeTotalCantChange { damage_only: false },
             },
             _ => {
                 return Err(LoweringError::Unsupported(
@@ -12666,7 +12873,10 @@ fn lower_subject_rule_into_program(
                     program,
                     StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof {
+                            selector: Box::new(sel),
+                            include_shroud: false,
+                        },
                     },
                     cond,
                 )
@@ -13860,7 +14070,10 @@ fn lower_temp_rule_restriction(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
                         id: ctx.alloc_static_id(),
-                        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof {
+                            selector: Box::new(sel),
+                            include_shroud: false,
+                        },
                     }),
                     duration,
                 ),
@@ -13873,6 +14086,8 @@ fn lower_temp_rule_restriction(
                     selector: None,
                     players: Some(lower_static_player_relation(*p)?),
                     counter_kind: None,
+                    prevent_removal: false,
+                    max_counters: None,
                 },
                 Some(subj) => {
                     let sel = lower_subject_to_permanent_selector(subj, ctx)?;
@@ -13883,6 +14098,8 @@ fn lower_temp_rule_restriction(
                         selector: Some(Box::new(sel)),
                         players: None,
                         counter_kind: None,
+                        prevent_removal: false,
+                        max_counters: None,
                     }
                 }
                 None => {
@@ -13929,7 +14146,10 @@ fn lower_temp_rule_restriction(
             let restriction = if non_mana_only {
                 StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
             } else {
-                StaticRestriction::PreventMatchingActivations(Box::new(sel))
+                StaticRestriction::PreventMatchingActivations {
+                    selector: Box::new(sel),
+                    tap_cost_only: false,
+                }
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
@@ -14007,6 +14227,8 @@ fn lower_temp_rule_restriction(
                     selector: None,
                     players: Some(lower_static_player_relation(*p)?),
                     counter_kind: Some(ek),
+                    prevent_removal: false,
+                    max_counters: None,
                 },
                 Some(subj) => {
                     let sel = lower_subject_to_permanent_selector(subj, ctx)?;
@@ -14017,6 +14239,8 @@ fn lower_temp_rule_restriction(
                         selector: Some(Box::new(sel)),
                         players: None,
                         counter_kind: Some(ek),
+                        prevent_removal: false,
+                        max_counters: None,
                     }
                 }
                 None => {
@@ -14160,6 +14384,8 @@ fn lower_temp_rule_restriction(
                                 source_filter: None,
                                 abilities_from_filter: None,
                                 only_targets_subtype: None,
+                                cant_be_enchanted: false,
+                                cant_be_equipped: false,
                             },
                         }),
                         duration,
@@ -14375,13 +14601,15 @@ fn lower_temp_player_restriction(
                     selector: None,
                     players: Some(rel),
                     counter_kind: Some(EngineCounterKind::Poison),
+                    prevent_removal: false,
+                    max_counters: None,
                 },
             })
         }
         v2::PlayerRestrictionKind::LifeTotalCantChange if player == v2::PlayerRef::You => {
             TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
                 id: ctx.alloc_static_id(),
-                rule: StaticRestriction::ControllerLifeTotalCantChange,
+                rule: StaticRestriction::ControllerLifeTotalCantChange { damage_only: false },
             })
         }
         v2::PlayerRestrictionKind::PlaysWithHandRevealed

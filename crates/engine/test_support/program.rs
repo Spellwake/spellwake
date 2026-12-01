@@ -2357,7 +2357,11 @@ impl BlockingRestrictionWire {
                 BlockingRestriction::CannotBeBlockedIfPowerOrToughnessAtMostOne
             }
             Self::MustAttackEachCombatIfAble {} => BlockingRestriction::MustAttackEachCombatIfAble,
-            Self::CannotAttackOwner {} => BlockingRestriction::CannotAttackOwner,
+            Self::CannotAttackOwner {} => BlockingRestriction::CannotAttackRestricted {
+                owner: true,
+                during_extra_turns: false,
+                already_attacked_this_turn: false,
+            },
             Self::MustBeBlockedByTwoOrMore {} => BlockingRestriction::MustBeBlockedByTwoOrMore,
             Self::CannotCrewVehicles {} => BlockingRestriction::CannotCrewVehicles,
         })
@@ -2480,8 +2484,8 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::CannotAttackPlayer(seat) => {
             json!({"tag":"CannotAttackPlayer","player":format!("{seat:?}")})
         }
-        BlockingRestriction::MustBeBlockedByAllMatching(filter) => {
-            json!({"tag":"MustBeBlockedByAllMatching","filter":format!("{filter:?}")})
+        BlockingRestriction::MustBeBlockedByMatching { filter, all } => {
+            json!({"tag":"MustBeBlockedByMatching","filter":format!("{filter:?}"),"all":all})
         }
         BlockingRestriction::CannotBlockMoreThan(n) => {
             json!({"tag":"CannotBlockMoreThan","max":n})
@@ -2491,7 +2495,16 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         }
         BlockingRestriction::AssignNoCombatDamage => json!({"tag":"AssignNoCombatDamage"}),
         BlockingRestriction::CannotBeRegenerated => json!({"tag":"CannotBeRegenerated"}),
-        BlockingRestriction::CannotAttackOwner => json!({"tag":"CannotAttackOwner"}),
+        BlockingRestriction::CannotAttackRestricted {
+            owner,
+            during_extra_turns,
+            already_attacked_this_turn,
+        } => json!({
+            "tag":"CannotAttackRestricted",
+            "owner":owner,
+            "during_extra_turns":during_extra_turns,
+            "already_attacked_this_turn":already_attacked_this_turn
+        }),
         BlockingRestriction::MustBeBlockedByTwoOrMore => {
             json!({"tag":"MustBeBlockedByTwoOrMore"})
         }
@@ -3809,8 +3822,14 @@ impl StaticAbility {
             } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
                 rule: StaticRestriction::PreventControlledTransform {
-                    subtype: creature_types::id(subtype, vocabulary)?,
-                    except: creature_types::id(except, vocabulary)?,
+                    selector: Box::new(PermanentSelector {
+                        controller: ControllerSelector::SourceController,
+                        creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
+                        forbidden_creature_subtype: Some(creature_types::id(except, vocabulary)?),
+                        ..PermanentSelector::default()
+                    }),
+                    face_up_only: false,
+                    during_controller_turn_only: false,
                 },
             },
             Self::PreventArtifactActivations { id } => StaticContinuousAbility::Restriction {
@@ -9799,8 +9818,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::PreventArtifactActivations => {
                     json!({"tag":"PreventArtifactActivations","id":id.0})
                 }
-                StaticRestriction::PreventControlledTransform { subtype, except } => {
-                    json!({"tag":"PreventControlledTransform","id":id.0,"subtype":projection::creature_type_id(*subtype),"except":projection::creature_type_id(*except)})
+                StaticRestriction::PreventControlledTransform {
+                    selector,
+                    face_up_only,
+                    during_controller_turn_only,
+                } => {
+                    json!({"tag":"PreventControlledTransform","id":id.0,"selector":format!("{selector:?}"),"face_up_only":face_up_only,"during_controller_turn_only":during_controller_turn_only})
                 }
                 StaticRestriction::ProhibitLifeAndCreatureCosts => {
                     json!({"tag":"ProhibitLifeAndCreatureCosts","id":id.0})
@@ -9811,8 +9834,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::OpponentsCannotGainLife => {
                     json!({"tag":"OpponentsCannotGainLife","id":id.0})
                 }
-                StaticRestriction::ControllerLifeTotalCantChange => {
-                    json!({"tag":"ControllerLifeTotalCantChange","id":id.0})
+                StaticRestriction::ControllerLifeTotalCantChange { damage_only } => {
+                    json!({"tag":"ControllerLifeTotalCantChange","id":id.0,"damage_only":damage_only})
                 }
                 StaticRestriction::PlayersCantSearchLibraries(rel) => {
                     json!({"tag":"PlayersCantSearchLibraries","id":id.0,"players":format!("{rel:?}")})
@@ -9841,8 +9864,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::OthersEnterTapped(selector) => {
                     json!({"tag":"OthersEnterTapped","id":id.0,"selector":format!("{selector:?}")})
                 }
-                StaticRestriction::PreventMatchingActivations(selector) => {
-                    json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}")})
+                StaticRestriction::PreventMatchingActivations {
+                    selector,
+                    tap_cost_only,
+                } => {
+                    json!({"tag":"PreventMatchingActivations","id":id.0,"selector":format!("{selector:?}"),"tap_cost_only":tap_cost_only})
                 }
                 StaticRestriction::OneSpellPerTurn => {
                     json!({"tag":"OneSpellPerTurn","id":id.0})
@@ -9884,11 +9910,15 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     selector,
                     players,
                     counter_kind,
+                    ..
                 } => {
                     json!({"tag":"PreventCounters","id":id.0,"selector":format!("{selector:?}"),"players":format!("{players:?}"),"counter_kind":format!("{counter_kind:?}")})
                 }
-                StaticRestriction::IgnoreOpponentsHexproof(selector) => {
-                    json!({"tag":"IgnoreOpponentsHexproof","id":id.0,"selector":format!("{selector:?}")})
+                StaticRestriction::IgnoreOpponentsHexproof {
+                    selector,
+                    include_shroud,
+                } => {
+                    json!({"tag":"IgnoreOpponentsHexproof","id":id.0,"selector":format!("{selector:?}"),"include_shroud":include_shroud})
                 }
                 StaticRestriction::ActivateAbilitiesAsThoughHaste(selector) => {
                     json!({"tag":"ActivateAbilitiesAsThoughHaste","id":id.0,"selector":format!("{selector:?}")})

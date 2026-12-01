@@ -367,6 +367,7 @@ pub struct BlockersDecision {
     blocked_attacker_requirements: BTreeMap<ObjectId, usize>,
     must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize>,
     require_at_least_one_block: BTreeSet<ObjectId>,
+    require_at_least_one_filtered_block: Vec<(ObjectId, BTreeSet<ObjectId>)>,
     block_requirement_score: usize,
     pub(crate) payment: Option<AttackCost>,
 }
@@ -397,6 +398,7 @@ impl BlockersDecision {
             blocked_attacker_requirements: BTreeMap::new(),
             must_block_pairs: BTreeMap::new(),
             require_at_least_one_block: BTreeSet::new(),
+            require_at_least_one_filtered_block: Vec::new(),
             block_requirement_score: 0,
             single_blocker: false,
             payment: None,
@@ -468,6 +470,23 @@ impl BlockersDecision {
             .into_iter()
             .filter(|((blocker, attacker), count)| {
                 *count > 0 && self.legal_attackers(*blocker).contains(attacker)
+            })
+            .collect();
+        self.block_requirement_score = self.maximum_block_requirement_score();
+        self
+    }
+    pub(crate) fn with_require_at_least_one_filtered_block(
+        mut self,
+        filtered: Vec<(ObjectId, BTreeSet<ObjectId>)>,
+    ) -> Self {
+        self.require_at_least_one_filtered_block = filtered
+            .into_iter()
+            .filter_map(|(attacker, blockers)| {
+                let legal: BTreeSet<ObjectId> = blockers
+                    .into_iter()
+                    .filter(|b| self.legal_attackers(*b).contains(&attacker))
+                    .collect();
+                (!legal.is_empty()).then_some((attacker, legal))
             })
             .collect();
         self.block_requirement_score = self.maximum_block_requirement_score();
@@ -570,6 +589,15 @@ impl BlockersDecision {
             + counts
                 .keys()
                 .filter(|attacker| self.require_at_least_one_block.contains(attacker))
+                .count()
+            + self
+                .require_at_least_one_filtered_block
+                .iter()
+                .filter(|(attacker, matching)| {
+                    selected
+                        .iter()
+                        .any(|row| row.attacker == *attacker && matching.contains(&row.blocker))
+                })
                 .count();
         if satisfied < self.block_requirement_score {
             return Err(CombatError::IllegalBlocker);

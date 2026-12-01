@@ -153,13 +153,16 @@ impl EffectWindow {
         }).collect();
         let mut must_block = self.must_block_this_turn.clone();
         let mut must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize> = BTreeMap::new();
+        let mut require_at_least_one_filtered_block: Vec<(ObjectId, BTreeSet<ObjectId>)> =
+            Vec::new();
         for &attacker_id in &attackers {
             if let Some(attacker) = evaluated.get(attacker_id)
                 && let Some(attacker_ctrl) = attacker.controller
             {
                 let excluded = BTreeSet::new();
                 for rule in &attacker.blocking_restrictions {
-                    if let BlockingRestriction::MustBeBlockedByAllMatching(filter) = rule {
+                    if let BlockingRestriction::MustBeBlockedByMatching { filter, all } = rule {
+                        let mut matching = BTreeSet::new();
                         for blocker in &blockers {
                             if self.matches_object_filter(
                                 *filter,
@@ -169,10 +172,17 @@ impl EffectWindow {
                                 &excluded,
                                 &evaluated,
                             ) {
-                                *must_block_pairs
-                                    .entry((blocker.object, attacker_id))
-                                    .or_default() += 1;
+                                if *all {
+                                    *must_block_pairs
+                                        .entry((blocker.object, attacker_id))
+                                        .or_default() += 1;
+                                } else {
+                                    matching.insert(blocker.object);
+                                }
                             }
+                        }
+                        if !*all && !matching.is_empty() {
+                            require_at_least_one_filtered_block.push((attacker_id, matching));
                         }
                     }
                 }
@@ -266,6 +276,30 @@ impl EffectWindow {
                         .is_ok_and(|c| c == zero_cost)
             })
         });
+        let filtered_block_reqs: Vec<(ObjectId, BTreeSet<ObjectId>)> =
+            require_at_least_one_filtered_block
+                .into_iter()
+                .filter_map(|(attacker_id, matching)| {
+                    let free: BTreeSet<ObjectId> = matching
+                        .into_iter()
+                        .filter(|&b| {
+                            choices
+                                .get(&b)
+                                .is_some_and(|legal| legal.contains(&attacker_id))
+                                && self
+                                    .blocker_declaration_cost(
+                                        &[crate::combat::BlockDeclaration {
+                                            blocker: b,
+                                            attacker: attacker_id,
+                                        }],
+                                        &evaluated,
+                                    )
+                                    .is_ok_and(|c| c == zero_cost)
+                        })
+                        .collect();
+                    (!free.is_empty()).then_some((attacker_id, free))
+                })
+                .collect();
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(combat.blocking_chooser.unwrap_or(actor))
@@ -273,7 +307,8 @@ impl EffectWindow {
                 .with_at_most_one_blocker(at_most_one_blocker)
                 .with_additional_blockers(additional)
                 .with_block_requirements(&must_block, &must_be_blocked, require_at_least_one_block)
-                .with_must_block_pairs(must_block_pairs),
+                .with_must_block_pairs(must_block_pairs)
+                .with_require_at_least_one_filtered_block(filtered_block_reqs),
         )
     }
 }

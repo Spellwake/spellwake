@@ -2278,7 +2278,7 @@ pub(super) fn compile(
             let mut program = base("Intimidate")?;
             let werewolf = vocabulary.resolve_label("Werewolf")?;
             let wolf = vocabulary.resolve_label("Wolf")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { subtype: werewolf, except: human()? } });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { selector: Box::new(spellwake_engine::characteristics::PermanentSelector { controller: spellwake_engine::characteristics::ControllerSelector::SourceController, creature_subtype: Some(werewolf), forbidden_creature_subtype: Some(human()?), ..spellwake_engine::characteristics::PermanentSelector::default() }), face_up_only: false, during_controller_turn_only: false } });
             for (kind, excluded) in [(werewolf, None), (wolf, Some(werewolf))] {
                 add_static(
                     &mut program,

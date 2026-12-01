@@ -354,8 +354,11 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_non_colors: Vec::new(),
             cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
             cannot_be_enchanted_by_other_auras: BTreeSet::new(),
+            cannot_be_enchanted: false,
+            cannot_be_equipped: false,
             protection_exempt_attachments: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
+            shroud_ignored_by: BTreeSet::new(),
             power_toughness,
         };
         if matches!(
@@ -896,7 +899,10 @@ pub(crate) fn evaluate(
     {
         use crate::characteristics::StaticRestriction;
         enum RestrictionFlag {
-            IgnoreHexproof(SeatId),
+            IgnoreHexproof {
+                seat: SeatId,
+                include_shroud: bool,
+            },
             ActivateAsHaste,
             CannotBeSacrificed,
             CannotBeUntapped,
@@ -910,6 +916,8 @@ pub(crate) fn evaluate(
                 non_colors: crate::program::ColorMask,
                 opponent_spells_of_colors: crate::program::ColorMask,
                 other_auras: bool,
+                cant_be_enchanted: bool,
+                cant_be_equipped: bool,
             },
         }
         let mut stamped: Vec<(ObjectId, RestrictionFlag)> = Vec::new();
@@ -919,9 +927,16 @@ pub(crate) fn evaluate(
              rule: &StaticRestriction,
              stamped: &mut Vec<(ObjectId, RestrictionFlag)>| {
                 let (selector, kind) = match rule {
-                    StaticRestriction::IgnoreOpponentsHexproof(sel) => {
-                        (sel.as_ref(), RestrictionFlag::IgnoreHexproof(ctrl))
-                    }
+                    StaticRestriction::IgnoreOpponentsHexproof {
+                        selector: sel,
+                        include_shroud,
+                    } => (
+                        sel.as_ref(),
+                        RestrictionFlag::IgnoreHexproof {
+                            seat: ctrl,
+                            include_shroud: *include_shroud,
+                        },
+                    ),
                     StaticRestriction::ActivateAbilitiesAsThoughHaste(sel) => {
                         (sel.as_ref(), RestrictionFlag::ActivateAsHaste)
                     }
@@ -948,6 +963,8 @@ pub(crate) fn evaluate(
                         non_colors,
                         opponent_spells_of_colors,
                         other_auras,
+                        cant_be_enchanted,
+                        cant_be_equipped,
                         ..
                     } => (
                         sel.as_ref(),
@@ -957,6 +974,8 @@ pub(crate) fn evaluate(
                             non_colors: *non_colors,
                             opponent_spells_of_colors: *opponent_spells_of_colors,
                             other_auras: *other_auras,
+                            cant_be_enchanted: *cant_be_enchanted,
+                            cant_be_equipped: *cant_be_equipped,
                         },
                     ),
                     _ => return,
@@ -973,7 +992,13 @@ pub(crate) fn evaluate(
                 );
                 for target_id in affected {
                     let flag = match kind {
-                        RestrictionFlag::IgnoreHexproof(s) => RestrictionFlag::IgnoreHexproof(s),
+                        RestrictionFlag::IgnoreHexproof {
+                            seat,
+                            include_shroud,
+                        } => RestrictionFlag::IgnoreHexproof {
+                            seat,
+                            include_shroud,
+                        },
                         RestrictionFlag::ActivateAsHaste => RestrictionFlag::ActivateAsHaste,
                         RestrictionFlag::CannotBeSacrificed => RestrictionFlag::CannotBeSacrificed,
                         RestrictionFlag::CannotBeUntapped => RestrictionFlag::CannotBeUntapped,
@@ -986,12 +1011,16 @@ pub(crate) fn evaluate(
                             non_colors,
                             opponent_spells_of_colors,
                             other_auras,
+                            cant_be_enchanted,
+                            cant_be_equipped,
                         } => RestrictionFlag::CantBeTargetedByExtended {
                             source_id,
                             any_spell,
                             non_colors,
                             opponent_spells_of_colors,
                             other_auras,
+                            cant_be_enchanted,
+                            cant_be_equipped,
                         },
                     };
                     stamped.push((target_id, flag));
@@ -1035,8 +1064,14 @@ pub(crate) fn evaluate(
         for (target_id, flag) in stamped {
             if let Some(target) = objects.get_mut(&target_id) {
                 match flag {
-                    RestrictionFlag::IgnoreHexproof(seat) => {
+                    RestrictionFlag::IgnoreHexproof {
+                        seat,
+                        include_shroud,
+                    } => {
                         target.hexproof_ignored_by.insert(seat);
+                        if include_shroud {
+                            target.shroud_ignored_by.insert(seat);
+                        }
                     }
                     RestrictionFlag::ActivateAsHaste => {
                         target.activate_as_though_haste = true;
@@ -1060,6 +1095,8 @@ pub(crate) fn evaluate(
                         non_colors,
                         opponent_spells_of_colors,
                         other_auras,
+                        cant_be_enchanted,
+                        cant_be_equipped,
                     } => {
                         if any_spell {
                             target.cannot_be_targeted_by_spells = true;
@@ -1072,6 +1109,12 @@ pub(crate) fn evaluate(
                             .union(opponent_spells_of_colors);
                         if other_auras {
                             target.cannot_be_enchanted_by_other_auras.insert(source_id);
+                        }
+                        if cant_be_enchanted {
+                            target.cannot_be_enchanted = true;
+                        }
+                        if cant_be_equipped {
+                            target.cannot_be_equipped = true;
                         }
                     }
                 }

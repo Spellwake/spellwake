@@ -532,7 +532,9 @@ impl EffectWindow {
                     .controller
                     .is_some_and(|ctrl| object.hexproof_ignored_by.contains(&ctrl));
                 let restricted_by_static =
-                    (object.cannot_be_targeted_by_auras && source.is_aura && !source.is_ability)
+                    ((object.cannot_be_targeted_by_auras || object.cannot_be_enchanted)
+                        && source.is_aura
+                        && !source.is_ability)
                         || (source.is_aura
                             && !source.is_ability
                             && !object.cannot_be_enchanted_by_other_auras.is_empty())

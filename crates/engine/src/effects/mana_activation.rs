@@ -54,9 +54,10 @@ impl EffectWindow {
                     active.resolved_players.contains(&actor)
                 } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
                     rule:
-                        crate::characteristics::StaticRestriction::PreventMatchingActivations(
+                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
-                        ),
+                            tap_cost_only: false,
+                        },
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
@@ -81,9 +82,10 @@ impl EffectWindow {
                     return false;
                 };
                 Self::permanent_has_restriction(permanent, |rule| {
-                    if let crate::characteristics::StaticRestriction::PreventMatchingActivations(
+                    if let crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
-                    ) = rule
+                        tap_cost_only: false,
+                    } = rule
                     {
                         crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
@@ -98,7 +100,8 @@ impl EffectWindow {
                         false
                     }
                 })
-            }) {
+            })
+        {
             return Err(EffectError::ManaActivationConditionNotMet);
         }
         if current.abilities.mana.is_empty()
@@ -222,6 +225,53 @@ impl EffectWindow {
                     .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
                 }
             }
+        }
+        let mana_taps_source = !matches!(sacrifice, Some(ManaSacrificeCost::Source { tap: false }));
+        if mana_taps_source
+            && (self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && matches!(
+                        self.active_temporary_static(active, &evaluated),
+                        Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                            rule: crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                                selector,
+                                tap_cost_only: true,
+                            },
+                            ..
+                        }) if crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &evaluated,
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            selector,
+                            source,
+                            &self.name_rules,
+                        )
+                    )
+            }) || evaluated.objects.values().any(|permanent| {
+                permanent.zone == ObjectZone::Battlefield
+                    && permanent.controller.is_some_and(|perm_ctrl| {
+                        Self::permanent_has_restriction(permanent, |rule| {
+                            matches!(
+                                rule,
+                                crate::characteristics::StaticRestriction::PreventMatchingActivations {
+                                    selector,
+                                    tap_cost_only: true,
+                                } if crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            )
+                        })
+                    })
+            }))
+        {
+            return Err(EffectError::ManaActivationConditionNotMet);
         }
         if let Some(sac_cost) = sacrifice {
             let inner = cursor;

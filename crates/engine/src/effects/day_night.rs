@@ -6,25 +6,56 @@ use crate::{
 };
 
 impl EffectWindow {
-    fn transform_prohibited(
+    pub(super) fn transform_or_face_up_prohibited(
+        &self,
         evaluated: &EvaluatedCharacteristics,
-        target: &ObjectCharacteristics,
+        target: ObjectId,
+        face_up: bool,
     ) -> bool {
-        target.controller.is_some_and(|controller| {
-            evaluated.objects.values().any(|perm| {
-                perm.zone == ObjectZone::Battlefield
-                    && perm.controller == Some(controller)
-                    && Self::permanent_has_restriction(perm, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticRestriction::PreventControlledTransform {
-                                subtype,
-                                except,
-                            } if target.current_creature_subtypes.contains(subtype)
-                                && !target.current_creature_subtypes.contains(except)
+        let active_seat = self.window.active_player();
+        let matches_rule =
+            |source_id: ObjectId,
+             perm_ctrl: SeatId,
+             rule: &crate::characteristics::StaticRestriction| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::PreventControlledTransform {
+                        selector,
+                        face_up_only,
+                        during_controller_turn_only,
+                    } if *face_up_only == face_up
+                        && (!*during_controller_turn_only || active_seat == perm_ctrl)
+                        && crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            evaluated,
+                            source_id,
+                            perm_ctrl,
+                            selector,
+                            target,
+                            &self.name_rules,
                         )
+                )
+            };
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|perm_ctrl| {
+                    Self::permanent_has_restriction(perm, |rule| {
+                        matches_rule(perm.object, perm_ctrl, rule)
                     })
-            })
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && matches!(
+                    self.active_temporary_static(active, evaluated),
+                    Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                        rule,
+                        ..
+                    }) if matches_rule(
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        rule,
+                    )
+                )
         })
     }
 
@@ -58,7 +89,7 @@ impl EffectWindow {
             if !can_flip
                 && (view.has_keyword(KeywordAbility::Daybound)
                     || view.has_keyword(KeywordAbility::Nightbound)
-                    || Self::transform_prohibited(&evaluated, view))
+                    || self.transform_or_face_up_prohibited(&evaluated, view.object, false))
             {
                 continue;
             }
@@ -110,7 +141,7 @@ impl EffectWindow {
                 && view.current_creature_subtypes.contains(&kind)
                 && !view.has_keyword(KeywordAbility::Daybound)
                 && !view.has_keyword(KeywordAbility::Nightbound)
-                && !Self::transform_prohibited(&evaluated, view)
+                && !self.transform_or_face_up_prohibited(&evaluated, view.object, false)
             {
                 groups.entry(controller).or_default().push(object.id());
             }
@@ -199,7 +230,8 @@ impl EffectWindow {
                             .is_some_and(|id| self.window.cards().daybound_cards.contains(&id))
                         && evaluated.get(o.id()).is_some_and(|v| {
                             v.controller == Some(controller)
-                                && !Self::transform_prohibited(&evaluated, v)
+                                && !self
+                                    .transform_or_face_up_prohibited(&evaluated, v.object, false)
                                 && match clock {
                                     DayNight::Night => {
                                         !o.transformed() && v.has_keyword(KeywordAbility::Daybound)
@@ -271,7 +303,7 @@ impl EffectWindow {
             day |= has_day || becomes_day;
             night |= has_night;
             if object.face_down().is_none()
-                && !Self::transform_prohibited(evaluated, current)
+                && !self.transform_or_face_up_prohibited(evaluated, current.object, false)
                 && object
                     .card_id()
                     .is_some_and(|id| self.window.cards().daybound_cards.contains(&id))

@@ -401,8 +401,19 @@ impl EffectWindow {
                         crate::characteristics::BlockingRestriction::CannotAttackPlayer(
                             protected_seat,
                         ) => *protected_seat == defending_player,
-                        crate::characteristics::BlockingRestriction::CannotAttackOwner => {
-                            defending_player == owner
+                        crate::characteristics::BlockingRestriction::CannotAttackRestricted {
+                            owner: block_owner,
+                            during_extra_turns,
+                            already_attacked_this_turn,
+                        } => {
+                            (*block_owner && defending_player == owner)
+                                || (*during_extra_turns && self.resume_turn_order_at.is_some())
+                                || (*already_attacked_this_turn
+                                    && self
+                                        .characteristics
+                                        .attacked_by_objects_this_turn
+                                        .get(&defending_player)
+                                        .is_some_and(|set| set.contains(&attacker)))
                         }
                         crate::characteristics::BlockingRestriction::CannotAttackUnlessDefenderControls(
                             filter,

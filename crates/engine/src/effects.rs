@@ -6462,6 +6462,85 @@ impl EffectWindow {
         object: ObjectId,
         kind: CounterKind,
     ) -> bool {
+        self.matches_permanent_counter_rule(evaluated, object, kind, false)
+    }
+
+    /// True if active static or temporary `PreventCounters` rules forbid removing `kind` counters from `object`.
+    pub(super) fn permanent_counter_removal_prevented(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+    ) -> bool {
+        self.matches_permanent_counter_rule(evaluated, object, kind, true)
+    }
+
+    /// Maximum allowed count of `kind` counters on `object` from active `PreventCounters { max_counters: Some(n) }` rules.
+    pub(super) fn permanent_counter_max_cap(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+    ) -> Option<u16> {
+        use crate::characteristics::{StaticContinuousAbility, StaticRestriction};
+        let mut cap: Option<u16> = None;
+        let mut check_rule =
+            |source_id: ObjectId, source_ctrl: SeatId, rule: &StaticRestriction| {
+                if let StaticRestriction::PreventCounters {
+                    selector: Some(sel),
+                    counter_kind,
+                    prevent_removal: false,
+                    max_counters: Some(max),
+                    ..
+                } = rule
+                    && counter_kind.is_none_or(|k| k == kind)
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        source_id,
+                        source_ctrl,
+                        sel,
+                        object,
+                        &self.name_rules,
+                    )
+                {
+                    cap = Some(cap.map_or(*max, |c| c.min(*max)));
+                }
+            };
+        for source in evaluated
+            .objects
+            .values()
+            .filter(|perm| perm.zone == ObjectZone::Battlefield)
+        {
+            let Some(source_ctrl) = source.controller else {
+                continue;
+            };
+            Self::permanent_has_restriction(source, |rule| {
+                check_rule(source.object, source_ctrl, rule);
+                false
+            });
+        }
+        for active in &self.temporary_rules {
+            if let Some(StaticContinuousAbility::Restriction { rule, .. }) =
+                self.active_temporary_static(active, evaluated)
+            {
+                check_rule(
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    rule,
+                );
+            }
+        }
+        cap
+    }
+
+    fn matches_permanent_counter_rule(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+        removal: bool,
+    ) -> bool {
         use crate::characteristics::{StaticContinuousAbility, StaticRestriction};
         for source in evaluated
             .objects
@@ -6477,8 +6556,11 @@ impl EffectWindow {
                     StaticRestriction::PreventCounters {
                         selector: Some(sel),
                         counter_kind,
+                        prevent_removal,
+                        max_counters: None,
                         ..
-                    } if counter_kind.is_none_or(|k| k == kind)
+                    } if *prevent_removal == removal
+                        && counter_kind.is_none_or(|k| k == kind)
                         && crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             evaluated,
@@ -6499,10 +6581,13 @@ impl EffectWindow {
                     StaticRestriction::PreventCounters {
                         selector: Some(sel),
                         counter_kind,
+                        prevent_removal,
+                        max_counters: None,
                         ..
                     },
                 ..
             }) = self.active_temporary_static(active, evaluated)
+                && *prevent_removal == removal
                 && counter_kind.is_none_or(|k| k == kind)
                 && crate::characteristics::selector_matches_permanent(
                     self.window.cards(),
@@ -13731,7 +13816,8 @@ impl EffectWindow {
         if let TargetRef::Object(id) = target
             && let Some(permanent) = evaluated.get(id)
             && permanent.zone == ObjectZone::Battlefield
-            && (permanent.has_keyword(KeywordAbility::Shroud)
+            && ((permanent.has_keyword(KeywordAbility::Shroud)
+                && !permanent.shroud_ignored_by.contains(&controller))
                 || (permanent.has_keyword(KeywordAbility::Hexproof)
                     && !permanent.hexproof_ignored_by.contains(&controller)
                     && permanent

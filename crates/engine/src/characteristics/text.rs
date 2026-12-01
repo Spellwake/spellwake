@@ -111,10 +111,6 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
 }
 fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticRestriction) {
     match rule {
-        StaticRestriction::PreventControlledTransform { subtype, except } => {
-            word(change, subtype);
-            word(change, except);
-        }
         StaticRestriction::ProhibitCasting {
             filter,
             player_condition,
@@ -132,9 +128,10 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
             cond.rewrite_creature_type(change.from, change.to);
         }
         StaticRestriction::OthersEnterTapped(sel)
-        | StaticRestriction::PreventMatchingActivations(sel)
+        | StaticRestriction::PreventControlledTransform { selector: sel, .. }
+        | StaticRestriction::PreventMatchingActivations { selector: sel, .. }
         | StaticRestriction::PreventMatchingNonManaActivations(sel)
-        | StaticRestriction::IgnoreOpponentsHexproof(sel)
+        | StaticRestriction::IgnoreOpponentsHexproof { selector: sel, .. }
         | StaticRestriction::ActivateAbilitiesAsThoughHaste(sel)
         | StaticRestriction::CannotBeSacrificed(sel)
         | StaticRestriction::CannotBeUntapped(sel)
@@ -177,7 +174,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)
                 | BlockingRestriction::CannotAttackUnlessDefenderControls(filter)
-                | BlockingRestriction::MustBeBlockedByAllMatching(filter),
+                | BlockingRestriction::MustBeBlockedByMatching { filter, .. },
             ) => filter.rewrite_creature_type(change.from, change.to),
             StaticPart::BlockingRestriction(_) => {}
             StaticPart::CombatDeclarationTax(tax) => {
@@ -274,7 +271,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)
                 | BlockingRestriction::CannotAttackUnlessDefenderControls(filter)
-                | BlockingRestriction::MustBeBlockedByAllMatching(filter),
+                | BlockingRestriction::MustBeBlockedByMatching { filter, .. },
             ) => filter.rewrite_creature_type(change.from, change.to),
             ResolvedPartSpec::BlockingRestriction(_) => {}
             ResolvedPartSpec::CombatDeclarationTax(tax) => {

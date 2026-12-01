@@ -678,16 +678,21 @@ pub enum StaticUntapRule {
 pub enum StaticRestriction {
     PreventLoyaltyActivations,
     PreventArtifactActivations,
+    /// Matching permanents cannot transform (or cannot be turned face up when `face_up_only` is true).
     PreventControlledTransform {
-        subtype: CreatureTypeId,
-        except: CreatureTypeId,
+        selector: Box<PermanentSelector>,
+        face_up_only: bool,
+        during_controller_turn_only: bool,
     },
     ProhibitLifeAndCreatureCosts,
     ProhibitOpponentsCausingSacrifice,
     OpponentsCannotGainLife,
     PlayersCannotGainLife,
     OthersEnterTapped(Box<PermanentSelector>),
-    PreventMatchingActivations(Box<PermanentSelector>),
+    PreventMatchingActivations {
+        selector: Box<PermanentSelector>,
+        tap_cost_only: bool,
+    },
     RestrictOpponentsDuringOwnTurn,
     EnchantedPlayerCastLimit,
     ProhibitCastingChosenName(Arc<NonlandCardNames>),
@@ -708,11 +713,14 @@ pub enum StaticRestriction {
         player: crate::program::PlayerRelation,
         player_condition: Option<Box<crate::program::ResolutionCondition>>,
     },
-    /// Counters (optionally restricted to `counter_kind`) cannot be placed on matching permanents and/or players (Solemnity, Melira).
+    /// Counters (optionally restricted to `counter_kind`) cannot be placed on (or removed from, when
+    /// `prevent_removal` is true, or exceed `max_counters` on) matching permanents and/or players.
     PreventCounters {
         selector: Option<Box<PermanentSelector>>,
         players: Option<crate::program::PlayerRelation>,
         counter_kind: Option<crate::effects::CounterKind>,
+        prevent_removal: bool,
+        max_counters: Option<u16>,
     },
     /// Each player can't cast more than one spell each turn (CR 101.2 / Rule of Law).
     OneSpellPerTurn,
@@ -730,8 +738,11 @@ pub enum StaticRestriction {
     ProhibitEntering(Box<PermanentSelector>),
     /// Controller may cast this spell as though it had flash; if cast any time a sorcery couldn't be cast, sacrifice it at the beginning of the next cleanup step.
     FlashSacrificeAtCleanup,
-    /// Permanents matching `selector` can be targeted by the source controller as though they didn't have hexproof (Glaring Spotlight, Shadowspear).
-    IgnoreOpponentsHexproof(Box<PermanentSelector>),
+    /// Permanents matching `selector` can be targeted by the source controller as though they didn't have hexproof (and shroud when `include_shroud` is true).
+    IgnoreOpponentsHexproof {
+        selector: Box<PermanentSelector>,
+        include_shroud: bool,
+    },
     /// Controller may activate abilities of matching creatures as though those creatures had haste (Thousand-Year Elixir, Tyvar).
     ActivateAbilitiesAsThoughHaste(Box<PermanentSelector>),
     /// Activated abilities of matching permanents can't be activated unless they're mana abilities (Faith's Fetters, Damping Matrix).
@@ -758,6 +769,8 @@ pub enum StaticRestriction {
         source_filter: Option<Box<crate::program::ObjectFilter>>,
         abilities_from_filter: Option<Box<crate::program::ObjectFilter>>,
         only_targets_subtype: Option<CreatureTypeId>,
+        cant_be_enchanted: bool,
+        cant_be_equipped: bool,
     },
     /// Source controller can't cast more than one spell each turn (Moderation).
     ControllerOneSpellPerTurn,
@@ -765,8 +778,10 @@ pub enum StaticRestriction {
     OpponentsCantCastDuringCombat,
     /// Opponents of source controller can cast spells only any time they could cast a sorcery (Teferi).
     OpponentsSorceryOnly,
-    /// Source controller's life total can't change (Platinum Emperion, Teferi's Protection, Flare of Fortitude).
-    ControllerLifeTotalCantChange,
+    /// Source controller's life total can't change (or damage doesn't cause them to lose life when `damage_only` is true).
+    ControllerLifeTotalCantChange {
+        damage_only: bool,
+    },
     /// Players matching this relation can't search libraries (Stranglehold, Ashiok, Shadow of Doubt).
     PlayersCantSearchLibraries(crate::program::PlayerRelation),
     /// Players matching `player` skip their `step` each turn (e.g. Stasis, Sands of Time, Maralen).
@@ -1238,9 +1253,9 @@ impl StaticContinuousAbility {
                         | StaticRestriction::OpponentsCannotGainLife
                         | StaticRestriction::PlayersCannotGainLife
                         | StaticRestriction::OthersEnterTapped(_)
-                        | StaticRestriction::PreventMatchingActivations(_)
+                        | StaticRestriction::PreventMatchingActivations { .. }
                         | StaticRestriction::PreventMatchingNonManaActivations(_)
-                        | StaticRestriction::IgnoreOpponentsHexproof(_)
+                        | StaticRestriction::IgnoreOpponentsHexproof { .. }
                         | StaticRestriction::ActivateAbilitiesAsThoughHaste(_)
                         | StaticRestriction::PreventGraveyardTargeting
                         | StaticRestriction::CannotBeSacrificed(_)
@@ -1250,7 +1265,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::ControllerOneSpellPerTurn
                         | StaticRestriction::OpponentsCantCastDuringCombat
                         | StaticRestriction::OpponentsSorceryOnly
-                        | StaticRestriction::ControllerLifeTotalCantChange
+                        | StaticRestriction::ControllerLifeTotalCantChange { .. }
                         | StaticRestriction::PlayersCantSearchLibraries(_)
                         | StaticRestriction::SkipStep { .. }
                         | StaticRestriction::RestrictOpponentsDuringOwnTurn
@@ -1430,10 +1445,6 @@ impl StaticContinuousAbility {
                 }
             }
             Self::Restriction { rule, .. } => match rule {
-                StaticRestriction::PreventControlledTransform { subtype, except } => {
-                    word(subtype);
-                    word(except);
-                }
                 StaticRestriction::ProhibitCasting {
                     filter,
                     player_condition,
@@ -1451,9 +1462,10 @@ impl StaticContinuousAbility {
                     cond.rewrite_creature_type(change.from, change.to);
                 }
                 StaticRestriction::OthersEnterTapped(sel)
-                | StaticRestriction::PreventMatchingActivations(sel)
+                | StaticRestriction::PreventControlledTransform { selector: sel, .. }
+                | StaticRestriction::PreventMatchingActivations { selector: sel, .. }
                 | StaticRestriction::PreventMatchingNonManaActivations(sel)
-                | StaticRestriction::IgnoreOpponentsHexproof(sel)
+                | StaticRestriction::IgnoreOpponentsHexproof { selector: sel, .. }
                 | StaticRestriction::ActivateAbilitiesAsThoughHaste(sel)
                 | StaticRestriction::CannotBeSacrificed(sel)
                 | StaticRestriction::CannotBeUntapped(sel)
@@ -2114,7 +2126,7 @@ impl StaticContinuousAbility {
                     | BlockingRestriction::OnlyBlockedByMatching(filter)
                     | BlockingRestriction::CanBlockOnlyMatching(filter)
                     | BlockingRestriction::CannotAttackUnlessDefenderControls(filter)
-                    | BlockingRestriction::MustBeBlockedByAllMatching(filter),
+                    | BlockingRestriction::MustBeBlockedByMatching { filter, .. },
                 ) => {
                     filter
                         .validate_vocabulary(vocabulary)
@@ -2367,16 +2379,11 @@ fn validate_static_restriction(
             }
             Ok(())
         }
-        StaticRestriction::PreventControlledTransform { subtype, except } => {
-            if vocabulary.label(*subtype).is_none() || vocabulary.label(*except).is_none() {
-                return Err(CharacteristicDefinitionError::ForeignCreatureType);
-            }
-            Ok(())
-        }
         StaticRestriction::OthersEnterTapped(selector)
-        | StaticRestriction::PreventMatchingActivations(selector)
+        | StaticRestriction::PreventControlledTransform { selector, .. }
+        | StaticRestriction::PreventMatchingActivations { selector, .. }
         | StaticRestriction::PreventMatchingNonManaActivations(selector)
-        | StaticRestriction::IgnoreOpponentsHexproof(selector)
+        | StaticRestriction::IgnoreOpponentsHexproof { selector, .. }
         | StaticRestriction::ActivateAbilitiesAsThoughHaste(selector)
         | StaticRestriction::CannotBeSacrificed(selector)
         | StaticRestriction::CannotBeUntapped(selector)
