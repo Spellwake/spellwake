@@ -244,7 +244,9 @@ native!(StaticContinuousAbility, self, {
         Self::EventReplacement { .. }
         | Self::ManaReplacement { .. }
         | Self::Companion { .. }
-        | Self::ZoneEntryProhibition { .. } => false,
+        | Self::ZoneEntryProhibition { .. }
+        | Self::PlayerKeywordGrant { .. }
+        | Self::ControlChangeProhibition { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

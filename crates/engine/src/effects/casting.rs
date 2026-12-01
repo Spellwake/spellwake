@@ -1177,6 +1177,7 @@ impl EffectWindow {
             return Err(EffectError::SpellCastLimitReached);
         }
         let mut alternative_life = false;
+        let mut external_alt_flash = false;
         let external_alternative: Option<(
             ObjectId,
             crate::characteristics::StaticAbilityId,
@@ -1288,7 +1289,9 @@ impl EffectWindow {
                                 once_each_turn,
                                 own_turn_only,
                                 pay_life_mv,
+                                pay_generic_mv,
                                 each_player,
+                                grant_flash,
                                 ..
                             },
                         ..
@@ -1303,7 +1306,15 @@ impl EffectWindow {
                             permanent.entry_creature_type,
                         ) =>
                     {
-                        Some((*once_each_turn, *pay_life_mv, mana.clone()))
+                        if *grant_flash {
+                            external_alt_flash = true;
+                        }
+                        let resolved_mana = if *pay_generic_mv {
+                            ManaCost::generic(current_spell.defined.mana_value.clone())
+                        } else {
+                            mana.clone()
+                        };
+                        Some((*once_each_turn, *pay_life_mv, resolved_mana))
                     }
                     _ => None,
                 };
@@ -1351,7 +1362,7 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let mut consumed_temp_rules = Vec::new();
-        let mut temporary_flash = false;
+        let mut temporary_flash = external_alt_flash;
         let mut granted_next_spell_cascades: usize = 0;
         let mut granted_next_spell_storms: usize = 0;
         // Every matching "next spell" effect is used by the cast, even when another

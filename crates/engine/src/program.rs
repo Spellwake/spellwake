@@ -1716,6 +1716,13 @@ pub enum TemporaryRuleKind {
         players: AffectedPlayers,
         keywords: BTreeSet<KeywordAbility>,
     },
+    /// Allow `player`'s spells and abilities to target `target` ignoring hexproof and/or shroud (e.g. Autumn Willow).
+    IgnoreShroudForPlayer {
+        target: Box<EffectSubject>,
+        player: ResolvingPlayer,
+        hexproof: bool,
+        shroud: bool,
+    },
     /// Modifier applied to the next matching spell cast by `player` this turn
     /// (free cast, keyword grant, cast-trigger keyword grant, or affinity).
     NextSpellModifier {
@@ -2171,6 +2178,7 @@ impl TemporaryRuleKind {
                         .is_some_and(crate::toolbox::ConditionExpr::uses_target)
             }
             Self::DamageCantBePrevented => false,
+            Self::IgnoreShroudForPlayer { .. } => false,
         }
     }
 }
@@ -2345,6 +2353,8 @@ pub enum AttackCostSymbol {
     EnchantmentsControlled,
     /// `{X}` where X is the number of basic land types among lands the defending player controls (Collective Restraint).
     DomainCount,
+    /// `{X}` where X is the number of counters on the attacking creature (Nils, Discipline Enforcer).
+    CountersOnAttacker,
 }
 /// Which permanent deals damage using its own power at resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9394,6 +9404,12 @@ impl ExecutableBody {
                 }
                 players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
+            TemporaryRuleKind::IgnoreShroudForPlayer { target, player, .. } => {
+                target
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                player.validate(context, &self.target, facts.definitely_exiled_target)?
+            }
             TemporaryRuleKind::NextSpellModifier {
                 player,
                 filter,
@@ -9596,7 +9612,11 @@ impl ExecutableBody {
                         | StaticDamageRule::LethalUsesPower
                         | StaticDamageRule::DamageCannotBePrevented
                         | StaticDamageRule::CombatDamageCannotBePrevented { .. }
-                        | StaticDamageRule::MinimumLifeTotal { .. } => true,
+                        | StaticDamageRule::MinimumLifeTotal { .. }
+                        | StaticDamageRule::DamageNotRemovedDuringCleanup
+                        | StaticDamageRule::LethalRequiresSingleSource
+                        | StaticDamageRule::DamagedCreaturesCannotBeRegenerated
+                        | StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(_) => true,
                         StaticDamageRule::ModifyDamage { recipient, .. }
                         | StaticDamageRule::ConditionalModifyDamage { recipient, .. } => {
                             context.has_source()
@@ -9627,7 +9647,8 @@ impl ExecutableBody {
                         StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
                             selector_allowed(selector)
                         }
-                        StaticUntapRule::UntapCap { .. } => true,
+                        StaticUntapRule::UntapCap { .. }
+                        | StaticUntapRule::PermanentsCannotPhaseIn => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -9693,7 +9714,11 @@ impl ExecutableBody {
                     }
                     StaticContinuousAbility::EventReplacement { .. }
                     | StaticContinuousAbility::ManaReplacement { .. }
-                    | StaticContinuousAbility::ZoneEntryProhibition { .. } => true,
+                    | StaticContinuousAbility::ZoneEntryProhibition { .. }
+                    | StaticContinuousAbility::PlayerKeywordGrant { .. } => true,
+                    StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
+                        selector_allowed(selector)
+                    }
                     StaticContinuousAbility::CharacteristicDefining { .. }
                     | StaticContinuousAbility::CommandZoneActive { .. }
                     | StaticContinuousAbility::Companion { .. } => false,
@@ -9716,6 +9741,11 @@ impl ExecutableBody {
                         BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
                         _ => None,
                     }
+                } else if matches!(
+                    ability.as_ref(),
+                    StaticContinuousAbility::ManaReplacement { rule, .. } if rule.target_object
+                ) {
+                    Some(OperandFamily::Permanent)
                 } else {
                     None
                 }

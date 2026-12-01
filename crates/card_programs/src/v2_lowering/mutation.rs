@@ -6987,6 +6987,10 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticDamageRule::DoubleToOpponents
                 | StaticDamageRule::ReplaceSubtypeCombatWithMill(_)
                 | StaticDamageRule::LethalUsesPower
+                | StaticDamageRule::DamageNotRemovedDuringCleanup
+                | StaticDamageRule::LethalRequiresSingleSource
+                | StaticDamageRule::DamagedCreaturesCannotBeRegenerated
+                | StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(_)
                 | StaticDamageRule::DamageCannotBePrevented
                 | StaticDamageRule::MinimumLifeTotal { .. }
                 | StaticDamageRule::ModifyDamage { .. }
@@ -7056,7 +7060,9 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         ),
         StaticContinuousAbility::Battlefield { .. }
         | StaticContinuousAbility::EventReplacement { .. }
-        | StaticContinuousAbility::ManaReplacement { .. } => true,
+        | StaticContinuousAbility::ManaReplacement { .. }
+        | StaticContinuousAbility::PlayerKeywordGrant { .. }
+        | StaticContinuousAbility::ControlChangeProhibition { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }

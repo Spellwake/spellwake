@@ -768,16 +768,20 @@ impl GameObjects {
         skipped_turns: &BTreeSet<SeatId>,
         locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, crate::targets::TargetRef>,
+        allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), ObjectIdentityError> {
-        let returned = self
-            .phased_out
-            .iter()
-            .filter_map(|(&id, &controller)| {
-                (!locked.contains(&id)
-                    && (controller == active || skipped_turns.contains(&controller)))
-                .then_some(id)
-            })
-            .collect::<Vec<_>>();
+        let returned = if allow_phase_in {
+            self.phased_out
+                .iter()
+                .filter_map(|(&id, &controller)| {
+                    (!locked.contains(&id)
+                        && (controller == active || skipped_turns.contains(&controller)))
+                    .then_some(id)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let departed = self.phase_out(roots, attachments)?;
         if !returned.is_empty() {
             if departed.is_empty() {

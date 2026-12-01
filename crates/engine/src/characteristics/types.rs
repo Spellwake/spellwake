@@ -1535,6 +1535,21 @@ pub enum StaticZone {
     OwnExile,
     /// Cards exiled with / imprinted by the ability source.
     LinkedExile,
+    /// The ability source permanent itself (e.g. Kasmina, Enigma Sage).
+    SourceObject,
+}
+
+/// Which abilities [`StaticPart::InheritZoneAbilities`] copies from matching donors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InheritAbilityScope {
+    /// All activated abilities (including mana abilities and loyalty abilities).
+    Activated,
+    /// Only loyalty abilities (e.g. Kasmina, Enigma Sage; Carth).
+    LoyaltyOnly,
+    /// Activated abilities except loyalty abilities (e.g. Scheming Fence).
+    ActivatedExceptLoyalty,
+    /// Both activated and triggered abilities (e.g. Idris, Soul of the TARDIS; Koh, the Face Stealer).
+    ActivatedAndTriggered,
 }
 
 /// Player-level scalar statistic evaluated by [`NumericExpression::PlayerStat`].
@@ -1732,11 +1747,11 @@ pub enum StaticPart {
         variable_loyalty: bool,
     },
     InheritCounteredCreatureAbilities,
-    /// Inherit activated (or loyalty-only) abilities from objects in `zone` matching `filter`.
+    /// Inherit activated (and optionally triggered) abilities from objects in `zone` matching `filter`.
     InheritZoneAbilities {
         zone: StaticZone,
         filter: Box<crate::program::ObjectFilter>,
-        loyalty_only: bool,
+        scope: InheritAbilityScope,
     },
     InheritExiledCreatureAbilities,
     /// Grant an independent tap ability that adds one mana of any color.
@@ -3872,6 +3887,7 @@ pub struct EvaluatedCharacteristics {
     pub trace: EvaluationTrace,
     pub(crate) player_color_protection: BTreeMap<SeatId, BTreeSet<Color>>,
     pub(crate) player_granted_keywords: BTreeMap<SeatId, BTreeSet<KeywordAbility>>,
+    pub(crate) player_sourced_keywords: BTreeMap<SeatId, Vec<(ObjectId, KeywordAbility)>>,
     pub(crate) emblem_rules: Vec<(SeatId, StaticContinuousAbility)>,
 }
 impl EvaluatedCharacteristics {

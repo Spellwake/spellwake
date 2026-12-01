@@ -24214,5 +24214,292 @@ fn wave_c6_sphinx_of_the_second_sun_adds_beginning_phase() {
     );
 }
 
+#[test]
+fn lane_b_w6_tail_primitives_compile() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in [
+        "Avatar",
+        "Warrior",
+        "Sphinx",
+        "Detective",
+        "Sliver",
+        "Hellion",
+        "Samurai",
+        "Incarnation",
+        "Ogre",
+        "Turtle",
+        "Gnome",
+        "Monk",
+        "Fractal",
+        "Salamander",
+    ] {
+        members.push(extra.to_string());
+    }
+    members.sort();
+    members.dedup();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let cards = [
+        (
+            "Runed Halo",
+            "Enchantment",
+            Some("{W}{W}"),
+            None,
+            "As this enchantment enters, choose a card name.\nYou have protection from the chosen card name.",
+        ),
+        (
+            "Serra's Emissary",
+            "Creature — Angel",
+            Some("{4}{W}{W}{W}"),
+            Some(("7", "7")),
+            "Flying\nAs this creature enters, choose a card type.\nYou and creatures you control have protection from the chosen card type.",
+        ),
+        (
+            "Absolute Virtue",
+            "Legendary Creature — Avatar Warrior",
+            Some("{6}{W}{U}"),
+            Some(("8", "8")),
+            "This spell can't be countered.\nFlying\nYou have protection from each of your opponents.",
+        ),
+        (
+            "Nissa, Worldsoul Speaker",
+            "Legendary Creature — Elf Druid",
+            Some("{3}{G}"),
+            Some(("3", "3")),
+            "Landfall — Whenever a land you control enters, you get {E}{E}.\nYou may pay eight {E} rather than pay the mana cost for permanent spells you cast.",
+        ),
+        (
+            "Conspiracy Unraveler",
+            "Creature — Sphinx Detective",
+            Some("{5}{U}{U}"),
+            Some(("6", "6")),
+            "Flying\nYou may collect evidence 10 rather than pay the mana cost for spells you cast.",
+        ),
+        (
+            "Festival of Embers",
+            "Enchantment",
+            Some("{4}{R}"),
+            None,
+            "During your turn, you may cast instant and sorcery spells from your graveyard by paying 1 life in addition to their other costs.\nIf a card or token would be put into your graveyard from anywhere, exile it instead.\n{1}{R}: Sacrifice this enchantment.",
+        ),
+        (
+            "Sliver Gravemother",
+            "Legendary Creature — Sliver",
+            Some("{W}{U}{B}{R}{G}"),
+            Some(("6", "6")),
+            "The \"legend rule\" doesn't apply to Slivers you control.\nEach Sliver creature card in your graveyard has encore {X}, where X is its mana value.\nEncore {5}",
+        ),
+        (
+            "Volcano Hellion",
+            "Creature — Hellion",
+            Some("{2}{R}{R}"),
+            Some(("6", "5")),
+            "This creature has echo {X}, where X is your life total.\nWhen this creature enters, it deals an amount of damage of your choice to you and target creature. The damage can't be prevented.",
+        ),
+        (
+            "Kentaro, the Smiling Cat",
+            "Legendary Creature — Human Samurai",
+            Some("{1}{W}"),
+            Some(("2", "1")),
+            "Bushido 1\nYou may pay {X} rather than pay the mana cost for Samurai spells you cast, where X is that spell's mana value.",
+        ),
+        (
+            "Minthara, Merciless Soul",
+            "Legendary Creature — Elf Cleric",
+            Some("{2}{W}{B}"),
+            Some(("2", "2")),
+            "Minthara has ward {X}, where X is the number of experience counters you have.\nAt the beginning of your end step, if a permanent you controlled left the battlefield this turn, you get an experience counter.\nCreatures you control get +1/+0 for each experience counter you have.",
+        ),
+        (
+            "Idris, Soul of the TARDIS",
+            "Legendary Creature — Human Incarnation",
+            Some("{1}{W}{U}"),
+            Some(("2", "2")),
+            "Vanishing 3\nImprint — When Idris enters, exile another artifact you control until Idris leaves the battlefield.\nIdris has all activated and triggered abilities of the exiled card and gets +X/+X, where X is the exiled card's mana value.",
+        ),
+        (
+            "Ogre Enforcer",
+            "Creature — Ogre",
+            Some("{3}{R}{R}"),
+            Some(("4", "4")),
+            "This creature can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.",
+        ),
+        (
+            "Autumn Willow",
+            "Legendary Creature — Avatar",
+            Some("{4}{G}{G}"),
+            Some(("4", "4")),
+            "Shroud\n{G}: Until end of turn, Autumn Willow can be the target of spells and abilities controlled by target player as though it didn't have shroud.",
+        ),
+        (
+            "Ancient Adamantoise",
+            "Creature — Turtle",
+            Some("{5}{G}{G}{G}"),
+            Some(("8", "20")),
+            "Vigilance, ward {3}\nDamage isn't removed from this creature during cleanup steps.\nAll damage that would be dealt to you and other permanents you control is dealt to this creature instead.\nWhen this creature dies, exile it and create ten tapped Treasure tokens.",
+        ),
+        (
+            "Lava Burst",
+            "Sorcery",
+            Some("{X}{R}"),
+            None,
+            "Lava Burst deals X damage to any target. If Lava Burst would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player.",
+        ),
+        (
+            "Hall of Gemstone",
+            "World Enchantment",
+            Some("{1}{G}{G}"),
+            None,
+            "At the beginning of each player's upkeep, that player chooses a color. Until end of turn, lands tapped for mana produce mana of the chosen color instead of any other color.",
+        ),
+        (
+            "Johan",
+            "Legendary Creature — Human Wizard",
+            Some("{3}{R}{G}{W}"),
+            Some(("5", "4")),
+            "At the beginning of combat on your turn, you may have Johan gain \"Johan can't attack\" until end of combat. If you do, attacking doesn't cause creatures you control to tap this combat if Johan is untapped.",
+        ),
+        (
+            "Lumbering Laundry",
+            "Artifact Creature — Golem",
+            Some("{5}"),
+            Some(("4", "5")),
+            "{2}: Until end of turn, you may look at face-down creatures you don't control any time.\nDisguise {5}",
+        ),
+        (
+            "Quarum Trench Gnomes",
+            "Creature — Gnome",
+            Some("{3}{R}"),
+            Some(("1", "1")),
+            "{T}: If target Plains is tapped for mana, it produces colorless mana instead of white mana.",
+        ),
+        (
+            "Soulfire Grand Master",
+            "Creature — Human Monk",
+            Some("{1}{W}"),
+            Some(("2", "2")),
+            "Lifelink\nInstant and sorcery spells you control have lifelink.\n{2}{U/R}{U/R}: The next time you cast an instant or sorcery spell from your hand this turn, put that card into your hand instead of into your graveyard as it resolves.",
+        ),
+        (
+            "Gluttonous Hellkite",
+            "Creature — Dragon",
+            Some("{X}{X}{B}{R}{G}"),
+            Some(("3", "3")),
+            "When you cast this spell, each player sacrifices X creatures. This creature enters with two +1/+1 counters on it for each creature sacrificed this way.\nFlying, trample",
+        ),
+        (
+            "Naya Soulbeast",
+            "Creature — Beast",
+            Some("{6}{G}{G}"),
+            Some(("0", "0")),
+            "When you cast this spell, each player reveals the top card of their library. This creature enters with X +1/+1 counters on it, where X is the total mana value of all cards revealed this way.\nTrample",
+        ),
+        (
+            "Runesword",
+            "Artifact",
+            Some("{6}"),
+            None,
+            "{3}, {T}: Target attacking creature gets +2/+0 until end of turn. When that creature leaves the battlefield this turn, sacrifice this artifact. If the creature deals damage to a creature this turn, the creature dealt damage can't be regenerated this turn. If a creature dealt damage by the targeted creature would die this turn, exile that creature instead.",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, type_line, mana, pt, oracle) in cards {
+        let v = Arc::clone(&vocab);
+        let res =
+            std::panic::catch_unwind(move || compile_card(&v, name, type_line, mana, pt, oracle));
+        if res.is_err() {
+            failures.push(name.to_string());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Wave B6 failures ({}/{}): {:?}",
+        failures.len(),
+        cards.len(),
+        failures
+    );
+}
+
+#[test]
+fn lane_b_w6_player_protection_blocks_opponent_targeting_gameplay() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Avatar", "Warrior"] {
+        members.push(extra.to_string());
+    }
+    members.sort();
+    members.dedup();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let absolute_virtue = compile_card(
+        &vocab,
+        "Absolute Virtue",
+        "Legendary Creature — Avatar Warrior",
+        Some("{6}{W}{U}"),
+        Some(("8", "8")),
+        "This spell can't be countered.\nFlying\nYou have protection from each of your opponents.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: absolute_virtue,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        20,
+    );
+    let bolt_obj = object(&game, 2).id();
+    let err = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: bolt_obj,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Opponent spell must not be able to target player with protection from opponents"
+    );
+    // Targeting self (not an opponent of BOB) is still legal for ALICE.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_obj,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Stack);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

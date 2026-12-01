@@ -763,16 +763,39 @@ impl EffectWindow {
             .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
         self.triggers.expire_end_of_turn_watches();
         self.regeneration_shields.clear();
+        let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty() {
+            BTreeSet::new()
+        } else {
+            self.evaluated_characteristics()
+                .map(|eval| {
+                    eval.objects
+                        .values()
+                        .filter(|p| {
+                            p.has_battlefield_rule(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: crate::characteristics::StaticDamageRule::DamageNotRemovedDuringCleanup,
+                                        ..
+                                    }
+                                )
+                            })
+                        })
+                        .map(|p| p.object)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {
             self.triggers
                 .expire_delayed_event_triggers_at_cleanup(active, number);
-            self.damage.clear();
+            self.damage.retain(|id, _| retained_damage_ids.contains(id));
             return Ok(());
         }
         let before = self.rules_snapshot(Some(turn))?;
         self.characteristics.saddled.clear();
         let expired_effects = self.characteristics.expire_at_cleanup(active, number);
-        self.damage.clear();
+        self.damage.retain(|id, _| retained_damage_ids.contains(id));
         self.emit_from(
             EventCause::CleanupCharacteristics {
                 position: turn.position(),

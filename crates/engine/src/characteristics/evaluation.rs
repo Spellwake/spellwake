@@ -1248,11 +1248,41 @@ pub(crate) fn evaluate(
             );
         }
     }
+    let mut player_sourced_keywords: BTreeMap<SeatId, Vec<(ObjectId, KeywordAbility)>> =
+        BTreeMap::new();
+    for perm in objects.values() {
+        if perm.zone != ObjectZone::Battlefield {
+            continue;
+        }
+        let Some(controller) = perm.controller else {
+            continue;
+        };
+        for ability in perm
+            .printed_text
+            .continuous
+            .iter()
+            .chain(&perm.printed_text.additional_battlefield_abilities)
+        {
+            if let StaticContinuousAbility::PlayerKeywordGrant { keywords, .. } = ability
+                && (perm.abilities.continuous == Some(ability.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ability.id()))
+            {
+                let entry = player_sourced_keywords.entry(controller).or_default();
+                for &kw in keywords {
+                    entry.push((perm.object, kw));
+                }
+            }
+        }
+    }
     let mut evaluated = EvaluatedCharacteristics {
         objects,
         trace,
         player_color_protection: world.state.player_color_protection.clone(),
         player_granted_keywords: BTreeMap::new(),
+        player_sourced_keywords,
         emblem_rules,
     };
     let improvised: Vec<_> = evaluated
@@ -2278,6 +2308,11 @@ fn numeric(
                         .count()
                 }),
             ),
+            StaticZone::SourceObject => RulesInteger::from_usize(usize::from(
+                objects
+                    .get(&source)
+                    .is_some_and(|card| types.matches_any(&card.current_types)),
+            )),
         },
         NumericExpression::Counters {
             source: linked,
@@ -3564,7 +3599,7 @@ fn generate(
                         StaticPart::InheritZoneAbilities {
                             zone,
                             filter,
-                            loyalty_only,
+                            scope,
                         } => {
                             let ctx = super::WorldEvalCtx {
                                 active_player: world.active_player,
@@ -3619,33 +3654,41 @@ fn generate(
                             let donors: Vec<&ObjectCharacteristics> = objects
                                 .values()
                                 .filter(|card| {
-                                    card.object != source
-                                        && match zone {
-                                            StaticZone::ControlledBattlefield => {
-                                                card.zone == ObjectZone::Battlefield
-                                                    && card.controller == Some(controller)
-                                            }
-                                            StaticZone::AnyBattlefield => {
-                                                card.zone == ObjectZone::Battlefield
-                                            }
-                                            StaticZone::OwnGraveyard => {
-                                                card.zone == ObjectZone::Graveyard(controller)
-                                            }
-                                            StaticZone::AllGraveyards => {
-                                                matches!(card.zone, ObjectZone::Graveyard(_))
-                                            }
-                                            StaticZone::OwnHand => {
-                                                card.zone == ObjectZone::Hand(controller)
-                                            }
-                                            StaticZone::OwnExile => {
-                                                card.zone == ObjectZone::Exile
-                                                    && card.owner == controller
-                                            }
-                                            StaticZone::LinkedExile => {
-                                                card.zone == ObjectZone::Exile
-                                                    && linked_ids.contains(&card.object)
-                                            }
+                                    let zone_matches = match zone {
+                                        StaticZone::SourceObject => card.object == source,
+                                        StaticZone::ControlledBattlefield => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Battlefield
+                                                && card.controller == Some(controller)
                                         }
+                                        StaticZone::AnyBattlefield => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Battlefield
+                                        }
+                                        StaticZone::OwnGraveyard => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Graveyard(controller)
+                                        }
+                                        StaticZone::AllGraveyards => {
+                                            card.object != source
+                                                && matches!(card.zone, ObjectZone::Graveyard(_))
+                                        }
+                                        StaticZone::OwnHand => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Hand(controller)
+                                        }
+                                        StaticZone::OwnExile => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Exile
+                                                && card.owner == controller
+                                        }
+                                        StaticZone::LinkedExile => {
+                                            card.object != source
+                                                && card.zone == ObjectZone::Exile
+                                                && linked_ids.contains(&card.object)
+                                        }
+                                    };
+                                    zone_matches
                                         && super::world_eval::matches_world_object_filter(
                                             &ctx, **filter, card,
                                         )
@@ -3654,13 +3697,33 @@ fn generate(
                             let mut inherited = super::inheritance::inherit_activated_abilities(
                                 source,
                                 ability.id(),
-                                donors,
+                                donors.iter().copied(),
                             );
-                            if *loyalty_only {
-                                inherited.activated.retain(|_, (_, terms)| {
-                                    terms.loyalty.is_some() || terms.variable_loyalty
-                                });
-                                inherited.mana.clear();
+                            match scope {
+                                InheritAbilityScope::Activated => {}
+                                InheritAbilityScope::LoyaltyOnly => {
+                                    inherited.activated.retain(|_, (_, terms)| {
+                                        terms.loyalty.is_some() || terms.variable_loyalty
+                                    });
+                                    inherited.mana.clear();
+                                }
+                                InheritAbilityScope::ActivatedExceptLoyalty => {
+                                    inherited.activated.retain(|_, (_, terms)| {
+                                        terms.loyalty.is_none() && !terms.variable_loyalty
+                                    });
+                                }
+                                InheritAbilityScope::ActivatedAndTriggered => {
+                                    for donor in &donors {
+                                        for trig in &donor.printed_text.triggered {
+                                            if donor.abilities.triggered.contains(&trig.id) {
+                                                inherited.triggered.push(trig.clone());
+                                            }
+                                        }
+                                        for list in donor.granted_triggers.values() {
+                                            inherited.triggered.extend(list.iter().cloned());
+                                        }
+                                    }
+                                }
                             }
                             ResolvedPart::InheritedAbilities(Box::new(inherited))
                         }
@@ -3929,6 +3992,13 @@ fn apply_part(
                 object.inherited_activation_terms.insert(*k, terms.clone());
             }
             object.inherited_mana.extend(abilities.mana.clone());
+            if !abilities.triggered.is_empty() {
+                object
+                    .granted_triggers
+                    .entry(key)
+                    .or_default()
+                    .extend(abilities.triggered.iter().cloned());
+            }
         }
         ResolvedPart::GrantActivated(ability) => {
             object.granted_activated.insert(key, (**ability).clone());
