@@ -349,6 +349,30 @@ pub struct CreatureTypeTextChangeSpec {
     pub from: CreatureTypeWord,
     pub to: CreatureTypeWord,
 }
+/// Layer-3 substitution of a color word or basic land type word (CR 612.2, e.g. Sleight of Mind, Magical Hack).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordTextChange {
+    Color {
+        from: Color,
+        to: Color,
+    },
+    BasicLandType {
+        from: crate::land::BasicLandType,
+        to: crate::land::BasicLandType,
+    },
+}
+/// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordTextChangeSpec {
+    Color {
+        from: crate::toolbox::BindingId,
+        to: crate::toolbox::BindingId,
+    },
+    BasicLandType {
+        from: crate::toolbox::BindingId,
+        to: crate::toolbox::BindingId,
+    },
+}
 /// Layer 6 removal of the admitted printed ability families (CR 613.1f).
 /// This removes abilities, not independent spell/ability entries on the stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -907,6 +931,7 @@ pub enum ResolvedPart {
     Copy(Box<Program>),
     Control(SeatId),
     Text(CreatureTypeTextChange),
+    WordTextChange(WordTextChange),
     Names(NameOperation<ObjectNames>),
     Type(TypeChange),
     TypeWithSubtypes {
@@ -965,7 +990,7 @@ impl ResolvedPart {
         match self {
             Self::Copy(_) => CharacteristicBucket::Copy,
             Self::Control(_) => CharacteristicBucket::Control,
-            Self::Text(_) | Self::Names(_) => CharacteristicBucket::Text,
+            Self::Text(_) | Self::WordTextChange(_) | Self::Names(_) => CharacteristicBucket::Text,
             Self::Type(_) | Self::TypeWithSubtypes { .. } => CharacteristicBucket::Type,
             Self::Color(_) => CharacteristicBucket::Color,
             Self::InheritedAbilities(_)
@@ -998,6 +1023,7 @@ impl ResolvedPart {
 pub enum ResolvedPartSpec {
     Control(ControlRecipient),
     Text(CreatureTypeTextChangeSpec),
+    WordTextChange(WordTextChangeSpec),
     Names(NameOperation<ObjectNames>),
     Type(TypeChangeSpec),
     TypeWithSubtypes {
@@ -1066,7 +1092,7 @@ impl ResolvedPartSpec {
     pub fn bucket(&self) -> CharacteristicBucket {
         match self {
             Self::Control(_) => CharacteristicBucket::Control,
-            Self::Text(_) | Self::Names(_) => CharacteristicBucket::Text,
+            Self::Text(_) | Self::WordTextChange(_) | Self::Names(_) => CharacteristicBucket::Text,
             Self::Type(_) | Self::TypeWithSubtypes { .. } | Self::ChosenBasicLandType { .. } => {
                 CharacteristicBucket::Type
             }
@@ -2122,10 +2148,11 @@ impl ResolvedPartsSpec {
             None,
             &[],
             None,
+            None,
             eval,
         )
     }
-    /// Full materialization including resolution-chosen color, basic land type, opponent set, and resolved subject object.
+    /// Full materialization including resolution-chosen color, basic land type, opponent set, subject object, and exec env.
     #[allow(clippy::too_many_arguments)]
     pub fn materialize_full<F>(
         &self,
@@ -2137,6 +2164,7 @@ impl ResolvedPartsSpec {
         chosen_basic_land_type: Option<crate::land::BasicLandType>,
         opponents: &[SeatId],
         subject_object: Option<ObjectId>,
+        env: Option<&crate::toolbox::ExecEnv>,
         mut eval: F,
     ) -> Result<ResolvedParts, CharacteristicInvariantError>
     where
@@ -2199,6 +2227,42 @@ impl ResolvedPartsSpec {
                         from: materialize_word(change.from, values)?,
                         to: materialize_word(change.to, values)?,
                     }),
+                    ResolvedPartSpec::WordTextChange(spec) => {
+                        let env = env.ok_or(CharacteristicInvariantError::NoEligibleComponent)?;
+                        let read_color = |id: crate::toolbox::BindingId| match env.get(id) {
+                            Some(crate::toolbox::ExecValue::Colors(mask)) => Color::ALL
+                                .into_iter()
+                                .find(|&c| mask.contains(c))
+                                .ok_or(CharacteristicInvariantError::NoEligibleComponent),
+                            _ => Err(CharacteristicInvariantError::NoEligibleComponent),
+                        };
+                        let read_basic_land = |id: crate::toolbox::BindingId| match env.get(id) {
+                            Some(crate::toolbox::ExecValue::CardName(name)) => {
+                                match name.as_str() {
+                                    "Plains" => Ok(crate::land::BasicLandType::Plains),
+                                    "Island" => Ok(crate::land::BasicLandType::Island),
+                                    "Swamp" => Ok(crate::land::BasicLandType::Swamp),
+                                    "Mountain" => Ok(crate::land::BasicLandType::Mountain),
+                                    "Forest" => Ok(crate::land::BasicLandType::Forest),
+                                    _ => Err(CharacteristicInvariantError::NoEligibleComponent),
+                                }
+                            }
+                            _ => Err(CharacteristicInvariantError::NoEligibleComponent),
+                        };
+                        let change = match *spec {
+                            WordTextChangeSpec::Color { from, to } => WordTextChange::Color {
+                                from: read_color(from)?,
+                                to: read_color(to)?,
+                            },
+                            WordTextChangeSpec::BasicLandType { from, to } => {
+                                WordTextChange::BasicLandType {
+                                    from: read_basic_land(from)?,
+                                    to: read_basic_land(to)?,
+                                }
+                            }
+                        };
+                        ResolvedPart::WordTextChange(change)
+                    }
                     ResolvedPartSpec::Control(recipient) => {
                         ResolvedPart::Control(match recipient {
                             ControlRecipient::ResolvingController => resolving_controller,

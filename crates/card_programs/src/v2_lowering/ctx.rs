@@ -1138,13 +1138,38 @@ fn rewrite_instructions_legacy_player_target(
     changed
 }
 
+fn rewrite_object_query_legacy_player_target(q: &mut ObjectQuery, bind_to: BindingId) -> bool {
+    match q {
+        ObjectQuery::ZoneScan { zone, filter, .. } => {
+            let mut c = rewrite_query_zone_legacy_target(zone, bind_to);
+            if *zone == QueryZone::Battlefield && filter_uses_target_player_controller(filter) {
+                clear_target_player_controller(filter);
+                *zone = QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Group(
+                    AffectedPlayers::BoundSlot(bind_to),
+                )));
+                c = true;
+            }
+            c
+        }
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            rewrite_object_query_legacy_player_target(source, bind_to)
+        }
+        ObjectQuery::Union(qs) => qs.iter_mut().fold(false, |acc, item| {
+            acc | rewrite_object_query_legacy_player_target(item, bind_to)
+        }),
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            let x = rewrite_object_query_legacy_player_target(a, bind_to);
+            let y = rewrite_object_query_legacy_player_target(b, bind_to);
+            x || y
+        }
+        _ => false,
+    }
+}
+
 fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: BindingId) -> bool {
     match ins {
         Instruction::ZoneOp(spec) => {
-            let mut c = false;
-            if let ObjectQuery::ZoneScan { zone, .. } = &mut spec.source {
-                c |= rewrite_query_zone_legacy_target(zone, bind_to);
-            }
+            let mut c = rewrite_object_query_legacy_player_target(&mut spec.source, bind_to);
             c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
             match &mut spec.destination {
                 spellwake_engine::toolbox::ZoneDest::Battlefield {
@@ -1166,7 +1191,8 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
             c
         }
         Instruction::MutateObject(spec) => {
-            let mut c = rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
+            let mut c = rewrite_object_query_legacy_player_target(&mut spec.source, bind_to);
+            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
             match &mut spec.op {
                 spellwake_engine::toolbox::ObjectMutation::Attach(
                     spellwake_engine::toolbox::AttachOp::ToPlayer { player },
@@ -1200,8 +1226,11 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         }
         Instruction::DealDamage(spec) => match &mut spec.recipients {
             DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
-            DamageTargetQuery::Both { players, .. } => {
-                rewrite_player_selector_legacy_target(players, bind_to)
+            DamageTargetQuery::Objects(q) => rewrite_object_query_legacy_player_target(q, bind_to),
+            DamageTargetQuery::Both { objects, players } => {
+                let a = rewrite_object_query_legacy_player_target(objects, bind_to);
+                let b = rewrite_player_selector_legacy_target(players, bind_to);
+                a || b
             }
             _ => false,
         },
@@ -1210,6 +1239,9 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         }
         Instruction::ApplyContinuous(spec) => {
             let mut c = false;
+            if let Some(sel) = &mut spec.selector {
+                c |= rewrite_object_query_legacy_player_target(sel, bind_to);
+            }
             if let Some(emblem) = &mut spec.as_emblem {
                 c |= rewrite_player_selector_legacy_target(emblem, bind_to);
             }

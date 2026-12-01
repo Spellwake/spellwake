@@ -8815,6 +8815,8 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::Color(change) => color_part(change, color_literal),
                 ResolvedPartSpec::Text(change) =>
                     json!({"tag":"Text","from":text_word(change.from),"to":text_word(change.to)}),
+                ResolvedPartSpec::WordTextChange(spec) =>
+                    json!({"tag":"WordTextChange","spec":format!("{spec:?}")}),
                 ResolvedPartSpec::Control(recipient) =>
                     json!({"tag":"Control","recipient":format!("{recipient:?}")}),
                 ResolvedPartSpec::Type(change) => type_part(
@@ -8903,6 +8905,8 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::Names(change) => name_part(change, name_literal),
                 ResolvedPart::Color(change) => color_part(change, color_literal),
                 ResolvedPart::Text(change) => text_change(*change),
+                ResolvedPart::WordTextChange(change) =>
+                    json!({"tag":"WordTextChange","change":format!("{change:?}")}),
                 ResolvedPart::Control(controller) =>
                     json!({"tag":"Control","controller":controller.0}),
                 ResolvedPart::Type(change) => type_part(

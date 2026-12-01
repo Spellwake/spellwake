@@ -123,7 +123,8 @@ impl ContinuousPayload {
             Self::SkipTurns { player, count } => player.uses_target() || count.uses_target(),
             Self::SkipStep { player, .. } => player.uses_target(),
             Self::TargetPreventionShield { .. } | Self::ModifyAnyNumber { .. } => true,
-            Self::DamageMultiplier { .. } | Self::BlockDeclarations(_) => false,
+            Self::DamageMultiplier { .. } => true,
+            Self::BlockDeclarations(_) => false,
             Self::ChosenColorProtection { recipients } => match recipients {
                 ProtectionRecipients::TargetPermanent => true,
                 ProtectionRecipients::Matching(f) => {

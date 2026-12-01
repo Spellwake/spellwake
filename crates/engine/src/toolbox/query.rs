@@ -46,7 +46,12 @@ impl PlayerSelector {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Resolving(p) | Self::Group(AffectedPlayers::One(p)) => matches!(
+            Self::Resolving(p)
+            | Self::Group(
+                AffectedPlayers::One(p)
+                | AffectedPlayers::OpponentsOf(p)
+                | AffectedPlayers::EachPlayerExcept(p),
+            ) => matches!(
                 p,
                 ResolvingPlayer::TargetPlayer
                     | ResolvingPlayer::TargetSpellController

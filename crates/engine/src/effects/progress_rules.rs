@@ -1465,10 +1465,6 @@ impl EffectWindow {
             let Instruction::MutateObject(spec) = instruction else {
                 unreachable!();
             };
-            let host = spec
-                .source
-                .to_move_subject()
-                .ok_or(EffectError::InconsistentProgram)?;
             let crate::toolbox::ObjectMutation::TokenAttach(
                 crate::toolbox::TokenAttachOp::CreateAuraAttached {
                     definition,
@@ -1478,12 +1474,29 @@ impl EffectWindow {
             else {
                 unreachable!();
             };
-            if up_to_one
-                && host == crate::program::MoveSubjectRef::TargetObject
-                && self.instruction_target(entry).is_err()
-            {
-                self.advance_instruction()?;
-                return Ok(StepOutcome::Continue);
+            if matches!(spec.source, crate::toolbox::ObjectQuery::Bound(_)) {
+                let resolved = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    &spec.source,
+                    self.resolution_cursor(),
+                )?;
+                if resolved.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+            } else {
+                let host = spec
+                    .source
+                    .to_move_subject()
+                    .ok_or(EffectError::InconsistentProgram)?;
+                if up_to_one
+                    && host == crate::program::MoveSubjectRef::TargetObject
+                    && self.instruction_target(entry).is_err()
+                {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
             }
             self.begin_materialized_token_entries(
                 vec![(entry.controller(), 1, definition.program().clone(), false)],

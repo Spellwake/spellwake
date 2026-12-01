@@ -7842,6 +7842,7 @@ pub(crate) const fn lower_target_chooser(player: v2::PlayerRef) -> Option<Target
         | v2::PlayerRef::TargetOpponent => Some(TargetChooser::Opponent),
         v2::PlayerRef::ThatPlayer
         | v2::PlayerRef::ActivePlayer
+        | v2::PlayerRef::AttackingPlayer
         | v2::PlayerRef::DefendingPlayer
         | v2::PlayerRef::EnchantedPlayer
         | v2::PlayerRef::TargetPlayer => Some(TargetChooser::RelatedPlayer),

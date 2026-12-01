@@ -905,9 +905,16 @@ fn lower_attached_aura_token(
             "v2:token-attached-count-not-one",
         ));
     }
+    let up_to_one = matches!(
+        host_subj,
+        v2::SubjectRef::TargetObject {
+            count: v2::TargetCount::UpTo(1),
+            ..
+        }
+    );
     let host = atoms::lower_subject_to_query(host_subj, acc, ctx)?;
     acc.push(Instruction::MutateObject(Box::new(
-        MutateObjectSpec::create_aura_token_attached(host, Box::new(definition), false),
+        MutateObjectSpec::create_aura_token_attached(host, Box::new(definition), up_to_one),
     )));
     Ok(())
 }

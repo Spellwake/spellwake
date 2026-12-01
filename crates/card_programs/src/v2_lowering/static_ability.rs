@@ -7479,6 +7479,31 @@ fn lower_rule_restriction_into_program(
                 "v2:static-uncounterable-subject",
             )),
         },
+        v2::RuleRestrictionKind::CantTransform => {
+            if let Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) =
+                subject
+                && f.controller == Some(ControllerRelation::You)
+                && f.subtypes.len() == 1
+                && f.forbidden_subtypes.len() == 1
+                && f.any_types.0 == 0
+                && f.all_types.0 == 0
+                && f.forbidden_types.0 == 0
+                && f.predicates.is_empty()
+                && let Some(subtype) = ctx.vocab.resolve_label(&f.subtypes[0])
+                && let Some(except) = ctx.vocab.resolve_label(&f.forbidden_subtypes[0])
+            {
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticRestriction::PreventControlledTransform { subtype, except },
+                    },
+                    cond,
+                );
+            }
+            Err(LoweringError::Unsupported("v2:static-rule-restriction"))
+        }
         v2::RuleRestrictionKind::DamageCantBePrevented => {
             if matches!(subject, Some(v2::SubjectRef::SelfObject)) && condition.is_none() {
                 program
@@ -13044,6 +13069,73 @@ fn lower_temp_rule_restriction(
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::DamageCantBePrevented,
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::RuleRestrictionKind::CantBeCast => {
+            let Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) =
+                subject
+            else {
+                return Err(LoweringError::Unsupported("v2:static-rule-restriction"));
+            };
+            let players = match f.controller {
+                None => AffectedPlayers::EachPlayer,
+                Some(ControllerRelation::You) => AffectedPlayers::One(ResolvingPlayer::Controller),
+                Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                    AffectedPlayers::EachOpponent
+                }
+                Some(ControllerRelation::TargetOpponent) => {
+                    acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+                }
+                Some(ControllerRelation::TargetPlayer) => {
+                    acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+                }
+                Some(ControllerRelation::ThatPlayer) => {
+                    let p =
+                        super::atoms::lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)?;
+                    AffectedPlayers::One(p)
+                }
+                Some(_) => return Err(LoweringError::Unsupported("v2:static-rule-restriction")),
+            };
+            let mut stripped = f.as_ref().clone();
+            stripped.controller = None;
+            let zone = if stripped.zones.is_empty() {
+                None
+            } else if stripped.zones.len() == 1 {
+                let z = match stripped.zones[0].zone {
+                    v2::ZoneKind::Hand => Some(spellwake_engine::program::SourceZoneFilter::Hand),
+                    v2::ZoneKind::Graveyard => {
+                        Some(spellwake_engine::program::SourceZoneFilter::Graveyard)
+                    }
+                    v2::ZoneKind::Exile => Some(spellwake_engine::program::SourceZoneFilter::Exile),
+
+                    _ => None,
+                };
+                if z.is_some() {
+                    stripped.zones.clear();
+                    z
+                } else {
+                    return Err(LoweringError::Unsupported("v2:static-rule-restriction"));
+                }
+            } else {
+                return Err(LoweringError::Unsupported("v2:static-rule-restriction"));
+            };
+            let filter = if stripped.is_empty() {
+                None
+            } else {
+                Some(lower_object_filter(&stripped, ctx)?)
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::CantCastSpells {
+                        players,
+                        zone,
+                        filter,
+                    },
                     duration,
                 ),
             )));

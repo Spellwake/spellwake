@@ -1151,10 +1151,44 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
         | v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(_)
         | v2::ValueExpr::DevotionToChosenColor
-        | v2::ValueExpr::RingBearerPower(_)
         | v2::ValueExpr::MinimumDeckSize
         | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::RingBearerPower(player) => {
+            let ctrl = match player {
+                v2::PlayerRef::You => spellwake_engine::program::ControllerFilter::You,
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                    spellwake_engine::program::ControllerFilter::Opponent
+                }
+                v2::PlayerRef::ThatPlayer => {
+                    spellwake_engine::program::ControllerFilter::RelatedPlayer
+                }
+                v2::PlayerRef::TargetPlayer => {
+                    spellwake_engine::program::ControllerFilter::TargetPlayer
+                }
+                v2::PlayerRef::TargetOpponent => {
+                    spellwake_engine::program::ControllerFilter::TargetOpponent
+                }
+                _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+            };
+            let filter = EngineObjectFilter::creature()
+                .map_clauses(|mut c| {
+                    c.controller = ctrl;
+                    c
+                })
+                .with_flags(spellwake_engine::program::ObjectFilterFlags::IS_RING_BEARER);
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::ZoneScan {
+                    zone: spellwake_engine::toolbox::QueryZone::Battlefield,
+                    filter: Box::new(filter),
+                    slice: spellwake_engine::toolbox::QuerySlice::All,
+                }),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat: ObjectStatKind::Power,
+                    op: spellwake_engine::program::StatAggregate::Max,
+                },
+            })
         }
         v2::ValueExpr::TargetCount => {
             Ok(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Targets)))

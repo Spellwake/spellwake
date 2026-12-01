@@ -11342,10 +11342,18 @@ pub(crate) fn derive_difference_expr(cond: &v2::ConditionExpr) -> Option<v2::Val
     match cond {
         v2::ConditionExpr::Compare { lhs, op, rhs } => match op {
             ast::CompareOp::Lt | ast::CompareOp::Le => {
-                Some(v2::ValueExpr::Sub(rhs.clone(), lhs.clone()))
+                if matches!(lhs.as_ref(), v2::ValueExpr::Const(0)) {
+                    Some((**rhs).clone())
+                } else {
+                    Some(v2::ValueExpr::Sub(rhs.clone(), lhs.clone()))
+                }
             }
             ast::CompareOp::Gt | ast::CompareOp::Ge => {
-                Some(v2::ValueExpr::Sub(lhs.clone(), rhs.clone()))
+                if matches!(rhs.as_ref(), v2::ValueExpr::Const(0)) {
+                    Some((**lhs).clone())
+                } else {
+                    Some(v2::ValueExpr::Sub(lhs.clone(), rhs.clone()))
+                }
             }
             ast::CompareOp::Eq => None,
         },
@@ -11388,7 +11396,8 @@ pub(crate) fn derive_difference_expr(cond: &v2::ConditionExpr) -> Option<v2::Val
 
 fn rewrite_difference_in_value(expr: &mut v2::ValueExpr, replacement: &v2::ValueExpr) -> bool {
     match expr {
-        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DifferenceThisWay) => {
+        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DifferenceThisWay)
+        | v2::ValueExpr::PriorDifference => {
             *expr = replacement.clone();
             true
         }
@@ -12430,9 +12439,36 @@ fn lower_branch_condition(
         }
     }
 
+    let prev_attached_host_antecedent = ctx.attached_host_antecedent;
+    if !ctx.has_object_target
+        && !ctx.has_spell_target
+        && ctx.last_moved_binding.is_none()
+        && !ctx.attached_host_antecedent
+        && !(ctx.in_trigger && ctx.trigger_has_object_subject)
+        && then_body.iter().any(|eff| match eff {
+            v2::Effect::MutateObject { subject, .. }
+            | v2::Effect::ZoneOp { subject, .. }
+            | v2::Effect::DealDamage {
+                target: subject, ..
+            } => matches!(
+                subject,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                )
+            ),
+            _ => false,
+        })
+    {
+        ctx.attached_host_antecedent = true;
+    }
+
     register_condition_player_targets(cond, acc, ctx)?;
     let lowered_cond = {
-        let raw = condition::lower_condition_expr(cond, ctx)?;
+        let raw = condition::lower_condition_expr(cond, ctx);
+        ctx.attached_host_antecedent = prev_attached_host_antecedent;
+        let raw = raw?;
         // Promote target-referencing top-level `Compare` to `Resolution` when safe so the body
         // validator recognizes the target operand used by the condition (e.g. Tithe, Waking the
         // Trolls) without hitting flow-fact gates on move/discard/reveal matchers.

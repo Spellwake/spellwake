@@ -4331,8 +4331,28 @@ pub(crate) fn lower_subject_to_query(
             }
             Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
         }
-        v2::SubjectRef::TargetObject { another, .. } => {
-            let (target, count) = lower_subject_to_target(subject, ctx)?;
+        v2::SubjectRef::TargetObject {
+            filter,
+            count,
+            another,
+        } => {
+            if has_target_filter_extras(filter, *count, ctx) {
+                let slot_id = register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                return Ok(ObjectQuery::Bound(slot_id));
+            }
+            let (after_chooser, chosen_player) = split_of_chosen_player(filter);
+            let stripped_subj;
+            let effective_subj = if chosen_player == Some(v2::PlayerRef::You) {
+                stripped_subj = v2::SubjectRef::TargetObject {
+                    filter: Box::new(after_chooser),
+                    count: *count,
+                    another: *another,
+                };
+                &stripped_subj
+            } else {
+                subject
+            };
+            let (target, count) = lower_subject_to_target(effective_subj, ctx)?;
             if matches!(acc.target, BodyTarget::MultiTarget(_))
                 && let Some(kind) = SingleTargetKind::from_body_target(&target)
             {
@@ -5118,7 +5138,9 @@ pub(crate) fn extract_target_filter_extras(
 ) -> TargetFilterExtras {
     let (after_chooser, chosen_player) = split_of_chosen_player(filter);
     let (mut cleaned, chooser) = if let Some(cp) = chosen_player {
-        if let Some(tc) = lower_target_chooser(cp) {
+        if cp == v2::PlayerRef::You {
+            (after_chooser, None)
+        } else if let Some(tc) = lower_target_chooser(cp) {
             let mut c = after_chooser;
             if tc == TargetChooser::Opponent
                 && c.controller == Some(ast::ControllerRelation::ThatPlayer)

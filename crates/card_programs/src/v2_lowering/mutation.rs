@@ -1583,37 +1583,102 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::ChangeText(kind) => {
-            if *kind != v2::CharacteristicKind::CreatureType {
-                return Err(LoweringError::Unsupported("v2:object-mutation-change-text"));
-            }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            let from_ord = next_free_creature_type_slot_ordinal(acc);
-            let from_slot = CreatureTypeSlot::new(from_ord);
-            acc.push(Instruction::PromptChoice(Box::new(
-                PromptChoiceSpec::choose_creature_type(from_slot, BTreeSet::new()),
-            )));
-            let to_slot = CreatureTypeSlot::new(from_ord.saturating_add(1));
-            acc.push(Instruction::PromptChoice(Box::new(
-                PromptChoiceSpec::choose_creature_type(to_slot, BTreeSet::new()),
-            )));
-            acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::resolved_parts(
-                    query,
-                    ResolvedPartsSpec(vec![ResolvedPartSpec::Text(
-                        spellwake_engine::characteristics::CreatureTypeTextChangeSpec {
-                            from: spellwake_engine::characteristics::CreatureTypeWord::Chosen(
-                                from_slot,
-                            ),
-                            to: spellwake_engine::characteristics::CreatureTypeWord::Chosen(
-                                to_slot,
-                            ),
+            match kind {
+                v2::CharacteristicKind::CreatureType => {
+                    let from_ord = next_free_creature_type_slot_ordinal(acc);
+                    let from_slot = CreatureTypeSlot::new(from_ord);
+                    acc.push(Instruction::PromptChoice(Box::new(
+                        PromptChoiceSpec::choose_creature_type(from_slot, BTreeSet::new()),
+                    )));
+                    let to_slot = CreatureTypeSlot::new(from_ord.saturating_add(1));
+                    acc.push(Instruction::PromptChoice(Box::new(
+                        PromptChoiceSpec::choose_creature_type(to_slot, BTreeSet::new()),
+                    )));
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            query,
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::Text(
+                                spellwake_engine::characteristics::CreatureTypeTextChangeSpec {
+                                    from:
+                                        spellwake_engine::characteristics::CreatureTypeWord::Chosen(
+                                            from_slot,
+                                        ),
+                                    to: spellwake_engine::characteristics::CreatureTypeWord::Chosen(
+                                        to_slot,
+                                    ),
+                                },
+                            )]),
+                            dur,
+                        ),
+                    )));
+                    Ok(())
+                }
+                v2::CharacteristicKind::Color => {
+                    let from_slot = ctx.alloc_binding()?;
+                    let to_slot = ctx.alloc_binding()?;
+                    let mut p1 = PromptChoiceSpec::choose_value(
+                        ResolvingPlayer::Controller,
+                        PromptDomain::Color {
+                            allowed: spellwake_engine::program::ColorMask::EMPTY,
                         },
-                    )]),
-                    dur,
-                ),
-            )));
-            Ok(())
+                    );
+                    p1.bind_to = from_slot;
+                    let mut p2 = PromptChoiceSpec::choose_value(
+                        ResolvingPlayer::Controller,
+                        PromptDomain::Color {
+                            allowed: spellwake_engine::program::ColorMask::EMPTY,
+                        },
+                    );
+                    p2.bind_to = to_slot;
+                    acc.push(Instruction::PromptChoice(Box::new(p1)));
+                    acc.push(Instruction::PromptChoice(Box::new(p2)));
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            query,
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::WordTextChange(
+                                spellwake_engine::characteristics::WordTextChangeSpec::Color {
+                                    from: from_slot,
+                                    to: to_slot,
+                                },
+                            )]),
+                            dur,
+                        ),
+                    )));
+                    Ok(())
+                }
+                v2::CharacteristicKind::BasicLandType => {
+                    let from_slot = ctx.alloc_binding()?;
+                    let to_slot = ctx.alloc_binding()?;
+                    let mut p1 = PromptChoiceSpec::choose_value(
+                        ResolvingPlayer::Controller,
+                        PromptDomain::basic_land_type(),
+                    );
+                    p1.bind_to = from_slot;
+                    let mut p2 = PromptChoiceSpec::choose_value(
+                        ResolvingPlayer::Controller,
+                        PromptDomain::basic_land_type(),
+                    );
+                    p2.bind_to = to_slot;
+                    acc.push(Instruction::PromptChoice(Box::new(p1)));
+                    acc.push(Instruction::PromptChoice(Box::new(p2)));
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            query,
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::WordTextChange(
+                                spellwake_engine::characteristics::WordTextChangeSpec::BasicLandType {
+                                    from: from_slot,
+                                    to: to_slot,
+                                },
+                            )]),
+                            dur,
+                        ),
+                    )));
+                    Ok(())
+                }
+                _ => Err(LoweringError::Unsupported("v2:object-mutation-change-text")),
+            }
         }
         v2::ObjectMutation::RetargetTo(_) => {
             Err(LoweringError::Unsupported("v2:object-mutation-retarget-to"))
