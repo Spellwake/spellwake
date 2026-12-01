@@ -35,6 +35,14 @@ impl EffectWindow {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::BasePower => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.power.clone()),
+            ObjectStatKind::BaseToughness => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.toughness.clone()),
             ObjectStatKind::ManaValue => {
                 let mv = if live.zone == ObjectZone::Battlefield {
                     self.permanent_mana_value(id)
@@ -45,6 +53,15 @@ impl EffectWindow {
             }
             ObjectStatKind::Loyalty => Some(self.counters_of_kind(id, CounterKind::Loyalty)),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(live.current_colors.len())),
+            ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
+                self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
+            )),
+            ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics.times_attacked_this_turn(id),
+            ))),
+            ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
+                self.characteristics.entry_chosen_number(id).unwrap_or(0),
+            ))),
         }
     }
 
@@ -62,6 +79,13 @@ impl EffectWindow {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::BasePower => {
+                lki.power_toughness.as_ref().map(|pt| pt.base.power.clone())
+            }
+            ObjectStatKind::BaseToughness => lki
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.base.toughness.clone()),
             ObjectStatKind::ManaValue => Some(lki.defined.mana_value.clone()),
             ObjectStatKind::Loyalty => Some(
                 lki.defined
@@ -70,6 +94,9 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(lki.current_colors.len())),
+            ObjectStatKind::MutatedCount
+            | ObjectStatKind::TimesAttackedThisTurn
+            | ObjectStatKind::EntryChosenNumber => Some(0.into()),
         }
     }
 
@@ -124,11 +151,11 @@ impl EffectWindow {
     ) -> Option<RulesInteger> {
         use crate::program::ObjectStatKind;
         match stat {
-            ObjectStatKind::Power => app
+            ObjectStatKind::Power | ObjectStatKind::BasePower => app
                 .current_power_toughness
                 .as_ref()
                 .map(|pt| pt.power.clone()),
-            ObjectStatKind::Toughness => app
+            ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => app
                 .current_power_toughness
                 .as_ref()
                 .map(|pt| pt.toughness.clone()),
@@ -158,6 +185,21 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(app.colors.len())),
+            ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
+                self.window
+                    .cards()
+                    .get(app.object.id())
+                    .map_or(0, |c| c.times_mutated()),
+            )),
+            ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
+                self.characteristics
+                    .times_attacked_this_turn(app.object.id()),
+            ))),
+            ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
+                self.characteristics
+                    .entry_chosen_number(app.object.id())
+                    .unwrap_or(0),
+            ))),
         }
     }
 
@@ -826,8 +868,29 @@ impl EffectWindow {
                 )?;
                 Ok(lhs.minus(&rhs))
             }
-            ValueExpr::DomainCount
-            | ValueExpr::OpponentsCount
+            ValueExpr::DomainCount(player) => {
+                let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                    controller
+                } else {
+                    self.resolving_player_at(*player, cursor)?
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let mut basic_types = BTreeSet::new();
+                for p in evaluated.objects.values() {
+                    if p.zone == ObjectZone::Battlefield
+                        && p.controller == Some(seat)
+                        && p.has_type(CardType::Land)
+                    {
+                        for sub in &p.current_land_subtypes {
+                            if let Some(basic) = sub.basic() {
+                                basic_types.insert(basic);
+                            }
+                        }
+                    }
+                }
+                Ok(RulesInteger::from_usize(basic_types.len()))
+            }
+            ValueExpr::OpponentsCount
             | ValueExpr::Devotion(_)
             | ValueExpr::PartyCount(_)
             | ValueExpr::DistinctColors { .. }
@@ -1350,6 +1413,28 @@ impl EffectWindow {
                             .count();
                         Ok(RulesInteger::from_usize(count))
                     }
+                    ValueZone::OpponentsGraveyards => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?;
+                        let count = evaluated
+                            .objects
+                            .values()
+                            .filter(|card| {
+                                matches!(card.zone, ObjectZone::Graveyard(s) if opponents.contains(&s))
+                                    && self.matches_object_filter(
+                                        bound_filter,
+                                        card,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                            .count();
+                        Ok(RulesInteger::from_usize(count))
+                    }
                     ValueZone::Exile(owner_role) => {
                         let req_owner = match owner_role {
                             None => None,
@@ -1483,23 +1568,7 @@ impl EffectWindow {
                     {
                         return None;
                     }
-                    match stat {
-                        ObjectStatKind::Power => object
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone()),
-                        ObjectStatKind::Toughness => object
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.toughness.clone()),
-                        ObjectStatKind::ManaValue => self.permanent_mana_value(object.object),
-                        ObjectStatKind::Loyalty => {
-                            Some(self.counters_of_kind(object.object, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Some(RulesInteger::from_usize(object.current_colors.len()))
-                        }
-                    }
+                    self.read_live_object_stat(object.object, object, *stat)
                 });
                 Ok(op.evaluate(values))
             }
@@ -1575,6 +1644,12 @@ impl EffectWindow {
                         .into_iter()
                         .map(ObjectZone::Hand)
                         .collect(),
+                    ValueZone::OpponentsGraveyards => self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?
+                        .into_iter()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         unreachable!("handled above")
@@ -1633,29 +1708,35 @@ impl EffectWindow {
                 (ValueObjectRef::AbilitySource, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(source_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(source_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .permanent_mana_value(source_id)
-                            .or_else(|| self.copiable_program(source_id).map(Program::mana_value))
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(source_id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(source_id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(source_id)?
+                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat))
+                        .unwrap_or_else(|| match stat {
+                            ObjectStatKind::ManaValue => self
+                                .permanent_mana_value(source_id)
+                                .or_else(|| {
+                                    self.copiable_program(source_id).map(Program::mana_value)
+                                })
+                                .unwrap_or_else(|| 0.into()),
+                            ObjectStatKind::Loyalty => {
+                                self.counters_of_kind(source_id, CounterKind::Loyalty)
+                            }
+                            ObjectStatKind::MutatedCount => RulesInteger::from_usize(
+                                self.window
+                                    .cards()
+                                    .get(source_id)
+                                    .map_or(0, |c| c.times_mutated()),
+                            ),
+                            ObjectStatKind::TimesAttackedThisTurn => RulesInteger::from(i64::from(
+                                self.characteristics.times_attacked_this_turn(source_id),
+                            )),
+                            ObjectStatKind::EntryChosenNumber => RulesInteger::from(i64::from(
+                                self.characteristics
+                                    .entry_chosen_number(source_id)
+                                    .unwrap_or(0),
+                            )),
+                            _ => 0.into(),
+                        }))
                 }
                 (ValueObjectRef::AttachedHost, stat) => {
                     let source_id =
@@ -1663,29 +1744,10 @@ impl EffectWindow {
                     let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(host_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(host_id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .permanent_mana_value(host_id)
-                            .or_else(|| self.copiable_program(host_id).map(Program::mana_value))
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(host_id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(host_id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(host_id)?
+                        .and_then(|v| self.read_live_object_stat(host_id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::RevealedTop, stat) => {
                     let Some(id) = cursor
@@ -1694,29 +1756,10 @@ impl EffectWindow {
                     else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(id)?
+                        .and_then(|v| self.read_live_object_stat(id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::LastAmassedArmy, stat) => {
                     let Some(id) = cursor
@@ -1725,29 +1768,10 @@ impl EffectWindow {
                     else {
                         return Ok(0.into());
                     };
-                    match stat {
-                        ObjectStatKind::Power => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.power)),
-                        ObjectStatKind::Toughness => Ok(self
-                            .current_characteristics(id)?
-                            .and_then(|value| value.power_toughness)
-                            .map_or_else(|| 0.into(), |pt| pt.derived.toughness)),
-                        ObjectStatKind::ManaValue => Ok(self
-                            .copiable_program(id)
-                            .map(Program::mana_value)
-                            .unwrap_or_else(|| 0.into())),
-                        ObjectStatKind::Loyalty => {
-                            Ok(self.counters_of_kind(id, CounterKind::Loyalty))
-                        }
-                        ObjectStatKind::ColorCount => {
-                            Ok(self.current_characteristics(id)?.map_or_else(
-                                || 0.into(),
-                                |v| RulesInteger::from_usize(v.current_colors.len()),
-                            ))
-                        }
-                    }
+                    Ok(self
+                        .current_characteristics(id)?
+                        .and_then(|v| self.read_live_object_stat(id, &v, *stat))
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::LastMoved, stat) => {
                     let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
@@ -1804,16 +1828,15 @@ impl EffectWindow {
                     let Some(id) = member.subject_object_id() else {
                         return Ok(0.into());
                     };
+                    if let Some(v) = self.current_characteristics(id)?
+                        && let Some(val) = self.read_live_object_stat(id, &v, *stat)
+                    {
+                        return Ok(val);
+                    }
                     match stat {
-                        ObjectStatKind::Power => {
-                            if let Some(pt) = self
-                                .current_characteristics(id)?
-                                .and_then(|v| v.power_toughness)
-                            {
-                                Ok(pt.derived.power)
-                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before,
-                                ..
+                        ObjectStatKind::Power | ObjectStatKind::BasePower => {
+                            if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before, ..
                             } = &member.related
                             {
                                 Ok(before
@@ -1824,15 +1847,9 @@ impl EffectWindow {
                                 Ok(0.into())
                             }
                         }
-                        ObjectStatKind::Toughness => {
-                            if let Some(pt) = self
-                                .current_characteristics(id)?
-                                .and_then(|v| v.power_toughness)
-                            {
-                                Ok(pt.derived.toughness)
-                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before,
-                                ..
+                        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => {
+                            if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before, ..
                             } = &member.related
                             {
                                 Ok(before
@@ -1851,9 +1868,7 @@ impl EffectWindow {
                             Ok(self.counters_of_kind(id, CounterKind::Loyalty))
                         }
                         ObjectStatKind::ColorCount => {
-                            if let Some(v) = self.current_characteristics(id)? {
-                                Ok(RulesInteger::from_usize(v.current_colors.len()))
-                            } else if let crate::occurrence::TriggerRelated::SpellCast(spell) =
+                            if let crate::occurrence::TriggerRelated::SpellCast(spell) =
                                 &member.related
                             {
                                 Ok(RulesInteger::from_usize(spell.spell().colors.len()))
@@ -1861,6 +1876,15 @@ impl EffectWindow {
                                 Ok(0.into())
                             }
                         }
+                        ObjectStatKind::MutatedCount => Ok(RulesInteger::from_usize(
+                            self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
+                        )),
+                        ObjectStatKind::TimesAttackedThisTurn => Ok(RulesInteger::from(i64::from(
+                            self.characteristics.times_attacked_this_turn(id),
+                        ))),
+                        ObjectStatKind::EntryChosenNumber => Ok(RulesInteger::from(i64::from(
+                            self.characteristics.entry_chosen_number(id).unwrap_or(0),
+                        ))),
                     }
                 }
                 (ValueObjectRef::TriggerSource, stat) => {
@@ -2487,6 +2511,17 @@ impl EffectWindow {
                         .cloned()
                         .ok_or(EffectError::InconsistentProgram)
                 }
+                PlayerStatExpr::PlayerSpeed(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    Ok(
+                        i64::from(self.characteristics.speed.get(&seat).copied().unwrap_or(0))
+                            .into(),
+                    )
+                }
                 PlayerStatExpr::PlayerHandSize(role) => {
                     let seat = if *role == crate::program::ResolvingPlayer::Controller {
                         controller
@@ -3051,23 +3086,7 @@ impl EffectWindow {
                         {
                             continue;
                         }
-                        let val = match stat {
-                            ObjectStatKind::Power => object
-                                .power_toughness
-                                .as_ref()
-                                .map(|pt| pt.derived.power.clone()),
-                            ObjectStatKind::Toughness => object
-                                .power_toughness
-                                .as_ref()
-                                .map(|pt| pt.derived.toughness.clone()),
-                            ObjectStatKind::ManaValue => self.permanent_mana_value(object.object),
-                            ObjectStatKind::Loyalty => {
-                                Some(self.counters_of_kind(object.object, CounterKind::Loyalty))
-                            }
-                            ObjectStatKind::ColorCount => {
-                                Some(RulesInteger::from_usize(object.current_colors.len()))
-                            }
-                        };
+                        let val = self.read_live_object_stat(object.object, object, *stat);
                         let Some(val) = val else {
                             continue;
                         };
@@ -3244,6 +3263,21 @@ impl EffectWindow {
                                 .values()
                                 .filter(|o| {
                                     matches!(o.zone, ObjectZone::Hand(s) if s != seat)
+                                        && self.matches_object_filter(
+                                            **filter,
+                                            o,
+                                            controller,
+                                            ability_source,
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                })
+                                .count(),
+                            ValueZone::OpponentsGraveyards => evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    matches!(o.zone, ObjectZone::Graveyard(s) if s != seat)
                                         && self.matches_object_filter(
                                             **filter,
                                             o,
@@ -3620,6 +3654,12 @@ impl EffectWindow {
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
+                        ValueZone::OpponentsGraveyards => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                             unreachable!("handled above")
@@ -3984,6 +4024,12 @@ impl EffectWindow {
                             .opponents(self.window.participants(), controller)?
                             .into_iter()
                             .map(ObjectZone::Hand)
+                            .collect(),
+                        ValueZone::OpponentsGraveyards => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Graveyard)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {

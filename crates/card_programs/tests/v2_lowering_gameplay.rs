@@ -23251,5 +23251,231 @@ fn wave_c4_exile_all_but_bottom_six_leaves_bottom_cards_in_library() {
     );
 }
 
+#[test]
+fn lane_a_wave4_generalized_value_expr_and_world_eval() {
+    let vocab = Arc::new(test_vocab());
+
+    let cases: &[(&str, &str, &str, &str)] = &[
+        (
+            "Wight of Precinct Six",
+            "{1}{B}",
+            "Creature — Zombie",
+            "This creature gets +1/+1 for each creature card in your opponents' graveyards.",
+        ),
+        (
+            "Consuming Aberration",
+            "{3}{U}{B}",
+            "Creature — Zombie",
+            "Consuming Aberration's power and toughness are each equal to the number of cards in your opponents' graveyards.\nWhenever you cast a spell, each opponent reveals cards from the top of their library until they reveal a land card, then puts those cards into their graveyard.",
+        ),
+        (
+            "Allied Strategies",
+            "{4}{U}",
+            "Sorcery",
+            "Domain — Target player draws a card for each basic land type among lands they control.",
+        ),
+        (
+            "Collapsing Borders",
+            "{3}{R}",
+            "Enchantment",
+            "Domain — At the beginning of each player's upkeep, that player gains 1 life for each basic land type among lands they control. Then this enchantment deals 3 damage to that player.",
+        ),
+        (
+            "Mask of Intolerance",
+            "{2}",
+            "Artifact",
+            "At the beginning of each player's upkeep, if there are four or more basic land types among lands that player controls, this artifact deals 3 damage to that player.",
+        ),
+        (
+            "Hundred-Battle Veteran",
+            "{3}{B}",
+            "Creature — Zombie",
+            "As long as there are three or more different kinds of counters among creatures you control, this creature gets +2/+4.\nYou may cast this card from your graveyard. If you do, it enters with a finality counter on it.",
+        ),
+        (
+            "Torture Chamber",
+            "{3}",
+            "Artifact",
+            "At the beginning of your upkeep, put a pain counter on this artifact.\nAt the beginning of your end step, this artifact deals damage to you equal to the number of pain counters on it.\n{1}, {T}, Remove all pain counters from this artifact: This artifact deals damage equal to the number of pain counters removed this way to target creature.",
+        ),
+        (
+            "Armageddon Clock",
+            "{6}",
+            "Artifact",
+            "At the beginning of your upkeep, put a doom counter on this artifact.\nAt the beginning of your draw step, this artifact deals damage equal to the number of doom counters on it to each player.\n{4}: Remove a doom counter from this artifact. Any player may activate this ability but only during any upkeep step.",
+        ),
+        (
+            "Lily Bowen, Raging Grandma",
+            "{3}{G}",
+            "Legendary Creature — Elf",
+            "Vigilance\nLily Bowen enters with two +1/+1 counters on it.\nAt the beginning of your upkeep, double the number of +1/+1 counters on Lily Bowen if its power is 16 or less. Otherwise, remove all but one +1/+1 counter from it and you gain 16 life.",
+        ),
+        (
+            "Gau, Feral Youth",
+            "{1}{R}",
+            "Legendary Creature — Human",
+            "Rage — Whenever Gau attacks, put a +1/+1 counter on it.\nAt the beginning of each end step, if a card left your graveyard this turn, Gau deals damage equal to its power to each opponent.",
+        ),
+        (
+            "Canopy Gargantuan",
+            "{5}{G}{G}",
+            "Creature — Elf",
+            "Flying, ward {2}\nAt the beginning of your upkeep, put a number of +1/+1 counters on each other creature you control equal to that creature's toughness.",
+        ),
+        (
+            "Enchanter's Bane",
+            "{1}{R}",
+            "Enchantment",
+            "At the beginning of your end step, target enchantment deals damage equal to its mana value to its controller unless that player sacrifices it.",
+        ),
+        (
+            "Living Lore",
+            "{3}{U}",
+            "Creature — Elf",
+            "As this creature enters, exile an instant or sorcery card from your graveyard.\nLiving Lore's power and toughness are each equal to the exiled card's mana value.\nWhenever this creature deals combat damage, you may sacrifice it. If you do, you may cast the exiled card without paying its mana cost.",
+        ),
+        (
+            "Sutured Ghoul",
+            "{4}{B}{B}{B}",
+            "Creature — Zombie",
+            "Trample\nAs this creature enters, exile any number of creature cards from your graveyard.\nSutured Ghoul's power is equal to the total power of the exiled cards and its toughness is equal to their total toughness.",
+        ),
+        (
+            "Phyrexian Ingester",
+            "{6}{U}",
+            "Creature — Elf",
+            "Imprint — When this creature enters, you may exile target nontoken creature.\nThis creature gets +X/+Y, where X is the exiled creature card's power and Y is its toughness.",
+        ),
+        (
+            "Drach'Nyen",
+            "{4}{B}{R}",
+            "Legendary Artifact — Equipment",
+            "Echo of the First Murder — When Drach'Nyen enters, exile up to one target creature.\nDaemon Sword — Equipped creature has menace and gets +X/+0, where X is the exiled card's power.\nEquip {2}",
+        ),
+        (
+            "Shapeshifter",
+            "{6}",
+            "Artifact Creature — Elf",
+            "As this creature enters, choose a number between 0 and 7.\nAt the beginning of your upkeep, you may choose a number between 0 and 7.\nShapeshifter's power is equal to the last chosen number and its toughness is equal to 7 minus that number.",
+        ),
+        (
+            "Porcuparrot",
+            "{3}{R}",
+            "Creature — Elf",
+            "Mutate {2}{R}\n{T}: This creature deals X damage to any target, where X is the number of times this creature has mutated.",
+        ),
+        (
+            "Glissa's Retriever",
+            "{4}{G}{G}",
+            "Creature — Elf",
+            "Haste, toxic 3\nThis creature can't be blocked by creatures with power 2 or less.\nCorrupted — When this creature dies, exile it. When you do, return up to X target cards from your graveyard to your hand, where X is the number of opponents who have three or more poison counters.",
+        ),
+        (
+            "_____ Bird Gets the Worm",
+            "{2}{W}",
+            "Creature — Elf",
+            "Flying\nWhen this creature enters, you may put a name sticker on it. You gain X life, where X is the number of unique vowels on that sticker.",
+        ),
+        (
+            "_____ Goblin",
+            "{2}{R}",
+            "Creature — Goblin",
+            "When this creature enters, you may put a name sticker on it. Add {R} for each unique vowel on that sticker.",
+        ),
+        (
+            "_____ Balls of Fire",
+            "{3}{R}",
+            "Enchantment",
+            "When this enchantment enters, you may put a name sticker on it.\nWhenever you put a sticker on this enchantment, it deals damage equal to the number of o's in name stickers on this enchantment to any target.",
+        ),
+    ];
+
+    for &(name, mana, type_line, oracle) in cases {
+        let pt = if type_line.contains("Creature") {
+            if oracle.contains("power and toughness are each equal")
+                || oracle.contains("power is equal to")
+            {
+                Some(("*", "*"))
+            } else {
+                Some(("2", "2"))
+            }
+        } else {
+            None
+        };
+        let _prog = compile_card(&vocab, name, type_line, Some(mana), pt, oracle);
+    }
+
+    // 2. Live gameplay: Allied Strategies counts TARGET player's basic land types, not controller's.
+    let allied_prog = compile_card(
+        &vocab,
+        "Allied Strategies",
+        "Sorcery",
+        Some("{4}{U}"),
+        None,
+        "Domain — Target player draws a card for each basic land type among lands they control.",
+    );
+    let forest_prog = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let island_prog = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let filler_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: allied_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: forest_prog,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: island_prog,
+        },
+    ];
+    for id in 10..15 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: filler_prog.clone(),
+        });
+    }
+
+    let mut game = start_game(Arc::clone(&vocab), seeds, &[(ALICE, ManaType::Blue, 5)]);
+    let allied_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: allied_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, BOB),
+        2,
+        "Allied Strategies targeting Bob (who controls Forest + Island) should make Bob draw 2 cards"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

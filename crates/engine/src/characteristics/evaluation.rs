@@ -2297,9 +2297,14 @@ fn numeric(
                         let val = match stat {
                             crate::program::ObjectStatKind::Power => &pt.derived.power,
                             crate::program::ObjectStatKind::Toughness => &pt.derived.toughness,
+                            crate::program::ObjectStatKind::BasePower => &pt.base.power,
+                            crate::program::ObjectStatKind::BaseToughness => &pt.base.toughness,
                             crate::program::ObjectStatKind::ManaValue
                             | crate::program::ObjectStatKind::Loyalty
-                            | crate::program::ObjectStatKind::ColorCount => return acc,
+                            | crate::program::ObjectStatKind::ColorCount
+                            | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::TimesAttackedThisTurn
+                            | crate::program::ObjectStatKind::EntryChosenNumber => return acc,
                         };
                         acc.plus(val)
                     })
@@ -2313,9 +2318,16 @@ fn numeric(
                             crate::program::ObjectStatKind::Toughness => {
                                 pt.derived.toughness.clone()
                             }
+                            crate::program::ObjectStatKind::BasePower => pt.base.power.clone(),
+                            crate::program::ObjectStatKind::BaseToughness => {
+                                pt.base.toughness.clone()
+                            }
                             crate::program::ObjectStatKind::ManaValue
                             | crate::program::ObjectStatKind::Loyalty
-                            | crate::program::ObjectStatKind::ColorCount => 0.into(),
+                            | crate::program::ObjectStatKind::ColorCount
+                            | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::TimesAttackedThisTurn
+                            | crate::program::ObjectStatKind::EntryChosenNumber => 0.into(),
                         },
                     )
             }

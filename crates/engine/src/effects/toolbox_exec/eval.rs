@@ -35,8 +35,8 @@ pub(in crate::effects) fn snapshot_stat(
     stat: ObjectStatKind,
 ) -> Option<RulesInteger> {
     match stat {
-        ObjectStatKind::Power => snap.power.clone(),
-        ObjectStatKind::Toughness => snap.toughness.clone(),
+        ObjectStatKind::Power | ObjectStatKind::BasePower => snap.power.clone(),
+        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => snap.toughness.clone(),
         ObjectStatKind::ManaValue => Some(snap.mana_value.clone()),
         ObjectStatKind::Loyalty => Some(
             snap.counters
@@ -45,6 +45,9 @@ pub(in crate::effects) fn snapshot_stat(
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
+        ObjectStatKind::MutatedCount
+        | ObjectStatKind::TimesAttackedThisTurn
+        | ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(0)),
     }
 }
 
@@ -74,6 +77,14 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
             .power_toughness
             .as_ref()
             .map(|pt| pt.derived.toughness.clone()),
+        ObjectStatKind::BasePower => card
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.base.power.clone()),
+        ObjectStatKind::BaseToughness => card
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.base.toughness.clone()),
         ObjectStatKind::ManaValue => Some(card.defined.mana_value.clone()),
         ObjectStatKind::Loyalty => Some(
             card.defined
@@ -82,6 +93,9 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
+        ObjectStatKind::MutatedCount
+        | ObjectStatKind::TimesAttackedThisTurn
+        | ObjectStatKind::EntryChosenNumber => None,
     }
 }
 
@@ -2301,6 +2315,52 @@ impl EffectWindow {
                     }
                 }
                 RulesInteger::from_usize(kinds.len())
+            }
+            QueryAggregateOp::StickerMetadata(query) => {
+                let key = crate::toolbox::TagKey::Label("sticker:name".to_owned());
+                let mut total: usize = 0;
+                for &(id, _, _) in items {
+                    let Some(oid) = id else {
+                        continue;
+                    };
+                    let Some(crate::toolbox::TagValue::Text(name)) =
+                        self.object_tags.get(oid, &key)
+                    else {
+                        continue;
+                    };
+                    match query {
+                        crate::program::StickerMetadataQuery::UniqueVowels => {
+                            let mut seen = BTreeSet::new();
+                            for b in name.bytes() {
+                                let u = b.to_ascii_uppercase();
+                                if matches!(u, b'A' | b'E' | b'I' | b'O' | b'U' | b'Y') {
+                                    seen.insert(u);
+                                }
+                            }
+                            total = total.saturating_add(seen.len());
+                        }
+                        crate::program::StickerMetadataQuery::LetterCount(target) => {
+                            let needle = target.to_ascii_uppercase();
+                            let count = name
+                                .bytes()
+                                .filter(|b| b.to_ascii_uppercase() == needle)
+                                .count();
+                            total = total.saturating_add(count);
+                        }
+                        crate::program::StickerMetadataQuery::NameStickerCount {
+                            min_letters,
+                            max_letters,
+                        } => {
+                            let letters = name.bytes().filter(|b| b.is_ascii_alphabetic()).count();
+                            let min_ok = min_letters.is_none_or(|m| letters >= usize::from(m));
+                            let max_ok = max_letters.is_none_or(|m| letters <= usize::from(m));
+                            if min_ok && max_ok {
+                                total = total.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(total)
             }
             QueryAggregateOp::DistinctColors => {
                 let mut colors: BTreeSet<Color> = BTreeSet::new();

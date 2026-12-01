@@ -1402,18 +1402,21 @@ pub(crate) fn lower_static_into_program(
                 return Err(LoweringError::Unsupported("v2:static-empty-dynamic-pt"));
             }
             let has_chosen_player = program_has_entry_chosen_player(program);
+            let has_chosen_number = program_has_entry_chosen_number(program);
             let p_expr = match power {
-                Some(expr) => Some(Box::new(lower_world_numeric_expr(
+                Some(expr) => Some(Box::new(lower_world_numeric_expr_with_number(
                     expr,
                     has_chosen_player,
+                    has_chosen_number,
                     ctx,
                 )?)),
                 None => None,
             };
             let t_expr = match toughness {
-                Some(expr) => Some(Box::new(lower_world_numeric_expr(
+                Some(expr) => Some(Box::new(lower_world_numeric_expr_with_number(
                     expr,
                     has_chosen_player,
+                    has_chosen_number,
                     ctx,
                 )?)),
                 None => None,
@@ -4904,9 +4907,62 @@ fn extract_per_attacker_scaled_mana<'a>(
     targets_match.then_some(base)
 }
 
+fn program_has_entry_chosen_number(program: &Program) -> bool {
+    matches!(
+        &program.kind,
+        ProgramKind::Permanent(perm)
+            if matches!(
+                perm.entry_tap,
+                Some(EntryTap::ChooseOptions(opts))
+                    if !opts.is_empty() && opts.iter().all(|s| s.parse::<u32>().is_ok())
+            )
+    )
+}
+
+fn bind_chosen_number_in_world_expr(expr: &mut EngineValueExpr) {
+    match expr {
+        EngineValueExpr::EventValue(spellwake_engine::program::EventValueKind::ChosenX) => {
+            *expr = EngineValueExpr::ObjectStat {
+                subject: spellwake_engine::program::ValueObjectRef::AbilitySource,
+                stat: spellwake_engine::program::ObjectStatKind::EntryChosenNumber,
+            };
+        }
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+            bind_chosen_number_in_world_expr(a);
+            bind_chosen_number_in_world_expr(b);
+        }
+        EngineValueExpr::Scale { expr: inner, .. }
+        | EngineValueExpr::DivConst { expr: inner, .. } => {
+            bind_chosen_number_in_world_expr(inner);
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            bind_chosen_number_in_world_expr(left);
+            bind_chosen_number_in_world_expr(right);
+            bind_chosen_number_in_world_expr(then_value);
+            bind_chosen_number_in_world_expr(else_value);
+        }
+        _ => {}
+    }
+}
+
 fn lower_world_numeric_expr(
     expr: &v2::ValueExpr,
     has_chosen_player: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<NumericExpression> {
+    lower_world_numeric_expr_with_number(expr, has_chosen_player, false, ctx)
+}
+
+fn lower_world_numeric_expr_with_number(
+    expr: &v2::ValueExpr,
+    has_chosen_player: bool,
+    has_chosen_number: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<NumericExpression> {
     if let Some(n) = lower_value_const(expr) {
@@ -4918,6 +4974,12 @@ fn lower_world_numeric_expr(
         && !ctx.in_loop_player
         && !ctx.has_object_target;
     let prev_player = ctx.last_player_target;
+    let prev_moved = ctx.last_moved_binding.take();
+    let prev_zone_put = ctx.last_zone_put.take();
+    let prev_obj_target = ctx.has_object_target;
+    let prev_spell_target = ctx.has_spell_target;
+    ctx.has_object_target = false;
+    ctx.has_spell_target = false;
     if bind_chosen {
         ctx.last_player_target = Some(ResolvingPlayer::SourceChosenPlayer);
     }
@@ -4928,9 +4990,16 @@ fn lower_world_numeric_expr(
         lower_value_expr(expr, ctx)
     };
     ctx.last_player_target = prev_player;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_zone_put = prev_zone_put;
+    ctx.has_object_target = prev_obj_target;
+    ctx.has_spell_target = prev_spell_target;
     let mut ve = lowered?;
     if bind_chosen {
         bind_chosen_player_in_world_expr(&mut ve);
+    }
+    if has_chosen_number {
+        bind_chosen_number_in_world_expr(&mut ve);
     }
     if !ve.is_world_evaluable() {
         return Err(LoweringError::Unsupported("v2:static-nonworld-value-expr"));
@@ -9817,7 +9886,24 @@ fn lower_bind_variable_into_program(
             (v2::VarName::X, v2::VarName::Y) => {
                 let (ns, _) = subst_var_x_in_subject(subject, expr);
                 let (nc, _) = subst_var_x_in_opt_cond(condition, expr);
-                let (ny, _) = subst_var_x_in_value(inner_expr, expr);
+                let (mut ny, _) = subst_var_x_in_value(inner_expr, expr);
+                if matches!(
+                    expr,
+                    v2::ValueExpr::ObjectStat { subject: s, .. }
+                        if matches!(
+                            s.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                            )
+                        )
+                ) && let v2::ValueExpr::ObjectStat {
+                    subject: ref mut ys,
+                    ..
+                } = ny
+                    && matches!(ys.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+                {
+                    **ys = v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard);
+                }
                 return lower_bound_xy_pt_static(
                     &ns,
                     *power,

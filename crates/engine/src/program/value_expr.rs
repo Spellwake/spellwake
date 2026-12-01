@@ -20,6 +20,8 @@ pub enum ValueZone {
     Hand(ResolvingPlayer),
     /// All players' graveyards combined.
     AllGraveyards,
+    /// All opponents' graveyards combined.
+    OpponentsGraveyards,
     /// All players' hands combined.
     AllHands,
     /// All opponents' hands combined.
@@ -68,6 +70,22 @@ pub enum QueryAggregateOp {
     GenericManaInCost,
     /// Total colored mana symbols matching `ColorMask` in printed mana costs (Chroma/Devotion).
     Chroma(ColorMask),
+    /// Isolated Unfinity name-sticker metadata query over queried objects.
+    StickerMetadata(StickerMetadataQuery),
+}
+
+/// Isolated Unfinity sticker metadata query evaluated over name stickers on queried objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StickerMetadataQuery {
+    /// Count of unique vowels (A, E, I, O, U, Y) on name stickers attached to queried objects.
+    UniqueVowels,
+    /// Total occurrences of ASCII `letter` (case-insensitive) in name stickers on queried objects.
+    LetterCount(u8),
+    /// Count of name stickers on queried objects whose alphabetic letter count falls within `[min_letters, max_letters]`.
+    NameStickerCount {
+        min_letters: Option<u8>,
+        max_letters: Option<u8>,
+    },
 }
 
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].
@@ -79,6 +97,16 @@ pub enum ObjectStatKind {
     Loyalty,
     /// Number of colors the object currently has (0 for colorless, 1..=5).
     ColorCount,
+    /// Base power of the object (layer 7b, before counters and +X/+Y buffs).
+    BasePower,
+    /// Base toughness of the object (layer 7b, before counters and +X/+Y buffs).
+    BaseToughness,
+    /// Number of times this permanent has mutated (CR 702.140).
+    MutatedCount,
+    /// Number of times this permanent has attacked this turn.
+    TimesAttackedThisTurn,
+    /// Number chosen for this permanent as it entered or via its stored entry-number choice.
+    EntryChosenNumber,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -378,7 +406,8 @@ pub enum PlayerStatExpr {
     PlayerIsActivePlayer(ResolvingPlayer),
     ControllerIsAttacking,
     ControllerIsDefending,
-    ControllerSpeed,
+    /// Current speed (0..=4) of `ResolvingPlayer` (CR 702.179).
+    PlayerSpeed(ResolvingPlayer),
     OwnGraveyardDistinctCardTypes,
     AllGraveyardsDistinctCardTypes,
     ControllerLifeLostThisTurn,
@@ -988,8 +1017,8 @@ pub enum ValueExpr {
     Add(Box<ValueExpr>, Box<ValueExpr>),
     /// Difference of two sub-expressions (`left - right`).
     Sub(Box<ValueExpr>, Box<ValueExpr>),
-    /// CR 305.6: number of distinct basic land types among lands the resolving player controls (0..=5).
-    DomainCount,
+    /// CR 305.6: number of distinct basic land types among lands `ResolvingPlayer` controls (0..=5).
+    DomainCount(ResolvingPlayer),
     /// Number of opponents of the resolving player.
     OpponentsCount,
     /// CR 700.5: controller's devotion to the specified color mask.
@@ -1293,18 +1322,21 @@ impl ValueExpr {
             |f: &ObjectFilter| f.chosen_type_slot().is_none() && !f.has_related_player();
         match self {
             Self::Literal(_)
-            | Self::DomainCount
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
+            Self::DomainCount(p) => world_player(*p),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
-            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::QueryCount(q) => q.is_world_evaluable(),
+            Self::QueryAggregate { query: q, op } => {
+                !matches!(op, QueryAggregateOp::StickerMetadata(_)) && q.is_world_evaluable()
+            }
             Self::TurnEvent(q) => {
                 let players_ok = match q.players {
                     AffectedPlayers::One(p)
@@ -1336,6 +1368,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1368,6 +1401,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1406,6 +1440,7 @@ impl ValueExpr {
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
+                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -1455,6 +1490,7 @@ impl ValueExpr {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1496,6 +1532,7 @@ impl ValueExpr {
                     let zone_ok = match *zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1591,18 +1628,21 @@ impl ValueExpr {
         let world_filter = |f: &ObjectFilter| f.chosen_type_slot().is_none();
         match self {
             Self::Literal(_)
-            | Self::DomainCount
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::PartyCount(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
+            Self::DomainCount(p) => trig_player(*p),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
-            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
+            Self::QueryCount(q) => q.is_world_evaluable(),
+            Self::QueryAggregate { query: q, op } => {
+                !matches!(op, QueryAggregateOp::StickerMetadata(_)) && q.is_world_evaluable()
+            }
             Self::TurnEvent(q) => {
                 let players_ok = match q.players {
                     AffectedPlayers::One(p)
@@ -1638,6 +1678,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1670,6 +1711,7 @@ impl ValueExpr {
                 let zone_ok = match *zone {
                     ValueZone::Battlefield
                     | ValueZone::AllGraveyards
+                    | ValueZone::OpponentsGraveyards
                     | ValueZone::AllHands
                     | ValueZone::OpponentsHands
                     | ValueZone::Exile(None)
@@ -1713,6 +1755,7 @@ impl ValueExpr {
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
+                | PlayerStatExpr::PlayerSpeed(p)
                 | PlayerStatExpr::PlayerLife(p)
                 | PlayerStatExpr::StartingLife(p)
                 | PlayerStatExpr::TrackedStat(p, _)
@@ -1762,6 +1805,7 @@ impl ValueExpr {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -1803,6 +1847,7 @@ impl ValueExpr {
                     let zone_ok = match *zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
+                        | ValueZone::OpponentsGraveyards
                         | ValueZone::AllHands
                         | ValueZone::OpponentsHands
                         | ValueZone::Exile(None)
@@ -2757,7 +2802,7 @@ impl ValueExpr {
             Self::Literal(_)
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController
-            | Self::DomainCount
+            | Self::DomainCount(_)
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::DistinctManaValuesInGraveyard(_)
@@ -2822,7 +2867,7 @@ impl ValueExpr {
                 a.validate_amount(defined_slots, context, facts, vocabulary)?;
                 b.validate_amount(defined_slots, context, facts, vocabulary)
             }
-            Self::DomainCount
+            Self::DomainCount(_)
             | Self::OpponentsCount
             | Self::Devotion(_)
             | Self::DistinctManaValuesInGraveyard(_) => Ok(()),
@@ -2938,7 +2983,10 @@ impl ValueExpr {
                 | ValueObjectRef::LastDestroyed
                 | ValueObjectRef::BoundObject(_) => Ok(()),
                 ValueObjectRef::TargetObject => match stat {
-                    ObjectStatKind::Power | ObjectStatKind::Toughness => {
+                    ObjectStatKind::Power
+                    | ObjectStatKind::Toughness
+                    | ObjectStatKind::BasePower
+                    | ObjectStatKind::BaseToughness => {
                         if facts.exact_creature_target || facts.has_object_or_spell_target {
                             Ok(())
                         } else {
@@ -2947,7 +2995,10 @@ impl ValueExpr {
                     }
                     ObjectStatKind::ManaValue
                     | ObjectStatKind::Loyalty
-                    | ObjectStatKind::ColorCount => {
+                    | ObjectStatKind::ColorCount
+                    | ObjectStatKind::MutatedCount
+                    | ObjectStatKind::TimesAttackedThisTurn
+                    | ObjectStatKind::EntryChosenNumber => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {
@@ -3249,7 +3300,7 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlsGreatestCreature
                 | PlayerStatExpr::ControllerIsAttacking
                 | PlayerStatExpr::ControllerIsDefending
-                | PlayerStatExpr::ControllerSpeed
+                | PlayerStatExpr::PlayerSpeed(_)
                 | PlayerStatExpr::OwnGraveyardDistinctCardTypes
                 | PlayerStatExpr::AllGraveyardsDistinctCardTypes
                 | PlayerStatExpr::ControllerLifeLostThisTurn
@@ -4019,7 +4070,7 @@ impl ValueExpr {
                 a.validate_condition(context, vocabulary)?;
                 b.validate_condition(context, vocabulary)
             }
-            Self::DomainCount | Self::OpponentsCount | Self::Devotion(_) => Ok(()),
+            Self::DomainCount(_) | Self::OpponentsCount | Self::Devotion(_) => Ok(()),
             Self::Conditional {
                 left,
                 right,

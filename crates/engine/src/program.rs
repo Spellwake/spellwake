@@ -462,8 +462,9 @@ pub use trigger_spec::{
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, MatchObjectRef,
     ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric, PlayerStatExpr,
-    QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate, TrackedPlayerStat,
-    TurnEventAggregate, TurnEventMetric, TurnEventQuery, ValueExpr, ValueObjectRef, ValueZone,
+    QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate, StickerMetadataQuery,
+    TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery, ValueExpr,
+    ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;
