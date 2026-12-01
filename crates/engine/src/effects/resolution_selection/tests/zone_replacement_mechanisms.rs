@@ -102,6 +102,8 @@ fn rule(number: u64, from: Destination, to: Destination, optional: bool) -> Zone
         } else {
             ZoneReplacementChoice::Mandatory
         },
+        from_zone: None,
+        cast_from_exile: false,
     }
 }
 fn source(abilities: Vec<ZoneReplacementAbility>) -> Program {

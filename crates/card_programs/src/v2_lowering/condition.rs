@@ -132,13 +132,34 @@ pub(crate) fn scan_condition_player_target(cond: &v2::ConditionExpr) -> Option<B
     }
 }
 
-fn lower_chosen_mode_label_option(label: &str) -> LowerResult<u8> {
+fn lower_chosen_mode_label_option(label: &str, ctx: &LowerCtx<'_>) -> LowerResult<u8> {
+    if let Some(idx) = ctx.lookup_entry_choice_label(label) {
+        return Ok(idx);
+    }
     if label.eq_ignore_ascii_case("Khans") {
         Ok(0)
     } else if label.eq_ignore_ascii_case("Dragons") {
         Ok(1)
     } else {
         Err(LoweringError::Unsupported("v2:cond:chosen-mode-label"))
+    }
+}
+
+fn lower_keyword_match_filter(keyword: v2::KeywordKind) -> LowerResult<EngineObjectFilter> {
+    if let Some(flag) = lower_keyword_kind_to_filter_flag(keyword) {
+        return Ok(EngineObjectFilter::any().with_flags(flag));
+    }
+    match lower_keyword_kind_plain(keyword) {
+        Ok(ab) => Ok(EngineObjectFilter::any().with_keyword(ab)),
+        Err(err) => {
+            if let Some(tag) = crate::v2_lowering::filter::lower_keyword_tag(keyword) {
+                let mut clause = spellwake_engine::program::ObjectClause::any();
+                clause.required_keyword_tag = Some(tag);
+                Ok(EngineObjectFilter::Clause(clause))
+            } else {
+                Err(err)
+            }
+        }
     }
 }
 
@@ -2094,12 +2115,7 @@ pub(crate) fn lower_condition_expr(
             if let Some(binding) = ctx.in_loop_object
                 && is_loop_object_anaphora(subject) =>
         {
-            let filter = if let Some(flag) = lower_keyword_kind_to_filter_flag(*keyword) {
-                EngineObjectFilter::any().with_flags(flag)
-            } else {
-                let ab = lower_keyword_kind_plain(*keyword)?;
-                EngineObjectFilter::any().with_keyword(ab)
-            };
+            let filter = lower_keyword_match_filter(*keyword)?;
             Ok(EngineConditionExpr::AnyMatch {
                 query: Box::new(ObjectQuery::Bound(binding)),
                 filter: Box::new(filter),
@@ -2234,12 +2250,7 @@ pub(crate) fn lower_resolution_condition(
                     min_count,
                 ));
             }
-            let filter = if let Some(flag) = lower_keyword_kind_to_filter_flag(*keyword) {
-                EngineObjectFilter::any().with_flags(flag)
-            } else {
-                let ab = lower_keyword_kind_plain(*keyword)?;
-                EngineObjectFilter::any().with_keyword(ab)
-            };
+            let filter = lower_keyword_match_filter(*keyword)?;
             lower_subject_matches_filter_rc(subject, filter, ctx)
         }
         v2::ConditionExpr::SubjectState { subject, state } => {
@@ -3469,7 +3480,7 @@ pub(crate) fn lower_resolution_condition(
             Err(LoweringError::Unsupported("v2:stage4c:cond"))
         }
         v2::ConditionExpr::ChosenModeLabel(label) => {
-            let option_index = lower_chosen_mode_label_option(label)?;
+            let option_index = lower_chosen_mode_label_option(label, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::SourceState(
                 SourceStateExpr::EntryOptionChosen(option_index),
             )))
@@ -6367,7 +6378,7 @@ fn lower_static_source_condition_inner(
         }
         v2::ConditionExpr::ChosenModeLabel(label) => Ok(EngineConditionExpr::from_resolution(
             rc_ge_one(EngineValueExpr::SourceState(
-                SourceStateExpr::EntryOptionChosen(lower_chosen_mode_label_option(label)?),
+                SourceStateExpr::EntryOptionChosen(lower_chosen_mode_label_option(label, ctx)?),
             )),
         )),
         v2::ConditionExpr::SubjectState { subject, state } if is_static_self_subject(subject) => {

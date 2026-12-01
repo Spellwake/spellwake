@@ -621,6 +621,8 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
                 destination: PublicZoneDestination::Graveyard,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                cast_from_exile: false,
             });
             cards.push(seed(
                 5,

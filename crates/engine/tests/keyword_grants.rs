@@ -278,6 +278,7 @@ fn one_ability_component_removes_printed_abilities_then_grants_its_own_keywords(
                         suppressed_keywords: BTreeSet::new(),
                         suppressed_activations: None,
                         doesnt_untap: false,
+                        ..AbilityChange::default()
                     })],
                     ResolvedDuration::NoStatedDuration,
                 )],

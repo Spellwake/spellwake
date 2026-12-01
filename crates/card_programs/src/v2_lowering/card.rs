@@ -152,8 +152,11 @@ fn lower_granted_face_inner(
             v2::Ability::CaseSolved(subface) => {
                 lower_case_solved(subface, &mut scratch, ctx)?;
             }
-            v2::Ability::Loyalty { .. }
-            | v2::Ability::TableRow { .. }
+            v2::Ability::Loyalty { delta, body } => {
+                let fused = fuse_create_token_grant_ability(body);
+                lower_loyalty_ability(*delta, &fused, &mut scratch, ctx)?;
+            }
+            v2::Ability::TableRow { .. }
             | v2::Ability::StickerRow { .. }
             | v2::Ability::InfinityHarnessed(_) => {
                 return Err(LoweringError::Unsupported("v2:granted:unsupported-ability"));
@@ -177,6 +180,31 @@ fn lower_granted_face_inner(
                     ..AbilityChange::default()
                 })]),
             });
+    }
+
+    if let Some(granted_kw) = take_granted_spell_keyword(&mut scratch) {
+        scratch
+            .additional_battlefield_abilities
+            .push(StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission:
+                    spellwake_engine::characteristics::CastPermissionRule::GrantSpellAbility {
+                        any_player: false,
+                        matching: spellwake_engine::program::SpellFilter::any(),
+                        grant: Box::new(granted_kw),
+                    },
+            });
+    }
+    if !scratch.entry_counter_abilities.is_empty() {
+        let mut remaining_eca = Vec::new();
+        for eca in std::mem::take(&mut scratch.entry_counter_abilities) {
+            if let Some(ab) = entry_counter_ability_to_self_static(&eca, ctx) {
+                scratch.additional_battlefield_abilities.push(ab);
+            } else {
+                remaining_eca.push(eca);
+            }
+        }
+        scratch.entry_counter_abilities = remaining_eca;
     }
 
     if let Some(primary) = &mut scratch.continuous {
@@ -223,8 +251,32 @@ fn lower_granted_face_inner(
 
     let mut activated = Vec::with_capacity(scratch.activated.len());
     let mut activated_restricted = Vec::new();
-    for ab in scratch.activated {
-        if let Some(res) = scratch.activation_restrictions.remove(&ab.id) {
+    for mut ab in scratch.activated {
+        let ab_id = ab.id;
+        if let Some(loyalty_delta) = scratch.loyalty_costs.remove(&ab_id) {
+            let variable_loyalty = scratch.variable_loyalty_costs.remove(&ab_id);
+            ab.id = ActivatedAbilityId(0);
+            scratch
+                .additional_battlefield_abilities
+                .push(StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::GrantLoyalty {
+                        ability: Box::new(ab),
+                        loyalty: if variable_loyalty {
+                            None
+                        } else {
+                            Some(loyalty_delta)
+                        },
+                        variable_loyalty,
+                    }]),
+                });
+            continue;
+        }
+        if let Some(res) = scratch.activation_restrictions.remove(&ab_id) {
             activated_restricted.push((ab, res));
         } else {
             activated.push(ab);
@@ -5335,4 +5387,140 @@ fn rewrite_that_player_to_active_player(effects: &[v2::Effect]) -> Vec<v2::Effec
             e
         })
         .collect()
+}
+
+fn entry_counter_ability_to_self_static(
+    eca: &spellwake_engine::program::EntryCounterAbility,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<StaticContinuousAbility> {
+    use spellwake_engine::characteristics::StaticModifierRule;
+    use spellwake_engine::program::EntryCounterAbility;
+
+    let self_selector = Box::new(PermanentSelector {
+        controller: ControllerSelector::SourceItself,
+        ..PermanentSelector::default()
+    });
+    match eca {
+        EntryCounterAbility::FixedPlusOne(n) => {
+            let count = u8::try_from(n.to_usize()?).ok().filter(|&c| c > 0)?;
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCounters {
+                    selector: self_selector,
+                    kind: spellwake_engine::effects::CounterKind::PlusOne,
+                    count,
+                },
+            })
+        }
+        EntryCounterAbility::FixedMinusOne(n) => {
+            let count = u8::try_from(n.to_usize()?).ok().filter(|&c| c > 0)?;
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCounters {
+                    selector: self_selector,
+                    kind: spellwake_engine::effects::CounterKind::MinusOne,
+                    count,
+                },
+            })
+        }
+        EntryCounterAbility::FixedCharge(n) => {
+            let count = u8::try_from(n.to_usize()?).ok().filter(|&c| c > 0)?;
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCounters {
+                    selector: self_selector,
+                    kind: spellwake_engine::effects::CounterKind::Charge,
+                    count,
+                },
+            })
+        }
+        EntryCounterAbility::FixedLoyalty(n) => {
+            let count = u8::try_from(n.to_usize()?).ok().filter(|&c| c > 0)?;
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCounters {
+                    selector: self_selector,
+                    kind: spellwake_engine::effects::CounterKind::Loyalty,
+                    count,
+                },
+            })
+        }
+        EntryCounterAbility::FixedNamed { kind, amount } => {
+            let count = u8::try_from(amount.to_usize()?).ok().filter(|&c| c > 0)?;
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCounters {
+                    selector: self_selector,
+                    kind: *kind,
+                    count,
+                },
+            })
+        }
+        EntryCounterAbility::DynamicCounter { kind, amount } if amount.is_world_evaluable() => {
+            Some(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::OthersEnterWithCountersExpr {
+                    selector: self_selector,
+                    kind: *kind,
+                    amount: Box::new(amount.clone()),
+                },
+            })
+        }
+        _ => None,
+    }
+}
+
+fn take_granted_spell_keyword(
+    scratch: &mut Program,
+) -> Option<spellwake_engine::characteristics::GrantedSpellKeyword> {
+    use spellwake_engine::characteristics::GrantedSpellKeyword;
+    use spellwake_engine::program::{ConditionalCastCost, EndStepCast};
+
+    if let Some(cc) = scratch.conditional_cost.take() {
+        match cc {
+            ConditionalCastCost::Escape {
+                mana,
+                exile,
+                entry_counters: 0,
+                ..
+            } if u8::try_from(exile).is_ok() => {
+                return Some(GrantedSpellKeyword::Escape {
+                    cost: mana,
+                    exile: u8::try_from(exile).unwrap_or(0),
+                });
+            }
+            ConditionalCastCost::Prowl(mana) => return Some(GrantedSpellKeyword::Prowl(mana)),
+            ConditionalCastCost::Freerunning(mana) => {
+                return Some(GrantedSpellKeyword::Freerunning(mana));
+            }
+            ConditionalCastCost::Harmonize(mana) => {
+                return Some(GrantedSpellKeyword::Harmonize(Some(mana)));
+            }
+            ConditionalCastCost::EndStep {
+                kind: EndStepCast::Dash,
+                mana,
+                ..
+            } => return Some(GrantedSpellKeyword::Dash(Some(mana))),
+            ConditionalCastCost::EndStep {
+                kind: EndStepCast::Blitz,
+                mana,
+                ..
+            } => return Some(GrantedSpellKeyword::Blitz(Some(mana))),
+            other => {
+                scratch.conditional_cost = Some(other);
+            }
+        }
+    }
+    if scratch.flashback.is_some()
+        && scratch.flashback_x_mana_symbols == 0
+        && scratch.flashback_sacrifice_creatures == 0
+        && scratch.flashback_tap_white_creatures == 0
+        && let Some(mana) = scratch.flashback.take()
+    {
+        return Some(GrantedSpellKeyword::Flashback(Some(mana)));
+    }
+    if let Some(n) = scratch.dredge.take() {
+        return Some(GrantedSpellKeyword::Dredge(n));
+    }
+    None
 }

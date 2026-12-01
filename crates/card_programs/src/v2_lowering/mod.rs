@@ -1013,11 +1013,24 @@ mod tests {
             Some(("1", "1")),
             "Flying\n{U}: This creature becomes a copy of target creature, except it has this ability.",
         );
-        assert_eq!(
-            compile_v2_with_reason(&b8a_card, &vocab)
-                .expect_err("B8a: HasThisAbility on a creature with Flying must fail closed")
-                .reason_code(),
-            "v2:copy-exception-has-this-ability"
+        let prog = compile_v2_with_reason(&b8a_card, &vocab).expect(
+            "B8a: HasThisAbility on a creature with Flying now lowers via keep_resolving_ability",
+        );
+        let has_keep_resolving =
+            prog.activated.iter().any(|a| {
+                a.body.instructions.iter().any(|ins| matches!(
+                ins,
+                spellwake_engine::program::Instruction::ApplyContinuous(spec)
+                if matches!(
+                    &spec.payload,
+                    spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { exceptions, .. }
+                    if exceptions.keep_resolving_ability && !exceptions.keep_abilities
+                )
+            ))
+            });
+        assert!(
+            has_keep_resolving,
+            "B8a must set keep_resolving_ability without keep_abilities"
         );
 
         // B8b: AdditionalCombat { followed_by_main: false } lowers to AdditionalCombat with

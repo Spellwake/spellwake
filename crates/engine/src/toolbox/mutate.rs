@@ -49,6 +49,11 @@ pub struct TokenCopySpec {
     pub extra_mana: Vec<crate::mana::ManaAbility>,
     pub extra_counters: Vec<(crate::effects::CounterKind, u8)>,
     pub keep_name: bool,
+    pub replace_subtypes: bool,
+    pub replace_types: bool,
+    pub extra_supertypes: BTreeSet<crate::program::Supertype>,
+    pub override_name: Option<Box<str>>,
+    pub attach_to: Option<Box<ObjectQuery>>,
 }
 
 /// Universal card-draw specification (`players` each draw `amount` cards).

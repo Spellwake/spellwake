@@ -138,6 +138,8 @@ pub enum ZoneReplacementSubject {
     SourceSelfDiscardByOpponent,
     /// Creatures dealt damage by the replacement source earlier this turn (CR 614.6).
     DamagedBySourceThisTurn,
+    /// Permanents dealt damage by a source matching `ObjectFilter` earlier this turn.
+    DamagedByMatchingThisTurn(Box<super::ObjectFilter>),
 }
 
 /// Optional side effects applied immediately after a zone replacement commits (counters, library placement, or inline followup body).
@@ -175,6 +177,25 @@ pub struct ZoneReplacementAbility {
     pub replace_with: PublicZoneDestination,
     /// Mandatory or affected-player optional application.
     pub choice: ZoneReplacementChoice,
+    /// Optional origin zone restriction (e.g. "from anywhere" = `None`, "from exile" = `Some(Exile)`).
+    pub from_zone: Option<crate::program::SourceZoneKind>,
+    /// When true, applies specifically to spells cast from exile.
+    pub cast_from_exile: bool,
+}
+
+impl ZoneReplacementAbility {
+    /// Whether this zone replacement references an announced target of an enclosing resolving entry.
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        match &self.subject {
+            ZoneReplacementSubject::Matching { filter, .. }
+            | ZoneReplacementSubject::MatchingNotCast { filter, .. }
+            | ZoneReplacementSubject::DamagedByMatchingThisTurn(filter) => {
+                filter.has_target_player() || filter.uses_target_permanent()
+            }
+            _ => false,
+        }
+    }
 }
 pub(super) fn validate_ability(
     ability: &ZoneReplacementAbility,
@@ -230,7 +251,9 @@ pub(super) fn validate_ability(
     if ability.destination == PublicZoneDestination::Command
         || ability.replace_with == PublicZoneDestination::Command
         || (ability.replace_with == PublicZoneDestination::Library
-            && !(ability.destination == PublicZoneDestination::Graveyard
+            && !((ability.destination == PublicZoneDestination::Graveyard
+                || (ability.destination == PublicZoneDestination::Battlefield
+                    && (ability.from_zone.is_some() || ability.cast_from_exile)))
                 && ability.choice == ZoneReplacementChoice::Mandatory))
         || (ability.destination == PublicZoneDestination::Library
             && !actions.iter().all(|action| {

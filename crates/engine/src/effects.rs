@@ -3212,6 +3212,7 @@ impl EffectWindow {
                 filter,
                 controller_only,
                 next_only,
+                ..
             } = &active.rule
             else {
                 return false;

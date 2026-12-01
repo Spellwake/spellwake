@@ -1210,6 +1210,7 @@ impl EffectWindow {
                                 own_turn_only,
                                 pay_life_mv,
                                 each_player,
+                                ..
                             },
                         ..
                     } if (*each_player || controller_matches)
@@ -3843,6 +3844,7 @@ impl EffectWindow {
                 filter,
                 controller_only,
                 next_only: true,
+                ..
             } = &active.rule
             {
                 if *controller_only && active.controller != actor {

@@ -47,6 +47,8 @@ fn setup_discard(target: bool, competing: bool) -> GameState {
                 destination: PublicZoneDestination::Graveyard,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                cast_from_exile: false,
             });
     }
     initialize(Some(Step::PostcombatMain), cards, vec![]).into_state()

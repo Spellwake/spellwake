@@ -312,6 +312,7 @@ fn block_legality_reads_the_current_layer_six_removal_and_grant() {
             granted_keywords: BTreeSet::from([Reach]),
             suppressed_activations: None,
             doesnt_untap: false,
+            ..AbilityChange::default()
         })]),
     });
     let (state, turn) = defender_step(

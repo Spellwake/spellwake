@@ -1257,6 +1257,11 @@ fn create_token_copy_ext_applies_nonlegendary_pt_keywords_and_colors() {
                             extra_mana: Vec::new(),
                             extra_counters: Vec::new(),
                             keep_name: false,
+                            replace_subtypes: false,
+                            replace_types: false,
+                            extra_supertypes: BTreeSet::new(),
+                            override_name: None,
+                            attach_to: None,
                         }),
                     ),
                 ))],
@@ -1533,6 +1538,8 @@ fn zone_replacement_source_self_discard_by_opponent_matching_not_cast_and_exile_
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Battlefield,
         choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        cast_from_exile: false,
     });
     let smiter = validated(smiter, &vocab);
 
@@ -1640,6 +1647,8 @@ fn zone_replacement_source_self_discard_by_opponent_matching_not_cast_and_exile_
         destination: PublicZoneDestination::Battlefield,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        cast_from_exile: false,
     });
     priest.zone_replacement_extras.insert(
         ZoneReplacementAbilityId(1),

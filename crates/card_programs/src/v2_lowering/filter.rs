@@ -7174,7 +7174,7 @@ pub(crate) fn coalesce_disjunctive_clauses(clauses: Vec<ObjectClause>) -> Vec<Ob
 }
 
 #[must_use]
-const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
+pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
     match kind {
         v2::KeywordKind::Riot => Some(KeywordTag::Riot),
         v2::KeywordKind::ReadAhead => Some(KeywordTag::ReadAhead),

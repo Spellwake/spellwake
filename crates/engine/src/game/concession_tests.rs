@@ -818,6 +818,8 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+        from_zone: None,
+        cast_from_exile: false,
     });
     let mut cards = library;
     cards.push(card(

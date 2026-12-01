@@ -503,8 +503,17 @@ pub(crate) fn lower_temporary_replacement(
             }
             Ok(())
         }
+        v2::Replacement::DyingDealtDamageExile { source } => {
+            let ability = build_damaged_by_matching_dies_exile(source, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::Rule(_)
-        | v2::Replacement::DyingDealtDamageExile { .. }
         | v2::Replacement::CounterSpellExileInstead { .. }
         | v2::Replacement::ColoredManaOverride { .. }
         | v2::Replacement::TriggerOnPlayerDrawAdditional { .. }
@@ -524,8 +533,62 @@ pub(crate) fn lower_temporary_replacement(
                 ))
             }
         }
+        v2::Replacement::EntersTapped { unless: None } => {
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::NextSpellModifier {
+                        player: ResolvingPlayer::Controller,
+                        filter: None,
+                        free: false,
+                        keyword: None,
+                        cast_keyword: None,
+                        affinity_filter: None,
+                        grant_ability: None,
+                        entry_counters: Vec::new(),
+                        entry_tapped: true,
+                    },
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::Replacement::EntersWithCounters {
+            subject: None,
+            kind,
+            count,
+            ..
+        } => {
+            let ek = lower_counter_kind(kind)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpermanent-counter",
+                ));
+            }
+            let amt = lower_value_expr(count, ctx)?;
+            if !amt.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:temp-replacement-unsupported",
+                ));
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::NextSpellModifier {
+                        player: ResolvingPlayer::Controller,
+                        filter: None,
+                        free: false,
+                        keyword: None,
+                        cast_keyword: None,
+                        affinity_filter: None,
+                        grant_ability: None,
+                        entry_counters: vec![(ek, amt)],
+                        entry_tapped: false,
+                    },
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::EntersTapped { .. }
-        | v2::Replacement::EntersWithCounters { subject: None, .. }
         | v2::Replacement::AsEnters(_)
         | v2::Replacement::EnterAsCopy { .. }
         | v2::Replacement::EnterAsCopyWithRider { .. }
@@ -536,6 +599,32 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),
+        v2::Replacement::EntersFromExileShuffleInstead { filter } => {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            let ability = ZoneReplacementAbility {
+                id: ctx.alloc_replacement_id(),
+                actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                    ZoneActionKind::EffectEnterBattlefield,
+                ])),
+                objects: ZoneObjectKind::Card,
+                subject: ZoneReplacementSubject::Matching {
+                    filter: Box::new(obj_filter),
+                    owner_relation: None,
+                },
+                destination: PublicZoneDestination::Battlefield,
+                replace_with: PublicZoneDestination::Library,
+                choice: ZoneReplacementChoice::Mandatory,
+                from_zone: Some(spellwake_engine::program::SourceZoneKind::Exile),
+                cast_from_exile: true,
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::PlaneswalkInstead(_)
         | v2::Replacement::AssembleContraptionMultiply { .. }
         | v2::Replacement::RollDiceWithRider { .. }
@@ -548,7 +637,6 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::DamageFromTargetingSpellPrevented { .. }
         | v2::Replacement::OneDamageRemoveCounterInstead { .. }
         | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
-        | v2::Replacement::EntersFromExileShuffleInstead { .. }
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
         | v2::Replacement::SpellResolvesToHandInstead { .. }
         | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. }
@@ -715,9 +803,16 @@ fn lower_replacement_with_condition(
         v2::Replacement::ExcessDamageRedirect { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-excess-damage-redirect",
         )),
-        v2::Replacement::DyingDealtDamageExile { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-dying-dealt-damage-exile",
-        )),
+        v2::Replacement::DyingDealtDamageExile { source } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-dying-dealt-damage-exile",
+                ));
+            }
+            let ability = build_damaged_by_matching_dies_exile(source, ctx)?;
+            program.zone_replacements.push(ability);
+            Ok(())
+        }
         v2::Replacement::CommanderTaxLifeInstead { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-commander-tax-life-instead",
         )),
@@ -1909,6 +2004,8 @@ fn build_damaged_by_source_dies_exile(ctx: &mut LowerCtx<'_>) -> ZoneReplacement
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        cast_from_exile: false,
     }
 }
 
@@ -4604,6 +4701,8 @@ fn lower_replacement_rule_kind(
                 destination: PublicZoneDestination::Graveyard,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                cast_from_exile: false,
             });
             program.zone_replacements.push(ZoneReplacementAbility {
                 id: ctx.alloc_replacement_id(),
@@ -4615,6 +4714,8 @@ fn lower_replacement_rule_kind(
                 destination: PublicZoneDestination::Hand,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                cast_from_exile: false,
             });
             program.zone_replacements.push(ZoneReplacementAbility {
                 id: ctx.alloc_replacement_id(),
@@ -4626,6 +4727,8 @@ fn lower_replacement_rule_kind(
                 destination: PublicZoneDestination::Library,
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                cast_from_exile: false,
             });
             Ok(())
         }
@@ -5010,6 +5113,8 @@ fn try_lower_not_cast_enters_zone_replacement(
             destination: PublicZoneDestination::Battlefield,
             replace_with,
             choice,
+            from_zone: None,
+            cast_from_exile: false,
         },
         extra,
     )))
@@ -6520,6 +6625,8 @@ fn try_lower_zone_replacement(
             destination: orig_dest,
             replace_with,
             choice,
+            from_zone: None,
+            cast_from_exile: false,
         },
         extra,
     )))
@@ -7221,4 +7328,29 @@ fn rewrite_as_enters_self_counters_effect(eff: &v2::Effect) -> v2::Effect {
         },
         _ => eff.clone(),
     }
+}
+
+fn build_damaged_by_matching_dies_exile(
+    source: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ZoneReplacementAbility> {
+    let mut clean = source.clone();
+    clean.flags.0 &= !v2::FilterFlags::LKI_PAST_TENSE.0;
+    let src_filter = lower_object_filter(&clean, ctx)?;
+    Ok(ZoneReplacementAbility {
+        id: ctx.alloc_replacement_id(),
+        actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+            ZoneActionKind::EffectDestroy,
+            ZoneActionKind::EffectSacrifice,
+            ZoneActionKind::SacrificeCost,
+            ZoneActionKind::StateBased,
+        ])),
+        objects: ZoneObjectKind::Either,
+        subject: ZoneReplacementSubject::DamagedByMatchingThisTurn(Box::new(src_filter)),
+        destination: PublicZoneDestination::Graveyard,
+        replace_with: PublicZoneDestination::Exile,
+        choice: ZoneReplacementChoice::Mandatory,
+        from_zone: None,
+        cast_from_exile: false,
+    })
 }

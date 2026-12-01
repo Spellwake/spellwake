@@ -772,10 +772,11 @@ impl EffectWindow {
                         let mut created = Vec::new();
                         for recv_id in receivers {
                             let mut copied = base.clone();
-                            apply_copy_exceptions(
+                            self.apply_copy_exceptions_with_entry(
                                 &mut copied,
                                 exceptions,
                                 self.copiable_program(recv_id),
+                                Some(entry),
                             );
                             let cond_obj = (resolved_dur.is_target_bound() && recv_id != donor_id)
                                 .then_some(donor_id);
@@ -1549,120 +1550,194 @@ impl EffectWindow {
     }
 }
 
-fn apply_copy_exceptions(
-    copied: &mut Program,
-    exceptions: &crate::program::CopyExceptions,
-    receiver_base: Option<&Program>,
-) {
-    if exceptions.nonlegendary {
+impl EffectWindow {
+    pub(in crate::effects) fn apply_copy_exceptions_with_entry(
+        &self,
+        copied: &mut Program,
+        exceptions: &crate::program::CopyExceptions,
+        receiver_base: Option<&Program>,
+        resolving_entry: Option<&StackEntry>,
+    ) {
+        if exceptions.nonlegendary {
+            copied
+                .supertypes
+                .remove(&crate::program::Supertype::Legendary);
+        }
         copied
             .supertypes
-            .remove(&crate::program::Supertype::Legendary);
-    }
-    if let Some(orig) = receiver_base {
-        if exceptions.keep_name {
-            copied.names = orig.names.clone();
+            .extend(exceptions.extra_supertypes.iter().copied());
+        if let Some(orig) = receiver_base {
+            if exceptions.keep_name {
+                copied.names = orig.names.clone();
+            }
+            if exceptions.keep_types {
+                copied.card_types.extend(orig.card_types.iter().copied());
+                copied
+                    .creature_subtypes
+                    .extend(orig.creature_subtypes.iter().copied());
+                copied
+                    .artifact_subtypes
+                    .extend(orig.artifact_subtypes.iter().copied());
+                copied
+                    .enchantment_subtypes
+                    .extend(orig.enchantment_subtypes.iter().copied());
+                copied
+                    .land_subtypes
+                    .extend(orig.land_subtypes.iter().copied());
+            }
+            if exceptions.keep_abilities {
+                copied
+                    .printed_keywords
+                    .extend(orig.printed_keywords.iter().copied());
+                let mut next_trig = copied
+                    .triggered
+                    .iter()
+                    .map(|t| t.id.0)
+                    .max()
+                    .map_or(0, |m| m.saturating_add(1));
+                for tr in &orig.triggered {
+                    let mut cloned = tr.clone();
+                    cloned.id = crate::program::TriggeredAbilityId(next_trig);
+                    next_trig = next_trig.saturating_add(1);
+                    copied.triggered.push(cloned);
+                }
+                let mut next_act = copied
+                    .activated
+                    .iter()
+                    .map(|a| a.id.0)
+                    .max()
+                    .map_or(0, |m| m.saturating_add(1));
+                for act in &orig.activated {
+                    let mut cloned = act.clone();
+                    cloned.id = crate::activated::ActivatedAbilityId(next_act);
+                    next_act = next_act.saturating_add(1);
+                    copied.activated.push(cloned);
+                }
+            } else if exceptions.keep_resolving_ability
+                && let Some(entry) = resolving_entry
+            {
+                match entry.kind() {
+                    StackKind::TriggeredAbility { .. } => {
+                        if let Some(trig_def) = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.definition)
+                            && let Some(tr) = orig.triggered.iter().find(|t| t.id == trig_def)
+                        {
+                            let next_trig = copied
+                                .triggered
+                                .iter()
+                                .map(|t| t.id.0)
+                                .max()
+                                .map_or(0, |m| m.saturating_add(1));
+                            let mut cloned = tr.clone();
+                            cloned.id = crate::program::TriggeredAbilityId(next_trig);
+                            copied.triggered.push(cloned);
+                        }
+                    }
+                    StackKind::ActivatedAbility { .. } => {
+                        if let Some(body) = self.stack_body(entry.id())
+                            && let Some(act) = orig.activated.iter().find(|a| &a.body == body)
+                        {
+                            let next_act = copied
+                                .activated
+                                .iter()
+                                .map(|a| a.id.0)
+                                .max()
+                                .map_or(0, |m| m.saturating_add(1));
+                            let mut cloned = act.clone();
+                            cloned.id = crate::activated::ActivatedAbilityId(next_act);
+                            copied.activated.push(cloned);
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
-        if exceptions.keep_types {
-            copied.card_types.extend(orig.card_types.iter().copied());
+        if exceptions.replace_types && !exceptions.extra_types.is_empty() {
+            copied.card_types = exceptions.extra_types.clone();
+            if !copied.card_types.contains(&CardType::Creature)
+                && exceptions.extra_creature_subtypes.is_empty()
+            {
+                copied.creature_subtypes.clear();
+            }
+            if !copied.card_types.contains(&CardType::Artifact)
+                && exceptions.extra_artifact_subtypes.is_empty()
+            {
+                copied.artifact_subtypes.clear();
+            }
+            if !copied.card_types.contains(&CardType::Enchantment) {
+                copied.enchantment_subtypes.clear();
+            }
+            if !copied.card_types.contains(&CardType::Land) {
+                copied.land_subtypes.clear();
+            }
+            if !copied.card_types.contains(&CardType::Planeswalker) {
+                copied.planeswalker_subtypes.clear();
+            }
+        } else {
             copied
-                .creature_subtypes
-                .extend(orig.creature_subtypes.iter().copied());
+                .card_types
+                .extend(exceptions.extra_types.iter().copied());
+        }
+        if exceptions.replace_subtypes {
+            copied.creature_subtypes = exceptions.extra_creature_subtypes.clone();
+            copied.artifact_subtypes = exceptions.extra_artifact_subtypes.clone();
+        } else {
             copied
                 .artifact_subtypes
-                .extend(orig.artifact_subtypes.iter().copied());
+                .extend(exceptions.extra_artifact_subtypes.iter().copied());
             copied
-                .enchantment_subtypes
-                .extend(orig.enchantment_subtypes.iter().copied());
-            copied
-                .land_subtypes
-                .extend(orig.land_subtypes.iter().copied());
+                .creature_subtypes
+                .extend(exceptions.extra_creature_subtypes.iter().copied());
         }
-        if exceptions.keep_abilities {
-            copied
-                .printed_keywords
-                .extend(orig.printed_keywords.iter().copied());
+        copied
+            .printed_keywords
+            .extend(exceptions.extra_keywords.iter().copied());
+        if let Some(pt) = &exceptions.override_pt
+            && let ProgramKind::Permanent(permanent) = &mut copied.kind
+        {
+            permanent.printed_pt = Some(pt.clone().into());
+            if matches!(
+                &copied.continuous,
+                Some(crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
+                    parts,
+                    ..
+                }) if parts
+                    .0
+                    .iter()
+                    .any(|part| matches!(part, crate::characteristics::DefiningPart::PowerToughness { .. }))
+            ) {
+                copied.continuous = None;
+            }
+        }
+        if !exceptions.extra_triggered.is_empty() {
             let mut next_trig = copied
                 .triggered
                 .iter()
                 .map(|t| t.id.0)
                 .max()
                 .map_or(0, |m| m.saturating_add(1));
-            for tr in &orig.triggered {
+            for tr in &exceptions.extra_triggered {
                 let mut cloned = tr.clone();
                 cloned.id = crate::program::TriggeredAbilityId(next_trig);
                 next_trig = next_trig.saturating_add(1);
                 copied.triggered.push(cloned);
             }
+        }
+        if !exceptions.extra_activated.is_empty() {
             let mut next_act = copied
                 .activated
                 .iter()
                 .map(|a| a.id.0)
                 .max()
                 .map_or(0, |m| m.saturating_add(1));
-            for act in &orig.activated {
+            for act in &exceptions.extra_activated {
                 let mut cloned = act.clone();
                 cloned.id = crate::activated::ActivatedAbilityId(next_act);
                 next_act = next_act.saturating_add(1);
                 copied.activated.push(cloned);
             }
-        }
-    }
-    copied
-        .card_types
-        .extend(exceptions.extra_types.iter().copied());
-    copied
-        .artifact_subtypes
-        .extend(exceptions.extra_artifact_subtypes.iter().copied());
-    copied
-        .creature_subtypes
-        .extend(exceptions.extra_creature_subtypes.iter().copied());
-    copied
-        .printed_keywords
-        .extend(exceptions.extra_keywords.iter().copied());
-    if let Some(pt) = &exceptions.override_pt
-        && let ProgramKind::Permanent(permanent) = &mut copied.kind
-    {
-        permanent.printed_pt = Some(pt.clone().into());
-        if matches!(
-            &copied.continuous,
-            Some(crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
-                parts,
-                ..
-            }) if parts
-                .0
-                .iter()
-                .any(|part| matches!(part, crate::characteristics::DefiningPart::PowerToughness { .. }))
-        ) {
-            copied.continuous = None;
-        }
-    }
-    if !exceptions.extra_triggered.is_empty() {
-        let mut next_trig = copied
-            .triggered
-            .iter()
-            .map(|t| t.id.0)
-            .max()
-            .map_or(0, |m| m.saturating_add(1));
-        for tr in &exceptions.extra_triggered {
-            let mut cloned = tr.clone();
-            cloned.id = crate::program::TriggeredAbilityId(next_trig);
-            next_trig = next_trig.saturating_add(1);
-            copied.triggered.push(cloned);
-        }
-    }
-    if !exceptions.extra_activated.is_empty() {
-        let mut next_act = copied
-            .activated
-            .iter()
-            .map(|a| a.id.0)
-            .max()
-            .map_or(0, |m| m.saturating_add(1));
-        for act in &exceptions.extra_activated {
-            let mut cloned = act.clone();
-            cloned.id = crate::activated::ActivatedAbilityId(next_act);
-            next_act = next_act.saturating_add(1);
-            copied.activated.push(cloned);
         }
     }
 }

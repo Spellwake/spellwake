@@ -87,6 +87,8 @@ fn replacement_source(action: ZoneActionKind) -> Program {
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+        from_zone: None,
+        cast_from_exile: false,
     });
     program
 }

@@ -622,6 +622,14 @@ pub enum ActivationSuppression {
 }
 /// One layer-6 component: remove first, then grant the specified keywords. Both
 /// operations share this effect's timestamp, duration and affected set.
+/// Parameterized keyword family for batch removal or copying in Layer 6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum KeywordFamily {
+    Protection,
+    Landwalk,
+    Ward,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AbilityChange {
     /// Optional removal of the admitted ability families, including keywords.
@@ -646,6 +654,18 @@ pub struct AbilityChange {
     pub granted_toxic: Option<RulesInteger>,
     /// Ordered, independently triggering keyword instances granted by this effect.
     pub granted_combat_keywords: Vec<crate::program::CombatTriggerKeyword>,
+    /// Lose these parameterized or non-static keyword tags in Layer 6 timestamp order.
+    pub removed_keyword_tags: BTreeSet<crate::program::KeywordTag>,
+    /// Lose all protection abilities in Layer 6 timestamp order.
+    pub remove_all_protection: bool,
+    /// Lose all ward abilities in Layer 6 timestamp order.
+    pub remove_all_ward: bool,
+    /// Lose all landwalk abilities in Layer 6 timestamp order.
+    pub remove_all_landwalk: bool,
+    /// Lose all abilities belonging to these parameterized keyword families in Layer 6 timestamp order.
+    pub remove_families: BTreeSet<KeywordFamily>,
+    /// Copy abilities belonging to these parameterized keyword families in keyword-soup / share effects.
+    pub copy_families: BTreeSet<KeywordFamily>,
 }
 impl AbilityChange {
     pub(super) fn validate_grants(&self) -> Result<(), CharacteristicDefinitionError> {

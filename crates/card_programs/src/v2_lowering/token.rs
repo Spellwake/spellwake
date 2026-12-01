@@ -142,9 +142,12 @@ fn lower_copy_object_inner(
     if modifiers.transformed {
         return Err(LoweringError::Unsupported("v2:token-copy-transformed"));
     }
-    if modifiers.attached_to.is_some() {
-        return Err(LoweringError::Unsupported("v2:token-copy-attached"));
-    }
+    let attach_to = match &modifiers.attached_to {
+        Some(host_subj) => Some(Box::new(atoms::lower_subject_to_query(
+            host_subj, acc, ctx,
+        )?)),
+        None => None,
+    };
 
     let raw_source = atoms::lower_subject_to_query(subject, acc, ctx)?;
     let source = if raw_source.to_move_subject().is_some() {
@@ -182,6 +185,11 @@ fn lower_copy_object_inner(
         extra_mana: Vec::new(),
         extra_counters: Vec::new(),
         keep_name: false,
+        replace_subtypes: false,
+        replace_types: false,
+        extra_supertypes: BTreeSet::new(),
+        override_name: None,
+        attach_to,
     };
 
     if let Some((counter_kind, counter_count)) = &modifiers.with_counter {
@@ -358,18 +366,14 @@ pub(crate) fn lower_copy_exceptions(
                 }
                 if !types.is_empty() {
                     if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported(
-                            "v2:copy-exception-replace-types",
-                        ));
+                        out.replace_types = true;
                     }
                     out.extra_types.extend(atoms::lower_card_type_set(*types));
                 }
+                if !subtypes.is_empty() && !*keep_existing_types {
+                    out.replace_subtypes = true;
+                }
                 for raw in subtypes {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported(
-                            "v2:copy-exception-replace-subtypes",
-                        ));
-                    }
                     if let Some(ct) = ctx.lookup_creature_type(raw) {
                         out.extra_creature_subtypes.insert(ct);
                     } else if let Some(art) = LowerCtx::lookup_artifact_subtype(raw) {
@@ -385,9 +389,7 @@ pub(crate) fn lower_copy_exceptions(
                 if ctx.has_only_single_ability {
                     out.keep_abilities = true;
                 } else {
-                    return Err(LoweringError::Unsupported(
-                        "v2:copy-exception-has-this-ability",
-                    ));
+                    out.keep_resolving_ability = true;
                 }
             }
             v2::CopyException::EntersWithCounters { .. } => {
@@ -400,10 +402,15 @@ pub(crate) fn lower_copy_exceptions(
                     "v2:copy-exception-conditional-keywords",
                 ));
             }
-            v2::CopyException::AddSupertypes { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:copy-exception-add-supertypes",
-                ));
+            v2::CopyException::AddSupertypes {
+                supertypes,
+                keep_existing_types,
+            } => {
+                if *keep_existing_types {
+                    out.keep_types = true;
+                }
+                out.extra_supertypes
+                    .extend(atoms::lower_supertype_set(*supertypes));
             }
             v2::CopyException::SetColor(_) => {
                 return Err(LoweringError::Unsupported("v2:copy-exception-set-color"));
@@ -721,7 +728,11 @@ fn build_custom_token_definition(
         }
     }
 
-    let attachment = if is_aura {
+    let has_explicit_enchant = keywords
+        .iter()
+        .chain(abilities.iter().flat_map(|f| f.keywords.iter()))
+        .any(|kw| kw.kind == v2::KeywordKind::Enchant);
+    let attachment = if is_aura && !has_explicit_enchant {
         Some(AttachmentKind::Aura(EnchantRestriction::Permanent))
     } else if artifact_subtypes.contains(&ArtifactSubtype::Equipment) {
         Some(AttachmentKind::Equipment)
@@ -810,7 +821,29 @@ fn build_custom_token_definition(
     }
 
     for face in abilities {
-        let (granted, restricted) = card::lower_granted_face_with_restrictions(face, ctx)?;
+        let has_face_enchant = face
+            .keywords
+            .iter()
+            .any(|kw| kw.kind == v2::KeywordKind::Enchant);
+        let granted_face_owned;
+        let face_to_lower = if has_face_enchant {
+            let mut remaining = Vec::with_capacity(face.keywords.len());
+            for kw in &face.keywords {
+                if kw.kind == v2::KeywordKind::Enchant {
+                    kw_lowering::apply_face_keyword(kw, &mut program, ctx)?;
+                } else {
+                    remaining.push(kw.clone());
+                }
+            }
+            granted_face_owned = v2::CompiledFaceV2 {
+                keywords: remaining,
+                ..face.clone()
+            };
+            &granted_face_owned
+        } else {
+            face
+        };
+        let (granted, restricted) = card::lower_granted_face_with_restrictions(face_to_lower, ctx)?;
         program.printed_keywords.extend(granted.keywords);
         program.activated.extend(granted.activated);
         for (ab, restriction) in restricted {
