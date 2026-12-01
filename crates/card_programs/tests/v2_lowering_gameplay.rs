@@ -21471,5 +21471,226 @@ fn lane_c_wave1_death_or_glory_pile_split_and_choose_pile() {
     );
 }
 
+#[test]
+fn lane_b_wave_b1_everybody_lives_prevents_life_loss_and_damage_loss() {
+    let vocab = test_vocab();
+    let everybody_lives = compile_card(
+        &vocab,
+        "Everybody Lives!",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "All creatures gain hexproof and indestructible until end of turn. Players gain hexproof until end of turn. Players can't lose life this turn and players can't lose the game or win the game this turn.",
+    );
+    let drain_bob = compile_card(
+        &vocab,
+        "Drain Bob",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Each opponent loses 3 life.",
+    );
+    let heal_alice = compile_card(
+        &vocab,
+        "Heal Alice",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "You gain 4 life.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: everybody_lives,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: drain_bob,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: heal_alice,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Black, 1),
+        ],
+    );
+    let el_id = object(&g, 1).id();
+    let drain_id = object(&g, 2).id();
+    let heal_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: el_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Life loss is prevented while Everybody Lives! is active.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: drain_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 20.into());
+
+    // Life gain still works normally (only life loss is prohibited).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: heal_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 24.into());
+}
+
+#[test]
+fn lane_b_wave_b1_palace_jailer_returns_exiled_creature_when_opponent_becomes_monarch() {
+    let vocab = test_vocab();
+    let jailer = compile_card(
+        &vocab,
+        "Palace Jailer",
+        "Creature \u{2014} Human Soldier",
+        Some("{2}{W}{W}"),
+        Some(("2", "2")),
+        "When this creature enters, you become the monarch.\nWhen this creature enters, exile target creature an opponent controls until an opponent becomes the monarch.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let crown_bob = compile_card(
+        &vocab,
+        "Crown Opponent",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Target opponent becomes the monarch.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jailer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: crown_bob,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 3),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    let jailer_id = object(&g, 1).id();
+    let bears_id = object(&g, 2).id();
+    let crown_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: jailer_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Order the two ETB triggers and target Bob's Grizzly Bears.
+    while let Some(decision) = g.pending_decision() {
+        match decision.frame() {
+            spellwake_engine::game::RuleFrame::Triggers(order) => {
+                g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+            }
+            spellwake_engine::game::RuleFrame::TriggerTarget(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::TriggerTarget(TargetRef::Object(bears_id)),
+                );
+            }
+            other => panic!("unexpected decision after Palace Jailer ETB: {other:?}"),
+        }
+    }
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    assert_eq!(g.execution().monarch(), Some(ALICE));
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+
+    // Make Bob become the monarch: Bob's exiled creature returns to the battlefield.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: crown_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(g.execution().monarch(), Some(BOB));
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

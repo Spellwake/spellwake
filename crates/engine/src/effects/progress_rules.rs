@@ -2700,6 +2700,7 @@ impl EffectWindow {
                     };
                     let resolved_players: BTreeSet<SeatId> = match &other {
                         TemporaryRuleKind::PlayerCantGainLife { players }
+                        | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
                         | TemporaryRuleKind::CantCastSpells { players, .. }
                         | TemporaryRuleKind::CantActivateAbilities { players, .. }
                         | TemporaryRuleKind::CantPlayLands { players }

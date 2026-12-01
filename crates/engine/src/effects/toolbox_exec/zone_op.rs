@@ -1152,6 +1152,12 @@ impl EffectWindow {
                                         .extend(newly_exiled.iter().copied());
                                 }
                             }
+                            DelayedReturnTiming::UntilOpponentBecomesMonarch => {
+                                for &exiled_id in &newly_exiled {
+                                    self.monarch_linked_exiles
+                                        .push((exiled_id, entry.controller()));
+                                }
+                            }
                             DelayedReturnTiming::LinkedGroup(group) => {
                                 if link_group.is_none()
                                     && let Some(src) = source_id

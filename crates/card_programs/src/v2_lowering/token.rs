@@ -327,6 +327,14 @@ pub(crate) fn lower_copy_exceptions(
             }
             v2::CopyException::AddAbility(face) => {
                 let granted = card::lower_granted_face(face, ctx)?;
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
                 if !granted.statics.is_empty() || !granted.mana.is_empty() {
                     return Err(LoweringError::Unsupported(
                         "v2:copy-exception-static-or-mana-ability",
@@ -847,6 +855,14 @@ fn build_custom_token_definition(
             face
         };
         let (granted, restricted) = card::lower_granted_face_with_restrictions(face_to_lower, ctx)?;
+        if !granted.static_conditions.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:granted:auxiliary-program-state",
+            ));
+        }
+        if !granted.zone_replacements.is_empty() {
+            return Err(LoweringError::Unsupported("v2:granted:replacements"));
+        }
         program.printed_keywords.extend(granted.keywords);
         program.activated.extend(granted.activated);
         for entry in restricted {
@@ -1254,6 +1270,14 @@ fn apply_copy_exceptions_to_token_copy(
             }
             v2::CopyException::AddAbility(face) => {
                 let granted = card::lower_granted_face(face, ctx)?;
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
                 spec.extra_keywords.extend(granted.keywords);
                 spec.extra_activated.extend(granted.activated);
                 spec.extra_triggered.extend(granted.triggered);

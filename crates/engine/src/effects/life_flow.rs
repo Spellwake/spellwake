@@ -72,12 +72,33 @@ impl EffectWindow {
         self.life_change_restricted_players(current, false)
     }
 
+    /// Players who currently can't lose life (CR 119.7: Everybody Lives!, Courageous Resolve).
+    pub(super) fn life_loss_prohibitions(&self) -> BTreeSet<SeatId> {
+        let mut prohibited = BTreeSet::new();
+        for active in &self.temporary_rules {
+            if !active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::CantLoseLife,
+                        ..
+                    }
+                )
+            {
+                prohibited.extend(active.resolved_players.iter().copied());
+            }
+        }
+        prohibited
+    }
+
     /// Players for whom damage currently doesn't cause life loss (Archon of Coronation, Platinum Emperion).
     pub(super) fn damage_doesnt_cause_life_loss_players(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
     ) -> BTreeSet<SeatId> {
-        self.life_change_restricted_players(current, true)
+        let mut players = self.life_change_restricted_players(current, true);
+        players.extend(self.life_loss_prohibitions());
+        players
     }
 
     fn life_change_restricted_players(
@@ -136,6 +157,18 @@ impl EffectWindow {
         let mut outcome = super::event_replacement::LifeReplacementOutcome::default();
         let frozen = self.life_total_cant_change_players(current);
         adjustments.retain(|player, _| !frozen.contains(player));
+        let cant_lose_life = self.life_loss_prohibitions();
+        adjustments.retain(|player, adjustment| {
+            !cant_lose_life.contains(player)
+                || match adjustment {
+                    LifeAdjustment::Lose(amount) => !amount.is_positive(),
+                    LifeAdjustment::Set(total) => self
+                        .life
+                        .get(*player)
+                        .is_none_or(|before| *total >= *before),
+                    LifeAdjustment::Gain(_) => true,
+                }
+        });
         let prohibited = self.life_gain_prohibitions(current)?;
         adjustments.retain(|player, adjustment| {
             !prohibited.contains(player)
@@ -608,6 +641,7 @@ impl EffectWindow {
         if self
             .life_total_cant_change_players(&before.view().evaluated)
             .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
         {
             return Err(EffectError::InvalidCastResource);
         }

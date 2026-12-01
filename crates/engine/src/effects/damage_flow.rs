@@ -1946,6 +1946,31 @@ impl EffectWindow {
                     }
                 }
             }
+            for (ctrl, ability) in &before.view().evaluated.emblem_rules {
+                if *ctrl == player
+                    && let crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::MinimumLifeTotal {
+                                floor,
+                                require_creature,
+                            },
+                        ..
+                    } = ability
+                {
+                    let creature_ok = !*require_creature
+                        || before.view().evaluated.objects.values().any(|c| {
+                            c.zone == ObjectZone::Battlefield
+                                && c.controller == Some(player)
+                                && c.is_creature()
+                        });
+                    if creature_ok {
+                        let f = RulesInteger::from(i64::from(*floor));
+                        if highest_floor.as_ref().is_none_or(|cur| f > *cur) {
+                            highest_floor = Some(f);
+                        }
+                    }
+                }
+            }
             for perm in before
                 .view()
                 .evaluated

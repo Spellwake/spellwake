@@ -121,6 +121,7 @@ pub struct StaticAbilityId(pub u64);
 
 /// High-bit flag marking synthetic `StaticAbilityId` values allocated for Layer 6 granted statics.
 pub const GRANTED_STATIC_ID_FLAG: u64 = 1u64 << 63;
+pub const GRANTED_ZONE_REPLACEMENT_ID_FLAG: u64 = 1u64 << 63;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedDuration {
     NoStatedDuration,
@@ -987,6 +988,8 @@ pub enum ResolvedPart {
     GrantRestriction(Box<StaticRestriction>),
     /// Layer 6 effect granting a static continuous ability to this permanent (CR 613.1f).
     GrantStatic(Box<StaticContinuousAbility>),
+    /// Layer 6 effect granting a zone-change replacement ability to this permanent (CR 613.1f).
+    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
     /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
     RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
@@ -1020,6 +1023,7 @@ impl ResolvedPart {
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
+            | Self::GrantZoneReplacement(_)
             | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
@@ -1079,6 +1083,10 @@ pub enum ResolvedPartSpec {
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 per-creature combat declaration tax (CR 508.1d/508.1h, CR 509.1c/509.1f).
     CombatDeclarationTax(Box<CombatDeclarationTax>),
+    /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
+    GrantStatic(Box<StaticContinuousAbility>),
+    /// Layer 6 effect granting a zone-change replacement ability to affected permanents (CR 613.1f).
+    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
     /// Layer 6 protection from each opponent of the resolving controller.
     ProtectionFromEachOpponent,
     /// Layer 6 targeting restriction preventing spells/abilities of `ColorMask` from targeting affected permanents.
@@ -1124,6 +1132,8 @@ impl ResolvedPartSpec {
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
             | Self::CombatDeclarationTax(_)
+            | Self::GrantStatic(_)
+            | Self::GrantZoneReplacement(_)
             | Self::ProtectionFromEachOpponent
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
@@ -1726,6 +1736,8 @@ pub enum StaticPart {
     GrantRestriction(Box<StaticRestriction>),
     /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
     GrantStatic(Box<StaticContinuousAbility>),
+    /// Layer 6 effect granting a zone-change replacement ability to affected permanents (CR 613.1f).
+    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
     /// Set each recipient’s base power and toughness to its own mana value.
     SetPTToOwnManaValue,
     SetPT(NumericPair),
@@ -1767,7 +1779,8 @@ impl StaticPart {
             | Self::BlockingRestriction(_)
             | Self::CombatDeclarationTax(_)
             | Self::GrantRestriction(_)
-            | Self::GrantStatic(_) => CharacteristicBucket::Abilities,
+            | Self::GrantStatic(_)
+            | Self::GrantZoneReplacement(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_)
             | Self::SetPower(_)
             | Self::SetToughness(_)
@@ -2060,6 +2073,17 @@ impl ResolvedPartsSpec {
                     expr.validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 }
+            }
+            if let ResolvedPartSpec::GrantStatic(ability) = part {
+                super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
+            }
+            if let ResolvedPartSpec::GrantZoneReplacement(replacement) = part
+                && let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
+                    &replacement.subject
+            {
+                filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
             }
             if let ResolvedPartSpec::Abilities(change) = part {
                 for trigger in &change.granted_triggers {
@@ -2481,6 +2505,12 @@ impl ResolvedPartsSpec {
                             resolved.life = Some(crate::program::ValueExpr::Literal(eval(expr)?));
                         }
                         ResolvedPart::CombatDeclarationTax(Box::new(resolved))
+                    }
+                    ResolvedPartSpec::GrantStatic(ability) => {
+                        ResolvedPart::GrantStatic(ability.clone())
+                    }
+                    ResolvedPartSpec::GrantZoneReplacement(replacement) => {
+                        ResolvedPart::GrantZoneReplacement(replacement.clone())
                     }
                     ResolvedPartSpec::ModifyPT(pair) => ResolvedPart::ModifyPT(pair.clone()),
                     ResolvedPartSpec::ModifyPTExpr { power, toughness } => {

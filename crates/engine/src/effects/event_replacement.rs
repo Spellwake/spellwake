@@ -2826,6 +2826,7 @@ impl EffectWindow {
                                 crate::emblem::EmblemDefinition::Authored {
                                     label,
                                     continuous: vec![(**rule).clone()],
+                                    static_conditions: std::collections::BTreeMap::new(),
                                     triggered: Vec::new(),
                                 }
                             }

@@ -3560,8 +3560,10 @@ pub(crate) fn lower_temporary_static(
             v2::FilterStaticKind::SpendManaAsAnyColor
             | v2::FilterStaticKind::SpendManaAsAnyType
             | v2::FilterStaticKind::SpendManaAsAnyColorForAbilities
-            | v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities
-            | v2::FilterStaticKind::AttachmentRestriction => {
+            | v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities => {
+                try_lower_temporary_static_via_continuous(ability, duration, acc, ctx)
+            }
+            v2::FilterStaticKind::AttachmentRestriction => {
                 Err(LoweringError::Unsupported("v2:temp-static-unsupported"))
             }
         },
@@ -3675,16 +3677,22 @@ pub(crate) fn lower_temporary_static(
             .as_deref()
             .is_none_or(<[v2::Effect]>::is_empty) =>
         {
-            lower_temp_zone_cast_permission_ext(
+            match lower_temp_zone_cast_permission_ext(
                 *player,
                 filter.as_ref(),
                 zones,
                 mode,
                 *spend_as_any_color,
-                duration,
+                duration.clone(),
                 acc,
                 ctx,
-            )
+            ) {
+                Ok(()) => Ok(()),
+                Err(LoweringError::Unsupported("v2:temp-static-unsupported")) => {
+                    try_lower_temporary_static_via_continuous(ability, duration, acc, ctx)
+                }
+                Err(err) => Err(err),
+            }
         }
         v2::StaticAbility::CantUntapMoreThan {
             player,
@@ -3858,10 +3866,7 @@ fn try_lower_temporary_static_via_continuous(
     if lower_static_into_program(st, &mut scratch, ctx).is_err() {
         return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
     }
-    let conds = std::mem::take(&mut scratch.static_conditions);
-    if !conds.is_empty() {
-        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
-    }
+    let mut conds = std::mem::take(&mut scratch.static_conditions);
     let emitted: Vec<_> = scratch
         .continuous
         .take()
@@ -3879,14 +3884,27 @@ fn try_lower_temporary_static_via_continuous(
         {
             return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
         }
+        if let Some(cond) = conds.get(&ab.id())
+            && ((ctx.is_spell_body && cond.uses_source())
+                || matches!(ab, StaticContinuousAbility::Battlefield { .. }))
+        {
+            return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+        }
     }
     for ab in emitted {
+        let condition = conds.remove(&ab.id()).map(Box::new);
+        let rule = TemporaryRuleKind::TemporaryStatic {
+            ability: Box::new(ab),
+            condition,
+            one_shot: false,
+            players: None,
+        };
         acc.push(Instruction::ApplyContinuous(Box::new(
-            ApplyContinuousSpec::temporary_rule(
-                TemporaryRuleKind::temporary_static(ab),
-                duration.clone(),
-            ),
+            ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
         )));
+    }
+    if !conds.is_empty() {
+        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
     }
     Ok(())
 }
@@ -5468,6 +5486,11 @@ fn lower_temp_grant_ability(
 ) -> LowerResult<()> {
     let query = lower_subject_to_query(subject, acc, ctx)?;
     let (granted, activated_restricted) = lower_granted_face_with_restrictions(face, ctx)?;
+    if !granted.static_conditions.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:granted:auxiliary-program-state",
+        ));
+    }
     let mut parts = Vec::new();
     let mut used_temp_buckets = BTreeSet::new();
     let mut ability_change = if granted.keywords.is_empty() {
@@ -5477,6 +5500,9 @@ fn lower_temp_grant_ability(
     };
     for trig in granted.triggered {
         parts.push(ResolvedPartSpec::GrantTrigger(Box::new(trig)));
+    }
+    for zr in granted.zone_replacements {
+        parts.push(ResolvedPartSpec::GrantZoneReplacement(Box::new(zr)));
     }
     for mut act in granted.activated {
         act.id = ActivatedAbilityId(0);
@@ -6955,7 +6981,7 @@ fn is_transferable_self_static_part(part: &StaticPart, ctrl_matches: bool) -> bo
     }
 }
 
-fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> bool {
+pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> bool {
     match ability {
         StaticContinuousAbility::Battlefield { parts, .. } => {
             !parts.0.is_empty()
@@ -6985,6 +7011,11 @@ fn lower_granted_face_into_selector(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let (granted, activated_restricted) = lower_granted_face_with_restrictions(face, ctx)?;
+    if !granted.static_conditions.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:granted:auxiliary-program-state",
+        ));
+    }
     let mut parts = Vec::new();
     let mut used_buckets = BTreeSet::new();
     let mut extra_statics: Vec<StaticContinuousAbility> = Vec::new();
@@ -7013,6 +7044,9 @@ fn lower_granted_face_into_selector(
     }
     for mana_ab in granted.mana {
         parts.push(StaticPart::GrantMana(Box::new(mana_ab.output)));
+    }
+    for zr in granted.zone_replacements {
+        parts.push(StaticPart::GrantZoneReplacement(Box::new(zr)));
     }
     for st in granted.statics {
         match st {
@@ -14625,11 +14659,29 @@ fn lower_temp_player_restriction(
             }
             _ => return Err(LoweringError::Unsupported("v2:temp-player-restriction")),
         },
-        v2::PlayerRestrictionKind::CantLoseGame if player == v2::PlayerRef::You => {
-            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
-                id: ctx.alloc_static_id(),
-                rule: StaticRestriction::ControllerCantLoseGame,
-            })
+        v2::PlayerRestrictionKind::CantLoseGame => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantLoseGame,
+            }
+        }
+        v2::PlayerRestrictionKind::CantWinGame => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantWinGame,
+            }
+        }
+        v2::PlayerRestrictionKind::CantLoseLife => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantLoseLife,
+            }
+        }
+        v2::PlayerRestrictionKind::CantBecomeMonarch => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantBecomeMonarch,
+            }
         }
         v2::PlayerRestrictionKind::DontLoseUnspentMana(colors) if player == v2::PlayerRef::You => {
             let color_set = lower_color_set(colors);
@@ -14676,13 +14728,11 @@ fn lower_temp_player_restriction(
             })
         }
         v2::PlayerRestrictionKind::CantPlayLands => TemporaryRuleKind::CantPlayLands { players },
-        v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities
-            if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) =>
-        {
-            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
-                id: ctx.alloc_static_id(),
-                rule: StaticRestriction::PreventLoyaltyActivations,
-            })
+        v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantActivateLoyaltyAbilities,
+            }
         }
         v2::PlayerRestrictionKind::CantGetPoisonCounters => {
             let rel = lower_static_player_relation(player)?;
@@ -14703,45 +14753,27 @@ fn lower_temp_player_restriction(
                 rule: StaticRestriction::ControllerLifeTotalCantChange { damage_only: false },
             })
         }
-        v2::PlayerRestrictionKind::PlaysWithHandRevealed
-            if matches!(
-                player,
-                v2::PlayerRef::AnyOpponent
-                    | v2::PlayerRef::EachOpponent
-                    | v2::PlayerRef::AnyPlayer
-                    | v2::PlayerRef::EachPlayer
-            ) =>
-        {
-            let opponents_only = matches!(
-                player,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
-            );
-            TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
-                id: ctx.alloc_static_id(),
-                permission: CastPermissionRule::RevealHands { opponents_only },
-            })
+        v2::PlayerRestrictionKind::PlaysWithHandRevealed => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::PlaysWithHandRevealed,
+            }
         }
         v2::PlayerRestrictionKind::CastOnlyAsSorcery
-        | v2::PlayerRestrictionKind::PlaysWithHandRevealed
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
         | v2::PlayerRestrictionKind::NoMaxHandSize
-        | v2::PlayerRestrictionKind::CantWinGame
-        | v2::PlayerRestrictionKind::CantLoseGame
         | v2::PlayerRestrictionKind::CantPlayFromHand
         | v2::PlayerRestrictionKind::DontLoseUnspentMana(_)
         | v2::PlayerRestrictionKind::ConvertUnspentMana(_)
         | v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { .. }
         | v2::PlayerRestrictionKind::CantPayLifeForCosts { .. }
-        | v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities
         | v2::PlayerRestrictionKind::CantCycle
         | v2::PlayerRestrictionKind::CantSpendManaToCastSelf
         | v2::PlayerRestrictionKind::CantVentureMoreThanOncePerTurn
-        | v2::PlayerRestrictionKind::CantLoseLife
         | v2::PlayerRestrictionKind::OnlyUntapChosenType(_)
         | v2::PlayerRestrictionKind::RevealEachCardDrawn
         | v2::PlayerRestrictionKind::CantActivateNonManaOrLoyalty
         | v2::PlayerRestrictionKind::LifeTotalCantChange
-        | v2::PlayerRestrictionKind::CantBecomeMonarch
         | v2::PlayerRestrictionKind::CantBlockWithMoreThanOne
         | v2::PlayerRestrictionKind::DrawFromBottom
         | v2::PlayerRestrictionKind::PlayAnyNumberOfLands

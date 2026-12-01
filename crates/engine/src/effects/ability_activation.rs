@@ -458,16 +458,26 @@ impl EffectWindow {
                         )
                     })
             }) || self.temporary_rules.iter().any(|active| {
-                self.active_temporary_static(active, &evaluated)
-                    .is_some_and(|effect| {
-                        matches!(
-                            effect,
-                            crate::characteristics::StaticContinuousAbility::Restriction {
-                                rule: crate::characteristics::StaticRestriction::PreventLoyaltyActivations,
-                                ..
-                            }
-                        )
-                    })
+                (!active.consumed
+                    && matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantActivateLoyaltyAbilities,
+                            ..
+                        }
+                    )
+                    && active.resolved_players.contains(&actor))
+                    || self
+                        .active_temporary_static(active, &evaluated)
+                        .is_some_and(|effect| {
+                            matches!(
+                                effect,
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule: crate::characteristics::StaticRestriction::PreventLoyaltyActivations,
+                                    ..
+                                }
+                            )
+                        })
             }))
         {
             return Err(EffectError::ActivationConditionNotMet);

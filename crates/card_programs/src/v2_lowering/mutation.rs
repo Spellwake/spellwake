@@ -398,6 +398,11 @@ pub(crate) fn lower_object_mutation(
                 .with_granted_ability_ctx(true, |inner_ctx| {
                     card::lower_granted_face_with_restrictions(face, inner_ctx)
                 })?;
+            if !granted.static_conditions.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:granted:auxiliary-program-state",
+                ));
+            }
             let mut parts = Vec::new();
             let mut used_buckets = BTreeSet::new();
             let mut extra_continuous = Vec::new();
@@ -425,8 +430,24 @@ pub(crate) fn lower_object_mutation(
             for mana in granted.mana {
                 parts.push(ResolvedPartSpec::GrantMana(Box::new(mana.output)));
             }
+            for zr in granted.zone_replacements {
+                parts.push(ResolvedPartSpec::GrantZoneReplacement(Box::new(zr)));
+            }
+            let is_non_bf_query = matches!(
+                &query,
+                ObjectQuery::ZoneScan { zone, .. }
+                    if !matches!(
+                        zone,
+                        QueryZone::Battlefield | QueryZone::BattlefieldControlledBy(_)
+                    )
+            );
             for st in granted.statics {
-                if can_lower_granted_static_into_parts(&st, ability_change.as_ref(), &used_buckets)
+                if !is_non_bf_query
+                    && can_lower_granted_static_into_parts(
+                        &st,
+                        ability_change.as_ref(),
+                        &used_buckets,
+                    )
                 {
                     lower_granted_static_into_parts(
                         st,
@@ -2379,6 +2400,7 @@ fn lower_player_mutation_inner(
             if !granted.keywords.is_empty()
                 || !granted.activated.is_empty()
                 || !granted.mana.is_empty()
+                || !granted.zone_replacements.is_empty()
             {
                 return Err(LoweringError::Unsupported(
                     "v2:emblem-unsupported-ability-kind",
@@ -2393,7 +2415,11 @@ fn lower_player_mutation_inner(
                             .as_ref()
                             .is_some_and(|c| !emblem_static_condition_is_safe(c))
                 )
-            }) {
+            }) || !granted
+                .static_conditions
+                .values()
+                .all(emblem_static_condition_is_safe)
+            {
                 return Err(LoweringError::Unsupported(
                     "v2:granted:auxiliary-program-state",
                 ));
@@ -2407,6 +2433,7 @@ fn lower_player_mutation_inner(
                     EmblemDefinition::Authored {
                         label: ctx.face_name.to_string(),
                         continuous: granted.statics,
+                        static_conditions: granted.static_conditions,
                         triggered: granted.triggered,
                     },
                 ),
@@ -6535,6 +6562,7 @@ fn can_lower_granted_static_into_parts(
             }
             true
         }
+        other if super::static_ability::is_grantable_static_ability(other) => true,
         _ => false,
     }
 }
@@ -6789,7 +6817,7 @@ fn lower_granted_static_continuous(
         StaticContinuousAbility::CharacteristicDefining {
             parts: DefiningParts(def_parts),
             ..
-        } if matches!(query, ObjectQuery::Source) && !ctx.is_spell_body => {
+        } if query_is_battlefield_only(query, acc, ctx) => {
             let [DefiningPart::PowerToughness { power, toughness }] = def_parts.as_slice() else {
                 return Err(LoweringError::Unsupported(
                     "v2:grant-ability-static-unsupported",
@@ -6808,18 +6836,31 @@ fn lower_granted_static_continuous(
                     ));
                 }
             };
-            let bf_static = StaticContinuousAbility::Battlefield {
-                id: ctx.alloc_static_id(),
-                selector: PermanentSelector {
-                    controller: ControllerSelector::SourceItself,
-                    ..PermanentSelector::default()
-                },
-                parts: StaticParts(vec![pt_part]),
-            };
-            Ok(ApplyContinuousSpec::temporary_rule(
-                TemporaryRuleKind::temporary_static(bf_static),
-                source_effective_dur,
-            ))
+            if matches!(query, ObjectQuery::Source) && !ctx.is_spell_body {
+                let bf_static = StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![pt_part]),
+                };
+                Ok(ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(bf_static),
+                    source_effective_dur,
+                ))
+            } else {
+                let bf_static = StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector::default(),
+                    parts: StaticParts(vec![pt_part]),
+                };
+                Ok(ApplyContinuousSpec::static_rule(
+                    Some(resolved_parts_query(query.clone(), acc)),
+                    bf_static,
+                    dur,
+                ))
+            }
         }
         other if matches!(query, ObjectQuery::Source) && !ctx.is_spell_body => {
             if temporary_static_allowed_with_source(&other) {
@@ -6827,11 +6868,37 @@ fn lower_granted_static_continuous(
                     TemporaryRuleKind::temporary_static(other),
                     source_effective_dur,
                 ))
+            } else if super::static_ability::is_grantable_static_ability(&other) {
+                let bf_static = StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector::default(),
+                    parts: StaticParts(vec![StaticPart::GrantStatic(Box::new(other))]),
+                };
+                Ok(ApplyContinuousSpec::static_rule(
+                    Some(resolved_parts_query(query.clone(), acc)),
+                    bf_static,
+                    dur,
+                ))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:grant-ability-static-unsupported",
                 ))
             }
+        }
+        other
+            if super::static_ability::is_grantable_static_ability(&other)
+                && query_is_battlefield_only(query, acc, ctx) =>
+        {
+            let bf_static = StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector::default(),
+                parts: StaticParts(vec![StaticPart::GrantStatic(Box::new(other))]),
+            };
+            Ok(ApplyContinuousSpec::static_rule(
+                Some(resolved_parts_query(query.clone(), acc)),
+                bf_static,
+                dur,
+            ))
         }
         _ => Err(LoweringError::Unsupported(
             "v2:grant-ability-static-unsupported",
@@ -6860,18 +6927,35 @@ fn extract_self_zone_cast_permission(
     {
         return None;
     }
-    let [
-        v2::StaticAbility::ZoneCastPermission {
-            player,
-            filter: None,
-            subject: Some(v2::SubjectRef::SelfObject),
-            zone: Some(zone_ref),
-            mode,
-            condition: None,
-        },
-    ] = face.statics.as_slice()
-    else {
-        return None;
+    let (player, zone_ref, mode) = match face.statics.as_slice() {
+        [
+            v2::StaticAbility::ZoneCastPermission {
+                player,
+                filter: None,
+                subject: Some(v2::SubjectRef::SelfObject),
+                zone: Some(zone_ref),
+                mode,
+                condition: None,
+            },
+        ] => (*player, *zone_ref, mode),
+        [
+            v2::StaticAbility::ZoneCastPermissionExt {
+                player,
+                filter: None,
+                zones,
+                mode,
+                spend_as_any_color: false,
+                mana_source_filter: None,
+                on_cast_rider: None,
+                condition: None,
+            },
+        ] => {
+            let [(zr, false)] = zones.as_slice() else {
+                return None;
+            };
+            (*player, *zr, mode)
+        }
+        _ => return None,
     };
     if !matches!(
         zone_ref.zone,
@@ -6894,7 +6978,7 @@ fn extract_self_zone_cast_permission(
         } => (true, false),
         _ => return None,
     };
-    Some((*player, cast_only, free, zone_ref.zone))
+    Some((player, cast_only, free, zone_ref.zone))
 }
 
 fn subject_matches_cast_zone(subject: &v2::SubjectRef, zone: v2::ZoneKind) -> bool {
@@ -7089,6 +7173,10 @@ fn lower_granted_static_into_parts(
                     }
                 }
             }
+            Ok(())
+        }
+        other if super::static_ability::is_grantable_static_ability(&other) => {
+            parts.push(ResolvedPartSpec::GrantStatic(Box::new(other)));
             Ok(())
         }
         _ => Err(LoweringError::Unsupported(
@@ -8444,6 +8532,11 @@ fn try_fold_aura_token_ability(
     let (granted, restricted) = ctx.with_granted_ability_ctx(false, |inner_ctx| {
         card::lower_granted_face_with_restrictions(&clean_face, inner_ctx)
     })?;
+    if !granted.static_conditions.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:granted:auxiliary-program-state",
+        ));
+    }
 
     let Some((definition, up_to_one_slot)) = last_aura_token_definition_mut(acc) else {
         return Ok(false);
@@ -8481,6 +8574,7 @@ fn try_fold_aura_token_ability(
     }
     program.triggered.extend(granted.triggered);
     program.mana.extend(granted.mana);
+    program.zone_replacements.extend(granted.zone_replacements);
     for stat in granted.statics {
         if program.continuous.is_none() {
             program.continuous = Some(stat);

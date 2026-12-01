@@ -492,8 +492,24 @@ pub(crate) fn evaluate(
             ));
         }
         match &emblem.definition {
-            crate::emblem::EmblemDefinition::Authored { continuous, .. } => {
+            crate::emblem::EmblemDefinition::Authored {
+                continuous,
+                static_conditions,
+                ..
+            } => {
                 for ability in continuous {
+                    if let Some(cond) = static_conditions.get(&ability.id())
+                        && !static_source_condition_met(
+                            cond,
+                            world,
+                            ObjectId::SENTINEL,
+                            emblem.controller,
+                            &objects,
+                            &battlefield,
+                        )
+                    {
+                        continue;
+                    }
                     if matches!(ability, StaticContinuousAbility::Battlefield { .. }) {
                         let key = EffectInstanceKey::EmblemStatic {
                             emblem: emblem.id,
@@ -3141,6 +3157,9 @@ fn generate(
                         StaticPart::GrantStatic(ability) => {
                             ResolvedPart::GrantStatic(ability.clone())
                         }
+                        StaticPart::GrantZoneReplacement(replacement) => {
+                            ResolvedPart::GrantZoneReplacement(replacement.clone())
+                        }
                         StaticPart::InheritExiledCreatureAbilities
                         | StaticPart::InheritCounteredCreatureAbilities
                         | StaticPart::InheritZoneAbilities { .. } => {
@@ -3731,6 +3750,9 @@ fn generate(
                         StaticPart::GrantStatic(ability) => {
                             ResolvedPart::GrantStatic(ability.clone())
                         }
+                        StaticPart::GrantZoneReplacement(replacement) => {
+                            ResolvedPart::GrantZoneReplacement(replacement.clone())
+                        }
                     });
                 }
                 match resolved_parts.len() {
@@ -3935,6 +3957,9 @@ fn apply_part(
             if let Some(map) = granted_ts {
                 map.insert((object.object, gid), granter_ts);
             }
+        }
+        ResolvedPart::GrantZoneReplacement(replacement) => {
+            super::world_eval::apply_granted_zone_replacement_to_object(object, replacement);
         }
         ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
             object.protection_exempt_attachments.insert(*source_id);

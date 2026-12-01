@@ -8896,6 +8896,12 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::CombatDeclarationTax(tax) => {
                     json!({"tag":"CombatDeclarationTax","tax":format!("{tax:?}")})
                 }
+                ResolvedPartSpec::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
+                ResolvedPartSpec::GrantZoneReplacement(replacement) => {
+                    json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
+                }
                 ResolvedPartSpec::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
                 }
@@ -9005,6 +9011,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 }
                 ResolvedPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
+                ResolvedPart::GrantZoneReplacement(replacement) => {
+                    json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
                 }
             })
             .collect::<Vec<_>>()
@@ -10260,6 +10269,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
+                StaticPart::GrantZoneReplacement(replacement) => {
+                    json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
                 }
     }).collect::<Vec<_>>();
     json!({"tag":"Battlefield","id":id.0,"selector":selector(target),"parts":parts})

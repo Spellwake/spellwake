@@ -17022,6 +17022,45 @@ fn lower_scoped_duration(
                 lower_scoped_duration(effective, inner_body, acc, ctx)?;
             }
             v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Exile { counters: None, .. },
+                ..
+            } if matches!(
+                outer_duration,
+                v2::Duration::ForAsLongAs(cond)
+                    if matches!(
+                        cond.as_ref(),
+                        v2::ConditionExpr::Not(inner)
+                            if matches!(
+                                inner.as_ref(),
+                                v2::ConditionExpr::PlayerCheck {
+                                    player: v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
+                                    kind: v2::PlayerConditionKind::IsMonarch,
+                                }
+                            )
+                    )
+            ) =>
+            {
+                let before_len = acc.instructions.len();
+                lower_one_effect(eff, acc, ctx)?;
+                let mut attached = false;
+                for ins in &mut acc.instructions[before_len..] {
+                    if let Instruction::ZoneOp(spec) = ins
+                        && let EngineZoneDest::Exile { delayed_return, .. } = &mut spec.destination
+                        && delayed_return.is_none()
+                    {
+                        *delayed_return = Some(
+                            spellwake_engine::program::DelayedReturnTiming::UntilOpponentBecomesMonarch,
+                        );
+                        attached = true;
+                    }
+                }
+                if !attached {
+                    return Err(LoweringError::Unsupported(
+                        "v2:scoped-duration-inner-unsupported",
+                    ));
+                }
+            }
+            v2::Effect::ZoneOp {
                 op:
                     v2::ZoneOpKind::LookTop { .. }
                     | v2::ZoneOpKind::Draw

@@ -3316,6 +3316,14 @@ fn lower_enter_as_copy(
             }
             v2::CopyException::AddAbility(face) => {
                 let granted = lower_granted_face(face, ctx)?;
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
                 spec.extra_keywords.extend(granted.keywords);
                 spec.extra_activated.extend(granted.activated);
                 spec.extra_triggered.extend(granted.triggered);
