@@ -339,7 +339,7 @@ fn spell(name: &str, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Option
                         "three 1/1 red Human creature tokens with haste",
                         vocabulary,
                     )?,
-                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::Step::End, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::End), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice })))])) },
                 ],
             )
         }

@@ -2868,6 +2868,8 @@ pub enum ImpulsePlayDuration {
     WhileSourceOnBattlefield,
     /// Playable until the end of the source controller's next turn.
     UntilControllerNextTurn,
+    /// Playable only during the grantee's next turn (not the current turn, e.g. Galvanic Relay).
+    DuringNextTurn,
 }
 
 /// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
@@ -2938,7 +2940,7 @@ pub enum Instruction {
     RepeatLoop(Box<RepeatLoopSpec>),
     /// CR 603.7. Schedule a delayed step trigger executing `body` at the next matching step.
     ScheduleDelayedStepTrigger {
-        step: Step,
+        step: crate::turn::StepTarget,
         own_step_only: bool,
         step_owner: Option<ResolvingPlayer>,
         skip_current_turn: bool,
@@ -8869,7 +8871,7 @@ impl ExecutableBody {
                         TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant)
                     };
                     let mut delayed_spec = TriggerSpec::new(TriggerEvent::StepBegan {
-                        step: *step,
+                        step: step.representative_step(),
                         player,
                     });
                     if matches!(

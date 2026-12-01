@@ -243,12 +243,20 @@ impl EffectWindow {
         if self.has_static_skip_step(active, step)? {
             return Ok(true);
         }
-        Ok(self
+        if self
             .skip_steps_remaining
             .get(&(active, step))
             .copied()
             .unwrap_or(0)
-            > 0)
+            > 0
+        {
+            return Ok(true);
+        }
+        Ok(self.timed_skip_steps.iter().any(|entry| {
+            entry.player == active
+                && entry.step == step
+                && self.current_turn_number >= entry.min_turn
+        }))
     }
 
     /// Consume one pending one-shot skip for `(active, step)` if no static rule is already skipping it (CR 614.10),
@@ -333,6 +341,16 @@ impl EffectWindow {
             *remaining -= 1;
             if *remaining == 0 {
                 self.skip_steps_remaining.remove(&(active, step));
+            }
+            return Ok(true);
+        }
+        if let Some(pos) = self.timed_skip_steps.iter().position(|entry| {
+            entry.player == active
+                && entry.step == step
+                && self.current_turn_number >= entry.min_turn
+        }) {
+            if self.timed_skip_steps[pos].one_shot {
+                self.timed_skip_steps.remove(pos);
             }
             return Ok(true);
         }
@@ -632,6 +650,20 @@ impl EffectWindow {
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
             next.triggers
                 .expire_delayed_event_triggers_at_turn_start(active, position.number);
+            next.timed_skip_steps
+                .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
+            next.timed_goads
+                .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
+            let mut promoted_permissions = BTreeSet::new();
+            for mut grant in std::mem::take(&mut next.card_play_permissions) {
+                if let super::CardPlayDuration::DuringNextTurnWaiting(owner) = grant.duration
+                    && owner == active
+                {
+                    grant.duration = super::CardPlayDuration::DuringNextTurnActive(owner);
+                }
+                promoted_permissions.insert(grant);
+            }
+            next.card_play_permissions = promoted_permissions;
             next.permanent_goaded.retain(|id, players| {
                 !players.is_empty()
                     && next.window.cards().get(*id).is_some_and(|c| {
@@ -649,11 +681,23 @@ impl EffectWindow {
                         c.zone() == crate::object_identity::ObjectZone::Battlefield
                     })
             });
+            next.timed_goads.retain(|tg| {
+                next.window
+                    .cards()
+                    .get(tg.object)
+                    .is_some_and(|c| c.zone() == crate::object_identity::ObjectZone::Battlefield)
+            });
             next.characteristics.goaded_objects = next
                 .goaded
                 .keys()
                 .chain(next.permanent_goaded.keys())
                 .copied()
+                .chain(
+                    next.timed_goads
+                        .iter()
+                        .filter(|tg| next.is_timed_goad_active(tg))
+                        .map(|tg| tg.object),
+                )
                 .collect();
             let casts = std::mem::take(&mut next.spells_cast_by_player);
             next.previous_active_spells = previous.map(|_| {
@@ -914,9 +958,15 @@ impl EffectWindow {
                 })
                 .map(|object| object.object)
                 .collect::<Vec<_>>();
+            let locked_phased: BTreeSet<ObjectId> = next
+                .phased_out_until_source_leaves
+                .values()
+                .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .collect();
             let (departed, returned) = next.window.phase_at_untap(
                 &roots,
                 &std::mem::take(&mut next.skipped_turns),
+                &locked_phased,
                 &next.characteristics.attachments,
             )?;
             let changes = [(true, departed), (false, returned)]

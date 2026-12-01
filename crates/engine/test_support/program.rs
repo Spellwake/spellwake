@@ -4823,7 +4823,7 @@ impl Body {
                         spellwake_engine::toolbox::StackOpSpec::encore(),
                     )),
                     Op::ScheduleCreatedTokenSacrifice {} => Instruction::ScheduleDelayedStepTrigger {
-                        step: spellwake_engine::turn::Step::End,
+                        step: spellwake_engine::turn::StepTarget::Exact(spellwake_engine::turn::Step::End),
                         own_step_only: false,
                         step_owner: None,
                         skip_current_turn: false,
@@ -4838,7 +4838,7 @@ impl Body {
                         )),
                     },
                     Op::ScheduleCreatedTokenExile { at } => Instruction::ScheduleDelayedStepTrigger {
-                        step: step(&at)?,
+                        step: spellwake_engine::turn::StepTarget::Exact(step(&at)?),
                         own_step_only: false,
                         step_owner: None,
                         skip_current_turn: false,
@@ -4896,8 +4896,8 @@ impl Body {
                         spellwake_engine::toolbox::ObjectMutation::Regenerate,
                     ))),
                     Op::RequireTargetAttack {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: Some(spellwake_engine::toolbox::ObjectQuery::Targets), payload: spellwake_engine::toolbox::ContinuousPayload::CombatAction(spellwake_engine::program::CombatActionKind::MustAttack), duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: false, as_emblem: None, emblem_label: None })),
-                    Op::GoadTarget {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), permanent: false }))),
-                    Op::GoadOtherPlayersCreatures {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().not_controlled()))), spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), permanent: false }))),
+                    Op::GoadTarget {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn }))),
+                    Op::GoadOtherPlayersCreatures {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::EffectSubject(Box::new(spellwake_engine::program::EffectSubject::Matching(spellwake_engine::program::ObjectFilter::creature().not_controlled()))), spellwake_engine::toolbox::ObjectMutation::Goad { by: spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn }))),
                     Op::ExtortDrain {} => Instruction::MutatePlayer(Box::new(
                         spellwake_engine::toolbox::MutatePlayerSpec::extort_drain(),
                     )),
@@ -9098,6 +9098,7 @@ pub fn duration(value: ResolvedDuration) -> Value {
         }
         ResolvedDuration::WhileTargetEnchanted => json!("WhileTargetEnchanted"),
         ResolvedDuration::WhileTargetTapped => json!("WhileTargetTapped"),
+        ResolvedDuration::WhileTargetUnderCurrentControl => json!("WhileTargetUnderCurrentControl"),
         ResolvedDuration::UntilPlayerSelectorNextTurn(sel) => json!({
             "kind": "UntilPlayerSelectorNextTurn",
             "selector": format!("{sel:?}"),

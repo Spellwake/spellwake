@@ -674,6 +674,49 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilSourceLeaves {
+                tap_on_phase_in,
+            }) => {
+                let source_id = match entry.kind() {
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    StackKind::CardSpell(id) => Some(*id),
+                    _ => None,
+                };
+                let source_on_bf = source_id.filter(|src| {
+                    self.window
+                        .cards()
+                        .get(*src)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                });
+                if let Some(src) = source_on_bf
+                    && !selected.is_empty()
+                {
+                    let before = self.rules_snapshot(None)?;
+                    let changed = self
+                        .window
+                        .phase_out(&selected, &self.characteristics.attachments)?;
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        let holds = self.phased_out_until_source_leaves.entry(src).or_default();
+                        for &id in &changed {
+                            holds.push((id, *tap_on_phase_in));
+                        }
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
             ObjectMutation::Orientation(OrientationOp::Transform) => {
                 if !selected.is_empty() {
                     self.transform_objects(entry, index, selected.clone(), ctx.append)?;
@@ -749,25 +792,74 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
-            ObjectMutation::Goad { by, permanent } => {
+            ObjectMutation::Goad { by, duration } => {
                 let goader = self
                     .eval_player_selector_at(controller, Some(entry), by, self.resolution_cursor())?
                     .into_iter()
                     .next()
                     .unwrap_or(controller);
-                for id in selected {
-                    if self
-                        .window
-                        .cards()
-                        .get(id)
-                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                    {
-                        self.goaded.entry(id).or_default().insert(goader);
-                        self.characteristics.goaded_objects.insert(id);
-                        if *permanent {
-                            self.permanent_goaded.entry(id).or_default().insert(goader);
+                let resolved_dur = match duration {
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        Some(crate::characteristics::ResolvedDuration::UntilControllerNextTurn)
+                    }
+                    crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                        Some(crate::characteristics::ResolvedDuration::NoStatedDuration)
+                    }
+                    other => self.resolve_duration(entry, other.clone())?,
+                };
+                if let Some(resolved_dur) = resolved_dur {
+                    let source_id = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    };
+                    for id in selected {
+                        if self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                        {
+                            match &resolved_dur {
+                                crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                                    self.goaded.entry(id).or_default().insert(goader);
+                                }
+                                crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                                    self.goaded.entry(id).or_default().insert(goader);
+                                    self.permanent_goaded.entry(id).or_default().insert(goader);
+                                }
+                                crate::characteristics::ResolvedDuration::WhileTargetUnderCurrentControl => {
+                                    if let Some(target_card) = self.window.cards().get(id)
+                                        && let (Some(t_ctrl), Some(t_epoch)) =
+                                            (target_card.controller(), target_card.control_epoch())
+                                    {
+                                        self.timed_goads.push(super::super::TimedGoad {
+                                            object: id,
+                                            goader,
+                                            controller,
+                                            source: source_id,
+                                            duration: crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                                                source: id,
+                                                controller: t_ctrl,
+                                                epoch: t_epoch,
+                                            },
+                                        });
+                                    }
+                                }
+                                _ => {
+                                    self.timed_goads.push(super::super::TimedGoad {
+                                        object: id,
+                                        goader,
+                                        controller,
+                                        source: source_id,
+                                        duration: resolved_dur.clone(),
+                                    });
+                                }
+                            }
+                            self.characteristics.goaded_objects.insert(id);
+                            mutated.push(id);
                         }
-                        mutated.push(id);
                     }
                 }
                 succeeded = !mutated.is_empty();

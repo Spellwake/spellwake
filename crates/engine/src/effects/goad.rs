@@ -229,6 +229,99 @@ impl EffectWindow {
         Ok(cost)
     }
 
+    /// Whether a duration-scoped goad entry is currently active.
+    pub(super) fn is_timed_goad_active(&self, tg: &super::TimedGoad) -> bool {
+        let Some(target) = self.window.cards().get(tg.object) else {
+            return false;
+        };
+        if target.zone() != ObjectZone::Battlefield {
+            return false;
+        }
+        match &tg.duration {
+            crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield { source } => self
+                .window
+                .cards()
+                .get(*source)
+                .is_some_and(|c| c.zone() == ObjectZone::Battlefield),
+            crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                source,
+                controller,
+                epoch,
+            } => self.window.cards().get(*source).is_some_and(|c| {
+                c.zone() == ObjectZone::Battlefield
+                    && c.controller() == Some(*controller)
+                    && c.control_epoch() == Some(*epoch)
+            }),
+            crate::characteristics::ResolvedDuration::WhileSourceTapped { source } => {
+                self.window.cards().get(*source).is_some_and(|c| {
+                    c.zone() == ObjectZone::Battlefield && c.tapped() == Some(true)
+                })
+            }
+            crate::characteristics::ResolvedDuration::WhileSourceControlledAndTapped {
+                source,
+                controller,
+                epoch,
+            } => self.window.cards().get(*source).is_some_and(|c| {
+                c.zone() == ObjectZone::Battlefield
+                    && c.controller() == Some(*controller)
+                    && c.control_epoch() == Some(*epoch)
+                    && c.tapped() == Some(true)
+            }),
+            crate::characteristics::ResolvedDuration::WhileTargetHasCounter(kind) => {
+                self.characteristics
+                    .permanent_counter_count(tg.object, *kind)
+                    > 0.into()
+            }
+            crate::characteristics::ResolvedDuration::WhileTargetEnchanted => self
+                .characteristics
+                .attachments
+                .values()
+                .any(|host| *host == TargetRef::Object(tg.object)),
+            crate::characteristics::ResolvedDuration::WhileTargetTapped => {
+                target.tapped() == Some(true)
+            }
+            crate::characteristics::ResolvedDuration::WhileObjectInZone { zone, watched } => {
+                let id = watched.or(tg.source).unwrap_or(tg.object);
+                self.window.cards().get(id).is_some_and(|c| match zone {
+                    crate::program::SourceZoneFilter::Battlefield
+                    | crate::program::SourceZoneFilter::AnyBattlefield => {
+                        c.zone() == ObjectZone::Battlefield
+                    }
+                    crate::program::SourceZoneFilter::Graveyard
+                    | crate::program::SourceZoneFilter::OpponentGraveyard
+                    | crate::program::SourceZoneFilter::AnyGraveyard
+                    | crate::program::SourceZoneFilter::TargetPlayerGraveyard => {
+                        matches!(c.zone(), ObjectZone::Graveyard(_))
+                    }
+                    crate::program::SourceZoneFilter::Exile
+                    | crate::program::SourceZoneFilter::OpponentExile
+                    | crate::program::SourceZoneFilter::LinkedExile => {
+                        c.zone() == ObjectZone::Exile
+                    }
+                    crate::program::SourceZoneFilter::Hand
+                    | crate::program::SourceZoneFilter::OpponentHand
+                    | crate::program::SourceZoneFilter::TargetPlayerHand => {
+                        matches!(c.zone(), ObjectZone::Hand(_))
+                    }
+                    crate::program::SourceZoneFilter::HandOrGraveyard => {
+                        matches!(c.zone(), ObjectZone::Hand(_) | ObjectZone::Graveyard(_))
+                    }
+                    crate::program::SourceZoneFilter::YourLibrary => {
+                        matches!(c.zone(), ObjectZone::Library(_))
+                    }
+                    crate::program::SourceZoneFilter::CommandZone => {
+                        c.zone() == ObjectZone::Command
+                    }
+                    crate::program::SourceZoneFilter::OutsideTheGame => {
+                        matches!(c.zone(), ObjectZone::OutsideTheGame(_))
+                    }
+                    crate::program::SourceZoneFilter::LastMoved => true,
+                })
+            }
+            _ => true,
+        }
+    }
+
     /// Each goading player creates one requirement to attack and one to attack a different player.
     /// Attacking a planeswalker fulfills only the first requirement.
     pub(super) fn apply_attack_requirements(
@@ -246,6 +339,11 @@ impl EffectWindow {
                 if let Some(ctrl) = current.objects.get(&src_id).and_then(|s| s.controller) {
                     goaders.entry(p.object).or_default().insert(ctrl);
                 }
+            }
+        }
+        for tg in &self.timed_goads {
+            if self.is_timed_goad_active(tg) {
+                goaders.entry(tg.object).or_default().insert(tg.goader);
             }
         }
         let mut protected_from_flying = BTreeSet::new();

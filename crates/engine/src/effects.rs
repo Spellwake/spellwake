@@ -1207,11 +1207,19 @@ struct CardPlayPermission {
     cast_only: bool,
 }
 
+impl CardPlayPermission {
+    const fn is_active_now(&self) -> bool {
+        !matches!(self.duration, CardPlayDuration::DuringNextTurnWaiting(_))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CardPlayDuration {
     ThroughTurn,
     ThroughNextOwnTurn(SeatId),
     ThroughNextOwnTurnSkipCurrent(SeatId),
+    DuringNextTurnWaiting(SeatId),
+    DuringNextTurnActive(SeatId),
     UntilNextEndStep(SeatId),
     UntilEndOfNextEndStep(SeatId),
     UntilEndOfNextEndStepSkipCurrent(SeatId),
@@ -1223,6 +1231,26 @@ enum CardPlayDuration {
         controller: SeatId,
     },
     WhileSourceOnBattlefield(ObjectId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TimedGoad {
+    object: ObjectId,
+    goader: SeatId,
+    controller: SeatId,
+    source: Option<ObjectId>,
+    duration: crate::characteristics::ResolvedDuration,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TimedSkipStep {
+    player: SeatId,
+    step: crate::turn::Step,
+    duration: crate::characteristics::ResolvedDuration,
+    /// When true, applies only to the next matching step during `duration`, then removes itself.
+    one_shot: bool,
+    /// Minimum turn number when this skip becomes active (e.g. `current_turn + 1` for "of their next turn").
+    min_turn: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1390,6 +1418,9 @@ pub struct EffectWindow {
     commander_color_identities: Option<BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>>,
     goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     permanent_goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    timed_goads: Vec<TimedGoad>,
+    timed_skip_steps: Vec<TimedSkipStep>,
+    phased_out_until_source_leaves: BTreeMap<ObjectId, Vec<(ObjectId, bool)>>,
     entry_color_choices: BTreeMap<ObjectId, ManaType>,
     entry_creature_type_choices:
         BTreeMap<ObjectId, spellwake_contracts::creature_types::CreatureTypeId>,
@@ -2459,6 +2490,9 @@ impl EffectWindow {
             commander_color_identities: None,
             goaded: BTreeMap::new(),
             permanent_goaded: BTreeMap::new(),
+            timed_goads: Vec::new(),
+            timed_skip_steps: Vec::new(),
+            phased_out_until_source_leaves: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
             entry_creature_type_choices: BTreeMap::new(),
             entry_choices: BTreeMap::new(),
@@ -3795,7 +3829,8 @@ impl EffectWindow {
             Some(true)
         } else {
             (self.card_play_permissions.iter().any(|grant| {
-                grant.zone == CardPlayZone::Exile
+                grant.is_active_now()
+                    && grant.zone == CardPlayZone::Exile
                     && grant.object == object
                     && grant.player == player
                     && grant.any_color
@@ -3824,7 +3859,8 @@ impl EffectWindow {
             .get(object)
             .is_some_and(|card| CardPlayZone::Graveyard.allows(card.zone()))
             && self.card_play_permissions.iter().any(|grant| {
-                grant.zone == CardPlayZone::Graveyard
+                grant.is_active_now()
+                    && grant.zone == CardPlayZone::Graveyard
                     && grant.object == object
                     && grant.player == player
             })
@@ -3848,7 +3884,8 @@ impl EffectWindow {
         let mut free = false;
         let mut any_color = false;
         for grant in &self.card_play_permissions {
-            if grant.object == object
+            if grant.is_active_now()
+                && grant.object == object
                 && grant.player == player
                 && grant.zone.allows(card.zone())
                 && !(grant.cast_only && is_land)
@@ -3991,7 +4028,8 @@ impl EffectWindow {
             .is_some_and(|card| card.zone() == ObjectZone::Exile)
             && (self.free_exiled_cards.contains(&(object, player))
                 || self.card_play_permissions.iter().any(|grant| {
-                    grant.zone == CardPlayZone::Exile
+                    grant.is_active_now()
+                        && grant.zone == CardPlayZone::Exile
                         && grant.object == object
                         && grant.player == player
                         && grant.free
@@ -4080,7 +4118,8 @@ impl EffectWindow {
                 .is_some_and(|program| program.cast_from_own_exile))
             || (normal_face && self.adventured.contains(&(object, player))
                 || self.card_play_permissions.iter().any(|grant| {
-                    grant.zone == CardPlayZone::Exile
+                    grant.is_active_now()
+                        && grant.zone == CardPlayZone::Exile
                         && grant.object == object
                         && grant.player == player
                 })
@@ -4657,6 +4696,12 @@ impl EffectWindow {
                 CardPlayDuration::ThroughNextOwnTurn(owner) if active_player != owner => {
                     updated_permissions.insert(grant);
                 }
+                CardPlayDuration::DuringNextTurnWaiting(_) => {
+                    updated_permissions.insert(grant);
+                }
+                CardPlayDuration::DuringNextTurnActive(owner) if active_player != owner => {
+                    updated_permissions.insert(grant);
+                }
                 CardPlayDuration::WhileSourceControlled { source, .. }
                 | CardPlayDuration::WhileSourceOnBattlefield(source) => {
                     if next
@@ -4673,6 +4718,7 @@ impl EffectWindow {
                 }
                 CardPlayDuration::ThroughTurn
                 | CardPlayDuration::ThroughNextOwnTurn(_)
+                | CardPlayDuration::DuringNextTurnActive(_)
                 | CardPlayDuration::UntilEndOfNextEndStep(_)
                 | CardPlayDuration::UntilControllerNextTurn(_) => {}
             }
@@ -4740,6 +4786,9 @@ impl EffectWindow {
                 Some(source) => CardPlayDuration::WhileSourceOnBattlefield(source),
                 None => CardPlayDuration::WhileInZone,
             },
+            crate::program::ImpulsePlayDuration::DuringNextTurn => {
+                CardPlayDuration::DuringNextTurnWaiting(grantee)
+            }
             crate::program::ImpulsePlayDuration::WhileExiled
             | crate::program::ImpulsePlayDuration::UntilNextFromSource => {
                 CardPlayDuration::WhileInZone

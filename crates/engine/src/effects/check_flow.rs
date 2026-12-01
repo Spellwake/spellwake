@@ -757,6 +757,10 @@ impl EffectWindow {
         self.damage_exile_until_cleanup.clear();
         self.temporary_rules
             .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+        self.timed_skip_steps
+            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+        self.timed_goads
+            .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
         self.triggers.expire_end_of_turn_watches();
         self.regeneration_shields.clear();
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {

@@ -1765,6 +1765,10 @@ pub(crate) fn for_as_long_as_target_subject(cond: &v2::ConditionExpr) -> Option<
             }
             None
         }
+        v2::ConditionExpr::SubjectCheck {
+            subject,
+            kind: v2::SubjectConditionKind::HasCounters(Some(_)),
+        } => Some(subject.as_ref()),
         v2::ConditionExpr::SubjectState {
             subject,
             state: v2::ObjectStateKind::Enchanted | v2::ObjectStateKind::Tapped,
@@ -1823,6 +1827,24 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
                 return Ok(ResolvedDuration::WhileTargetHasCounter(lower_counter_kind(
                     kind,
                 )?));
+            }
+            if let v2::ConditionExpr::SubjectCheck {
+                subject,
+                kind: v2::SubjectConditionKind::HasCounters(Some(kind)),
+            } = cond.as_ref()
+                && is_target_permanent_duration_subject(subject)
+            {
+                return Ok(ResolvedDuration::WhileTargetHasCounter(lower_counter_kind(
+                    kind,
+                )?));
+            }
+            if let v2::ConditionExpr::ControlsSubject {
+                player: v2::PlayerRef::ThatPlayer,
+                subject,
+            } = cond.as_ref()
+                && is_target_permanent_duration_subject(subject)
+            {
+                return Ok(ResolvedDuration::WhileTargetUnderCurrentControl);
             }
             if let v2::ConditionExpr::SubjectState {
                 subject,
@@ -1983,9 +2005,15 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         v2::Duration::UntilEndOfPlayersNextTurn(_) => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-end-of-players-next-turn",
         )),
+        v2::Duration::UntilPlayersNextEndStep(
+            v2::PlayerRef::ThatPlayer | v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent,
+        ) => Ok(ImpulsePlayDuration::UntilNextEndStep),
         v2::Duration::UntilPlayersNextEndStep(_) => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-players-next-end-step",
         )),
+        v2::Duration::DuringNextTurnOf(v2::PlayerRef::You) => {
+            Ok(ImpulsePlayDuration::DuringNextTurn)
+        }
         v2::Duration::DuringNextTurnOf(_) => Err(LoweringError::Unsupported(
             "v2:impulse-duration:during-next-turn-of",
         )),
@@ -1995,55 +2023,60 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         v2::Duration::DuringThatCombat => Err(LoweringError::Unsupported(
             "v2:impulse-duration:during-that-combat",
         )),
-        v2::Duration::ForAsLongAs(cond) => match cond.as_ref() {
-            v2::ConditionExpr::InZone { subject, zone }
-                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
-                    && zone.zone == v2::ZoneKind::Battlefield =>
-            {
-                Ok(ImpulsePlayDuration::WhileSourceOnBattlefield)
+        v2::Duration::ForAsLongAs(cond) => {
+            if is_controls_self_cond(cond) {
+                return Ok(ImpulsePlayDuration::WhileSourceControlled);
             }
-            v2::ConditionExpr::SubjectCheck {
-                subject,
-                kind: v2::SubjectConditionKind::RemainsExiled,
-            } if matches!(
-                subject.as_ref(),
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::It
-                        | v2::AnaphoraRef::Them
-                        | v2::AnaphoraRef::ThatCard
-                        | v2::AnaphoraRef::ThoseCards
-                        | v2::AnaphoraRef::TheExiledCard
-                        | v2::AnaphoraRef::ExiledObject
-                )
-            ) =>
-            {
-                Ok(ImpulsePlayDuration::WhileExiled)
+            match cond.as_ref() {
+                v2::ConditionExpr::InZone { subject, zone }
+                    if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                        && zone.zone == v2::ZoneKind::Battlefield =>
+                {
+                    Ok(ImpulsePlayDuration::WhileSourceOnBattlefield)
+                }
+                v2::ConditionExpr::SubjectCheck {
+                    subject,
+                    kind: v2::SubjectConditionKind::RemainsExiled,
+                } if matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThoseCards
+                            | v2::AnaphoraRef::TheExiledCard
+                            | v2::AnaphoraRef::ExiledObject
+                    )
+                ) =>
+                {
+                    Ok(ImpulsePlayDuration::WhileExiled)
+                }
+                v2::ConditionExpr::InZone {
+                    subject,
+                    zone:
+                        v2::ZoneRef {
+                            zone: v2::ZoneKind::Exile,
+                            owner: v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All,
+                        },
+                } if matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThoseCards
+                            | v2::AnaphoraRef::TheExiledCard
+                            | v2::AnaphoraRef::ExiledObject
+                    )
+                ) =>
+                {
+                    Ok(ImpulsePlayDuration::WhileExiled)
+                }
+                _ => Err(LoweringError::Unsupported(
+                    "v2:impulse-duration:for-as-long-as",
+                )),
             }
-            v2::ConditionExpr::InZone {
-                subject,
-                zone:
-                    v2::ZoneRef {
-                        zone: v2::ZoneKind::Exile,
-                        owner: v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All,
-                    },
-            } if matches!(
-                subject.as_ref(),
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::It
-                        | v2::AnaphoraRef::Them
-                        | v2::AnaphoraRef::ThatCard
-                        | v2::AnaphoraRef::ThoseCards
-                        | v2::AnaphoraRef::TheExiledCard
-                        | v2::AnaphoraRef::ExiledObject
-                )
-            ) =>
-            {
-                Ok(ImpulsePlayDuration::WhileExiled)
-            }
-            _ => Err(LoweringError::Unsupported(
-                "v2:impulse-duration:for-as-long-as",
-            )),
-        },
+        }
         v2::Duration::UntilTurnedFaceDown(_)
         | v2::Duration::UntilEndOfYourNextUpkeep
         | v2::Duration::UntilPlayerCastsSpell { .. }
@@ -2057,6 +2090,18 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         | v2::Duration::RestOfDraftRound => {
             Err(LoweringError::Unsupported("v2:stage4c:impulse-duration"))
         }
+    }
+}
+
+/// Lower an [`ast::TurnStepAst`] into a delayed-trigger [`spellwake_engine::turn::StepTarget`],
+/// supporting both concrete steps and generic main phase ("at the beginning of your next main phase").
+#[must_use]
+pub(crate) fn lower_step_target(step: ast::TurnStepAst) -> spellwake_engine::turn::StepTarget {
+    match step {
+        ast::TurnStepAst::MainPhase => spellwake_engine::turn::StepTarget::AnyMainPhase,
+        other => spellwake_engine::turn::StepTarget::Exact(
+            lower_step(other).expect("all non-MainPhase TurnStepAst variants lower to Step"),
+        ),
     }
 }
 

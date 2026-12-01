@@ -743,19 +743,39 @@ impl GameObjects {
         Ok(changed)
     }
 
+    /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
+    pub(crate) fn phase_in(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<Vec<ObjectId>, ObjectIdentityError> {
+        let mut returned = Vec::new();
+        for &id in objects {
+            if self.phased_out.remove(&id).is_some() {
+                returned.push(id);
+            }
+        }
+        if !returned.is_empty() {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(returned)
+    }
+
     /// Apply both sides of the untap phasing event from the same pre-event state.
     pub(crate) fn phase_at_untap(
         &mut self,
         active: SeatId,
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
+        locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, crate::targets::TargetRef>,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), ObjectIdentityError> {
         let returned = self
             .phased_out
             .iter()
             .filter_map(|(&id, &controller)| {
-                (controller == active || skipped_turns.contains(&controller)).then_some(id)
+                (!locked.contains(&id)
+                    && (controller == active || skipped_turns.contains(&controller)))
+                .then_some(id)
             })
             .collect::<Vec<_>>();
         let departed = self.phase_out(roots, attachments)?;

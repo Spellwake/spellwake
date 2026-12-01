@@ -137,6 +137,8 @@ pub enum TapStateOp {
 pub enum OrientationOp {
     /// Phase out each selected permanent (CR 702.26).
     PhaseOut,
+    /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
+    PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
     /// Transform each selected double-faced permanent (CR 701.28).
     Transform,
     /// Turn each selected face-down permanent face up (CR 708).
@@ -336,8 +338,11 @@ pub enum ObjectMutation {
     Orientation(OrientationOp),
     /// Create a regeneration shield on each selected permanent (CR 701.15).
     Regenerate,
-    /// Goad each selected creature under the first player resolved by `by` (CR 701.38).
-    Goad { by: PlayerSelector, permanent: bool },
+    /// Goad each selected creature under the first player resolved by `by` for `duration` (CR 701.38).
+    Goad {
+        by: PlayerSelector,
+        duration: crate::characteristics::ResolvedDuration,
+    },
     /// Attach or unattach each selected attachment.
     Attach(AttachOp),
     /// Gain or exchange control of each selected permanent.
@@ -648,7 +653,7 @@ impl MutateObjectSpec {
             source,
             ObjectMutation::Goad {
                 by,
-                permanent: false,
+                duration: crate::characteristics::ResolvedDuration::UntilControllerNextTurn,
             },
         )
     }
@@ -660,7 +665,7 @@ impl MutateObjectSpec {
             source,
             ObjectMutation::Goad {
                 by,
-                permanent: true,
+                duration: crate::characteristics::ResolvedDuration::NoStatedDuration,
             },
         )
     }

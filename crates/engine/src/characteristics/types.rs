@@ -185,6 +185,9 @@ pub enum ResolvedDuration {
     /// Active for each affected object (or watched `condition_object`) while on the battlefield
     /// and tapped (CR 611.2b).
     WhileTargetTapped,
+    /// Authored duration lasting while each affected permanent remains under its current
+    /// controller's continuous control (materialized per target to `WhileSourceControlled`).
+    WhileTargetUnderCurrentControl,
     /// Expire during the given player's first cleanup after the creation turn.
     ThroughNextTurn {
         player: SeatId,
@@ -258,6 +261,7 @@ impl ResolvedDuration {
             | Self::WhileTargetHasCounter(_)
             | Self::WhileTargetEnchanted
             | Self::WhileTargetTapped
+            | Self::WhileTargetUnderCurrentControl
             | Self::WhileObjectInZone { .. }
             | Self::WhileCondition(_)
             | Self::UntilPlayerSelectorNextTurn(_)

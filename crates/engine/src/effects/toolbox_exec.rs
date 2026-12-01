@@ -535,10 +535,46 @@ impl EffectWindow {
                     player,
                     self.resolution_cursor(),
                 )?;
-                for seat in seats {
-                    if self.window.participants().contains(&seat) {
-                        let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
-                        *rem = rem.saturating_add(1);
+                if matches!(
+                    spec.duration,
+                    crate::characteristics::ResolvedDuration::NoStatedDuration
+                ) {
+                    for seat in seats {
+                        if self.window.participants().contains(&seat) {
+                            let rem = self.skip_steps_remaining.entry((seat, *step)).or_insert(0);
+                            *rem = rem.saturating_add(1);
+                        }
+                    }
+                } else if let Some(resolved_dur) =
+                    self.resolve_duration(entry, spec.duration.clone())?
+                {
+                    let min_turn = match &resolved_dur {
+                        crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                            created_in_turn,
+                            ..
+                        } => created_in_turn.saturating_add(1),
+                        _ => self.current_turn_number,
+                    };
+                    for seat in seats {
+                        if self.window.participants().contains(&seat) {
+                            let dur = match &resolved_dur {
+                                crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                    created_in_turn,
+                                    ..
+                                } => crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                    player: seat,
+                                    created_in_turn: *created_in_turn,
+                                },
+                                other => other.clone(),
+                            };
+                            self.timed_skip_steps.push(super::TimedSkipStep {
+                                player: seat,
+                                step: *step,
+                                duration: dur,
+                                one_shot: spec.one_shot,
+                                min_turn,
+                            });
+                        }
                     }
                 }
             }

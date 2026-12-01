@@ -816,7 +816,7 @@ pub(crate) fn lower_granted_keywords(
                                 creations: vec![creation],
                             },
                             Instruction::ScheduleDelayedStepTrigger {
-                                step: Step::End,
+                                step: spellwake_engine::turn::StepTarget::Exact(Step::End),
                                 own_step_only: false,
                                 step_owner: None,
                                 skip_current_turn: false,
@@ -1049,7 +1049,7 @@ pub(crate) fn lower_granted_keywords(
                         vec![
                             Instruction::MutateObject(Box::new(MutateObjectSpec::myriad())),
                             Instruction::ScheduleDelayedStepTrigger {
-                                step: Step::EndCombat,
+                                step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat),
                                 own_step_only: false,
                                 step_owner: None,
                                 skip_current_turn: false,
@@ -2952,7 +2952,7 @@ pub(crate) fn apply_face_keyword(
                     vec![
                         Instruction::MutateObject(Box::new(MutateObjectSpec::myriad())),
                         Instruction::ScheduleDelayedStepTrigger {
-                            step: Step::EndCombat,
+                            step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat),
                             own_step_only: false,
                             step_owner: None,
                             skip_current_turn: false,

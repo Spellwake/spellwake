@@ -4316,9 +4316,50 @@ impl EffectWindow {
         super::characteristic_observations::published(self, &records);
         append.append(records);
         let mut linked = Vec::new();
+        let mut to_phase_in = Vec::new();
+        let mut to_tap_on_phase_in = Vec::new();
         for source in departing_link_sources {
             if let Some(objects) = self.characteristics.linked_exiles.remove(&source) {
                 linked.extend(objects);
+            }
+            if let Some(phased) = self.phased_out_until_source_leaves.remove(&source) {
+                for (obj_id, tap) in phased {
+                    to_phase_in.push(obj_id);
+                    if tap {
+                        to_tap_on_phase_in.push(obj_id);
+                    }
+                }
+            }
+        }
+        if !to_phase_in.is_empty() {
+            let still_locked: BTreeSet<ObjectId> = self
+                .phased_out_until_source_leaves
+                .values()
+                .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .collect();
+            to_phase_in.retain(|id| !still_locked.contains(id));
+            if !to_phase_in.is_empty() {
+                let before_phase = self.rules_snapshot(None)?;
+                let returned = self.window.phase_in(&to_phase_in)?;
+                for id in &returned {
+                    if to_tap_on_phase_in.contains(id) {
+                        let _ = self.window.enter_tapped(*id);
+                    }
+                }
+                if !returned.is_empty() {
+                    self.emit_from(
+                        LinkedReturnOrigin::Exile.cause(),
+                        &before_phase,
+                        None,
+                        append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: returned,
+                                out: false,
+                            }])
+                        },
+                    )?;
+                }
             }
         }
         if !linked.is_empty() {

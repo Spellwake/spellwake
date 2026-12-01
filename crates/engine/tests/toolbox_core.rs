@@ -1223,7 +1223,8 @@ fn mutate_object_phase_out_regenerate_goad_and_exert() {
             ),
             ObjectMutation::Goad {
                 by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                permanent: false,
+                duration:
+                    spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
             },
         )))],
         &vocab,
@@ -2757,7 +2758,7 @@ fn schedule_delayed_step_trigger_with_created_tokens() {
                     }],
                 },
                 Instruction::ScheduleDelayedStepTrigger {
-                    step: Step::End,
+                    step: spellwake_engine::turn::StepTarget::Exact(Step::End),
                     own_step_only: false,
                     step_owner: None,
                     skip_current_turn: false,

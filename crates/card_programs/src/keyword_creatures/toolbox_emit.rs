@@ -524,7 +524,7 @@ pub(crate) fn goad_target() -> Instruction {
         ObjectQuery::Targets,
         spellwake_engine::toolbox::ObjectMutation::Goad {
             by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-            permanent: false,
+            duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
         },
     )
 }
@@ -538,7 +538,7 @@ pub(crate) fn goad_other_players_creatures() -> Instruction {
         ),
         spellwake_engine::toolbox::ObjectMutation::Goad {
             by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-            permanent: false,
+            duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
         },
     )
 }
