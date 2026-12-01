@@ -149,7 +149,47 @@ fn lower_copy_object_inner(
         None => None,
     };
 
-    let raw_source = atoms::lower_subject_to_query(subject, acc, ctx)?;
+    let raw_source = if let v2::SubjectRef::OneOfThem(val_expr) = subject {
+        let pool_q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
+            ObjectQuery::Bound(slot)
+        } else if let Some(slot) = ctx.last_moved_binding {
+            ObjectQuery::Bound(slot)
+        } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
+            ObjectQuery::Targets
+        } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+            ObjectQuery::TriggerSubject
+        } else if ctx.link_exiles_to_source {
+            ObjectQuery::LinkedExile { group: None }
+        } else {
+            return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
+        };
+        effect::register_value_expr_player_targets(val_expr, acc, ctx)?;
+        let amt = value::lower_value_expr(val_expr, ctx)?;
+        let chosen_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(
+            spellwake_engine::toolbox::PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                    query: pool_q,
+                    min: Box::new(amt.clone()),
+                    max: Box::new(amt),
+                    constraint: None,
+                    max_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            },
+        )));
+        ObjectQuery::Bound(chosen_slot)
+    } else {
+        atoms::lower_subject_to_query(subject, acc, ctx)?
+    };
     let source = if raw_source.to_move_subject().is_some() {
         raw_source
     } else {

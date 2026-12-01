@@ -5145,4 +5145,217 @@ Flashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the 
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c9_cross_lane_sweep_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Human",
+            "Soldier",
+            "Citizen",
+            "Doctor",
+            "Time",
+            "Lord",
+            "Dragon",
+            "Angel",
+            "Demon",
+            "Cleric",
+            "Rogue",
+            "Warrior",
+            "Wizard",
+            "Efreet",
+            "Halfling",
+            "Cat",
+            "Bear",
+            "Eldrazi",
+            "Spawn",
+            "Vampire",
+            "Scarecrow",
+            "Goblin",
+            "Warlock",
+            "Mercenary",
+            "Shapeshifter",
+            "Orc",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            // CantAttackTarget in ApplyContinuous (player-as-object)
+            (
+                "Champions of Minas Tirith",
+                "Creature — Human Soldier",
+                Some("{4}{W}"),
+                Some(("6", "5")),
+                "When this creature enters, you become the monarch.\nAt the beginning of combat on each opponent's turn, if you're the monarch, that opponent may pay {X}, where X is the number of cards in their hand. If they don't, they can't attack you this combat.",
+            ),
+            (
+                "The Second Doctor",
+                "Legendary Creature — Time Lord Doctor",
+                Some("{2}{W}{U}"),
+                Some(("2", "4")),
+                "Players have no maximum hand size.\nHow Civil of You — At the beginning of your end step, each player may draw a card. Each opponent who does can't attack you or permanents you control during their next turn.",
+            ),
+            (
+                "Willie Lumpkin, Postman",
+                "Legendary Creature — Human Citizen",
+                Some("{1}{U}"),
+                Some(("1", "2")),
+                "Willie Lumpkin can't be blocked.\nWhenever Willie Lumpkin deals combat damage to an opponent, you draw a card and that player may draw a card. If they do, that player can't attack you or permanents you control during their next turn.",
+            ),
+            // ReplacePrevious fusions (Embermouth Sentinel, Nissa's Pilgrimage, Thranduil's Decree)
+            (
+                "Embermouth Sentinel",
+                "Artifact Creature — Dragon",
+                Some("{2}"),
+                Some(("2", "1")),
+                "When this creature enters, you may search your library for a basic land card, reveal it, then shuffle and put that card on top. If you control a Dragon, put that card onto the battlefield tapped instead.",
+            ),
+            (
+                "Nissa's Pilgrimage",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Search your library for up to two basic Forest cards, reveal those cards, and put one onto the battlefield tapped and the rest into your hand. Then shuffle.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, search your library for up to three basic Forest cards instead of two.",
+            ),
+            (
+                "Thranduil's Decree",
+                "Instant",
+                Some("{1}{U}{U}"),
+                None,
+                "Counter target spell. If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled.",
+            ),
+            // Phantom-target fixes (Capricious Efreet, Soulfire Eruption)
+            (
+                "Capricious Efreet",
+                "Creature — Efreet",
+                Some("{4}{R}{R}"),
+                Some(("6", "4")),
+                "At the beginning of your upkeep, choose target nonland permanent you control and up to two target nonland permanents you don't control. Destroy one of them at random.",
+            ),
+            // OneOfThem + Hideaway (Evercoat Ursine, Twilight Diviner, Orvar)
+            (
+                "Evercoat Ursine",
+                "Creature — Bear",
+                Some("{4}{G}"),
+                Some(("6", "5")),
+                "Trample\nHideaway 3, hideaway 3\nWhenever this creature deals combat damage to a player, if there are cards exiled with it, you may play one of them without paying its mana cost.",
+            ),
+            (
+                "Twilight Diviner",
+                "Creature — Vampire Cleric",
+                Some("{2}{B}"),
+                Some(("2", "3")),
+                "When this creature enters, surveil 2.\nWhenever one or more other creatures you control enter, if they entered or were cast from a graveyard, create a token that's a copy of one of them. This ability triggers only once each turn.",
+            ),
+            // Compound Reveal + TheRest (Kaalia, Harper Recruiter) + Grim Contest
+            (
+                "Kaalia, Zenith Seeker",
+                "Legendary Creature — Human Cleric",
+                Some("{R}{W}{B}"),
+                Some(("3", "3")),
+                "Flying, vigilance\nWhen Kaalia enters, look at the top six cards of your library. You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your hand. Put the rest on the bottom of your library in a random order.",
+            ),
+            (
+                "Harper Recruiter",
+                "Creature — Human Warrior",
+                Some("{2}{W}"),
+                Some(("3", "1")),
+                "Flying\nWhenever this creature attacks, look at the top four cards of your library. You may reveal a Cleric card, a Rogue card, a Warrior card, and/or a Wizard card from among them and put those cards into your hand. Put the rest on the bottom of your library in a random order.",
+            ),
+            (
+                "Grim Contest",
+                "Instant",
+                Some("{1}{B}{G}"),
+                None,
+                "Choose target creature you control and target creature an opponent controls. Each of those creatures deals damage equal to its toughness to the other.",
+            ),
+            // Delayed step trigger capturing spell controller (Arcane Denial)
+            (
+                "Arcane Denial",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.\nYou draw a card at the beginning of the next turn's upkeep.",
+            ),
+            // ManaRule + CantBeCountered fusion (Delighted Halfling)
+            (
+                "Delighted Halfling",
+                "Creature — Halfling Citizen",
+                Some("{G}"),
+                Some(("1", "2")),
+                "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a legendary spell, and that spell can't be countered.",
+            ),
+            // Bolster dynamic amount (Dragonscale General, Sunbringer's Touch)
+            (
+                "Dragonscale General",
+                "Creature — Human Warrior",
+                Some("{3}{W}"),
+                Some(("2", "3")),
+                "At the beginning of your end step, bolster X, where X is the number of tapped creatures you control.",
+            ),
+            (
+                "Sunbringer's Touch",
+                "Sorcery",
+                Some("{2}{G}{G}"),
+                None,
+                "Bolster X, where X is the number of cards in your hand. Each creature you control with a +1/+1 counter on it gains trample until end of turn.",
+            ),
+            // ChooseColor + Scaled ThatColor (Astral Cornucopia, Selvala, Loot)
+            (
+                "Astral Cornucopia",
+                "Artifact",
+                Some("{X}{X}{X}"),
+                None,
+                "This artifact enters with X charge counters on it.\n{T}: Choose a color. Add one mana of that color for each charge counter on this artifact.",
+            ),
+            // Chosen-color protection on player/self (Seht's Tiger, Pristine Skywise)
+            (
+                "Seht's Tiger",
+                "Creature — Cat",
+                Some("{2}{W}{W}"),
+                Some(("3", "3")),
+                "Flash\nWhen this creature enters, you gain protection from the color of your choice until end of turn.",
+            ),
+            (
+                "Pristine Skywise",
+                "Creature — Dragon",
+                Some("{4}{W}{U}"),
+                Some(("6", "4")),
+                "Flying\nWhenever you cast a noncreature spell, untap this creature. It gains protection from the color of your choice until end of turn.",
+            ),
+            // BranchCondition + BindVariable(IfPrevious(false)) fusion (Blood Lust)
+            (
+                "Blood Lust",
+                "Instant",
+                Some("{1}{R}"),
+                None,
+                "If target creature has toughness 5 or greater, it gets +4/-4 until end of turn. Otherwise, it gets +4/-X until end of turn, where X is its toughness minus 1.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 9 (C9) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

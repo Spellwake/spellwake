@@ -24983,5 +24983,309 @@ fn lane_a_wave_a8_bat_colony_cave_mana_creates_bat_tokens() {
     );
 }
 
+#[test]
+fn wave_c9_grim_contest_and_blood_lust_live_gameplay() {
+    let vocab = test_vocab();
+    let turtle = compile_card(
+        &vocab,
+        "Horned Turtle",
+        "Creature \u{2014} Beast",
+        Some("{2}{U}"),
+        Some(("1", "4")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Goblin",
+        Some("{3}{R}"),
+        Some(("4", "3")),
+        "",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let grim_contest = compile_card(
+        &vocab,
+        "Grim Contest",
+        "Instant",
+        Some("{1}{B}{G}"),
+        None,
+        "Choose target creature you control and target creature an opponent controls. Each of those creatures deals damage equal to its toughness to the other.",
+    );
+    let blood_lust = compile_card(
+        &vocab,
+        "Blood Lust",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "If target creature has toughness 5 or greater, it gets +4/-4 until end of turn. Otherwise, it gets +4/-X until end of turn, where X is its toughness minus 1.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: turtle,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grim_contest,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blood_lust,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        20,
+    );
+
+    // 1. Cast Grim Contest targeting Alice's 1/4 Turtle (#1) and Bob's 4/3 Giant (#2).
+    let turtle_id = object(&game, 1).id();
+    let giant_id = object(&game, 2).id();
+    let bears_id = object(&game, 3).id();
+    let grim_id = object(&game, 4).id();
+    let blood_id = object(&game, 5).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: grim_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Black, 1),
+                    (ManaType::Green, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                slot_targets: vec![
+                    vec![TargetRef::Object(turtle_id)],
+                    vec![TargetRef::Object(giant_id)],
+                ],
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Grim Contest: 1/4 Turtle must deal 4 (toughness) damage to 4/3 Giant and kill it"
+    );
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Grim Contest: 4/3 Giant deals 3 (toughness) damage to 1/4 Turtle, which survives"
+    );
+
+    // 2. Cast Blood Lust on Alice's 2/2 Grizzly Bears (#3): toughness < 5 => X = 1 => +4/-1 => 6/1!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: blood_id,
+            target: Some(TargetRef::Object(bears_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Battlefield,
+        "Blood Lust on 2/2 Bears must leave it alive at 6/1"
+    );
+    let chars = game
+        .execution()
+        .current_characteristics(bears_id)
+        .expect("chars")
+        .expect("present");
+    let pt = chars.power_toughness.expect("Bears P/T");
+    assert_eq!(pt.derived.power, 6.into(), "Blood Lust must give +4 power");
+    assert_eq!(
+        pt.derived.toughness,
+        1.into(),
+        "Blood Lust on toughness 2 must give -(2-1) = -1 toughness"
+    );
+}
+
+#[test]
+fn wave_c9_sunbringers_touch_dynamic_bolster_x_live_gameplay() {
+    let vocab = test_vocab();
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let centaur = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}"),
+        Some(("3", "4")),
+        "",
+    );
+    let filler1 = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let filler2 = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let filler3 = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let sunbringers_touch = compile_card(
+        &vocab,
+        "Sunbringer's Touch",
+        "Sorcery",
+        Some("{2}{G}{G}"),
+        None,
+        "Bolster X, where X is the number of cards in your hand. Each creature you control with a +1/+1 counter on it gains trample until end of turn.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: centaur,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler1,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler2,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler3,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sunbringers_touch,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4)],
+        20,
+    );
+
+    let bears_id = object(&game, 1).id();
+    let touch_id = object(&game, 6).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: touch_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "unexpected pending decision: {:?}",
+        game.pending_decision()
+    );
+    let chars = game
+        .execution()
+        .current_characteristics(bears_id)
+        .expect("chars")
+        .expect("present");
+    let pt = chars.power_toughness.expect("bolstered Bears P/T");
+    assert_eq!(
+        pt.derived.power,
+        5.into(),
+        "Bolster 3 must put 3 +1/+1 counters on 2/2 Bears => 5 power"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        5.into(),
+        "Bolster 3 must put 3 +1/+1 counters on 2/2 Bears => 5 toughness"
+    );
+    assert!(
+        chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Trample),
+        "Sunbringer's Touch must grant trample to the bolstered creature"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

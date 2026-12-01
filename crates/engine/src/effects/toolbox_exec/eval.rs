@@ -1008,7 +1008,33 @@ impl EffectWindow {
             return false;
         };
         let excluded = BTreeSet::new();
-        self.matches_object_filter(filter, chars, controller, source_id, &excluded, evaluated)
+        if !self.matches_object_filter(filter, chars, controller, source_id, &excluded, evaluated) {
+            return false;
+        }
+        if filter.any_clause(|c| {
+            c.flags
+                .contains(crate::program::ObjectFilterFlags::LEAST_TOUGHNESS)
+        }) {
+            let Some(pt) = chars.power_toughness.as_ref() else {
+                return false;
+            };
+            let per_controller =
+                filter.any_clause(|c| c.controller != crate::program::ControllerFilter::Any);
+            let min_t = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.is_creature()
+                        && (!per_controller || o.controller == chars.controller)
+                })
+                .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+                .min();
+            if min_t != Some(&pt.derived.toughness) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Evaluate a composable [`ObjectQuery`] into an ordered, deduplicated list of `ObjectId`s.

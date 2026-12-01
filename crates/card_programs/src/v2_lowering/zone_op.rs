@@ -1813,6 +1813,96 @@ fn lower_reveal(
             ctx,
         );
     }
+    if from.is_empty()
+        && except.is_none()
+        && count.is_none()
+        && let Some(src_slot) = ctx.last_moved_binding
+        && let v2::SubjectRef::Compound(parts) = subject
+        && parts.len() >= 2
+        && parts.iter().all(|p| {
+            matches!(
+                p,
+                v2::SubjectRef::Group(_)
+                    | v2::SubjectRef::Counted {
+                        count: v2::CountSpec {
+                            count: v2::ValueExpr::Const(1),
+                            ..
+                        },
+                        ..
+                    }
+            )
+        })
+    {
+        let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+        let mut picked_slots: Vec<BindingId> = Vec::with_capacity(parts.len());
+        for part in parts {
+            let raw_f = match part {
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Counted { filter: f, .. } => f.as_ref(),
+                _ => unreachable!(),
+            };
+            let (f_clean, _) = strip_among_prior_cards(raw_f);
+            let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+            let base_pool = if picked_slots.is_empty() {
+                ObjectQuery::Bound(src_slot)
+            } else {
+                ObjectQuery::difference(
+                    ObjectQuery::Bound(src_slot),
+                    ObjectQuery::Union(
+                        picked_slots
+                            .iter()
+                            .copied()
+                            .map(ObjectQuery::Bound)
+                            .collect(),
+                    ),
+                )
+            };
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::Filtered {
+                        source: Box::new(base_pool),
+                        filter: Box::new(ef),
+                    },
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            picked_slots.push(slot);
+        }
+        let moved_id = ctx.alloc_binding()?;
+        let ok_id = ctx.alloc_binding()?;
+        let mut rev_spec = ZoneOpSpec::move_all(
+            ObjectQuery::Union(picked_slots.into_iter().map(ObjectQuery::Bound).collect()),
+            EngineZoneDest::RevealOnly,
+        );
+        rev_spec.bind_moved = Some(moved_id);
+        rev_spec.bind_succeeded = Some(ok_id);
+        acc.push(Instruction::ZoneOp(Box::new(rev_spec)));
+
+        let rest_slot = ctx.alloc_binding()?;
+        let mut rest_spec = ZoneOpSpec::move_all(
+            ObjectQuery::difference(ObjectQuery::Bound(src_slot), ObjectQuery::Bound(moved_id)),
+            EngineZoneDest::None,
+        );
+        rest_spec.bind_moved = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
+
+        ctx.last_moved_binding = Some(moved_id);
+        ctx.last_succeeded_binding = Some(ok_id);
+        ctx.last_unchosen_binding = Some(rest_slot);
+        return Ok(());
+    }
     let hidden_prompt = from
         .iter()
         .any(|z| matches!(z.zone, v2::ZoneKind::Hand | v2::ZoneKind::OutsideTheGame))
