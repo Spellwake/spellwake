@@ -128,6 +128,14 @@ impl EffectWindow {
             ),
             None => None,
         };
+        if let Some(objects) = &locked_objects
+            && let Some(cursor) = self.resolution_cursor_mut()
+        {
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_CONTINUOUS_AFFECTED,
+                crate::toolbox::ExecValue::Objects(objects.iter().copied().collect()),
+            );
+        }
 
         match &spec.payload {
             ContinuousPayload::Static(rule) => {

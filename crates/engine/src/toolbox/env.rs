@@ -30,6 +30,12 @@ impl BindingId {
     pub const LOOP_PLAYER: Self = Self(u16::MAX);
     /// Reserved slot synced with the current object inside `ForEachObjectQuery` when queried by filters.
     pub const LOOP_OBJECT: Self = Self(u16::MAX - 1);
+    /// Reserved slot populated after a resolution `DealDamage` instruction with players dealt >0 damage.
+    pub const LAST_DAMAGED_PLAYERS: Self = Self(u16::MAX - 2);
+    /// Reserved slot populated after a resolution `DealDamage` instruction with permanents dealt >0 damage.
+    pub const LAST_DAMAGED_OBJECTS: Self = Self(u16::MAX - 3);
+    /// Reserved slot populated after `ApplyContinuous` with the locked object set resolved from `spec.selector`.
+    pub const LAST_CONTINUOUS_AFFECTED: Self = Self(u16::MAX - 4);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

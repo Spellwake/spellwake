@@ -1799,6 +1799,39 @@ impl EffectWindow {
                 }
             }
         }
+        if matches!(origin, DamageOrigin::Resolution { .. })
+            && let Some(cursor) = self.resolution_cursor_mut()
+        {
+            let mut damaged_players = Vec::new();
+            let mut damaged_objects = Vec::new();
+            for fact in &applied {
+                if !fact.amount.is_positive() {
+                    continue;
+                }
+                match fact.target {
+                    DamageRecipient::Player(player) => {
+                        if !damaged_players.contains(&player) {
+                            damaged_players.push(player);
+                        }
+                    }
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => {
+                        if !damaged_objects.contains(&id) {
+                            damaged_objects.push(id);
+                        }
+                    }
+                }
+            }
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_PLAYERS,
+                crate::toolbox::ExecValue::Players(damaged_players),
+            );
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_OBJECTS,
+                crate::toolbox::ExecValue::Objects(damaged_objects),
+            );
+        }
         if exile_if_dies && let DamageOrigin::Resolution { entry, instruction } = origin {
             for fact in &applied {
                 if !fact.amount.is_positive() {

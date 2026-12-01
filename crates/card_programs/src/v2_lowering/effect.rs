@@ -7372,7 +7372,11 @@ fn lower_one_effect(
             target,
             amount,
             divided_by,
-        } => lower_deal_damage(source, target, amount, *divided_by, acc, ctx),
+        } => {
+            lower_deal_damage(source, target, amount, *divided_by, acc, ctx)?;
+            ctx.has_prior_damage = true;
+            Ok(())
+        }
         v2::Effect::PreventDamage {
             amount,
             combat_only,
@@ -9897,6 +9901,15 @@ fn lower_prompt_choice(
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
             };
+            if matches!(
+                ck,
+                v2::CharacteristicKind::Number
+                    | v2::CharacteristicKind::NumberInRange { .. }
+                    | v2::CharacteristicKind::NumberAtLeast(_)
+                    | v2::CharacteristicKind::NumberAtMost(_)
+            ) {
+                ctx.has_chosen_number = true;
+            }
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: chooser_sel,
@@ -11339,6 +11352,31 @@ fn is_direct_target_subject(subj: &v2::SubjectRef) -> bool {
     )
 }
 
+fn find_first_direct_target_in_cond(cond: &v2::ConditionExpr) -> Option<&v2::SubjectRef> {
+    match cond {
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            find_first_direct_target_in_cond(a).or_else(|| find_first_direct_target_in_cond(b))
+        }
+        v2::ConditionExpr::Not(inner) => find_first_direct_target_in_cond(inner),
+        v2::ConditionExpr::SubjectMatches { subject, .. }
+        | v2::ConditionExpr::SubjectState { subject, .. }
+        | v2::ConditionExpr::HasKeyword { subject, .. }
+        | v2::ConditionExpr::ControlsSubject { subject, .. } => {
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::TargetObject { .. }
+                    | v2::SubjectRef::AnyTarget
+                    | v2::SubjectRef::AnyTargetCounted { .. }
+            ) {
+                Some(subject.as_ref())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 fn find_first_direct_target(effects: &[v2::Effect]) -> Option<&v2::SubjectRef> {
     for eff in effects {
         let candidate = match eff {
@@ -12583,7 +12621,8 @@ fn lower_branch_condition(
             find_first_direct_target(effective_then).or_else(|| find_first_direct_target(else_body))
         } else {
             None
-        };
+        }
+        .or_else(|| find_first_direct_target_in_cond(cond));
         if let Some(target_subj) = pre_target
             && let Ok((bt, tc)) = atoms::lower_subject_to_target(target_subj, ctx)
         {
@@ -13156,19 +13195,20 @@ fn lower_unless(
                 ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             }
 
-            // Lower `body` into a staging accumulator first so its target is registered
-            // before resolving `payer` (e.g. `Counter target spell unless its controller pays {2}`).
-            let mut body_acc = acc.clone();
-            body_acc.instructions.clear();
-            lower_effects_into(body, &mut body_acc, ctx)?;
-            if !acc.target_set && body_acc.target_set {
-                acc.target = body_acc.target;
-                acc.target_set = true;
-                acc.target_bounds = body_acc.target_bounds;
-                acc.up_to_one = body_acc.up_to_one;
-                acc.x_target_count = body_acc.x_target_count;
-                acc.up_to_x_target_count = body_acc.up_to_x_target_count;
+            // Lower `body` directly into `acc` (then drain the newly appended instructions)
+            // so both single-target registration and Single->MultiTarget upgrades (e.g. Withdraw)
+            // rewrite any earlier `Targets` references in `acc` before resolving `payer`.
+            let pre_len = acc.instructions.len();
+            lower_effects_into(body, acc, ctx)?;
+            let mut body_ins: Vec<Instruction> = acc.instructions.drain(pre_len..).collect();
+            if pre_len > 0 {
+                let shift = -(isize::try_from(pre_len).unwrap_or(0));
+                for ins in &mut body_ins {
+                    ins.shift_jumps(shift, pre_len);
+                }
             }
+            let mut body_acc = BodyAcc::new();
+            body_acc.instructions = body_ins;
 
             if let Some(offer_actor @ (v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent)) =
                 payer
@@ -13233,9 +13273,23 @@ fn lower_unless(
             {
                 let (options, extra_generic) =
                     zone_op::lower_unless_mana_cost_options(cost_ir, ctx)?;
-                let payer_rp = match payer {
-                    Some(p) => atoms::lower_resolving_player(p, acc, ctx)?,
-                    None => ResolvingPlayer::TargetController,
+                let bound_ctrl_selector = if matches!(acc.target, BodyTarget::MultiTarget(_))
+                    && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
+                    && let Some(slot) = ctx.last_moved_binding
+                {
+                    Some(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
+                        slot,
+                    ))))
+                } else {
+                    None
+                };
+                let payer_rp = if bound_ctrl_selector.is_some() {
+                    ResolvingPlayer::Controller
+                } else {
+                    match payer {
+                        Some(p) => atoms::lower_resolving_player(p, acc, ctx)?,
+                        None => ResolvingPlayer::TargetController,
+                    }
                 };
                 let paid_slot = ctx.alloc_binding()?;
                 if options.len() == 1 {
@@ -13247,15 +13301,17 @@ fn lower_unless(
                     let prompt_idx = acc.instructions.len();
                     let paid_start = prompt_idx + 1;
                     let body_start = prompt_idx + 3;
-                    acc.push(Instruction::PromptChoice(Box::new(
-                        PromptChoiceSpec::offer_dynamic_mana_payment(
-                            payer_rp,
-                            fixed,
-                            extra_generic,
-                            paid_start,
-                            body_start,
-                        ),
-                    )));
+                    let mut prompt = PromptChoiceSpec::offer_dynamic_mana_payment(
+                        payer_rp,
+                        fixed,
+                        extra_generic,
+                        paid_start,
+                        body_start,
+                    );
+                    if let Some(sel) = bound_ctrl_selector {
+                        prompt.chooser = sel;
+                    }
+                    acc.push(Instruction::PromptChoice(Box::new(prompt)));
                     acc.push(Instruction::BindEnv {
                         binding: paid_slot,
                         value: Box::new(ExecValue::Bool(true)),
@@ -14539,6 +14595,36 @@ fn lower_for_each_players_with_condition(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if ctx.has_prior_damage
+        && matches!(player, v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer)
+        && let v2::ConditionExpr::SubjectMatches {
+            subject: cond_subj,
+            filter: cond_flt,
+        } = cond
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        )
+        && cond_flt.flags.is_empty()
+        && cond_flt.predicates.as_slice()
+            == [v2::FilterPredicate::AffectedByPriorAction(
+                v2::PriorActionKind::DealtDamageThisWay,
+            )]
+        && cond_flt.any_types.is_empty()
+        && cond_flt.all_types.is_empty()
+        && cond_flt.forbidden_types.is_empty()
+        && cond_flt.subtypes.is_empty()
+        && cond_flt.controller.is_none()
+        && cond_flt.zones.is_empty()
+    {
+        return lower_for_each_over_player_selector(
+            player,
+            PlayerSelector::Bound(BindingId::LAST_DAMAGED_PLAYERS),
+            body,
+            acc,
+            ctx,
+        );
+    }
     if let Some(excl_player) = extract_excluded_player_from_condition(cond) {
         let Some(affected) = map_group_player_ref_to_affected(player) else {
             return Err(LoweringError::Unsupported("v2:for-each-players-matching"));

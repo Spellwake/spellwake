@@ -1592,12 +1592,23 @@ fn apply_stat_bounds_to_clause(
                 clause.toughness = lower_toughness_filter(bound.op, bound.value.as_ref(), ctx)?;
             }
             ast::StatKind::ManaValue => {
-                if clause.mana_value != ManaValueFilter::Any {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:multiple-mana-value-bounds",
-                    ));
+                if ctx.has_chosen_number
+                    && ctx.bound_x_slot.is_none()
+                    && bound.op == ast::CompareOp::Eq
+                    && matches!(bound.value.as_ref(), v2::ValueExpr::Var(v2::VarName::X))
+                {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER);
+                } else {
+                    if clause.mana_value != ManaValueFilter::Any {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:multiple-mana-value-bounds",
+                        ));
+                    }
+                    clause.mana_value =
+                        lower_mana_value_filter(bound.op, bound.value.as_ref(), ctx)?;
                 }
-                clause.mana_value = lower_mana_value_filter(bound.op, bound.value.as_ref(), ctx)?;
             }
             ast::StatKind::Loyalty => {
                 return Err(LoweringError::Unsupported("v2:filter:loyalty-stat-bound"));
