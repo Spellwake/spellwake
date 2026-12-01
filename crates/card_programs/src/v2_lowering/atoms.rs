@@ -400,7 +400,7 @@ pub(crate) fn lower_mana_spec(
         }
         v2::ManaSpec::ColorFromDomain { amount, domain } => {
             let lowered = lower_value_expr(amount, ctx)?;
-            lower_mana_color_from_domain(domain, lowered)
+            lower_mana_color_from_domain(domain, lowered, ctx)
         }
         v2::ManaSpec::AnyCombination { amount, choices } => {
             let mut types = Vec::with_capacity(choices.len());
@@ -541,7 +541,7 @@ pub(crate) fn lower_mana_spec(
                         LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
                     )?;
                     let total = scale_expr(lowered_scale, factor);
-                    lower_mana_color_from_domain(domain, total)
+                    lower_mana_color_from_domain(domain, total, ctx)
                 }
                 v2::ManaSpec::ThatColor(_)
                 | v2::ManaSpec::Scaled { .. }
@@ -598,6 +598,7 @@ fn is_plain_land_filter_for_mana(f: &v2::ObjectFilter) -> bool {
 fn lower_mana_color_from_domain(
     domain: &v2::ManaColorDomain,
     amount: EngineValueExpr,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EffectManaYield> {
     match domain {
         v2::ManaColorDomain::CommanderColorIdentity => {
@@ -625,8 +626,66 @@ fn lower_mana_color_from_domain(
                 };
                 Ok(EffectManaYield::LandProducible { controller, amount })
             }
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                let ef = super::filter::lower_object_filter(f, ctx)?;
+                Ok(EffectManaYield::FilterProducible {
+                    filter: Box::new(ef),
+                    amount,
+                    include_colorless: true,
+                })
+            }
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::ThatLand,
+            ) if ctx.in_trigger => Ok(EffectManaYield::TriggerProducedMana { amount }),
             _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
         },
+        v2::ManaColorDomain::Among(f) => {
+            let zone = if f.zones.len() == 1 {
+                match (f.zones[0].zone, f.zones[0].owner) {
+                    (v2::ZoneKind::Graveyard, v2::ZoneOwner::You) => {
+                        ValueZone::Graveyard(ResolvingPlayer::Controller)
+                    }
+                    (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::Default) => {
+                        ValueZone::AllGraveyards
+                    }
+                    (v2::ZoneKind::Battlefield, _) => ValueZone::Battlefield,
+                    (v2::ZoneKind::Exile, v2::ZoneOwner::You) => {
+                        ValueZone::Exile(Some(ResolvingPlayer::Controller))
+                    }
+                    (v2::ZoneKind::Exile, _) => ValueZone::Exile(None),
+                    (v2::ZoneKind::Hand, v2::ZoneOwner::You) => {
+                        ValueZone::Hand(ResolvingPlayer::Controller)
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
+                }
+            } else if f.zones.is_empty() {
+                ValueZone::Battlefield
+            } else {
+                return Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain"));
+            };
+            let mut stripped = f.clone();
+            if stripped.zones.len() == 1 && stripped.zones[0].zone == v2::ZoneKind::Graveyard {
+                match stripped.zones[0].owner {
+                    v2::ZoneOwner::You => {
+                        stripped.owner = Some(ast::ControllerRelation::You);
+                    }
+                    v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                        stripped.owner = Some(ast::ControllerRelation::Opponent);
+                    }
+                    _ => {}
+                }
+                stripped.zones.clear();
+            }
+            let ef = super::filter::lower_object_filter(&stripped, ctx)?;
+            Ok(EffectManaYield::ColorAmong {
+                filter: Box::new(ef),
+                zone,
+                amount,
+            })
+        }
         _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
     }
 }

@@ -1094,6 +1094,25 @@ fn collect_affected_players_bindings(
     }
 }
 
+fn collect_damage_recipient_bindings(
+    recipient: &crate::characteristics::StaticDamageRecipient,
+    out: &mut BTreeSet<BindingId>,
+) {
+    match recipient {
+        crate::characteristics::StaticDamageRecipient::BoundTarget(id) => {
+            out.insert(*id);
+        }
+        crate::characteristics::StaticDamageRecipient::MatchingPermanent(f)
+        | crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+            permanent: f,
+            ..
+        } => {
+            collect_object_filter_bindings(f, out);
+        }
+        _ => {}
+    }
+}
+
 fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BTreeSet<BindingId>) {
     use super::TemporaryRuleKind;
     match rule {
@@ -1130,14 +1149,33 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
                 collect_object_filter_bindings(f, out);
             }
         }
-        TemporaryRuleKind::PreventDamageShield { amount, source, .. }
-        | TemporaryRuleKind::RedirectNextDamage { amount, source, .. } => {
+        TemporaryRuleKind::PreventDamageShield {
+            amount,
+            source,
+            recipient,
+            ..
+        } => {
             if let Some(v) = amount {
                 collect_value_expr_bindings(v, out);
             }
             if let Some(f) = source {
                 collect_object_filter_bindings(f, out);
             }
+            collect_damage_recipient_bindings(recipient, out);
+        }
+        TemporaryRuleKind::RedirectNextDamage {
+            amount,
+            source,
+            from,
+            ..
+        } => {
+            if let Some(v) = amount {
+                collect_value_expr_bindings(v, out);
+            }
+            if let Some(f) = source {
+                collect_object_filter_bindings(f, out);
+            }
+            collect_damage_recipient_bindings(from, out);
         }
         TemporaryRuleKind::TemporaryStatic {
             condition: Some(c), ..

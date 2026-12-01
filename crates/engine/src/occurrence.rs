@@ -1186,6 +1186,7 @@ pub enum RulesOccurrence {
         source: ObjectId,
         actor: SeatId,
         appearance: Box<SupportedAppearance>,
+        produced_types: BTreeSet<ManaType>,
     },
     CardDrawOrdinal {
         player: SeatId,

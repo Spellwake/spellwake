@@ -272,7 +272,14 @@ impl EffectWindow {
                                         | crate::program::EffectManaYield::CommanderIdentity {
                                             ..
                                         }
-                                        | crate::program::EffectManaYield::DistinctColors { .. },
+                                        | crate::program::EffectManaYield::DistinctColors { .. }
+                                        | crate::program::EffectManaYield::FilterProducible {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::ColorAmong { .. }
+                                        | crate::program::EffectManaYield::TriggerProducedMana {
+                                            ..
+                                        },
                                     ),
                                 ) => !bound.colors.is_empty(),
                                 (Instruction::ApplyContinuous(spec), _)

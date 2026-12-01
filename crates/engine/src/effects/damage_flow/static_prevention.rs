@@ -1688,7 +1688,8 @@ impl EffectWindow {
                 ),
                 _ => false,
             },
-            crate::characteristics::StaticDamageRecipient::TargetAny => match bound_target {
+            crate::characteristics::StaticDamageRecipient::TargetAny
+            | crate::characteristics::StaticDamageRecipient::BoundTarget(_) => match bound_target {
                 Some(TargetRef::Object(tid)) => matches!(
                     target,
                     DamageRecipient::Creature(id)

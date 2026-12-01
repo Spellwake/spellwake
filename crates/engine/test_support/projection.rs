@@ -4464,6 +4464,7 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             source,
             actor,
             appearance: app,
+            ..
         } => {
             json!({"tag":"PermanentTappedForMana","source":opaque(source),"actor":actor.0,"appearance":appearance(app)})
         }

@@ -116,6 +116,81 @@ impl EffectWindow {
             .collect())
     }
 
+    pub(super) fn producible_mana_for_filter(
+        &self,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        filter: &crate::program::ObjectFilter,
+        include_colorless: bool,
+    ) -> Result<BTreeSet<ManaType>, EffectError> {
+        let world = self.evaluated_characteristics()?;
+        let permanents = world
+            .objects
+            .values()
+            .filter(|object| object.zone == ObjectZone::Battlefield)
+            .collect::<Vec<_>>();
+        let mut domains: BTreeMap<ObjectId, BTreeSet<ManaType>> = permanents
+            .iter()
+            .map(|perm| (perm.object, BTreeSet::new()))
+            .collect();
+        loop {
+            let previous = domains.clone();
+            for perm in &permanents {
+                let Some(perm_ctrl) = perm.controller else {
+                    continue;
+                };
+                let mut colors: BTreeSet<_> = perm
+                    .intrinsic_mana
+                    .iter()
+                    .map(|kind| kind.mana_type())
+                    .collect();
+                if !perm.granted_any_color_mana.is_empty() {
+                    colors.extend(colored_mana());
+                }
+                colors.extend(perm.granted_fixed_mana.values().copied());
+                for ability in &perm.printed_text.mana {
+                    if perm.abilities.mana.contains(&ability.id) {
+                        colors.extend(self.possible_output(
+                            &ability.output,
+                            perm.object,
+                            perm_ctrl,
+                            &world,
+                            &previous,
+                        )?);
+                    }
+                }
+                for output in perm.inherited_mana.values() {
+                    colors.extend(self.possible_output(
+                        output,
+                        perm.object,
+                        perm_ctrl,
+                        &world,
+                        &previous,
+                    )?);
+                }
+                domains.entry(perm.object).or_default().extend(colors);
+            }
+            if domains == previous {
+                break;
+            }
+        }
+        Ok(permanents
+            .into_iter()
+            .filter(|perm| {
+                self.matches_object_filter(
+                    *filter,
+                    perm,
+                    controller,
+                    source_id,
+                    &BTreeSet::new(),
+                    &world,
+                )
+            })
+            .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+            .filter(|color| include_colorless || *color != ManaType::Colourless)
+            .collect())
+    }
+
     fn possible_output(
         &self,
         output: &ManaOutput,

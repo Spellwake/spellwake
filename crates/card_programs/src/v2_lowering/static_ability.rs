@@ -1807,6 +1807,48 @@ pub(crate) fn lower_static_into_program(
             if parts.is_empty() {
                 return Err(LoweringError::Unsupported("v2:static-empty-compound"));
             }
+            // Flatten "[GrantKeywords(..., kw), KeywordCostFormula { keyword: kw, extra_cost: None }, ...]"
+            // when `kw` is a spell/graveyard/hand granted keyword whose None parameter already means
+            // "cost is equal to its mana cost" (Replicate, Blitz, Emerge, Mayhem, Scavenge, Encore,
+            // Flashback, Harmonize, Dash, Madness, Miracle).
+            let mut flat_parts: Vec<&v2::StaticAbility> = Vec::with_capacity(parts.len() + 1);
+            for p in parts {
+                if let v2::StaticAbility::Compound(inner) = p {
+                    flat_parts.extend(inner.iter());
+                } else {
+                    flat_parts.push(p);
+                }
+            }
+            if flat_parts.len() >= 2
+                && let v2::StaticAbility::GrantKeywords { keywords, .. } = flat_parts[0]
+                && let v2::StaticAbility::KeywordCostFormula {
+                    keyword,
+                    extra_cost: None,
+                } = flat_parts[1]
+                && matches!(
+                    keyword,
+                    v2::KeywordKind::Replicate
+                        | v2::KeywordKind::Blitz
+                        | v2::KeywordKind::Emerge
+                        | v2::KeywordKind::Mayhem
+                        | v2::KeywordKind::Scavenge
+                        | v2::KeywordKind::Encore
+                        | v2::KeywordKind::Flashback
+                        | v2::KeywordKind::Harmonize
+                        | v2::KeywordKind::Dash
+                        | v2::KeywordKind::Madness
+                        | v2::KeywordKind::Miracle
+                )
+                && keywords
+                    .iter()
+                    .any(|kw| kw.kind == *keyword && kw.param.is_none())
+            {
+                lower_static_into_program(flat_parts[0], program, ctx)?;
+                for rest in &flat_parts[2..] {
+                    lower_static_into_program(rest, program, ctx)?;
+                }
+                return Ok(());
+            }
             if let Some(combined_rule) = try_combine_win_lose_compound(parts, ctx)? {
                 return push_static_ability(program, combined_rule.0, combined_rule.1);
             }
@@ -4936,6 +4978,42 @@ fn lower_grant_keywords_into_program(
                         kind: StaticDamageKind::Any,
                         op: StaticDamageOp::PreventUpTo(n_u8),
                     },
+                });
+            }
+            (v2::KeywordKind::Riot, None) => {
+                extra_damage_rules.push(StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::OtherPermanentsEntryTap {
+                        selector: Box::new(selector.clone()),
+                        entry_tap: EntryTap::Riot,
+                    },
+                });
+            }
+            (v2::KeywordKind::ReadAhead, None) => {
+                extra_damage_rules.push(StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::OtherPermanentsEntryTap {
+                        selector: Box::new(selector.clone()),
+                        entry_tap: EntryTap::ReadAhead { final_chapter: 1 },
+                    },
+                });
+            }
+            (v2::KeywordKind::Unleash, None) => {
+                extra_damage_rules.push(StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::OtherPermanentsEntryTap {
+                        selector: Box::new(selector.clone()),
+                        entry_tap: EntryTap::Unleash,
+                    },
+                });
+                let mut unleash_sel = selector.clone();
+                unleash_sel.plus_one_counter = true;
+                extra_damage_rules.push(StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: unleash_sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::CannotBlock,
+                    )]),
                 });
             }
             _ => remaining_kws.push(kw.clone()),

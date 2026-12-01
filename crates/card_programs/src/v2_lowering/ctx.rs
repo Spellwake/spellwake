@@ -1588,10 +1588,36 @@ fn rewrite_instruction_legacy_object_target(ins: &mut Instruction, bind_to: Bind
             if let Some(sel) = &mut spec.selector {
                 c |= rewrite_object_query_legacy_object_target(sel, bind_to);
             }
-            if let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } =
-                &mut spec.payload
-            {
-                c |= rewrite_object_query_legacy_object_target(donor.as_mut(), bind_to);
+            match &mut spec.payload {
+                spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                    c |= rewrite_object_query_legacy_object_target(donor.as_mut(), bind_to);
+                }
+                spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                    match rule.as_mut() {
+                        spellwake_engine::program::TemporaryRuleKind::PreventDamageShield {
+                            recipient,
+                            ..
+                        }
+                        | spellwake_engine::program::TemporaryRuleKind::RedirectNextDamage {
+                            from: recipient,
+                            ..
+                        } => {
+                            if matches!(
+                                recipient,
+                                spellwake_engine::characteristics::StaticDamageRecipient::TargetObject
+                                    | spellwake_engine::characteristics::StaticDamageRecipient::TargetAny
+                            ) {
+                                *recipient =
+                                    spellwake_engine::characteristics::StaticDamageRecipient::BoundTarget(
+                                        bind_to,
+                                    );
+                                c = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
             }
             c
         }

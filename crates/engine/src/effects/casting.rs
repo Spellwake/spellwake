@@ -2460,6 +2460,12 @@ impl EffectWindow {
                     .iter()
                     .any(crate::activated::ExtraActivationCost::uses_chosen_x)
             );
+        let active_flashback_extra_uses_x = via_printed_flashback
+            && current_spell
+                .printed_text
+                .flashback_extra_costs
+                .iter()
+                .any(crate::activated::ExtraActivationCost::uses_chosen_x);
         let escalate_extra_costs = if let ProgramKind::Spell(spell) = &program.kind
             && let Some(spec) = &spell.modes
         {
@@ -2477,7 +2483,8 @@ impl EffectWindow {
             || active_escalate_extra_uses_x
             || active_kicker_extra_uses_x
             || active_alt_extra_uses_x
-            || active_gy_self_extra_uses_x;
+            || active_gy_self_extra_uses_x
+            || active_flashback_extra_uses_x;
         let chosen_x = if priced_x_symbols == 0
             && (!cast_for_miracle || program.x_mana_symbols == 0)
             && !program.graveyard_exile_x_cost
@@ -2496,7 +2503,9 @@ impl EffectWindow {
             let fixed_alternative = from_free_exile
                 || external_alternative.is_some()
                 || via_gy_alt_cost.is_some()
-                || (via_printed_flashback && priced_x_symbols == 0)
+                || (via_printed_flashback
+                    && priced_x_symbols == 0
+                    && !active_flashback_extra_uses_x)
                 || (from_foretell && current_spell.printed_text.exile_action.is_some())
                 || from_plot
                 || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)

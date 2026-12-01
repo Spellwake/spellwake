@@ -2705,6 +2705,8 @@ pub struct PrintedText {
     pub flashback_tap_white_creatures: u8,
     /// Life paid only when casting using this flashback cost.
     pub flashback_life: u16,
+    /// Additional non-mana costs paid when casting via flashback (CR 702.34).
+    pub flashback_extra_costs: Vec<crate::activated::ExtraActivationCost>,
     /// This spell requires discarding one other card as an additional cost.
     pub discard_cast_cost: bool,
     /// Optional filter restricting the card discarded for `discard_cast_cost`.
@@ -2761,6 +2763,7 @@ impl PrintedText {
             flashback_sacrifice_creatures: program.flashback_sacrifice_creatures,
             flashback_tap_white_creatures: program.flashback_tap_white_creatures,
             flashback_life: program.flashback_life,
+            flashback_extra_costs: program.flashback_extra_costs.clone(),
             discard_cast_cost: program.discard_cast_cost,
             discard_cast_cost_filter: program.discard_cast_cost_filter,
             graveyard_creature_exile_cost: program.graveyard_creature_exile_cost,

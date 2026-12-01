@@ -52,6 +52,7 @@ fn color_definition_roundtrips_program_and_printed_text_including_colorless() {
             flashback_sacrifice_creatures: 0,
             flashback_tap_white_creatures: 0,
             flashback_life: 0,
+            flashback_extra_costs: Vec::new(),
             additional_cast_costs: vec![],
             activation_restrictions: Default::default(),
             activation_modes: Default::default(),
