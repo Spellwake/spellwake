@@ -4296,10 +4296,21 @@ fn lower_condition_restriction(
             filter,
             min_count,
         } if *min_count > 0 && *min_count <= u16::from(u8::MAX) => {
-            let obj_filter = lower_object_filter(filter, ctx)?;
-            Ok(EngineActivationRestriction::condition(
-                spellwake_engine::toolbox::ConditionExpr::controls_matching(obj_filter, *min_count),
-            ))
+            if let Ok(obj_filter) = lower_object_filter(filter, ctx) {
+                Ok(EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::controls_matching(
+                        obj_filter, *min_count,
+                    ),
+                ))
+            } else {
+                let cond_expr = super::condition::lower_condition_expr(cond, ctx)?;
+                if !cond_expr.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:restriction:nonworld-condition",
+                    ));
+                }
+                Ok(EngineActivationRestriction::condition(cond_expr))
+            }
         }
         v2::ConditionExpr::SubjectMatches { subject, filter }
             if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>

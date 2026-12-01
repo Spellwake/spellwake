@@ -873,6 +873,28 @@ impl EffectWindow {
                         seen_names.push(names);
                     }
                 }
+                TargetRelationConstraint::NoSharedCreatureType => {
+                    let mut seen_subtypes: Vec<
+                        &std::collections::BTreeSet<
+                            spellwake_contracts::creature_types::CreatureTypeId,
+                        >,
+                    > = Vec::new();
+                    for &t in targets {
+                        let TargetRef::Object(oid) = t else {
+                            return false;
+                        };
+                        let Some(proj) = evaluated.get(oid) else {
+                            return false;
+                        };
+                        if seen_subtypes.iter().any(|prev| {
+                            prev.iter()
+                                .any(|st| proj.current_creature_subtypes.contains(st))
+                        }) {
+                            return false;
+                        }
+                        seen_subtypes.push(&proj.current_creature_subtypes);
+                    }
+                }
                 TargetRelationConstraint::MaxTotalPower(_)
                 | TargetRelationConstraint::MinTotalPower(_) => {}
             }
@@ -925,7 +947,8 @@ impl EffectWindow {
                 | TargetRelationConstraint::DifferentManaValues
                 | TargetRelationConstraint::DifferentCardTypes
                 | TargetRelationConstraint::SharedCardType
-                | TargetRelationConstraint::DifferentNames => {}
+                | TargetRelationConstraint::DifferentNames
+                | TargetRelationConstraint::NoSharedCreatureType => {}
             }
         }
         Ok(true)

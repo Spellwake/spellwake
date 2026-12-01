@@ -2916,6 +2916,28 @@ fn lower_count_expr(
                     },
                 ));
             }
+        } else if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES)
+            && filter.controller.is_none()
+            && let [v2::FilterPredicate::AnyOf(branches)] = filter.predicates.as_slice()
+            && !branches.is_empty()
+            && branches
+                .iter()
+                .all(|b| b.controller == Some(ast::ControllerRelation::You))
+        {
+            let mut cleaned = filter.clone();
+            cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            if let [v2::FilterPredicate::AnyOf(mut_branches)] = cleaned.predicates.as_mut_slice() {
+                for b in mut_branches.iter_mut() {
+                    b.controller = None;
+                }
+            }
+            let obj = lower_object_filter(&cleaned, ctx)?;
+            return Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ControlledDistinctNames {
+                    player: ResolvingPlayer::Controller,
+                    filter: Box::new(obj),
+                },
+            ));
         }
         if matches!(
             filter.controller,

@@ -1587,7 +1587,23 @@ fn apply_stat_bounds_to_clause(
                         "v2:filter:multiple-power-bounds",
                     ));
                 }
-                clause.power = lower_power_filter(bound.op, bound.value.as_ref(), ctx)?;
+                match lower_power_filter(bound.op, bound.value.as_ref(), ctx) {
+                    Ok(pf) => clause.power = pf,
+                    Err(e) => {
+                        if clause.dynamic_stat_bound.is_none()
+                            && let Some(dsb) = lower_dynamic_stat_bound(
+                                spellwake_engine::program::FilterStatKind::Power,
+                                bound.op,
+                                bound.value.as_ref(),
+                                ctx,
+                            )
+                        {
+                            clause.dynamic_stat_bound = Some(dsb);
+                        } else {
+                            return Err(e);
+                        }
+                    }
+                }
             }
             ast::StatKind::Toughness => {
                 if clause.toughness != ToughnessFilter::Any {
@@ -1595,7 +1611,23 @@ fn apply_stat_bounds_to_clause(
                         "v2:filter:multiple-toughness-bounds",
                     ));
                 }
-                clause.toughness = lower_toughness_filter(bound.op, bound.value.as_ref(), ctx)?;
+                match lower_toughness_filter(bound.op, bound.value.as_ref(), ctx) {
+                    Ok(tf) => clause.toughness = tf,
+                    Err(e) => {
+                        if clause.dynamic_stat_bound.is_none()
+                            && let Some(dsb) = lower_dynamic_stat_bound(
+                                spellwake_engine::program::FilterStatKind::Toughness,
+                                bound.op,
+                                bound.value.as_ref(),
+                                ctx,
+                            )
+                        {
+                            clause.dynamic_stat_bound = Some(dsb);
+                        } else {
+                            return Err(e);
+                        }
+                    }
+                }
             }
             ast::StatKind::ManaValue => {
                 if ctx.has_chosen_number
@@ -1612,8 +1644,23 @@ fn apply_stat_bounds_to_clause(
                             "v2:filter:multiple-mana-value-bounds",
                         ));
                     }
-                    clause.mana_value =
-                        lower_mana_value_filter(bound.op, bound.value.as_ref(), ctx)?;
+                    match lower_mana_value_filter(bound.op, bound.value.as_ref(), ctx) {
+                        Ok(mf) => clause.mana_value = mf,
+                        Err(e) => {
+                            if clause.dynamic_stat_bound.is_none()
+                                && let Some(dsb) = lower_dynamic_stat_bound(
+                                    spellwake_engine::program::FilterStatKind::ManaValue,
+                                    bound.op,
+                                    bound.value.as_ref(),
+                                    ctx,
+                                )
+                            {
+                                clause.dynamic_stat_bound = Some(dsb);
+                            } else {
+                                return Err(e);
+                            }
+                        }
+                    }
                 }
             }
             ast::StatKind::Loyalty => {
@@ -1639,14 +1686,14 @@ fn lower_power_filter(
                 .and_then(|v| i16::try_from(v).ok())
                 .map(PowerFilter::AtLeast)
                 .ok_or(LoweringError::Unsupported("v2:filter:power-range")),
-            ast::CompareOp::Le => u16::try_from(n)
+            ast::CompareOp::Le => i16::try_from(n)
                 .map(PowerFilter::AtMost)
-                .map_err(|_| LoweringError::Unsupported("v2:filter:negative-power-max")),
+                .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Lt => n
                 .checked_sub(1)
-                .and_then(|v| u16::try_from(v).ok())
+                .and_then(|v| i16::try_from(v).ok())
                 .map(PowerFilter::AtMost)
-                .ok_or(LoweringError::Unsupported("v2:filter:negative-power-max")),
+                .ok_or(LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Eq => i16::try_from(n)
                 .map(PowerFilter::Equal)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
@@ -3372,33 +3419,53 @@ fn apply_predicates_to_clause(
                 )?;
             }
             v2::FilterPredicate::MinCounters { kind, count } => {
-                if *count != 1 {
+                if *count == 0 {
                     return Err(LoweringError::Unsupported("v2:filter:pred:min-counters"));
                 }
-                match kind {
-                    None | Some(v2::CounterKind::Any) => {
-                        clause.flags = clause.flags.union(ObjectFilterFlags::WITH_ANY_COUNTER);
-                    }
-                    Some(v2::CounterKind::PlusOnePlusOne) => {
-                        clause.flags = clause.flags.union(ObjectFilterFlags::WITH_PLUS_ONE_COUNTER);
-                    }
-                    Some(v2::CounterKind::MinusOneMinusOne) => {
-                        clause.flags = clause
-                            .flags
-                            .union(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER);
-                    }
-                    Some(other) => {
-                        let ck = lower_counter_kind(other)?;
-                        if let Some(existing) = clause.required_counter_kind {
-                            if existing != ck {
-                                return Err(LoweringError::Unsupported(
-                                    "v2:filter:pred:multiple-counter-kinds",
-                                ));
+                if *count == 1 {
+                    match kind {
+                        None | Some(v2::CounterKind::Any) => {
+                            clause.flags = clause.flags.union(ObjectFilterFlags::WITH_ANY_COUNTER);
+                        }
+                        Some(v2::CounterKind::PlusOnePlusOne) => {
+                            clause.flags =
+                                clause.flags.union(ObjectFilterFlags::WITH_PLUS_ONE_COUNTER);
+                        }
+                        Some(v2::CounterKind::MinusOneMinusOne) => {
+                            clause.flags = clause
+                                .flags
+                                .union(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER);
+                        }
+                        Some(other) => {
+                            let ck = lower_counter_kind(other)?;
+                            if let Some(existing) = clause.required_counter_kind {
+                                if existing != ck {
+                                    return Err(LoweringError::Unsupported(
+                                        "v2:filter:pred:multiple-counter-kinds",
+                                    ));
+                                }
+                            } else {
+                                clause.required_counter_kind = Some(ck);
                             }
-                        } else {
-                            clause.required_counter_kind = Some(ck);
                         }
                     }
+                } else {
+                    let Some(k) = kind.as_ref() else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:min-counters"));
+                    };
+                    let Ok(min_u8) = u8::try_from(*count) else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:min-counters"));
+                    };
+                    let ck = lower_counter_kind(k)?;
+                    if let Some(existing) = clause.required_counter_kind
+                        && existing != ck
+                    {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:multiple-counter-kinds",
+                        ));
+                    }
+                    clause.required_counter_kind = Some(ck);
+                    clause.required_counter_min = clause.required_counter_min.max(min_u8);
                 }
             }
             v2::FilterPredicate::ControlledByPlayerRef(player) => match player {
@@ -3477,6 +3544,10 @@ fn apply_predicates_to_clause(
                         let color_filter = match n {
                             0 => ObjectColorFilter::Colorless,
                             1 => ObjectColorFilter::Monocolored,
+                            2..=4 => ObjectColorFilter::ColorCount {
+                                count: *n,
+                                negated: false,
+                            },
                             _ => {
                                 return Err(LoweringError::Unsupported(
                                     "v2:filter:pred:exact-color-count",
@@ -3493,19 +3564,24 @@ fn apply_predicates_to_clause(
                 }
             }
             v2::FilterPredicate::NotExactColorCount(n) => {
-                if *n != 0 {
+                let color_filter = if *n == 0 {
+                    ObjectColorFilter::Colored
+                } else if *n <= 5 {
+                    ObjectColorFilter::ColorCount {
+                        count: *n,
+                        negated: true,
+                    }
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:not-exact-color-count",
+                    ));
+                };
+                if clause.color != ObjectColorFilter::Any && clause.color != color_filter {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:not-exact-color-count",
                     ));
                 }
-                if clause.color != ObjectColorFilter::Any
-                    && clause.color != ObjectColorFilter::Colored
-                {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:pred:not-exact-color-count",
-                    ));
-                }
-                clause.color = ObjectColorFilter::Colored;
+                clause.color = color_filter;
             }
             v2::FilterPredicate::PutIntoHandThisWay { actor } => {
                 if actor.is_none() {
@@ -5332,9 +5408,14 @@ fn apply_shares_property(
                     .union(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE);
                 Ok(())
             }
-            _ => Err(LoweringError::Unsupported(
+            _ => apply_relation_predicate(
+                clause,
+                property,
+                spellwake_engine::program::RelationReference::Source,
+                negated,
+                false,
                 "v2:filter:pred:shares-property-source",
-            )),
+            ),
         };
     }
 
@@ -5695,6 +5776,30 @@ fn apply_shares_property(
                     return Ok(());
                 }
             }
+            if let v2::SubjectRef::Group(ref_flt) = other
+                && ref_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                && ref_flt.stat_bounds.is_empty()
+                && ref_flt.any_types.is_empty()
+                && ref_flt.all_types.is_empty()
+                && ref_flt.forbidden_types.is_empty()
+                && (ref_flt.predicates.is_empty()
+                    || (ref_flt.predicates.len() == 1
+                        && matches!(ref_flt.predicates[0], v2::FilterPredicate::Exclude(_))))
+            {
+                let rel_ref = if ref_flt.controller == Some(ast::ControllerRelation::You) {
+                    spellwake_engine::program::RelationReference::AnotherSameControllerPermanent
+                } else {
+                    spellwake_engine::program::RelationReference::AnotherBattlefieldPermanent
+                };
+                return apply_relation_predicate(
+                    clause,
+                    property,
+                    rel_ref,
+                    negated,
+                    false,
+                    "v2:filter:pred:shares-property-ref",
+                );
+            }
             Err(LoweringError::Unsupported(
                 "v2:filter:pred:shares-property-ref",
             ))
@@ -5759,9 +5864,14 @@ fn apply_shares_property_with_trigger(
             clause.flags = clause.flags.union(ObjectFilterFlags::SAME_NAME_AS_TRIGGER);
             Ok(())
         }
-        _ => Err(LoweringError::Unsupported(
+        _ => apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::TriggerSubject,
+            negated,
+            false,
             "v2:filter:pred:shares-property-trigger",
-        )),
+        ),
     }
 }
 
@@ -5795,9 +5905,14 @@ fn apply_shares_property_with_last_moved(
                 .union(ObjectFilterFlags::SAME_NAME_AS_LAST_MOVED);
             Ok(())
         }
-        _ => Err(LoweringError::Unsupported(
+        _ => apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::LastMoved,
+            negated,
+            false,
             "v2:filter:pred:shares-property-last-moved",
-        )),
+        ),
     }
 }
 
@@ -5829,9 +5944,14 @@ fn apply_shares_property_with_target(
             clause.flags = clause.flags.union(ObjectFilterFlags::SAME_NAME_AS_TARGET);
             Ok(())
         }
-        _ => Err(LoweringError::Unsupported(
+        _ => apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::Target,
+            negated,
+            false,
             "v2:filter:pred:shares-property-target",
-        )),
+        ),
     }
 }
 
@@ -7157,6 +7277,7 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.required_counter_kind = Some(ck);
     }
+    base.required_counter_min = base.required_counter_min.max(extra.required_counter_min);
     if let Some(ck) = extra.forbidden_counter_kind {
         if base.forbidden_counter_kind.is_some_and(|prev| prev != ck) {
             return Err(LoweringError::Unsupported(
@@ -7229,6 +7350,18 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
             return Err(LoweringError::Unsupported("v2:filter:merge-turn-history"));
         }
         base.turn_history = Some(th);
+    }
+    if let Some(dsb) = extra.dynamic_stat_bound {
+        if base.dynamic_stat_bound.is_some_and(|prev| prev != dsb) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-dynamic-bound"));
+        }
+        base.dynamic_stat_bound = Some(dsb);
+    }
+    if let Some(rp) = extra.relation_predicate {
+        if base.relation_predicate.is_some_and(|prev| prev != rp) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-relation"));
+        }
+        base.relation_predicate = Some(rp);
     }
     Ok(base)
 }
@@ -8145,6 +8278,10 @@ fn extract_multi_target_flag_and_pred_constraints(
             }
             (v2::SharedProperty::CardType | v2::SharedProperty::PermanentType, false) => {
                 push_unique(TargetRelationConstraint::SharedCardType);
+                false
+            }
+            (v2::SharedProperty::CreatureType, true) => {
+                push_unique(TargetRelationConstraint::NoSharedCreatureType);
                 false
             }
             _ => true,
@@ -10497,5 +10634,227 @@ pub(crate) fn lower_spell_filter(
         target_shape,
         ordinal_this_turn,
         special,
+    })
+}
+
+fn lower_shared_property(
+    property: v2::SharedProperty,
+) -> Option<spellwake_engine::program::SharedObjectProperty> {
+    use spellwake_engine::program::SharedObjectProperty as P;
+    match property {
+        v2::SharedProperty::Color => Some(P::Color),
+        v2::SharedProperty::CardType => Some(P::CardType),
+        v2::SharedProperty::PermanentType => Some(P::PermanentType),
+        v2::SharedProperty::CreatureType => Some(P::CreatureType),
+        v2::SharedProperty::LandType => Some(P::LandType),
+        v2::SharedProperty::Name => Some(P::Name),
+        v2::SharedProperty::ManaValue => Some(P::ManaValue),
+        _ => None,
+    }
+}
+
+fn apply_relation_predicate(
+    clause: &mut ObjectClause,
+    property: v2::SharedProperty,
+    reference: spellwake_engine::program::RelationReference,
+    negated: bool,
+    match_all: bool,
+    err_tag: &'static str,
+) -> LowerResult<()> {
+    if clause.relation_predicate.is_some() {
+        return Err(LoweringError::Unsupported(err_tag));
+    }
+    let Some(prop) = lower_shared_property(property) else {
+        return Err(LoweringError::Unsupported(err_tag));
+    };
+    clause.relation_predicate = Some(spellwake_engine::program::ObjectRelationPredicate {
+        property: prop,
+        reference,
+        negated,
+        match_all,
+    });
+    Ok(())
+}
+
+fn lower_dynamic_stat_bound(
+    stat: spellwake_engine::program::FilterStatKind,
+    op: ast::CompareOp,
+    val: &v2::ValueExpr,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_engine::program::DynamicStatBound> {
+    use spellwake_engine::program::{DynamicBoundValue, DynamicStatBound, FilterStatKind};
+    let cmp = lower_compare_op(op);
+    let value = match val {
+        v2::ValueExpr::Devotion(mask) => DynamicBoundValue::Devotion(lower_color_mask(*mask)),
+        v2::ValueExpr::DomainCount(v2::PlayerRef::You) => DynamicBoundValue::ControllerDomain,
+        v2::ValueExpr::PlayerStat {
+            player: v2::PlayerRef::ThatPlayer,
+            stat: ast::PlayerStatKind::CardsInHand,
+        } => DynamicBoundValue::ObjectControllerHandSize,
+        v2::ValueExpr::CounterCount { subject, kind }
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            ) =>
+        {
+            let ck = lower_counter_kind(kind).ok()?;
+            DynamicBoundValue::CandidateCounters(ck)
+        }
+        v2::ValueExpr::EventCountThisTurn {
+            event: v2::TurnEventKind::LifeLost,
+            player: Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
+            exclude_first: false,
+        } => DynamicBoundValue::OpponentsLifeLostThisTurn,
+        v2::ValueExpr::ObjectStat {
+            subject,
+            stat: rhs_stat,
+        } => {
+            let rhs_kind = match rhs_stat {
+                ast::StatKind::Power => FilterStatKind::Power,
+                ast::StatKind::Toughness => FilterStatKind::Toughness,
+                ast::StatKind::ManaValue => FilterStatKind::ManaValue,
+                ast::StatKind::Loyalty => return None,
+            };
+            let is_host = matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                )
+            ) || (ctx.attached_host_antecedent
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_none()
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                ));
+            if is_host {
+                DynamicBoundValue::AttachedHostStat(rhs_kind)
+            } else {
+                return None;
+            }
+        }
+        v2::ValueExpr::Count(flt)
+            if flt.controller == Some(ast::ControllerRelation::You)
+                && flt.zones.is_empty()
+                && flt.predicates.is_empty()
+                && flt.stat_bounds.is_empty()
+                && flt.flags.is_empty()
+                && !flt.subtypes.is_empty()
+                && flt.subtypes.len() <= 2
+                && (flt.subtypes.len() == 1 || flt.subtypes_match_any) =>
+        {
+            let first =
+                match resolve_single_subtype(&flt.subtypes[0], ast::CardTypeMask::CREATURE, ctx)
+                    .ok()?
+                {
+                    SingleSubtype::Creature(ct) => ct,
+                    _ => return None,
+                };
+            let second = if let Some(s2) = flt.subtypes.get(1) {
+                match resolve_single_subtype(s2, ast::CardTypeMask::CREATURE, ctx).ok()? {
+                    SingleSubtype::Creature(ct) => Some(ct),
+                    _ => return None,
+                }
+            } else {
+                None
+            };
+            DynamicBoundValue::ControllerSubtypeUnionCount(first, second)
+        }
+        v2::ValueExpr::Add(lhs, rhs) => {
+            let pair = if let Some(k) = lower_value_const(lhs) {
+                Some((k, rhs.as_ref()))
+            } else {
+                lower_value_const(rhs).map(|k| (k, lhs.as_ref()))
+            };
+            if let Some((
+                k,
+                v2::ValueExpr::ObjectStat {
+                    subject,
+                    stat: rhs_stat,
+                },
+            )) = pair
+                && let Ok(offset) = i8::try_from(k)
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ExiledObject
+                            | v2::AnaphoraRef::TheExiledCard
+                            | v2::AnaphoraRef::SacrificedObject
+                            | v2::AnaphoraRef::DiscardedObject
+                    )
+                )
+            {
+                let rhs_kind = match rhs_stat {
+                    ast::StatKind::Power => FilterStatKind::Power,
+                    ast::StatKind::Toughness => FilterStatKind::Toughness,
+                    ast::StatKind::ManaValue => FilterStatKind::ManaValue,
+                    ast::StatKind::Loyalty => return None,
+                };
+                DynamicBoundValue::LastMovedStatOffset {
+                    stat: rhs_kind,
+                    offset,
+                }
+            } else {
+                return None;
+            }
+        }
+        v2::ValueExpr::Sub(lhs, rhs)
+            if stat == FilterStatKind::Power
+                && matches!(
+                    rhs.as_ref(),
+                    v2::ValueExpr::ObjectStat {
+                        subject,
+                        stat: ast::StatKind::Toughness,
+                    } if matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                    )
+                ) =>
+        {
+            if let v2::ValueExpr::Add(a, b) = lhs.as_ref()
+                && let (
+                    v2::ValueExpr::ObjectStat {
+                        subject: s1,
+                        stat: ast::StatKind::Power,
+                    },
+                    v2::ValueExpr::ObjectStat {
+                        subject: s2,
+                        stat: ast::StatKind::Toughness,
+                    },
+                ) = (a.as_ref(), b.as_ref())
+                && s1 == s2
+                && ctx.in_trigger
+                && matches!(
+                    s1.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::It
+                    )
+                )
+            {
+                return Some(DynamicStatBound {
+                    stat: FilterStatKind::TotalPowerAndToughness,
+                    op: cmp,
+                    value: DynamicBoundValue::TriggerSubjectStat(
+                        FilterStatKind::TotalPowerAndToughness,
+                    ),
+                });
+            }
+            return None;
+        }
+        _ => return None,
+    };
+    Some(DynamicStatBound {
+        stat,
+        op: cmp,
+        value,
     })
 }

@@ -10542,6 +10542,17 @@ fn lower_prompt_choice(
                     }
                     return Ok(());
                 }
+                v2::SubjectRef::TargetObject {
+                    filter,
+                    count,
+                    another,
+                } if atoms::has_target_filter_extras(filter, *count, ctx) => {
+                    let slot_id =
+                        atoms::register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                    sync_ctx_target_flags(acc, ctx);
+                    ctx.last_moved_binding = Some(slot_id);
+                    return Ok(());
+                }
                 v2::SubjectRef::TargetObject { .. } | v2::SubjectRef::AnyTarget => {
                     // "Choose [up to N / any number of] target <objects>" selects targets on cast;
                     // register the target on `acc` and clear `last_moved_binding` so downstream

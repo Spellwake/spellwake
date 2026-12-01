@@ -401,10 +401,11 @@ use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter, ControllerFilter,
-    DynamicStatAnchor, EffectSubject, ExactNameKey, KeywordTag, ManaValueFilter, ObjectClause,
-    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, ObjectTurnHistory,
-    PowerFilter, SingleSubtype, SourceRelation, SubtypeFilter, SubtypeList, SupertypeMask,
-    ToughnessFilter,
+    DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject, ExactNameKey,
+    FilterStatKind, KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
+    ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate, ObjectTurnHistory, PowerFilter,
+    RelationReference, SharedObjectProperty, SingleSubtype, SourceRelation, SubtypeFilter,
+    SubtypeList, SupertypeMask, ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -912,6 +913,8 @@ pub enum SearchPairConstraint {
     DistinctLandTypes(LandType, LandType),
     /// All chosen cards in the search must have different names (CR 201.2).
     DifferentNames,
+    /// All chosen creature cards in the search must have different powers.
+    DifferentPowers,
 }
 
 /// Post-entry rule attached to cards put onto the battlefield by a library search.

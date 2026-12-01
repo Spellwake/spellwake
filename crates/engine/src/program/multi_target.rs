@@ -24,6 +24,7 @@ pub enum TargetRelationConstraint {
     MaxTotalPower(Box<ValueExpr>),
     MinTotalPower(Box<ValueExpr>),
     DifferentNames,
+    NoSharedCreatureType,
 }
 
 /// Complete heterogeneous multi-target announcement contract (`BodyTarget::MultiTarget`).

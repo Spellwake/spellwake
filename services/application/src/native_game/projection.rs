@@ -2334,6 +2334,9 @@ fn project_protection_clause(
             any_of: project_color_mask(any_of),
             none_of: project_color_mask(none_of),
         },
+        ObjectColorFilter::ColorCount { .. } => {
+            return Err(NativeProjectionError::InvalidSnapshot);
+        }
     };
     let subtype = clause
         .subtype

@@ -267,6 +267,11 @@ pub enum ObjectColorFilter {
         any_of: ColorMask,
         none_of: ColorMask,
     },
+    /// Object must have (or not have, when `negated`) an exact number of colors.
+    ColorCount {
+        count: u8,
+        negated: bool,
+    },
 }
 
 impl ObjectColorFilter {
@@ -317,6 +322,10 @@ impl ObjectColorFilter {
             Self::Monocolored => colors.len() == 1,
             Self::Mask { any_of, none_of } => {
                 any_of.matches_any(colors) && none_of.matches_none(colors)
+            }
+            Self::ColorCount { count, negated } => {
+                let eq = colors.len() == usize::from(count);
+                if negated { !eq } else { eq }
             }
         }
     }
@@ -835,7 +844,7 @@ pub enum PowerFilter {
     /// Power is at least `minimum`.
     AtLeast(i16),
     /// Power is at most `maximum`.
-    AtMost(u16),
+    AtMost(i16),
     /// Power equals `exact`.
     Equal(i16),
     /// Power is at most the announced X (bound at activation time).
@@ -1484,6 +1493,127 @@ pub struct BoundObjectRelation {
     pub relation: ObjectRelation,
 }
 
+/// Which numeric characteristic of a candidate or reference object is compared in [`DynamicStatBound`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FilterStatKind {
+    Power,
+    Toughness,
+    ManaValue,
+    TotalPowerAndToughness,
+}
+
+/// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DynamicBoundValue {
+    /// Controller's devotion to `colors`.
+    Devotion(ColorMask),
+    /// Number of basic land types among lands controlled by the resolving controller (Domain).
+    ControllerDomain,
+    /// Number of cards in the candidate object's controller's hand (e.g. Noetic Scales).
+    ObjectControllerHandSize,
+    /// Number of counters of `kind` on the candidate object itself (e.g. Corrosion).
+    CandidateCounters(crate::effects::CounterKind),
+    /// Total life lost by opponents of the resolving controller this turn (e.g. Abaddon).
+    OpponentsLifeLostThisTurn,
+    /// Numeric stat of the permanent to which the ability source is attached (e.g. Ironclaw Curse).
+    AttachedHostStat(FilterStatKind),
+    /// Permanents controlled by the resolving controller matching either creature subtype.
+    ControllerSubtypeUnionCount(CreatureTypeId, Option<CreatureTypeId>),
+    /// Numeric stat of the most recently moved/exiled/sacrificed object plus a constant offset.
+    LastMovedStatOffset { stat: FilterStatKind, offset: i8 },
+    /// Numeric stat of the triggering object (e.g. Wild Pair total P+T).
+    TriggerSubjectStat(FilterStatKind),
+    /// Number of colored mana symbols matching `colors` in the candidate object's mana cost.
+    CandidateColorManaSymbols(ColorMask),
+}
+
+impl DynamicBoundValue {
+    pub(crate) fn rewrite(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
+        if let Self::ControllerSubtypeUnionCount(first, second) = self {
+            if *first == from {
+                *first = to;
+            }
+            if let Some(sec) = second
+                && *sec == from
+            {
+                *sec = to;
+            }
+        }
+    }
+
+    pub(crate) fn validate_vocabulary(
+        self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        if let Self::ControllerSubtypeUnionCount(first, second) = self {
+            if vocabulary.label(first).is_none() {
+                return Err(DefinitionError::ForeignCreatureType);
+            }
+            if let Some(sec) = second
+                && vocabulary.label(sec).is_none()
+            {
+                return Err(DefinitionError::ForeignCreatureType);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compositional dynamic stat bound on an [`ObjectClause`], keeping new dynamic comparisons
+/// out of the capped [`DynamicStatAnchor`] enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DynamicStatBound {
+    pub stat: FilterStatKind,
+    pub op: super::Comparison,
+    pub value: DynamicBoundValue,
+}
+
+/// Shared characteristic tested by [`ObjectRelationPredicate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SharedObjectProperty {
+    Color,
+    CardType,
+    PermanentType,
+    CreatureType,
+    LandType,
+    Name,
+    ManaValue,
+    Controller,
+}
+
+/// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RelationReference {
+    /// The resolving spell or ability's source object.
+    Source,
+    /// The triggering event's subject object.
+    TriggerSubject,
+    /// The resolving spell or ability's targeted object.
+    Target,
+    /// The permanent to which the ability source is attached.
+    AttachedHost,
+    /// The most recently moved, exiled, discarded, sacrificed, or chosen object(s).
+    LastMoved,
+    /// Object(s) bound in `ExecEnv` at `BindingId`.
+    Bound(crate::toolbox::BindingId),
+    /// Any other permanent currently on the battlefield (e.g. Eye of Singularity).
+    AnotherBattlefieldPermanent,
+    /// Any other permanent controlled by the same controller on the battlefield.
+    AnotherSameControllerPermanent,
+}
+
+/// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
+/// checks without allocating new [`ObjectFilterFlags`] bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObjectRelationPredicate {
+    pub property: SharedObjectProperty,
+    pub reference: RelationReference,
+    /// When true, requires the candidate NOT to share `property` with `reference`.
+    pub negated: bool,
+    /// When true, requires sharing with every object in `reference`; otherwise any object.
+    pub match_all: bool,
+}
+
 /// Parameterized turn-history predicate on an [`ObjectClause`], keeping one-off turn checks
 /// out of the fixed 256-bit [`ObjectFilterFlags`] mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1546,8 +1676,10 @@ pub struct ObjectClause {
     pub tapped: Option<bool>,
     pub token: Option<bool>,
     pub flags: ObjectFilterFlags,
-    /// Require at least one counter of this specific permanent counter kind on the object.
+    /// Require at least one counter (or `required_counter_min` when >= 2) of this counter kind.
     pub required_counter_kind: Option<crate::effects::CounterKind>,
+    /// Minimum number of counters of `required_counter_kind` required (`0` or `1` means `>= 1`).
+    pub required_counter_min: u8,
     /// Forbid any counter of this specific permanent counter kind on the object.
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
@@ -1573,6 +1705,10 @@ pub struct ObjectClause {
     pub controller_controls_land_type: Option<crate::land::LandType>,
     /// Optional parameterized turn-history check on the candidate object.
     pub turn_history: Option<ObjectTurnHistory>,
+    /// Optional compositional dynamic stat bound on the candidate object.
+    pub dynamic_stat_bound: Option<DynamicStatBound>,
+    /// Optional compositional relational property-sharing predicate on the candidate object.
+    pub relation_predicate: Option<ObjectRelationPredicate>,
 }
 
 impl ObjectClause {
@@ -1600,6 +1736,7 @@ impl ObjectClause {
             token: None,
             flags: ObjectFilterFlags::EMPTY,
             required_counter_kind: None,
+            required_counter_min: 0,
             forbidden_counter_kind: None,
             exact_name: None,
             required_keyword_tag: None,
@@ -1613,6 +1750,8 @@ impl ObjectClause {
             bound_relation: None,
             controller_controls_land_type: None,
             turn_history: None,
+            dynamic_stat_bound: None,
+            relation_predicate: None,
         }
     }
 
@@ -1951,6 +2090,18 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_turn_history(mut self, history: ObjectTurnHistory) -> Self {
         self.turn_history = Some(history);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_dynamic_stat_bound(mut self, bound: DynamicStatBound) -> Self {
+        self.dynamic_stat_bound = Some(bound);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_relation_predicate(mut self, pred: ObjectRelationPredicate) -> Self {
+        self.relation_predicate = Some(pred);
         self
     }
 
@@ -2966,6 +3117,16 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn with_dynamic_stat_bound(self, bound: DynamicStatBound) -> Self {
+        map_const_clauses!(self, with_dynamic_stat_bound, bound)
+    }
+
+    #[must_use]
+    pub const fn with_relation_predicate(self, pred: ObjectRelationPredicate) -> Self {
+        map_const_clauses!(self, with_relation_predicate, pred)
+    }
+
+    #[must_use]
     pub const fn with_subtype(self, kind: CreatureTypeId) -> Self {
         map_const_clauses!(self, with_subtype, kind)
     }
@@ -3214,17 +3375,17 @@ impl ObjectFilter {
                 value as i16
             };
             clause.power = match clause.power {
-                PowerFilter::AtMostX => PowerFilter::AtMost(value),
+                PowerFilter::AtMostX => PowerFilter::AtMost(signed),
                 PowerFilter::EqualX => PowerFilter::Equal(signed),
                 PowerFilter::AtLeastX => PowerFilter::AtLeast(signed),
                 PowerFilter::CompareAnchor {
                     op,
                     anchor: DynamicStatAnchor::ChosenX,
                 } => match op {
-                    super::Comparison::LessOrEqual => PowerFilter::AtMost(value),
+                    super::Comparison::LessOrEqual => PowerFilter::AtMost(signed),
                     super::Comparison::Equal => PowerFilter::Equal(signed),
                     super::Comparison::GreaterOrEqual => PowerFilter::AtLeast(signed),
-                    super::Comparison::Less => PowerFilter::AtMost(value.saturating_sub(1)),
+                    super::Comparison::Less => PowerFilter::AtMost(signed.saturating_sub(1)),
                     super::Comparison::Greater => PowerFilter::AtLeast(signed.saturating_add(1)),
                     super::Comparison::NotEqual | super::Comparison::IsPrime => clause.power,
                 },
@@ -3462,19 +3623,19 @@ impl ObjectFilter {
                 }
                 super::Comparison::Less => {
                     let max = target_power.saturating_sub(1);
-                    if max < 0 {
-                        PowerFilter::Equal(i16::MIN)
+                    PowerFilter::AtMost(i16::try_from(max).unwrap_or(if max < 0 {
+                        i16::MIN
                     } else {
-                        PowerFilter::AtMost(u16::try_from(max).unwrap_or(u16::MAX))
-                    }
+                        i16::MAX
+                    }))
                 }
-                super::Comparison::LessOrEqual => {
-                    if target_power < 0 {
-                        PowerFilter::Equal(i16::MIN)
+                super::Comparison::LessOrEqual => PowerFilter::AtMost(
+                    i16::try_from(target_power).unwrap_or(if target_power < 0 {
+                        i16::MIN
                     } else {
-                        PowerFilter::AtMost(u16::try_from(target_power).unwrap_or(u16::MAX))
-                    }
-                }
+                        i16::MAX
+                    }),
+                ),
                 super::Comparison::Greater => PowerFilter::AtLeast(
                     i16::try_from(target_power.saturating_add(1)).unwrap_or(i16::MAX),
                 ),
@@ -3676,6 +3837,9 @@ impl ObjectFilter {
             if let ManaValueFilter::CompareAnchor { anchor, .. } = &mut c.mana_value {
                 anchor.rewrite(from, to);
             }
+            if let Some(bound) = &mut c.dynamic_stat_bound {
+                bound.value.rewrite(from, to);
+            }
         }
         match self {
             Self::Clause(a) => rewrite_clause(a, from, to),
@@ -3710,6 +3874,9 @@ impl ObjectFilter {
             }
             if let ManaValueFilter::CompareAnchor { anchor, .. } = c.mana_value {
                 anchor.validate_vocabulary(vocabulary)?;
+            }
+            if let Some(bound) = c.dynamic_stat_bound {
+                bound.value.validate_vocabulary(vocabulary)?;
             }
             Ok(())
         }
@@ -3795,6 +3962,8 @@ impl ObjectFilter {
                 || c.bound_relation.is_some()
                 || c.controller_controls_land_type.is_some()
                 || c.turn_history.is_some()
+                || c.dynamic_stat_bound.is_some()
+                || c.relation_predicate.is_some()
             {
                 return false;
             }
@@ -4651,5 +4820,37 @@ mod wave14_object_filter_tests {
             enchanted.affected_players(),
             AffectedPlayers::One(super::super::ResolvingPlayer::EnchantedPlayer)
         );
+    }
+
+    #[test]
+    fn color_count_and_negative_power_bound_match_accurately() {
+        let mut two = BTreeSet::new();
+        two.insert(Color::White);
+        two.insert(Color::Blue);
+        let mut one = BTreeSet::new();
+        one.insert(Color::Red);
+
+        let exact_two = ObjectColorFilter::ColorCount {
+            count: 2,
+            negated: false,
+        };
+        assert!(exact_two.matches(&two));
+        assert!(!exact_two.matches(&one));
+
+        let not_two = ObjectColorFilter::ColorCount {
+            count: 2,
+            negated: true,
+        };
+        assert!(!not_two.matches(&two));
+        assert!(not_two.matches(&one));
+
+        let neg_power = ObjectFilter::creature().with_power(PowerFilter::AtMost(-1));
+        assert!(matches!(
+            neg_power,
+            ObjectFilter::Clause(ObjectClause {
+                power: PowerFilter::AtMost(-1),
+                ..
+            })
+        ));
     }
 }

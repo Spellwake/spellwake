@@ -21877,5 +21877,166 @@ fn lane_b_wave2_vesuva_enters_tapped_as_copy_of_land() {
     );
 }
 
+#[test]
+fn lane_a_w1_relational_and_dynamic_bound_filters() {
+    let vocab = test_vocab();
+
+    // 1. DynamicStatBound: Devotion, ControllerDomain, ObjectControllerHandSize,
+    //    CandidateCounters, AttachedHostStat, LastMovedStatOffset, OpponentsLifeLostThisTurn,
+    //    TriggerSubjectStat(TotalPowerAndToughness).
+    let _grim = compile_card(
+        &vocab,
+        "Grim Servant",
+        "Creature — Zombie",
+        Some("{3}{B}"),
+        Some(("3", "2")),
+        "Menace\nWhen this creature enters, search your library for a card with mana value less than or equal to your devotion to black, reveal it, put it into your hand, then shuffle. You lose 3 life.",
+    );
+    let _zar = compile_card(
+        &vocab,
+        "Zar Ojanen, Scion of Efrava",
+        "Legendary Creature — Elf Warrior",
+        Some("{3}{G}{W}"),
+        Some(("4", "4")),
+        "Domain — Whenever Zar Ojanen becomes tapped, put a +1/+1 counter on each creature you control with toughness less than the number of basic land types among lands you control.",
+    );
+    let _noetic = compile_card(
+        &vocab,
+        "Noetic Scales",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "At the beginning of each player's upkeep, return to its owner's hand each creature that player controls with power greater than the number of cards in their hand.",
+    );
+    let _ironclaw = compile_card(
+        &vocab,
+        "Ironclaw Curse",
+        "Enchantment — Aura",
+        Some("{R}"),
+        None,
+        "Enchant creature\nEnchanted creature gets -0/-1.\nEnchanted creature can't block creatures with power equal to or greater than the enchanted creature's toughness.",
+    );
+    let _wild_pair = compile_card(
+        &vocab,
+        "Wild Pair",
+        "Enchantment",
+        Some("{4}{G}{G}"),
+        None,
+        "Whenever a creature enters, if you cast it from your hand, you may search your library for a creature card with the same total power and toughness, put it onto the battlefield, then shuffle.",
+    );
+    let _abaddon = compile_card(
+        &vocab,
+        "Abaddon the Despoiler",
+        "Legendary Creature — Human Warrior",
+        Some("{2}{U}{B}{R}"),
+        Some(("5", "5")),
+        "Trample\nMark of Chaos Ascendant — During your turn, spells you cast from your hand with mana value X or less have cascade, where X is the total amount of life your opponents have lost this turn.",
+    );
+
+    // 2. ObjectRelationPredicate: Cloudstone Curio, Winnowing, Eye of Singularity.
+    let _curio = compile_card(
+        &vocab,
+        "Cloudstone Curio",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Whenever a nonartifact permanent you control enters, you may return another permanent you control that shares a permanent type with it to its owner's hand.",
+    );
+    let _winnowing = compile_card(
+        &vocab,
+        "Winnowing",
+        "Sorcery",
+        Some("{4}{W}{W}"),
+        None,
+        "Convoke\nFor each player, you choose a creature that player controls. Then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control.",
+    );
+    let _eye = compile_card(
+        &vocab,
+        "Eye of Singularity",
+        "World Enchantment",
+        Some("{3}{W}"),
+        None,
+        "When this enchantment enters, destroy each permanent with the same name as another permanent, except for basic lands. They can't be regenerated.\nWhenever a permanent other than a basic land enters, destroy all other permanents with that name. They can't be regenerated.",
+    );
+
+    // 3. Multi-target relational constraints: SameController, DifferentControllers, NoSharedCreatureType.
+    let _incriminate = compile_card(
+        &vocab,
+        "Incriminate",
+        "Sorcery",
+        Some("{1}{B}"),
+        None,
+        "Choose two target creatures controlled by the same player. That player sacrifices one of them of their choice.",
+    );
+    let _run_away = compile_card(
+        &vocab,
+        "Run Away Together",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Choose two target creatures controlled by different players. Return those creatures to their owners' hands.",
+    );
+    let _rivals = compile_card(
+        &vocab,
+        "Rivals' Duel",
+        "Sorcery",
+        Some("{3}{R}"),
+        None,
+        "Choose two target creatures that share no creature types. Those creatures fight each other.",
+    );
+
+    // 4. Activation restriction distinctness (Coven & Monument to Perfection),
+    //    SearchPairConstraint (Myriad Landscape, Threats Undetected),
+    //    negative power bound, color count, and min counters.
+    let _candletrap = compile_card(
+        &vocab,
+        "Candletrap",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has defender.\nPrevent all combat damage that would be dealt by enchanted creature.\nCoven — {2}{W}, Sacrifice this Aura: Exile enchanted creature. Activate only if you control three or more creatures with different powers.",
+    );
+    let _monument = compile_card(
+        &vocab,
+        "Monument to Perfection",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{3}, {T}: Search your library for a basic, Sphere, or Locus land card, reveal it, put it into your hand, then shuffle.\n{3}: This artifact becomes a 9/9 Human artifact creature, loses all abilities, and gains indestructible and toxic 9. Activate only if there are nine or more lands with different names among the basic, Sphere, and Locus lands you control.",
+    );
+    let _myriad = compile_card(
+        &vocab,
+        "Myriad Landscape",
+        "Land",
+        None,
+        None,
+        "This land enters tapped.\n{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, then shuffle.",
+    );
+    let _threats = compile_card(
+        &vocab,
+        "Threats Undetected",
+        "Sorcery",
+        Some("{2}{G}"),
+        None,
+        "Search your library for up to four creature cards with different powers and reveal them. An opponent chooses two of those cards. Shuffle the chosen cards into your library and put the rest into your hand.",
+    );
+    let _wasp = compile_card(
+        &vocab,
+        "Wasp, Shrinking Savior",
+        "Legendary Creature — Human",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying\nWhenever Wasp attacks, up to one other target creature gets -3/-0 until your next turn. Then draw a card for each creature with power less than 0 on the battlefield.",
+    );
+    let _drake = compile_card(
+        &vocab,
+        "Champion's Drake",
+        "Creature — Bird",
+        Some("{1}{U}"),
+        Some(("1", "1")),
+        "Flying\nThis creature gets +3/+3 as long as you control a creature with three or more level counters on it.",
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

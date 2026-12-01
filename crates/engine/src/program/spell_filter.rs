@@ -116,6 +116,8 @@ impl SpellTargetObjectFilter {
             || c.bound_relation.is_some()
             || c.controller_controls_land_type.is_some()
             || c.turn_history.is_some()
+            || c.dynamic_stat_bound.is_some()
+            || c.relation_predicate.is_some()
         {
             return None;
         }
