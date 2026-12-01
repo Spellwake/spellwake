@@ -1005,6 +1005,7 @@ pub(crate) fn evaluate(
                     world.name_rules,
                     world.combat,
                     Some(world.state),
+                    Some(world.cards),
                 );
                 for target_id in affected {
                     let flag = match kind {
@@ -1464,6 +1465,7 @@ pub(super) fn select_affected(
     name_rules: &NameRules,
     combat: Option<&crate::combat::CombatState>,
     state: Option<&super::CharacteristicState>,
+    cards: Option<&GameObjects>,
 ) -> BTreeSet<ObjectId> {
     if let Some(subtype) = selector.controlled_creatures_and_typed_tokens {
         return objects
@@ -1637,6 +1639,7 @@ pub(super) fn select_affected(
                     name_rules,
                     combat,
                     state,
+                    cards,
                 )
             })
             .collect()
@@ -1711,6 +1714,11 @@ pub(super) fn select_affected(
                             *id, source, combat, state,
                         )
                     }
+                    CombatSelector::AttackingOpponents => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defender() != controller && a.defending_planeswalker().is_none()
+                        })
+                    }),
                 })
                 && (!selector.requires_untapped || object.tapped == Some(false))
                 && (!selector.requires_tapped || object.tapped == Some(true))
@@ -2111,8 +2119,23 @@ pub(super) fn select_affected(
                         name_rules,
                         combat,
                         state,
-                        None,
+                        cards,
                     ))
+                && selector.extra_filter.is_none_or(|extra_filter| {
+                    super::world_eval::matches_selector_extra_filter(
+                        extra_filter,
+                        *id,
+                        object,
+                        source,
+                        controller,
+                        objects,
+                        battlefield,
+                        name_rules,
+                        combat,
+                        state,
+                        cards,
+                    )
+                })
         })
         .collect()
 }
@@ -2508,6 +2531,7 @@ pub(super) fn count_matching(
         name_rules,
         combat,
         state,
+        None,
     )
     .iter()
     .fold(0.into(), |count: RulesInteger, _| count.plus(&1.into()))
@@ -2562,6 +2586,7 @@ pub(crate) fn selector_matches_permanent(
         name_rules,
         None,
         None,
+        Some(cards),
     )
     .contains(&candidate)
 }
@@ -2588,6 +2613,7 @@ pub(crate) fn colors_among_permanents(
         name_rules,
         None,
         None,
+        Some(cards),
     )
     .into_iter()
     .filter_map(|id| evaluated.objects.get(&id))
@@ -2807,6 +2833,7 @@ fn generate(
                         name_rules,
                         world.combat,
                         Some(world.state),
+                        Some(world.cards),
                     );
                     if let Some(locked) = locked_objects {
                         selected.retain(|id| locked.contains(id));
@@ -3281,6 +3308,7 @@ fn generate(
                     name_rules,
                     world.combat,
                     Some(world.state),
+                    Some(world.cards),
                 ),
             };
             // Empty generated data is independent of unused numeric/source values.

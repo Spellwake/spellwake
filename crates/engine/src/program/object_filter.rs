@@ -528,6 +528,8 @@ pub enum SubtypeFilter {
     Spell(super::SpellSubtype),
     /// Object is an Aura enchantment.
     Aura,
+    /// Object has the first creature subtype and lacks the second (e.g. "Vampire that isn't a Demon").
+    HasAndLacks(CreatureTypeId, CreatureTypeId),
 }
 
 impl SubtypeFilter {
@@ -594,6 +596,7 @@ impl SubtypeFilter {
             Self::Planeswalker(kind) => planeswalkers.contains(&kind),
             Self::Spell(kind) => spells.contains(&kind),
             Self::Aura => is_aura,
+            Self::HasAndLacks(req, forb) => creatures.contains(&req) && !creatures.contains(&forb),
             Self::ExceptChosenSlot(_) | Self::MatchesChosenSlot(_) | Self::OutsideNamedSlots => {
                 return None;
             }
@@ -609,6 +612,10 @@ impl SubtypeFilter {
         };
         match self {
             Self::Has(kind) | Self::Lacks(kind) => replace(kind),
+            Self::HasAndLacks(req, forb) => {
+                replace(req);
+                replace(forb);
+            }
             Self::AnyOf(kinds) | Self::NoneOf(kinds) => {
                 for kind in kinds {
                     replace(kind);
@@ -651,6 +658,10 @@ impl SubtypeFilter {
         };
         match self {
             Self::Has(kind) | Self::Lacks(kind) => check(kind),
+            Self::HasAndLacks(req, forb) => {
+                check(req)?;
+                check(forb)
+            }
             Self::AnyOf(kinds) | Self::NoneOf(kinds) => {
                 for kind in kinds {
                     check(kind)?;
@@ -826,6 +837,8 @@ pub enum SourceRelation {
     OtherThanAbilitySource,
     /// Unbound trigger/ability source exclusion, materialized via [`ObjectFilter::with_ability_source`].
     OtherThanTriggerSource,
+    /// Excludes the triggering event's subject object (for example, "another creature other than that creature").
+    OtherThanTriggerSubject,
     /// Excludes this exact permanent incarnation.
     OtherThanBound(ObjectId),
     /// Must share a current name with the ability's source permanent.
@@ -1500,11 +1513,15 @@ pub enum FilterStatKind {
     Toughness,
     ManaValue,
     TotalPowerAndToughness,
+    /// Number of cards in the candidate object's controller's graveyard.
+    ObjectControllerGraveyardSize,
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DynamicBoundValue {
+    /// Constant integer threshold (for example, `ObjectControllerGraveyardSize >= 8`).
+    Const(i16),
     /// Controller's devotion to `colors`.
     Devotion(ColorMask),
     /// Number of basic land types among lands controlled by the resolving controller (Domain).
@@ -1579,6 +1596,12 @@ pub enum SharedObjectProperty {
     Name,
     ManaValue,
     Controller,
+    /// Candidate is an Aura whose enchant restriction permits attaching to the reference permanent.
+    CanEnchant,
+    /// Candidate permanent can be legally enchanted by the reference Aura.
+    CanBeEnchantedBy,
+    /// Candidate is attacking the same player, planeswalker, or battle as the reference creature.
+    AttackedTarget,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
@@ -1600,6 +1623,8 @@ pub enum RelationReference {
     AnotherBattlefieldPermanent,
     /// Any other permanent controlled by the same controller on the battlefield.
     AnotherSameControllerPermanent,
+    /// Top card of the resolving controller's library (e.g. Crown of Convergence).
+    ControllerTopLibraryCard,
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
@@ -1651,6 +1676,12 @@ pub enum ObjectTurnHistory {
         min_count: u8,
         directly_above: bool,
     },
+    /// Creature attacked during its current controller's most recent completed turn (e.g. Halls of Mist).
+    AttackedDuringControllersLastTurn,
+    /// Creature blocked or was blocked by the resolving spell/ability's target creature this turn.
+    BlockedOrBlockedByTargetThisTurn,
+    /// Creature crewed the ability's source Vehicle this turn (e.g. Golden Argosy).
+    CrewedSourceThisTurn,
 }
 
 /// One conjunctive clause of orthogonal object predicates.
@@ -1673,6 +1704,8 @@ pub struct ObjectClause {
     pub keyword: Option<KeywordAbility>,
     pub forbidden_keyword: Option<KeywordAbility>,
     pub forbidden_keyword_extra: Option<KeywordAbility>,
+    pub forbidden_keyword_extra_2: Option<KeywordAbility>,
+    pub forbidden_keyword_extra_3: Option<KeywordAbility>,
     pub tapped: Option<bool>,
     pub token: Option<bool>,
     pub flags: ObjectFilterFlags,
@@ -1732,6 +1765,8 @@ impl ObjectClause {
             keyword: None,
             forbidden_keyword: None,
             forbidden_keyword_extra: None,
+            forbidden_keyword_extra_2: None,
+            forbidden_keyword_extra_3: None,
             tapped: None,
             token: None,
             flags: ObjectFilterFlags::EMPTY,
@@ -2023,10 +2058,54 @@ impl ObjectClause {
     pub const fn without_keyword(mut self, keyword: KeywordAbility) -> Self {
         if self.forbidden_keyword.is_none() {
             self.forbidden_keyword = Some(keyword);
-        } else {
+        } else if self.forbidden_keyword_extra.is_none() {
             self.forbidden_keyword_extra = Some(keyword);
+        } else if self.forbidden_keyword_extra_2.is_none() {
+            self.forbidden_keyword_extra_2 = Some(keyword);
+        } else {
+            self.forbidden_keyword_extra_3 = Some(keyword);
         }
         self
+    }
+
+    /// All forbidden keyword ability slots on this clause.
+    #[must_use]
+    pub const fn forbidden_keywords(&self) -> [Option<KeywordAbility>; 4] {
+        [
+            self.forbidden_keyword,
+            self.forbidden_keyword_extra,
+            self.forbidden_keyword_extra_2,
+            self.forbidden_keyword_extra_3,
+        ]
+    }
+
+    /// Whether any forbidden keyword ability slot is populated on this clause.
+    #[must_use]
+    pub const fn has_forbidden_keyword(&self) -> bool {
+        self.forbidden_keyword.is_some()
+            || self.forbidden_keyword_extra.is_some()
+            || self.forbidden_keyword_extra_2.is_some()
+            || self.forbidden_keyword_extra_3.is_some()
+    }
+
+    /// Insert `keyword` into the next free forbidden keyword slot (idempotent if already present).
+    /// Returns `false` if all 4 slots are already occupied by other keywords.
+    pub fn add_forbidden_keyword(&mut self, keyword: KeywordAbility) -> bool {
+        for slot in [
+            &mut self.forbidden_keyword,
+            &mut self.forbidden_keyword_extra,
+            &mut self.forbidden_keyword_extra_2,
+            &mut self.forbidden_keyword_extra_3,
+        ] {
+            if *slot == Some(keyword) {
+                return true;
+            }
+            if slot.is_none() {
+                *slot = Some(keyword);
+                return true;
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -2318,13 +2397,11 @@ impl ObjectClause {
         {
             return false;
         }
-        if let Some(keyword) = self.forbidden_keyword
-            && keywords_match_ability(&p.keywords, keyword)
-        {
-            return false;
-        }
-        if let Some(keyword) = self.forbidden_keyword_extra
-            && keywords_match_ability(&p.keywords, keyword)
+        if self
+            .forbidden_keywords()
+            .into_iter()
+            .flatten()
+            .any(|keyword| keywords_match_ability(&p.keywords, keyword))
         {
             return false;
         }
@@ -3949,7 +4026,7 @@ impl ObjectFilter {
                 || c.tapped.is_some()
                 || c.token.is_some()
                 || c.keyword.is_some()
-                || c.forbidden_keyword.is_some()
+                || c.has_forbidden_keyword()
                 || c.flags.contains(ObjectFilterFlags::HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::NON_HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE)
@@ -4134,7 +4211,8 @@ impl ObjectFilter {
                             .iter()
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
-                SourceRelation::MatchesNamedAgendaSlot => false,
+                SourceRelation::MatchesNamedAgendaSlot
+                | SourceRelation::OtherThanTriggerSubject => false,
             };
             if !source_ok {
                 return false;
@@ -4371,8 +4449,10 @@ impl ObjectFilter {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && keywords_match_ability(&object.keywords, keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| keywords_match_ability(&object.keywords, keyword))
             {
                 return false;
             }

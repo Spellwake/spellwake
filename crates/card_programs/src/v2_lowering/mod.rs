@@ -2151,6 +2151,183 @@ mod tests {
     }
 
     #[test]
+    fn lane_a_wave2_general_filter_and_selector_predicates_lower_and_validate() {
+        let mut members = vec![
+            "Angel".to_string(),
+            "Artificer".to_string(),
+            "Cleric".to_string(),
+            "Demon".to_string(),
+            "Dragon".to_string(),
+            "Elf".to_string(),
+            "Giant".to_string(),
+            "Goblin".to_string(),
+            "God".to_string(),
+            "Human".to_string(),
+            "Imp".to_string(),
+            "Pirate".to_string(),
+            "Rabbit".to_string(),
+            "Scout".to_string(),
+            "Shaman".to_string(),
+            "Skeleton".to_string(),
+            "Sphinx".to_string(),
+            "Spirit".to_string(),
+            "Vampire".to_string(),
+            "Warrior".to_string(),
+            "Wizard".to_string(),
+        ];
+        members.sort();
+        members.dedup();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-a-w2-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane a w2 vocab");
+
+        let cases = [
+            // Unified PermanentSelector + ObjectFilter predicates
+            (
+                "Bothersome Quasit",
+                "Creature \u{2014} Goblin",
+                Some("{2}{R}"),
+                Some(("3", "2")),
+                "Menace\nGoaded creatures your opponents control can't block.\nWhenever you cast a noncreature spell, goad target creature an opponent controls.",
+            ),
+            (
+                "Kid Loki",
+                "Legendary Creature \u{2014} God Wizard",
+                Some("{1}{U}"),
+                Some(("1", "2")),
+                "Each creature you control that you've put one or more +1/+1 counters on this turn has hexproof.\nWhenever you draw your second card each turn, put a +1/+1 counter on Kid Loki.",
+            ),
+            (
+                "Halls of Mist",
+                "Land",
+                None,
+                None,
+                "Cumulative upkeep {1}\nCreatures that attacked during their controller's last turn can't attack.",
+            ),
+            (
+                "Crown of Convergence",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "Play with the top card of your library revealed.\nAs long as the top card of your library is a creature card, creatures you control that share a color with that card get +1/+1.\n{G}{W}: Put the top card of your library on the bottom of your library.",
+            ),
+            (
+                "Oviya, Automech Artisan",
+                "Legendary Creature \u{2014} Human Artificer",
+                Some("{3}{G}"),
+                Some(("1", "2")),
+                "Each creature that's attacking one of your opponents has trample.\n{G}, {T}: You may put a creature or Vehicle card from your hand onto the battlefield. If you put an artifact onto the battlefield this way, put two +1/+1 counters on it.",
+            ),
+            (
+                "Favor of the Mighty",
+                "Kindred Enchantment \u{2014} Giant",
+                Some("{1}{W}"),
+                None,
+                "Each creature with the greatest mana value has protection from each color.",
+            ),
+            // Multi-forbidden keywords & combined required+forbidden subtypes
+            (
+                "Path of Mettle",
+                "Legendary Enchantment",
+                Some("{R}{W}"),
+                None,
+                "When Path of Mettle enters, it deals 1 damage to each creature that doesn't have first strike, double strike, vigilance, or haste.",
+            ),
+            (
+                "Clavileño, First of the Blessed",
+                "Legendary Creature \u{2014} Vampire Cleric",
+                Some("{1}{W}{B}"),
+                Some(("2", "2")),
+                "Whenever you attack, target attacking Vampire that isn't a Demon becomes a Demon in addition to its other types. It gains \"When this creature dies, draw a card and create a tapped 4/3 white and black Vampire Demon creature token with flying.\"",
+            ),
+            // Attachment legality, attacking same target, controller graveyard bound, crewed source, trigger-subject exclusion
+            (
+                "Aura Graft",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Gain control of target Aura that's attached to a permanent. Attach it to another permanent it can enchant.",
+            ),
+            (
+                "Sovereigns of Lost Alara",
+                "Creature \u{2014} Spirit",
+                Some("{4}{W}{U}"),
+                Some(("4", "5")),
+                "Exalted\nWhenever a creature you control attacks alone, you may search your library for an Aura card that could enchant that creature, put it onto the battlefield attached to that creature, then shuffle.",
+            ),
+            (
+                "Kitesail Skirmisher",
+                "Creature \u{2014} Human Pirate",
+                Some("{3}{U}"),
+                Some(("3", "1")),
+                "Flying\nWhenever this creature attacks, another target creature attacking the same player or planeswalker gains flying until end of turn.\nEncore {4}{U}",
+            ),
+            (
+                "Legerdemain",
+                "Sorcery",
+                Some("{2}{U}{U}"),
+                None,
+                "Exchange control of target artifact or creature and another target permanent that shares one of those types with it.",
+            ),
+            (
+                "Gauntlets of Chaos",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "{5}, Sacrifice this artifact: Exchange control of target artifact, creature, or land you control and target permanent an opponent controls that shares one of those types with it. If those permanents are exchanged this way, destroy all Auras attached to them.",
+            ),
+            (
+                "Lullmage's Domination",
+                "Sorcery",
+                Some("{X}{U}{U}{U}"),
+                None,
+                "This spell costs {3} less to cast if it targets a creature whose controller has eight or more cards in their graveyard.\nGain control of target creature with mana value X.",
+            ),
+            (
+                "Pawpatch Recruit",
+                "Creature \u{2014} Rabbit Warrior",
+                Some("{G}"),
+                Some(("2", "1")),
+                "Offspring {2}\nTrample\nWhenever a creature you control becomes the target of a spell or ability an opponent controls, put a +1/+1 counter on target creature you control other than that creature.",
+            ),
+            (
+                "Selvala, Heart of the Wilds",
+                "Legendary Creature \u{2014} Elf Scout",
+                Some("{1}{G}{G}"),
+                Some(("2", "3")),
+                "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.",
+            ),
+            (
+                "Bounce Chamber",
+                "Artifact \u{2014} Attraction",
+                None,
+                None,
+                "Visit \u{2014} Return a creature you don't control with the lowest toughness among creatures you don't control to its owner's hand.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in cases {
+            let card = test_card(name, ty, cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave 2 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

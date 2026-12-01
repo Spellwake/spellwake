@@ -72,13 +72,11 @@ impl EffectWindow {
                 {
                     return false;
                 }
-                if let Some(kw) = clause.forbidden_keyword
-                    && departed.keywords.contains(&kw)
-                {
-                    return false;
-                }
-                if let Some(kw) = clause.forbidden_keyword_extra
-                    && departed.keywords.contains(&kw)
+                if clause
+                    .forbidden_keywords()
+                    .into_iter()
+                    .flatten()
+                    .any(|kw| departed.keywords.contains(&kw))
                 {
                     return false;
                 }
@@ -198,7 +196,7 @@ impl EffectWindow {
                                     || clause.dynamic_stat_bound.is_some()
                                     || clause.relation_predicate.is_some()
                                     || clause.keyword.is_some()
-                                    || clause.forbidden_keyword.is_some()
+                                    || clause.has_forbidden_keyword()
                                     || clause.subtypes != crate::program::SubtypeFilter::Any
                                 {
                                     return false;

@@ -105,8 +105,10 @@ impl EffectWindow {
             {
                 return false;
             }
-            if let Some(keyword) = c.forbidden_keyword
-                && program.printed_keywords.contains(&keyword)
+            if c.forbidden_keywords()
+                .into_iter()
+                .flatten()
+                .any(|keyword| program.printed_keywords.contains(&keyword))
             {
                 return false;
             }

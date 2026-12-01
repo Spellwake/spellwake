@@ -1243,12 +1243,16 @@ fn selector_uses_source(sel: &PermanentSelector) -> bool {
                 | ControllerSelector::EnchantedPlayer
         )
         || sel.enchanted_by_controller_aura
-        || matches!(sel.combat_role, Some(CombatSelector::AttackingChosenPlayer))
+        || matches!(
+            sel.combat_role,
+            Some(CombatSelector::AttackingChosenPlayer | CombatSelector::AttackingOpponents)
+        )
         || matches!(
             sel.name,
             NameFilter::SharesWithSource
                 | NameFilter::DifferentFromSource
                 | NameFilter::MatchesSourceChosenName
         )
+        || sel.extra_filter.is_some()
         || sel.any_of.iter().any(selector_uses_source)
 }

@@ -9907,6 +9907,15 @@ impl EffectWindow {
             }),
             SourceRelation::OtherThanAbilitySource => ability_source.is_none_or(|src| id != src),
             SourceRelation::OtherThanTriggerSource => false,
+            SourceRelation::OtherThanTriggerSubject => {
+                self.window
+                    .resolving()
+                    .and_then(|e| self.execution_bindings(e.id()))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|c| c.subject_object_id())
+                    != Some(id)
+            }
             SourceRelation::OtherThanBound(src) => id != src,
         };
         if !source_ok {
@@ -12665,6 +12674,39 @@ impl EffectWindow {
         ) {
             return false;
         }
+        if matches!(
+            clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::CrewedSourceThisTurn)
+        ) && !ability_source.is_some_and(|src| {
+            self.characteristics
+                .crewed_by_this_turn
+                .get(&src)
+                .is_some_and(|set| set.contains(&id))
+        }) {
+            return false;
+        }
+        if matches!(
+            clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn)
+        ) {
+            let target_obj = self
+                .window
+                .resolving()
+                .and_then(|e| self.instruction_target(e).ok())
+                .and_then(|t| match t.choice().target {
+                    TargetRef::Object(tid) => Some(tid),
+                    _ => None,
+                });
+            let blocked_rel = target_obj.is_some_and(|tid| {
+                self.characteristics.turn_block_records.iter().any(|rec| {
+                    (rec.blocker == id && rec.attacker == tid)
+                        || (rec.attacker == id && rec.blocker == tid)
+                })
+            });
+            if !blocked_rel {
+                return false;
+            }
+        }
         if let Some(binding) = clause.bound_color_filter {
             let color_ok = self
                 .resolution_cursor()
@@ -13561,8 +13603,17 @@ impl EffectWindow {
                     self.copiable_program(oid).map(Program::mana_value)
                 }
             };
-            let cand_val = eval_object_stat(p, bound.stat, || obj_mv(id, p));
+            let cand_val = match bound.stat {
+                crate::program::FilterStatKind::ObjectControllerGraveyardSize => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    Some(RulesInteger::from_usize(
+                        self.window.cards().graveyard(seat).len(),
+                    ))
+                }
+                stat => eval_object_stat(p, stat, || obj_mv(id, p)),
+            };
             let rhs_val: Option<RulesInteger> = match bound.value {
+                DynamicBoundValue::Const(n) => Some(RulesInteger::from(i64::from(n))),
                 DynamicBoundValue::Devotion(colors) => {
                     let mut total: usize = 0;
                     for (oid, o) in &evaluated.objects {
@@ -13756,8 +13807,22 @@ impl EffectWindow {
                         }
                     }
                 }
+                RelationReference::ControllerTopLibraryCard => {
+                    if let Some(top_id) = self.window.cards().library(controller).first().copied()
+                        && let Some(o) = evaluated.get(top_id)
+                    {
+                        refs.push(o);
+                    }
+                }
             }
-            if !eval_relation_predicate(p, &refs, rel_pred, &self.name_rules) {
+            if !eval_relation_predicate(
+                p,
+                &refs,
+                rel_pred,
+                &self.name_rules,
+                controller,
+                self.combat.as_ref(),
+            ) {
                 return false;
             }
         }

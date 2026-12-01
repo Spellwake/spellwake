@@ -108,7 +108,7 @@ impl SpellTargetObjectFilter {
             || c.toughness != ToughnessFilter::Any
             || c.mana_value != ManaValueFilter::Any
             || c.keyword.is_some()
-            || c.forbidden_keyword.is_some()
+            || c.has_forbidden_keyword()
             || c.required_counter_kind.is_some()
             || c.forbidden_counter_kind.is_some()
             || c.exact_name.is_some()

@@ -649,6 +649,12 @@ impl EffectWindow {
                         c.zone() == crate::object_identity::ObjectZone::Battlefield
                     })
             });
+            next.characteristics.goaded_objects = next
+                .goaded
+                .keys()
+                .chain(next.permanent_goaded.keys())
+                .copied()
+                .collect();
             let casts = std::mem::take(&mut next.spells_cast_by_player);
             next.previous_active_spells = previous.map(|_| {
                 casts

@@ -1243,6 +1243,11 @@ fn apply_subtypes_to_clause(
     }
 
     if !req_subs.is_empty() && !forb_subs.is_empty() {
+        if let ([SingleSubtype::Creature(req)], [SingleSubtype::Creature(forb)]) =
+            (req_subs.as_slice(), forb_subs.as_slice())
+        {
+            return Ok(vec![SubtypeFilter::HasAndLacks(*req, *forb)]);
+        }
         return Err(LoweringError::Unsupported(
             "v2:filter:both-required-and-forbidden-subtypes",
         ));
@@ -2521,6 +2526,7 @@ fn apply_greatest_or_least_stat(
             Some(
                 rel @ (ast::ControllerRelation::You
                 | ast::ControllerRelation::Opponent
+                | ast::ControllerRelation::NotYou
                 | ast::ControllerRelation::TargetPlayer
                 | ast::ControllerRelation::TargetOpponent
                 | ast::ControllerRelation::ActivePlayer
@@ -2533,7 +2539,11 @@ fn apply_greatest_or_least_stat(
                 } else if clause.controller != expected_ctrl {
                     return Err(LoweringError::Unsupported(err_tag));
                 }
-                ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER
+                if rel == ast::ControllerRelation::NotYou {
+                    ObjectFilterFlags::GREATEST_STAT_GLOBAL
+                } else {
+                    ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER
+                }
             }
             Some(_) => return Err(LoweringError::Unsupported(err_tag)),
         };
@@ -2701,7 +2711,10 @@ fn apply_predicates_to_clause(
                     | v2::AnaphoraRef::ThatPermanent
                     | v2::AnaphoraRef::ThatLand
                     | v2::AnaphoraRef::ThatToken
-                    | v2::AnaphoraRef::ThatObject,
+                    | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ThoseCreatures,
                 ) => {
                     let flag = if let Some(binding) = ctx.in_loop_object {
                         if binding == BindingId::LOOP_OBJECT {
@@ -4124,6 +4137,85 @@ fn apply_predicates_to_clause(
                         directly_above: *directly,
                     },
                 );
+            }
+            v2::FilterPredicate::CrewedBy(subj)
+                if clause.turn_history.is_none() && is_self_combat_ref(subj, ctx) =>
+            {
+                clause.turn_history =
+                    Some(spellwake_engine::program::ObjectTurnHistory::CrewedSourceThisTurn);
+            }
+            v2::FilterPredicate::CanEnchant(subj) if clause.relation_predicate.is_none() => {
+                let Some(reference) = lower_subject_to_relation_ref(subj, ctx) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: spellwake_engine::program::SharedObjectProperty::CanEnchant,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::CanBeEnchantedBy(subj) if clause.relation_predicate.is_none() => {
+                let Some(reference) = lower_subject_to_relation_ref(subj, ctx) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: spellwake_engine::program::SharedObjectProperty::CanBeEnchantedBy,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::AttackingSameTargetAs {
+                reference: subj,
+                opponents_only: false,
+            } if clause.relation_predicate.is_none() => {
+                let Some(reference) = lower_subject_to_relation_ref(subj, ctx) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: spellwake_engine::program::SharedObjectProperty::AttackedTarget,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::SharesChosenTypeWith(subj)
+                if clause.relation_predicate.is_none() =>
+            {
+                let Some(reference) = lower_subject_to_relation_ref(subj, ctx) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: spellwake_engine::program::SharedObjectProperty::CardType,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::ControlledByPlayerMatching(cond)
+                if clause.dynamic_stat_bound.is_none()
+                    && extract_controller_graveyard_threshold(cond).is_some() =>
+            {
+                let (op, count) =
+                    extract_controller_graveyard_threshold(cond).expect("guarded above");
+                clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                    stat: spellwake_engine::program::FilterStatKind::ObjectControllerGraveyardSize,
+                    op,
+                    value: spellwake_engine::program::DynamicBoundValue::Const(count),
+                });
             }
             v2::FilterPredicate::DealtDamageBy { .. }
             | v2::FilterPredicate::PutCountersOnThisTurn { .. }
@@ -6394,6 +6486,17 @@ fn apply_excluded_subject_to_clause(
                 }
                 clause.source_relation = SourceRelation::OtherThanAttachedHost;
                 Ok(())
+            } else if ctx.in_trigger {
+                if !matches!(
+                    clause.source_relation,
+                    SourceRelation::Any | SourceRelation::OtherThanTriggerSubject
+                ) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:conflicting-source-relation",
+                    ));
+                }
+                clause.source_relation = SourceRelation::OtherThanTriggerSubject;
+                Ok(())
             } else {
                 Err(LoweringError::Unsupported("v2:filter:pred:exclude"))
             }
@@ -6589,6 +6692,22 @@ fn apply_excluded_group_filter(
         + u8::from(has_forb_kws);
     if active_axes == 0 {
         return Err(LoweringError::Unsupported("v2:filter:pred:empty-exclude"));
+    }
+    if active_axes == 2
+        && has_colors
+        && has_flags
+        && ex.any_colors.0.count_ones() == 5
+        && ex.flags == v2::FilterFlags::BOTH_COLORS
+    {
+        let inverted = ObjectColorFilter::ColorCount {
+            count: 5,
+            negated: true,
+        };
+        if clause.color != ObjectColorFilter::Any && clause.color != inverted {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        clause.color = inverted;
+        return Ok(());
     }
     if active_axes != 1 {
         return Err(LoweringError::Unsupported(
@@ -7249,10 +7368,7 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.keyword = Some(kw);
     }
-    for kw in [extra.forbidden_keyword, extra.forbidden_keyword_extra]
-        .into_iter()
-        .flatten()
-    {
+    for kw in extra.forbidden_keywords().into_iter().flatten() {
         apply_forbidden_keyword_atom(
             &mut base,
             ForbiddenKeywordAtom::Static(kw),
@@ -7424,7 +7540,8 @@ fn extract_positive_subtypes(sf: SubtypeFilter) -> Option<Vec<SingleSubtype>> {
         | SubtypeFilter::MatchesChosenSlot(_)
         | SubtypeFilter::OutsideNamedSlots
         | SubtypeFilter::NotLand(_)
-        | SubtypeFilter::NotLandMask(_) => return None,
+        | SubtypeFilter::NotLandMask(_)
+        | SubtypeFilter::HasAndLacks(_, _) => return None,
     }
     Some(out)
 }
@@ -7802,13 +7919,7 @@ fn apply_forbidden_keyword_atom(
 ) -> LowerResult<()> {
     match atom {
         ForbiddenKeywordAtom::Static(ability) => {
-            if clause.forbidden_keyword.is_none() || clause.forbidden_keyword == Some(ability) {
-                clause.forbidden_keyword = Some(ability);
-                Ok(())
-            } else if clause.forbidden_keyword_extra.is_none()
-                || clause.forbidden_keyword_extra == Some(ability)
-            {
-                clause.forbidden_keyword_extra = Some(ability);
+            if clause.add_forbidden_keyword(ability) {
                 Ok(())
             } else {
                 Err(LoweringError::Unsupported(conflict_code))
@@ -9484,6 +9595,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
     if take(v2::FilterFlags::EXILED_WITH_SELF) {
         sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::EXILED_WITH_SELF);
     }
+    if take(v2::FilterFlags::GOADED) {
+        sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::GOADED);
+    }
     if consumed_not_on_battlefield {
         let _ = take(v2::FilterFlags::NOT_ON_BATTLEFIELD);
     }
@@ -9896,6 +10010,11 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer) => {
                         sel.combat_role = Some(CombatSelector::AttackingChosenPlayer);
                     }
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
+                    ) => {
+                        sel.combat_role = Some(CombatSelector::AttackingOpponents);
+                    }
                     v2::SubjectRef::Compound(parts)
                         if parts.len() == 2
                             && ((matches!(
@@ -9941,28 +10060,46 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     .union(ObjectFilterFlags::BLOCKED_BY_SOURCE_THIS_COMBAT);
             }
             v2::FilterPredicate::DealtDamageBySelfThisTurn => {
-                return Err(LoweringError::Unsupported(
-                    "v2:selector:unsupported-predicate",
-                ));
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
             }
             v2::FilterPredicate::DealtDamageBy {
                 source,
                 combat_only: false,
                 this_turn: true,
             } if is_self_named_only_filter(source) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:selector:unsupported-predicate",
-                ));
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
             }
             v2::FilterPredicate::PutCountersOnThisTurn {
-                by: None | Some(v2::PlayerRef::You),
+                by,
                 kind: Some(kind),
-            } if *kind != v2::CounterKind::Any => {
+            } if matches!(by, None | Some(v2::PlayerRef::You)) && *kind != v2::CounterKind::Any => {
                 let ck = lower_counter_kind(kind)?;
-                let _ = ck;
-                return Err(LoweringError::Unsupported(
-                    "v2:selector:unsupported-predicate",
-                ));
+                let mut extra = match sel.extra_filter {
+                    None => ObjectClause::any(),
+                    Some(EngineObjectFilter::Clause(c)) => c,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                if extra.turn_history.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                extra.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                        kind: Some(ck),
+                        exact_once: false,
+                        by_controller: matches!(by, Some(v2::PlayerRef::You)),
+                    },
+                );
+                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
             }
             v2::FilterPredicate::PutCountersOnThisTurn {
                 by: None | Some(v2::PlayerRef::You),
@@ -9975,9 +10112,24 @@ pub(crate) fn lower_filter_to_permanent_selector(
             v2::FilterPredicate::AttackedLastTurn(
                 None | Some(v2::PlayerRef::ItsController | v2::PlayerRef::ThatPlayer),
             ) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:selector:unsupported-predicate",
-                ));
+                let mut extra = match sel.extra_filter {
+                    None => ObjectClause::any(),
+                    Some(EngineObjectFilter::Clause(c)) => c,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                if extra.turn_history.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                extra.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::AttackedDuringControllersLastTurn,
+                );
+                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
             }
             v2::FilterPredicate::SharesPropertyWith {
                 property: v2::SharedProperty::Color,
@@ -10000,9 +10152,61 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     }) | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
                 )) =>
             {
-                return Err(LoweringError::Unsupported(
-                    "v2:selector:unsupported-predicate",
-                ));
+                let mut extra = match sel.extra_filter {
+                    None => ObjectClause::any(),
+                    Some(EngineObjectFilter::Clause(c)) => c,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                if extra.relation_predicate.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                extra.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: spellwake_engine::program::SharedObjectProperty::Color,
+                        reference:
+                            spellwake_engine::program::RelationReference::ControllerTopLibraryCard,
+                        negated: false,
+                        match_all: false,
+                    });
+                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+            }
+            v2::FilterPredicate::GreatestStat {
+                stat: ast::StatKind::ManaValue,
+                scope,
+            } if scope.is_empty() => {
+                let mut extra = match sel.extra_filter {
+                    None => ObjectClause::any(),
+                    Some(EngineObjectFilter::Clause(c)) => c,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                for &ct in &sel.required_types {
+                    extra.required_types = extra.required_types.with(ct);
+                }
+                for &ct in &sel.any_types {
+                    extra.any_types = extra.any_types.with(ct);
+                }
+                for &ct in &sel.forbidden_types {
+                    extra.forbidden_types = extra.forbidden_types.with(ct);
+                }
+                extra.flags = extra
+                    .flags
+                    .union(ObjectFilterFlags::GREATEST_MANA_VALUE)
+                    .union(if sel.controller == ControllerSelector::SourceController {
+                        ObjectFilterFlags::EMPTY
+                    } else {
+                        ObjectFilterFlags::GREATEST_STAT_GLOBAL
+                    });
+                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
             }
             v2::FilterPredicate::ManaValueParity { odd: false } => {
                 sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::EVEN_MANA_VALUE);
@@ -10651,6 +10855,95 @@ fn lower_shared_property(
         v2::SharedProperty::ManaValue => Some(P::ManaValue),
         _ => None,
     }
+}
+
+fn lower_subject_to_relation_ref(
+    subj: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_engine::program::RelationReference> {
+    use spellwake_engine::program::RelationReference;
+    match subj {
+        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
+            Some(RelationReference::Source)
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature
+            | v2::AnaphoraRef::EnchantedPermanent,
+        ) => Some(RelationReference::AttachedHost),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatToken,
+        ) => {
+            if ctx.has_object_target || ctx.has_spell_target {
+                Some(RelationReference::Target)
+            } else if ctx.last_moved_binding.is_some() {
+                Some(RelationReference::LastMoved)
+            } else if ctx.attached_host_antecedent {
+                Some(RelationReference::AttachedHost)
+            } else if ctx.in_trigger {
+                Some(RelationReference::TriggerSubject)
+            } else if ctx.self_antecedent {
+                Some(RelationReference::Source)
+            } else {
+                None
+            }
+        }
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+            Some(RelationReference::Target)
+        }
+        v2::SubjectRef::TopCardOf(v2::ZoneRef {
+            zone: v2::ZoneKind::Library,
+            owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+        }) => Some(RelationReference::ControllerTopLibraryCard),
+        _ => None,
+    }
+}
+
+fn extract_controller_graveyard_threshold(
+    cond: &v2::ConditionExpr,
+) -> Option<(spellwake_engine::program::Comparison, i16)> {
+    let v2::ConditionExpr::Compare { lhs, op, rhs } = cond else {
+        return None;
+    };
+    let is_gy_count = |expr: &v2::ValueExpr| match expr {
+        v2::ValueExpr::PlayerStat {
+            stat: ast::PlayerStatKind::CardsInGraveyard,
+            ..
+        } => true,
+        v2::ValueExpr::Count(flt) => {
+            flt.predicates.is_empty()
+                && flt.stat_bounds.is_empty()
+                && flt.any_types.is_empty()
+                && flt.all_types.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.subtypes.is_empty()
+                && matches!(
+                    flt.zones.as_slice(),
+                    [v2::ZoneRef {
+                        zone: v2::ZoneKind::Graveyard,
+                        owner: v2::ZoneOwner::ItsController
+                            | v2::ZoneOwner::TheirControllers
+                            | v2::ZoneOwner::ThatPlayer
+                            | v2::ZoneOwner::Default,
+                    }]
+                )
+        }
+        _ => false,
+    };
+    if is_gy_count(lhs)
+        && let v2::ValueExpr::Const(n) = rhs.as_ref()
+    {
+        let n = i16::try_from(*n).ok()?;
+        return Some((super::atoms::lower_compare_op(*op), n));
+    }
+    None
 }
 
 fn apply_relation_predicate(
