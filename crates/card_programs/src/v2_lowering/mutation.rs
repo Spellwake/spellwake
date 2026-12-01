@@ -2375,19 +2375,32 @@ fn lower_player_mutation_inner(
                     return Err(LoweringError::Unsupported("v2:retarget-fixed-new-target"));
                 }
             };
-            if matches!(
-                subject.as_ref(),
+            let is_anaphoric_stack_subject = match subject.as_ref() {
                 v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::SameTarget
-                )
-            ) && acc.target_set
-                && matches!(
-                    acc.target,
-                    BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
-                )
-                && acc.target_bounds.is_none()
-                && !acc.x_target_count
-                && !acc.up_to_x_target_count
+                    v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::SameTarget,
+                ) => true,
+                v2::SubjectRef::Compound(parts) if parts.len() == 2 => parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                }),
+                _ => false,
+            };
+            if is_anaphoric_stack_subject
+                && ((acc.target_set
+                    && matches!(
+                        acc.target,
+                        BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                    )
+                    && acc.target_bounds.is_none()
+                    && !acc.x_target_count
+                    && !acc.up_to_x_target_count)
+                    || (!acc.target_set && ctx.has_spell_target))
             {
                 acc.push(Instruction::StackOp(Box::new(StackOpSpec {
                     target: StackTargetSelector::Targeted,

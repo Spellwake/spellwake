@@ -566,6 +566,32 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2za. Fuse `[MutateObject(PutCounters), AbilityCounterCap { kind, max }]`
+        //      (e.g. Clockwork Steed/Avian/Swarm/Beast) by clamping added counters to `max - current`.
+        if let Some((capped_eff, next_i)) = try_fuse_ability_counter_cap(effects, i) {
+            lower_step_with_target_dispatch(&capped_eff, acc, ctx)?;
+            i = next_i;
+            continue;
+        }
+
+        // 2zb. Fuse `[base_effect(You), ForEach { body: [MutatePlayer(ThatPlayer, DoTheSame)] }]`
+        //      (e.g. Curse of Disturbance/Vitality/Opulence/Verbosity) by cloning `base_effect`
+        //      with `You` substituted by the acting player.
+        if let Some((rewritten_pair, next_i)) = try_fuse_player_action_do_the_same(effects, i) {
+            for step in &rewritten_pair {
+                lower_step_with_target_dispatch(step, acc, ctx)?;
+            }
+            i = next_i;
+            continue;
+        }
+
+        // 2zc. Fuse `[CreateToken | ZoneOp(->BF) | Optional/ForEach wrapping them, EntersTappedAndAttacking(Anaphora, from: [])]`
+        //      (and conditional `BranchCondition([EntersTappedAndAttacking])` after `CreateToken`).
+        if let Some(next_i) = try_fuse_enters_tapped_and_attacking_followup(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2z0. Fuse `[PromptChoice(ChooseObject(Compound([TargetObject(ctrl=You), TargetObject(ctrl=Opp/NotYou)]))), ...]`
         //      so downstream references to "the creature you control" / "the creature an opponent controls"
         //      and "those creatures fight each other" bind cleanly to the two MultiTarget slots
@@ -1441,6 +1467,13 @@ pub(crate) fn lower_effects_into(
             last_multi_player_group = Some(group);
         } else if acc.target_set || ctx.last_player_target.is_some() {
             last_multi_player_group = None;
+        }
+        if let Some(next_eff) = effects.get(i + 1)
+            && let Some(emitted) = acc.instructions.get(prev_ins_len..)
+            && is_copy_retarget_followup_matching(next_eff, &effects[i], emitted)
+        {
+            i += 2;
+            continue;
         }
         i += 1;
     }
@@ -3406,9 +3439,37 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                 *alt_target = base_target.clone();
             }
             if matches!(alt_source, v2::SubjectRef::Anaphora(_))
-                && matches!(base_source, v2::SubjectRef::TargetObject { .. })
+                && matches!(
+                    base_source,
+                    v2::SubjectRef::SelfObject | v2::SubjectRef::TargetObject { .. }
+                )
             {
                 *alt_source = base_source.clone();
+            }
+        }
+        // Carry target opponent into `ControlPlayerNextTurn` replacement branches
+        // (e.g. Secret of Bloodbending: "You control target opponent during their next combat phase.
+        // If this spell's additional cost was paid, you control that player during their next turn instead.")
+        if let v2::Effect::MutatePlayer {
+            mutation:
+                v2::PlayerMutation::ControlPlayerDuring {
+                    target: base_target,
+                    ..
+                },
+            ..
+        } = &current
+            && merged_then.len() == 1
+            && let v2::Effect::ControlPlayerNextTurn {
+                target: alt_target,
+                turn_owner: alt_owner,
+                ..
+            } = &mut merged_then[0]
+        {
+            if *alt_target == v2::PlayerRef::ThatPlayer {
+                *alt_target = *base_target;
+            }
+            if *alt_owner == v2::PlayerRef::ThatPlayer {
+                *alt_owner = *base_target;
             }
         }
         // Carry the base target into `PreventDamage` replacement branches (e.g. Orim's Touch:
@@ -13176,6 +13237,342 @@ fn effect_references_player_or_that_player(eff: &v2::Effect, target: v2::PlayerR
     subject_has
 }
 
+/// Fuse `[MutateObject(PutCounters { kind, count }), AbilityCounterCap { kind, max }]`
+/// (e.g. Clockwork Steed/Avian/Swarm/Beast) by clamping added counters to `min(count, max - existing)`.
+fn try_fuse_ability_counter_cap(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
+    let v2::Effect::MutateObject {
+        subject,
+        mutation: v2::ObjectMutation::PutCounters { kind, count },
+        duration,
+    } = effects.get(i)?
+    else {
+        return None;
+    };
+    let v2::Effect::AbilityCounterCap {
+        kind: cap_kind,
+        max,
+    } = effects.get(i + 1)?
+    else {
+        return None;
+    };
+    if kind != cap_kind {
+        return None;
+    }
+    let remaining_cap = v2::ValueExpr::Sub(
+        Box::new(v2::ValueExpr::Const(i32::from(*max))),
+        Box::new(v2::ValueExpr::CounterCount {
+            subject: Box::new(subject.clone()),
+            kind: kind.clone(),
+        }),
+    );
+    let capped_count = v2::ValueExpr::Min(Box::new(count.clone()), Box::new(remaining_cap));
+    Some((
+        v2::Effect::MutateObject {
+            subject: subject.clone(),
+            mutation: v2::ObjectMutation::PutCounters {
+                kind: kind.clone(),
+                count: capped_count,
+            },
+            duration: duration.clone(),
+        },
+        i + 2,
+    ))
+}
+
+/// Clone a simple controller effect (`CreateToken`, `AdjustLife`, `ZoneOp`, `MutatePlayer`)
+/// with `You` substituted by `replacement` for `"Each opponent ... does the same"` clauses.
+fn clone_effect_for_player_do_the_same(
+    eff: &v2::Effect,
+    replacement: v2::PlayerRef,
+) -> Option<v2::Effect> {
+    match eff {
+        v2::Effect::CreateToken {
+            controller: v2::PlayerRef::You,
+            count,
+            spec,
+            modifiers,
+        } => Some(v2::Effect::CreateToken {
+            controller: replacement,
+            count: count.clone(),
+            spec: spec.clone(),
+            modifiers: modifiers.clone(),
+        }),
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::You,
+            amount,
+            op,
+        } => Some(v2::Effect::AdjustLife {
+            player: replacement,
+            amount: amount.clone(),
+            op: *op,
+        }),
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op,
+            subject,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+        } => {
+            let new_subject = match subject {
+                v2::SubjectRef::Player(v2::PlayerRef::You) => v2::SubjectRef::Player(replacement),
+                other => other.clone(),
+            };
+            Some(v2::Effect::ZoneOp {
+                actor: replacement,
+                op: op.clone(),
+                subject: new_subject,
+                from: from.clone(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: count.clone(),
+            })
+        }
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation,
+            duration,
+        } => Some(v2::Effect::MutatePlayer {
+            player: replacement,
+            mutation: mutation.clone(),
+            duration: duration.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// Fuse `[base_effect(You), ForEach { over, body: [MutatePlayer(ThatPlayer, DoTheSame)] }]`
+/// (e.g. Curse of Disturbance / Vitality / Opulence / Verbosity) or direct `MutatePlayer(p, DoTheSame)`.
+fn try_fuse_player_action_do_the_same(
+    effects: &[v2::Effect],
+    i: usize,
+) -> Option<(Vec<v2::Effect>, usize)> {
+    let base = effects.get(i)?;
+    match effects.get(i + 1)? {
+        v2::Effect::ForEach { over, body }
+            if matches!(
+                body.as_slice(),
+                [v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::ThatPlayer,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DoTheSame),
+                    duration: v2::Duration::Instant,
+                }]
+            ) =>
+        {
+            let cloned = clone_effect_for_player_do_the_same(base, v2::PlayerRef::ThatPlayer)?;
+            Some((
+                vec![
+                    base.clone(),
+                    v2::Effect::ForEach {
+                        over: over.clone(),
+                        body: vec![cloned],
+                    },
+                ],
+                i + 2,
+            ))
+        }
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DoTheSame),
+            duration: v2::Duration::Instant,
+        } => {
+            let cloned = clone_effect_for_player_do_the_same(base, *player)?;
+            Some((vec![base.clone(), cloned], i + 2))
+        }
+        _ => None,
+    }
+}
+
+fn is_anaphoric_enters_tapped_and_attacking(
+    eff: &v2::Effect,
+) -> Option<(Option<v2::PlayerRef>, bool)> {
+    let v2::Effect::EntersTappedAndAttacking {
+        subject,
+        from,
+        to,
+        defending,
+        or_planeswalker_or_battle,
+        ..
+    } = eff
+    else {
+        return None;
+    };
+    if !from.is_empty() || to.zone != v2::ZoneKind::Battlefield || to.under_control.is_some() {
+        return None;
+    }
+    let is_anaphoric_or_token = match subject {
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::ThoseTokens
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThatPermanent,
+        ) => true,
+        v2::SubjectRef::Group(f) => f.token == Some(true),
+        _ => false,
+    };
+    if !is_anaphoric_or_token {
+        return None;
+    }
+    Some((*defending, *or_planeswalker_or_battle))
+}
+
+fn mark_effect_enters_tapped_and_attacking(eff: &mut v2::Effect) -> bool {
+    match eff {
+        v2::Effect::CreateToken { modifiers, .. } => {
+            modifiers.tapped = true;
+            modifiers.attacking = true;
+            true
+        }
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            to: Some(dest),
+            modifiers,
+            ..
+        } if dest.zone == v2::ZoneKind::Battlefield => {
+            modifiers.tapped = true;
+            modifiers.attacking = true;
+            true
+        }
+        v2::Effect::Optional { body, .. } | v2::Effect::ForEach { body, .. } => body
+            .last_mut()
+            .is_some_and(mark_effect_enters_tapped_and_attacking),
+        _ => false,
+    }
+}
+
+fn patch_emitted_attacking_defender(
+    instructions: &mut [Instruction],
+    def_sel: &PlayerSelector,
+    def_scope: Option<spellwake_engine::token::AttackingDefenderScope>,
+) {
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                if matches!(
+                    spec.destination,
+                    EngineZoneDest::Battlefield {
+                        attacking: true,
+                        ..
+                    }
+                ) {
+                    spec.attacking_defender = Some(def_sel.clone());
+                }
+            }
+            Instruction::CreateTokens { creations } => {
+                if let Some(scope) = def_scope {
+                    for g in creations.iter_mut() {
+                        if g.attacking_defender.is_some() {
+                            g.attacking_defender = Some(scope);
+                        }
+                    }
+                }
+            }
+            Instruction::MutateObject(spec) => {
+                if let Some(scope) = def_scope
+                    && let EngineObjectMutation::TokenAttach(
+                        spellwake_engine::toolbox::TokenAttachOp::CreateCopy(copy_spec),
+                    ) = &mut spec.op
+                    && copy_spec.enters_attacking
+                {
+                    copy_spec.defender_scope = scope;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                patch_emitted_attacking_defender(&mut spec.body.instructions, def_sel, def_scope);
+            }
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                patch_emitted_attacking_defender(&mut body.instructions, def_sel, def_scope);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Fuse `[CreateToken | ZoneOp(->BF) | Optional/ForEach, EntersTappedAndAttacking(Anaphora, from: [])]`
+/// (and conditional `[CreateToken, BranchCondition([EntersTappedAndAttacking])]`) directly onto the
+/// preceding entry instruction so tokens/cards enter tapped and attacking without a redundant move.
+fn try_fuse_enters_tapped_and_attacking_followup(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(next) = effects.get(i + 1) else {
+        return Ok(None);
+    };
+    if let Some((defending, or_pw)) = is_anaphoric_enters_tapped_and_attacking(next) {
+        let mut modified = effects[i].clone();
+        if !mark_effect_enters_tapped_and_attacking(&mut modified) {
+            return Ok(None);
+        }
+        let start = acc.instructions.len();
+        lower_step_with_target_dispatch(&modified, acc, ctx)?;
+        if let Some(def_player) = defending {
+            let def_sel = lower_player_selector(def_player, acc, ctx)?;
+            let def_scope = atoms::lower_resolving_player(def_player, acc, ctx)
+                .ok()
+                .map(|rp| {
+                    if or_pw {
+                        spellwake_engine::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(
+                            rp,
+                        )
+                    } else {
+                        spellwake_engine::token::AttackingDefenderScope::Player(rp)
+                    }
+                });
+            patch_emitted_attacking_defender(&mut acc.instructions[start..], &def_sel, def_scope);
+        }
+        return Ok(Some(i + 2));
+    }
+    if let v2::Effect::BranchCondition {
+        condition,
+        then_body,
+        else_body,
+    } = next
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && !cond_mentions_anaphora(condition)
+        && let Some((defending, or_pw)) = is_anaphoric_enters_tapped_and_attacking(&then_body[0])
+        && matches!(effects[i], v2::Effect::CreateToken { .. })
+    {
+        let mut modified = effects[i].clone();
+        if !mark_effect_enters_tapped_and_attacking(&mut modified) {
+            return Ok(None);
+        }
+        let branch = v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: vec![modified],
+            else_body: vec![effects[i].clone()],
+        };
+        let start = acc.instructions.len();
+        lower_step_with_target_dispatch(&branch, acc, ctx)?;
+        if let Some(def_player) = defending {
+            let def_sel = lower_player_selector(def_player, acc, ctx)?;
+            let def_scope = atoms::lower_resolving_player(def_player, acc, ctx)
+                .ok()
+                .map(|rp| {
+                    if or_pw {
+                        spellwake_engine::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(
+                            rp,
+                        )
+                    } else {
+                        spellwake_engine::token::AttackingDefenderScope::Player(rp)
+                    }
+                });
+            patch_emitted_attacking_defender(&mut acc.instructions[start..], &def_sel, def_scope);
+        }
+        return Ok(Some(i + 2));
+    }
+    Ok(None)
+}
+
 fn try_fuse_for_each_player_who_does(
     effects: &[v2::Effect],
     i: usize,
@@ -13204,9 +13601,20 @@ fn try_fuse_for_each_player_who_does(
         return Ok(None);
     }
 
-    let first_effs_raw: Vec<v2::Effect> = match &effects[i] {
+    let actor_matches = |actor: v2::PlayerRef| -> bool {
+        actor == *does_player
+            || (actor == v2::PlayerRef::EachPlayer
+                && matches!(
+                    does_player,
+                    v2::PlayerRef::EachOpponent
+                        | v2::PlayerRef::EachOtherPlayer
+                        | v2::PlayerRef::EachOtherOpponent
+                ))
+    };
+
+    let (first_actor, first_effs_raw): (v2::PlayerRef, Vec<v2::Effect>) = match &effects[i] {
         v2::Effect::ZoneOp { actor, op, .. }
-            if *actor == *does_player
+            if actor_matches(*actor)
                 && matches!(
                     op,
                     v2::ZoneOpKind::Discard { .. }
@@ -13215,34 +13623,37 @@ fn try_fuse_for_each_player_who_does(
                         | v2::ZoneOpKind::Move
                 ) =>
         {
-            vec![effects[i].clone()]
+            (*actor, vec![effects[i].clone()])
         }
-        v2::Effect::Optional { actor, body } if *actor == *does_player && !body.is_empty() => {
-            vec![effects[i].clone()]
+        v2::Effect::Optional { actor, body } if actor_matches(*actor) && !body.is_empty() => {
+            (*actor, vec![effects[i].clone()])
         }
         v2::Effect::MutatePlayer {
             player,
             mutation: v2::PlayerMutation::PayCost(_),
             ..
-        } if *player == *does_player => vec![effects[i].clone()],
+        } if actor_matches(*player) => (*player, vec![effects[i].clone()]),
         v2::Effect::ForEach {
             over: v2::ForEachDomain::Player(p),
             body,
-        } if *p == *does_player && !body.is_empty() => body.clone(),
+        } if actor_matches(*p) && !body.is_empty() => (*p, body.clone()),
         _ => return Ok(None),
     };
 
     let mut rewritten_first = first_effs_raw;
     for sub in &mut rewritten_first {
-        rewrite_loop_effect(sub, *does_player);
+        rewrite_loop_effect(sub, first_actor);
     }
-    let selector = lower_player_selector(*does_player, acc, ctx)?;
+    let first_selector = lower_player_selector(first_actor, acc, ctx)?;
+    let does_selector = lower_player_selector(*does_player, acc, ctx)?;
     let track_slot = ctx.alloc_binding()?;
-    let per_player_followup = does_body
-        .iter()
-        .any(|e| effect_references_player_or_that_player(e, *does_player));
+    let per_player_followup = first_actor != *does_player
+        || does_body
+            .iter()
+            .any(|e| effect_references_player_or_that_player(e, *does_player));
 
     if !per_player_followup {
+        let selector = does_selector;
         // Case A (Tempting Offer): count how many players did the action in APNAP order,
         // then repeat the controller's followup that many times after all players have acted.
         let count_key = StateTrackKeySpec {
@@ -13450,12 +13861,12 @@ fn try_fuse_for_each_player_who_does(
     let pass1_body = pass1_res?;
     let pass2_body = pass2_res?;
     acc.push(Instruction::ForEachPlayerQuery {
-        selector: Box::new(selector.clone()),
+        selector: Box::new(first_selector),
         bind_player: BindingId::LOOP_PLAYER,
         body: Box::new(pass1_body),
     });
     acc.push(Instruction::ForEachPlayerQuery {
-        selector: Box::new(selector),
+        selector: Box::new(does_selector),
         bind_player: BindingId::LOOP_PLAYER,
         body: Box::new(pass2_body),
     });
@@ -14864,11 +15275,38 @@ fn lower_unless_effect(
 
     let has_prior_obj = (acc.target_set && atoms::target_is_object_like(&acc.target))
         || ctx.last_moved_binding.is_some();
-    let payer_v2 = infer_unless_effect_actor(unless, has_prior_obj).unwrap_or(if acc.target_set {
-        v2::PlayerRef::ItsController
+    let is_player_target = acc.target_set && matches!(acc.target, BodyTarget::Player { .. });
+    let payer_v2 =
+        infer_unless_effect_actor(unless, has_prior_obj).unwrap_or(if is_player_target {
+            v2::PlayerRef::ThatPlayer
+        } else if acc.target_set {
+            v2::PlayerRef::ItsController
+        } else {
+            v2::PlayerRef::You
+        });
+    let rewritten_unless_owned: Vec<v2::Effect>;
+    let unless: &[v2::Effect] = if is_player_target {
+        rewritten_unless_owned = unless
+            .iter()
+            .map(|e| match e {
+                v2::Effect::DealDamage {
+                    source,
+                    target: v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them | v2::AnaphoraRef::It),
+                    amount,
+                    divided_by,
+                } => v2::Effect::DealDamage {
+                    source: source.clone(),
+                    target: v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer),
+                    amount: amount.clone(),
+                    divided_by: *divided_by,
+                },
+                other => other.clone(),
+            })
+            .collect();
+        &rewritten_unless_owned
     } else {
-        v2::PlayerRef::You
-    });
+        unless
+    };
     if matches!(
         payer_v2,
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent
@@ -15362,6 +15800,27 @@ fn lower_for_each(
             }
             register_value_expr_player_targets(expr, acc, ctx)?;
             let count = value::lower_value_expr(expr, ctx)?;
+            if let [
+                v2::Effect::MutatePlayer {
+                    player,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+                    duration: v2::Duration::Instant,
+                },
+            ] = body
+            {
+                let rp = atoms::lower_resolving_player(*player, acc, ctx)?;
+                ctx.bindings.last_coin_flip_count = Some(count.clone());
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::flip_coins(
+                        rp,
+                        spellwake_engine::program::CoinFlipMode::Count(count),
+                        None,
+                        None,
+                        None,
+                    ),
+                )));
+                return Ok(());
+            }
             let prev_player_target = ctx.last_player_target;
             if acc.target_set
                 && ctx.last_player_target.is_none()
@@ -15610,8 +16069,36 @@ fn lower_for_each(
         v2::ForEachDomain::ColoredManaSymbolIn(_) => Err(LoweringError::Unsupported(
             "v2:for-each-colored-mana-symbol",
         )),
-        v2::ForEachDomain::CoinFlipOutcome { .. } => {
-            Err(LoweringError::Unsupported("v2:for-each-coin-flip-outcome"))
+        v2::ForEachDomain::CoinFlipOutcome { won } => {
+            let count_expr = if *won {
+                EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon)
+            } else if let Some(total) = ctx.bindings.last_coin_flip_count.clone() {
+                EngineValueExpr::Sub(
+                    Box::new(total),
+                    Box::new(EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon)),
+                )
+            } else {
+                return Err(LoweringError::Unsupported("v2:for-each-coin-flip-outcome"));
+            };
+            let inherit_outer_target = acc.target_set
+                && atoms::target_is_object_like(&acc.target)
+                && ctx.last_moved_binding.is_none()
+                && body_uses_object_anaphora(body);
+            let mut sub_acc = BodyAcc::new();
+            if inherit_outer_target {
+                sub_acc.target = acc.target.clone();
+                sub_acc.target_set = true;
+            }
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            if inherit_outer_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                count_expr, sub_body,
+            ))));
+            Ok(())
         }
         v2::ForEachDomain::CardMovedToZoneThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:for-each-card-moved-to-zone-this-way",
@@ -24547,12 +25034,164 @@ fn try_lower_scoped_combat_tax(
     Ok(true)
 }
 
+fn substitute_of_that_color_in_filter(f: &mut v2::ObjectFilter, color: ast::ColorMask) -> bool {
+    let prev_len = f.predicates.len();
+    f.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::OfThatColor | v2::FilterPredicate::OfChosenColor
+        )
+    });
+    if f.predicates.len() != prev_len {
+        f.any_colors = ast::ColorMask(f.any_colors.0 | color.0);
+        true
+    } else {
+        false
+    }
+}
+
 fn lower_for_each_color_among(
     f: &v2::ObjectFilter,
     body: &[v2::Effect],
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    const ALL_FIVE_COLORS: [ast::ColorMask; 5] = [
+        ast::ColorMask::WHITE,
+        ast::ColorMask::BLUE,
+        ast::ColorMask::BLACK,
+        ast::ColorMask::RED,
+        ast::ColorMask::GREEN,
+    ];
+    if *f == v2::ObjectFilter::default() {
+        // "For each color, return up to one target [creature] card of that color from your graveyard to your hand"
+        // (All Suns' Dawn, Rogues' Gallery): build one 5-slot MultiTarget (W, U, B, R, G) and 5 ZoneOps.
+        if !acc.target_set
+            && let [
+                v2::Effect::ZoneOp {
+                    actor: _,
+                    op: v2::ZoneOpKind::Move,
+                    subject:
+                        v2::SubjectRef::TargetObject {
+                            filter: target_filter,
+                            count: target_count,
+                            another: false,
+                        },
+                    from,
+                    to: Some(dest),
+                    modifiers,
+                    except: None,
+                    count: zone_count,
+                },
+            ] = body
+            && (matches!(target_count, v2::TargetCount::UpTo(1))
+                || (matches!(target_count, v2::TargetCount::Exact(1))
+                    && matches!(
+                        zone_count,
+                        Some(v2::CountSpec {
+                            count: v2::ValueExpr::Const(1),
+                            up_to: true,
+                            any_number: false,
+                        })
+                    )))
+            && target_filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::OfThatColor | v2::FilterPredicate::OfChosenColor
+                )
+            })
+            && let Some(zone_ref) = from.first().or_else(|| target_filter.zones.first())
+        {
+            let target_zone = match (zone_ref.zone, zone_ref.owner) {
+                (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                    spellwake_engine::program::TargetZone::OwnGraveyard
+                }
+                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any) => {
+                    spellwake_engine::program::TargetZone::AnyGraveyard {
+                        opponents_only: false,
+                    }
+                }
+                (v2::ZoneKind::Battlefield, _) => {
+                    spellwake_engine::program::TargetZone::Battlefield
+                }
+                _ => return Err(LoweringError::Unsupported("v2:for-each-color-among")),
+            };
+            let engine_dest = atoms::lower_zone_dest(dest, modifiers, acc, ctx)?;
+            let mut slots = Vec::with_capacity(5);
+            let mut slot_ids = Vec::with_capacity(5);
+            for color in ALL_FIVE_COLORS {
+                let mut cf = target_filter.clone();
+                cf.zones.clear();
+                substitute_of_that_color_in_filter(&mut cf, color);
+                let ef = filter::lower_object_filter(&cf, ctx)?;
+                let bid = ctx.alloc_binding()?;
+                slots.push(TargetSlotSpec::new(
+                    SingleTargetKind::Object {
+                        zone: target_zone,
+                        filter: ef,
+                    },
+                    TargetBound::Fixed(0),
+                    TargetBound::Fixed(1),
+                    bid,
+                ));
+                slot_ids.push(bid);
+            }
+            acc.register_target(
+                BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(slots))),
+                v2::TargetCount::Exact(1),
+            )?;
+            sync_ctx_target_flags(acc, ctx);
+            for bid in slot_ids {
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    ObjectQuery::Bound(bid),
+                    engine_dest.clone(),
+                ))));
+            }
+            return Ok(());
+        }
+        // Non-targeting "For each color, <MutateObject on filter of that color>" (Call the Spirit Dragons):
+        // unroll over W, U, B, R, G.
+        if let [
+            v2::Effect::MutateObject {
+                subject:
+                    v2::SubjectRef::Group(obj_filter)
+                    | v2::SubjectRef::All(obj_filter)
+                    | v2::SubjectRef::Each(obj_filter),
+                mutation,
+                duration,
+            },
+        ] = body
+            && obj_filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::OfThatColor | v2::FilterPredicate::OfChosenColor
+                )
+            })
+        {
+            let mut unrolled = Vec::with_capacity(5);
+            for color in ALL_FIVE_COLORS {
+                let mut cf = obj_filter.clone();
+                substitute_of_that_color_in_filter(&mut cf, color);
+                let new_subj = match &body[0] {
+                    v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::All(_),
+                        ..
+                    } => v2::SubjectRef::All(cf),
+                    v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::Each(_),
+                        ..
+                    } => v2::SubjectRef::Each(cf),
+                    _ => v2::SubjectRef::Group(cf),
+                };
+                unrolled.push(v2::Effect::MutateObject {
+                    subject: new_subj,
+                    mutation: mutation.clone(),
+                    duration: duration.clone(),
+                });
+            }
+            return lower_effects_into(&unrolled, acc, ctx);
+        }
+    }
     if let [
         v2::Effect::MutatePlayer {
             player,

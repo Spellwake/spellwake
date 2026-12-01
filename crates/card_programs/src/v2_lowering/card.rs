@@ -2218,6 +2218,15 @@ fn lower_face_v2_inner(
                 }
             ) {
                 spell_x_non_zero = true;
+            } else if matches!(
+                eff,
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCopied),
+                    ..
+                }
+            ) {
+                program.cannot_be_copied = true;
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
