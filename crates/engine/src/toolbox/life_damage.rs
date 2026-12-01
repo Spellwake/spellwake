@@ -253,6 +253,11 @@ pub enum DamageTargetQuery {
     },
     /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
     BoundTargets(BindingId),
+    /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a).
+    ExcessToController {
+        inner: Box<DamageTargetQuery>,
+        require_trample: bool,
+    },
 }
 
 impl DamageTargetQuery {
@@ -268,6 +273,7 @@ impl DamageTargetQuery {
             | Self::Divided { .. } => true,
             Self::FromPower(_) => true,
             Self::FromGrantingPermanent | Self::BoundTargets(_) => false,
+            Self::ExcessToController { inner, .. } => inner.uses_target(),
             Self::Fight { first, second } => first.uses_target() || second.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
@@ -307,6 +313,7 @@ impl DamageTargetQuery {
             | Self::DivideThree
             | Self::FromGrantingPermanent
             | Self::BoundTargets(_) => Ok(()),
+            Self::ExcessToController { inner, .. } => inner.validate_vocabulary(vocabulary),
             Self::Fight { first, second } => {
                 first.validate_vocabulary(vocabulary)?;
                 second.validate_vocabulary(vocabulary)
@@ -365,6 +372,15 @@ impl DealDamageSpec {
             amount,
             exile_if_dies: false,
         }
+    }
+
+    /// Wrap this spec's recipients so excess damage to a creature overflows to its controller (CR 120.4a).
+    pub fn wrap_excess_to_controller(&mut self, require_trample: bool) {
+        let inner = std::mem::replace(&mut self.recipients, DamageTargetQuery::Targets);
+        self.recipients = DamageTargetQuery::ExcessToController {
+            inner: Box::new(inner),
+            require_trample,
+        };
     }
 
     #[must_use]

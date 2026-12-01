@@ -1657,8 +1657,24 @@ pub(crate) fn lower_static_into_program(
                 Err(LoweringError::Unsupported("v2:static-max-attackers"))
             }
         }
-        v2::StaticAbility::RevealOpeningHand { .. } => {
-            Err(LoweringError::Unsupported("v2:static-reveal-opening-hand"))
+        v2::StaticAbility::RevealOpeningHand { effect } => {
+            let mut acc = super::ctx::BodyAcc::new();
+            crate::v2_lowering::effect::lower_effects_into(effect, &mut acc, ctx)?;
+            if acc.target_set
+                || acc.instructions.is_empty()
+                || !acc.instructions.iter().all(|ins| {
+                    matches!(
+                        ins,
+                        spellwake_engine::program::Instruction::ScheduleDelayedStepTrigger { .. }
+                            | spellwake_engine::program::Instruction::ScheduleDelayedEventTrigger { .. }
+                    )
+                })
+            {
+                return Err(LoweringError::Unsupported("v2:static-reveal-opening-hand"));
+            }
+            program.opening_hand_action =
+                spellwake_engine::program::OpeningHandAction::RevealAndExecute(acc.instructions);
+            Ok(())
         }
         v2::StaticAbility::LegendRuleDoesntApply(opt_filter) => {
             let rule = match opt_filter {
@@ -1723,6 +1739,7 @@ pub(crate) fn lower_static_into_program(
                                     applies_to_block: false,
                                     opposing_filter: None,
                                     taxes_blockers_of_self: false,
+                                    defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                     generic_mana,
                                     life,
                                     tax_controller: None,
@@ -8415,6 +8432,7 @@ fn lower_rule_restriction_into_program(
                                     applies_to_block,
                                     opposing_filter: None,
                                     taxes_blockers_of_self: false,
+                                    defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                     generic_mana,
                                     life,
                                     tax_controller: None,
@@ -8702,6 +8720,7 @@ fn lower_rule_restriction_into_program(
                                         applies_to_block: true,
                                         opposing_filter,
                                         taxes_blockers_of_self,
+                                        defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                         generic_mana,
                                         life,
                                         tax_controller: None,

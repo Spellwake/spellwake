@@ -186,6 +186,83 @@ impl EffectWindow {
         }
         Ok(RulesTransition::new(next, (), append))
     }
+
+    /// Reveal chosen opening-hand cards (e.g. Chancellors, Providence, CR 103.6) and schedule
+    /// their pregame delayed triggers before Turn 1 begins.
+    pub(crate) fn opening_reveal_schedule(
+        &self,
+        expected: u64,
+        player: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.window.phase() != WindowPhase::Opening
+            || self.pending_work.is_some()
+            || !self.state_based_losses.is_empty()
+        {
+            return Err(EffectError::WrongPhase);
+        }
+        let snapshot = self.rules_snapshot(None)?;
+        let mut next = Self {
+            revision,
+            ..self.clone()
+        };
+        for &card_id in objects {
+            let Some(program) = self.copiable_program(card_id) else {
+                continue;
+            };
+            let crate::program::OpeningHandAction::RevealAndExecute(insns) =
+                &program.opening_hand_action
+            else {
+                continue;
+            };
+            let appearance = snapshot
+                .view()
+                .appearance(card_id)
+                .ok_or(EffectError::InconsistentProgram)?;
+            for ins in insns {
+                match ins {
+                    crate::program::Instruction::ScheduleDelayedStepTrigger {
+                        step,
+                        own_step_only,
+                        step_owner,
+                        skip_current_turn: _,
+                        body,
+                    } => {
+                        let resolved_owner = step_owner.map(|_| player);
+                        next.triggers.delay_step_body_with_owner(
+                            appearance.clone(),
+                            player,
+                            *step,
+                            *own_step_only,
+                            resolved_owner,
+                            None,
+                            body.clone(),
+                        );
+                    }
+                    crate::program::Instruction::ScheduleDelayedEventTrigger {
+                        trigger,
+                        body,
+                        expires: _,
+                        once,
+                        bind_target: _,
+                    } => {
+                        next.triggers.delay_event_trigger(
+                            appearance.clone(),
+                            player,
+                            (**trigger).clone(),
+                            (**body).clone(),
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            *once,
+                            None,
+                        );
+                    }
+                    _ => return Err(EffectError::InconsistentProgram),
+                }
+            }
+        }
+        Ok(RulesTransition::new(next, (), RulesJournal::default()))
+    }
 }
 
 #[cfg(test)]

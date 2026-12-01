@@ -163,11 +163,32 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 };
                 if matches!(rule.as_ref(), StaticContinuousAbility::Battlefield { .. }) {
+                    let mut materialized = (**rule).clone();
+                    if let StaticContinuousAbility::Battlefield { parts, .. } = &mut materialized {
+                        for part in &mut parts.0 {
+                            if let crate::characteristics::StaticPart::CombatDeclarationTax(tax) =
+                                part
+                            {
+                                if let Some(expr) = tax.generic_mana.as_ref()
+                                    && expr.is_chosen_x()
+                                {
+                                    let v = self.resolve_value_expr(controller, expr)?;
+                                    tax.generic_mana = Some(ValueExpr::Literal(v));
+                                }
+                                if let Some(expr) = tax.life.as_ref()
+                                    && expr.is_chosen_x()
+                                {
+                                    let v = self.resolve_value_expr(controller, expr)?;
+                                    tax.life = Some(ValueExpr::Literal(v));
+                                }
+                            }
+                        }
+                    }
                     self.characteristics.add_temporary_static_locked(
                         controller,
                         source_object,
                         resolved_dur.clone(),
-                        (**rule).clone(),
+                        materialized,
                         locked_objects,
                     )?;
                 } else {

@@ -20723,5 +20723,244 @@ fn wave37_haunt_and_storied_gameplay() {
     assert!(ori_persist.has_keyword(KeywordAbility::Vigilance));
 }
 
+#[test]
+fn wave38_excess_damage_scoped_combat_tax_and_opening_reveal() {
+    let vocab = test_vocab();
+
+    // 1. Excess damage overflow (CR 120.4a): Flame Spill deals 4 to a 2/2 -> 2 to creature, 2 to controller.
+    let flame_spill = compile_card(
+        &vocab,
+        "Flame Spill",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Flame Spill deals 4 damage to target creature. Excess damage is dealt to that creature's controller instead.",
+    );
+    let grizzly_bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_spill,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: grizzly_bears.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let spill_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spill_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(life(&g, BOB), 18.into());
+
+    // 2. Temporary CombatDeclarationTax via ScopedDuration + Unless:
+    //    Forbidding Spirit ETB taxes attacking Alice/her planeswalkers by {2} until Alice's next turn.
+    let forbidding_spirit = compile_card(
+        &vocab,
+        "Forbidding Spirit",
+        "Creature \u{2014} Spirit Cleric",
+        Some("{1}{W}{W}"),
+        Some(("3", "3")),
+        "When this creature enters, until your next turn, creatures can't attack you or planeswalkers you control unless their controller pays {2} for each of those creatures.",
+    );
+    let _war_tax = compile_card(
+        &vocab,
+        "War Tax",
+        "Enchantment",
+        Some("{2}{U}"),
+        None,
+        "{X}{U}: This turn, creatures can't attack unless their controller pays {X} for each attacking creature they control.",
+    );
+    let _war_cadence = compile_card(
+        &vocab,
+        "War Cadence",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "{X}{R}: This turn, creatures can't block unless their controller pays {X} for each blocking creature they control.",
+    );
+
+    let mut g_tax = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forbidding_spirit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: grizzly_bears.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+    let spirit_id = object(&g_tax, 1).id();
+    let bob_bear_id = object(&g_tax, 2).id();
+    g_tax = advance(
+        &g_tax,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spirit_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Forbidding Spirit spell, then resolve its ETB trigger.
+    g_tax = resolve_top(&g_tax);
+    g_tax = resolve_top(&g_tax);
+    let eval_tax = g_tax.execution().evaluated_characteristics().unwrap();
+    let bear_view = eval_tax.get(bob_bear_id).unwrap();
+    assert_eq!(bear_view.combat_declaration_taxes.len(), 1);
+    assert!(bear_view.combat_declaration_taxes[0].applies_to_attack);
+    assert_eq!(
+        bear_view.combat_declaration_taxes[0].defender_scope,
+        spellwake_engine::characteristics::CombatTaxDefenderScope::TaxControllerOrPlaneswalkers
+    );
+    assert_eq!(
+        bear_view.combat_declaration_taxes[0].generic_mana,
+        Some(spellwake_engine::program::ValueExpr::Literal(2.into()))
+    );
+
+    // 3. Pregame opening-hand reveal delayed trigger (CR 103.6): Providence reveals from opening hand,
+    //    stays in hand, and sets Alice's life total to 26 at the beginning of the first upkeep.
+    let providence = compile_card(
+        &vocab,
+        "Providence",
+        "Sorcery",
+        Some("{5}{W}{W}"),
+        None,
+        "You may reveal this card from your opening hand. If you do, at the beginning of the first upkeep, your life total becomes 26.\nYour life total becomes 26.",
+    );
+    assert!(matches!(
+        providence.opening_hand_action,
+        spellwake_engine::program::OpeningHandAction::RevealAndExecute(_)
+    ));
+
+    let mut cards = Vec::new();
+    let mut cid = 1u64;
+    // Put Providence in every Alice library slot so it is guaranteed in Alice's opening hand.
+    for _ in 0..10 {
+        cards.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: providence.clone(),
+        });
+        cid += 1;
+    }
+    for _ in 0..10 {
+        cards.push(SeedCard {
+            card: CardId(cid),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: grizzly_bears.clone(),
+        });
+        cid += 1;
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        Vec::new(),
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        vocab,
+        names,
+    );
+    let setup = spellwake_engine::game::OpeningSetup {
+        seed,
+        entropy: spellwake_engine::shuffle::EntropyTape::new(vec![0; 10_000]),
+    };
+    let mut g_open = GameState::initialize_opening(GameId(1), context, setup)
+        .expect("initialize_opening")
+        .into_state();
+    // Both players keep opening hands.
+    g_open = reply(
+        &g_open,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+    g_open = reply(
+        &g_open,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+    // Alice is offered PregameBattlefield with all 7 opening-hand Providence cards eligible.
+    let prov_id = match g_open.pending_decision().map(|d| d.frame()) {
+        Some(spellwake_engine::game::RuleFrame::Opening(
+            spellwake_engine::opening::OpeningDecision::PregameBattlefield { eligible, .. },
+        )) => {
+            assert_eq!(eligible.len(), 7);
+            eligible[0]
+        }
+        other => panic!("expected PregameBattlefield decision, got {other:?}"),
+    };
+    g_open = reply(&g_open, DecisionReply::OpeningBattlefield(vec![prov_id]));
+    // Providence stays in Alice's hand (not put onto battlefield).
+    assert_eq!(
+        g_open
+            .execution()
+            .window()
+            .cards()
+            .get(prov_id)
+            .unwrap()
+            .zone(),
+        ObjectZone::Hand(ALICE)
+    );
+    // First upkeep trigger fires and sets Alice's life total to 26.
+    g_open = resolve_top(&g_open);
+    assert_eq!(life(&g_open, ALICE), 26.into());
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

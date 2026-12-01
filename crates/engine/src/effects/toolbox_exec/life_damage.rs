@@ -343,6 +343,75 @@ impl EffectWindow {
 }
 
 impl EffectWindow {
+    /// Split excess damage dealt to a creature recipient to its controller instead (CR 120.4a).
+    fn apply_excess_damage_overflow(
+        &self,
+        inputs: Vec<DamageInput>,
+        require_trample: bool,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Result<Vec<DamageInput>, EffectError> {
+        let mut out = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let DamageRecipient::Creature(target_id) = input.target else {
+                out.push(input);
+                continue;
+            };
+            let Some(target_view) = current.get(target_id) else {
+                out.push(input);
+                continue;
+            };
+            if !target_view.is_creature() {
+                out.push(input);
+                continue;
+            }
+            let source_view = match &input.source {
+                crate::damage::DamageSource::Object { object, .. } => current.get(object.id()),
+                _ => None,
+            };
+            if require_trample
+                && !source_view
+                    .is_some_and(|v| v.has_keyword(crate::characteristics::KeywordAbility::Trample))
+            {
+                out.push(input);
+                continue;
+            }
+            let marked = self
+                .damage
+                .get(&target_id)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            let mut lethal = current
+                .lethal_damage_threshold(target_view)
+                .ok_or(EffectError::InconsistentProgram)?
+                .minus(&marked)
+                .max(0.into());
+            if source_view
+                .is_some_and(|v| v.has_keyword(crate::characteristics::KeywordAbility::Deathtouch))
+            {
+                lethal = lethal.min(1.into());
+            }
+            let to_target = input.amount.clone().min(lethal);
+            let excess = input.amount.minus(&to_target);
+            if to_target.is_positive() {
+                out.push(DamageInput {
+                    source: input.source.clone(),
+                    target: input.target,
+                    amount: to_target,
+                });
+            }
+            if excess.is_positive()
+                && let Some(target_controller) = target_view.controller
+            {
+                out.push(DamageInput {
+                    source: input.source,
+                    target: DamageRecipient::Player(target_controller),
+                    amount: excess,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// Execute `Instruction::DealDamage`.
     pub(in crate::effects) fn execute_deal_damage(
         &mut self,
@@ -353,7 +422,14 @@ impl EffectWindow {
     ) -> Result<StepOutcome, EffectError> {
         let controller = entry.controller();
         let cursor_snap = self.resolution_cursor().cloned();
-        match &spec.recipients {
+        let (effective_recipients, excess_overflow) = match &spec.recipients {
+            DamageTargetQuery::ExcessToController {
+                inner,
+                require_trample,
+            } => (inner.as_ref(), Some(*require_trample)),
+            other => (other, None),
+        };
+        match effective_recipients {
             DamageTargetQuery::AnnouncedTargets { .. } => {
                 let amount_expr = match &spec.amount {
                     DamageAmountSpec::Expr(e) => e,
@@ -421,6 +497,12 @@ impl EffectWindow {
                         DealDamageSpec::ordered_targets(resolved.clone(), resolved),
                     ));
                 }
+                let inputs = if let Some(require_trample) = excess_overflow {
+                    let current = self.evaluated_characteristics()?;
+                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                } else {
+                    inputs
+                };
                 self.install_damage_batch(
                     DamageOrigin::Resolution {
                         entry: entry.id(),
@@ -466,17 +548,24 @@ impl EffectWindow {
                     TargetRef::Player(player) => DamageRecipient::Player(player),
                     TargetRef::Stack(_) => return Err(EffectError::InconsistentProgram),
                 };
+                let inputs = vec![DamageInput {
+                    source: dealer,
+                    target,
+                    amount: power,
+                }];
+                let inputs = if let Some(require_trample) = excess_overflow {
+                    let current = self.evaluated_characteristics()?;
+                    self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+                } else {
+                    inputs
+                };
                 self.install_damage_batch(
                     DamageOrigin::Resolution {
                         entry: entry.id(),
                         instruction: index,
                     },
                     DamageKind::Noncombat,
-                    vec![DamageInput {
-                        source: dealer,
-                        target,
-                        amount: power,
-                    }],
+                    inputs,
                     ctx.journal,
                 )?;
                 return Ok(StepOutcome::Continue);
@@ -753,7 +842,7 @@ impl EffectWindow {
             })
         };
 
-        let fixed_targets: Option<Vec<DamageRecipient>> = match &spec.recipients {
+        let fixed_targets: Option<Vec<DamageRecipient>> = match effective_recipients {
             DamageTargetQuery::Targets => {
                 let mut out = Vec::new();
                 let mode = cursor_snap
@@ -964,7 +1053,8 @@ impl EffectWindow {
             | DamageTargetQuery::DivideThree
             | DamageTargetQuery::Divided { .. }
             | DamageTargetQuery::Fight { .. }
-            | DamageTargetQuery::FromGrantingPermanent => unreachable!("handled above"),
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
         };
 
         let fixed_amount = match &spec.amount {
@@ -1056,7 +1146,7 @@ impl EffectWindow {
                                 amount: dmg_amount.clone(),
                             });
                         }
-                    } else if let DamageTargetQuery::Relative(rel) = &spec.recipients {
+                    } else if let DamageTargetQuery::Relative(rel) = effective_recipients {
                         let per_source: Vec<DamageRecipient> = match rel.as_ref() {
                             DamageRecipientsRef::OtherCreaturesAndEachPlayer => {
                                 let mut list: Vec<DamageRecipient> = self
@@ -1123,6 +1213,11 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
+        let inputs = if let Some(require_trample) = excess_overflow {
+            self.apply_excess_damage_overflow(inputs, require_trample, &current)?
+        } else {
+            inputs
+        };
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;
             cursor.results.dealt_damage_this_resolution = true;

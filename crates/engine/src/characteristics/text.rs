@@ -510,6 +510,13 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::DamageTargetQuery::OrderedTargets { .. }
                     | crate::toolbox::DamageTargetQuery::DivideThree
                     | crate::toolbox::DamageTargetQuery::FromGrantingPermanent => {}
+                    crate::toolbox::DamageTargetQuery::ExcessToController { inner, .. } => {
+                        if let crate::toolbox::DamageTargetQuery::Divided { total, .. } =
+                            inner.as_mut()
+                        {
+                            rewrite_amount(total);
+                        }
+                    }
                 }
                 if let crate::program::DamageAmountSpec::Expr(e) = &mut spec.amount {
                     rewrite_amount(e);

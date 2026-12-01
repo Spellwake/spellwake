@@ -728,8 +728,10 @@ pub(crate) fn lower_effects_into(
 
         // 3a2c. Fuse `[DealDamage, ApplyReplacement(ExcessDamageRedirect) | DelayedTrigger(WhenExcessDamageDealt)]`
         //       into `DealDamageSpec.{excess_to_controller, excess_rider}` (Ram Through, Gandalf's Sanction, Pigment Storm, Megatron).
-        if matches!(&effects[i], v2::Effect::DealDamage { .. })
-            && let Some(next_i) = try_fuse_deal_damage_excess(effects, i, acc, ctx)?
+        if matches!(
+            &effects[i],
+            v2::Effect::DealDamage { .. } | v2::Effect::BindVariable { .. }
+        ) && let Some(next_i) = try_fuse_deal_damage_excess(effects, i, acc, ctx)?
         {
             i = next_i;
             continue;
@@ -16824,6 +16826,12 @@ fn lower_scoped_duration(
                     ));
                 }
             },
+            v2::Effect::Unless {
+                body: unless_body,
+                payer: _,
+                cost: Some(cost),
+                condition: None,
+            } if try_lower_scoped_combat_tax(outer_duration, unless_body, cost, acc, ctx)? => {}
             v2::Effect::BranchCondition {
                 condition: cond,
                 then_body,
@@ -23151,17 +23159,186 @@ fn extract_player_pays_cost_condition(
     }
 }
 
+fn is_excess_to_controller_replacement(eff: &v2::Effect) -> bool {
+    let is_controller_ref = |to: &v2::SubjectRef| {
+        matches!(
+            to,
+            v2::SubjectRef::Player(
+                v2::PlayerRef::ThatObjectController | v2::PlayerRef::ItsController
+            )
+        )
+    };
+    let v2::Effect::ApplyReplacement { replacement, .. } = eff else {
+        return false;
+    };
+    match replacement.as_ref() {
+        v2::Replacement::DamageRule(v2::DamageReplacement::RedirectAll {
+            from: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatDamage),
+            to,
+        }) => is_controller_ref(to),
+        v2::Replacement::ExcessDamageRedirect { target, rider, .. } => {
+            rider.as_ref().is_none_or(Vec::is_empty) && is_controller_ref(target)
+        }
+        _ => false,
+    }
+}
+
+fn extract_excess_damage_overflow_mode(eff: &v2::Effect) -> Option<bool> {
+    if is_excess_to_controller_replacement(eff) {
+        return Some(false);
+    }
+    if let v2::Effect::BranchCondition {
+        condition:
+            v2::ConditionExpr::HasKeyword {
+                keyword: v2::KeywordKind::Trample,
+                ..
+            },
+        then_body,
+        else_body,
+    } = eff
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && is_excess_to_controller_replacement(&then_body[0])
+    {
+        return Some(true);
+    }
+    None
+}
+
 fn try_fuse_deal_damage_excess(
     effects: &[v2::Effect],
     i: usize,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
-    let Some(_next) = effects.get(i + 1) else {
+    let Some(next) = effects.get(i + 1) else {
         return Ok(None);
     };
-    let _ = (i, effects, acc, ctx);
-    Ok(None)
+    let Some(require_trample) = extract_excess_damage_overflow_mode(next) else {
+        return Ok(None);
+    };
+    let prev_len = acc.instructions.len();
+    lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+    if let Some(Instruction::DealDamage(spec)) = acc.instructions[prev_len..].last_mut() {
+        spec.wrap_excess_to_controller(require_trample);
+        return Ok(Some(i + 2));
+    }
+    Err(LoweringError::Unsupported(
+        "v2:replacement-damage-recipient",
+    ))
+}
+
+fn lower_scoped_combat_tax_cost(
+    cost: &v2::Cost,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(Option<EngineValueExpr>, Option<EngineValueExpr>)>> {
+    let lower_mana_expr = |mc: &v2::ManaCost| -> Option<EngineValueExpr> {
+        if mc.symbols.as_slice() == [v2::ManaSymbol::VariableX] {
+            return Some(EngineValueExpr::chosen_x());
+        }
+        let mut generic: i64 = 0;
+        for sym in &mc.symbols {
+            match sym {
+                v2::ManaSymbol::Generic(n) => generic += i64::from(*n),
+                _ => return None,
+            }
+        }
+        (generic > 0)
+            .then(|| EngineValueExpr::Literal(spellwake_contracts::RulesInteger::from(generic)))
+    };
+    match cost {
+        v2::Cost::Mana(mc) => Ok(lower_mana_expr(mc).map(|m| (Some(m), None))),
+        v2::Cost::ScaledMana { base, scale: _ } => {
+            Ok(lower_mana_expr(base).map(|m| (Some(m), None)))
+        }
+        v2::Cost::PayLife(val) => {
+            let expr = value::lower_value_expr(val, ctx)?;
+            if expr.is_world_evaluable() || expr.is_chosen_x() {
+                Ok(Some((None, Some(expr))))
+            } else {
+                Ok(None)
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn try_lower_scoped_combat_tax(
+    outer_duration: &v2::Duration,
+    unless_body: &[v2::Effect],
+    cost: &v2::Cost,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let [
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::ApplyRule(rule),
+            ..
+        },
+    ] = unless_body
+    else {
+        return Ok(false);
+    };
+    use spellwake_engine::characteristics::{
+        CombatDeclarationTax, CombatTaxDefenderScope, StaticContinuousAbility, StaticPart,
+        StaticParts,
+    };
+    let (applies_to_attack, applies_to_block, defender_scope) = match rule {
+        v2::RuleRestrictionKind::CantAttack => (true, false, CombatTaxDefenderScope::Any),
+        v2::RuleRestrictionKind::CantBlock => (false, true, CombatTaxDefenderScope::Any),
+        v2::RuleRestrictionKind::CantAttackTarget(target) => match target.as_ref() {
+            v2::SubjectRef::Player(v2::PlayerRef::You) => {
+                (true, false, CombatTaxDefenderScope::TaxControllerOnly)
+            }
+            v2::SubjectRef::Compound(parts)
+                if parts.len() == 2
+                    && matches!(parts[0], v2::SubjectRef::Player(v2::PlayerRef::You)) =>
+            {
+                (
+                    true,
+                    false,
+                    CombatTaxDefenderScope::TaxControllerOrPlaneswalkers,
+                )
+            }
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    };
+    let Some((generic_mana, life)) = lower_scoped_combat_tax_cost(cost, ctx)? else {
+        return Ok(false);
+    };
+    let dur = atoms::lower_duration_with_ctx(outer_duration, ctx)?;
+    let selector = match subject {
+        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
+            filter::lower_filter_to_permanent_selector(f, false, ctx)?
+        }
+        _ => return Ok(false),
+    };
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        spellwake_engine::toolbox::ApplyContinuousSpec::static_rule(
+            None,
+            StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector,
+                parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                    CombatDeclarationTax {
+                        applies_to_attack,
+                        applies_to_block,
+                        opposing_filter: None,
+                        taxes_blockers_of_self: false,
+                        defender_scope,
+                        generic_mana,
+                        life,
+                        tax_controller: None,
+                        tax_source: None,
+                    },
+                ))]),
+            },
+            dur,
+        ),
+    )));
+    Ok(true)
 }
 
 fn lower_for_each_color_among(
