@@ -703,8 +703,11 @@ pub enum StaticRestriction {
     ControllerCantLoseForZeroLife,
     /// Controller cannot win the game and opponents cannot lose the game (Abyssal Persecutor).
     ControllerCantWinOpponentsCantLose,
-    /// Players matching this relation cannot play lands.
-    CantPlayLands(crate::program::PlayerRelation),
+    /// Players matching this relation cannot play lands (optionally gated by a per-player condition).
+    CantPlayLands {
+        player: crate::program::PlayerRelation,
+        player_condition: Option<Box<crate::program::ResolutionCondition>>,
+    },
     /// Counters (optionally restricted to `counter_kind`) cannot be placed on matching permanents and/or players (Solemnity, Melira).
     PreventCounters {
         selector: Option<Box<PermanentSelector>>,
@@ -715,10 +718,11 @@ pub enum StaticRestriction {
     OneSpellPerTurn,
     /// Creatures entering the battlefield don't cause abilities to trigger (Torpor Orb).
     SuppressEntersTriggers,
-    /// Players matching `player` cannot cast spells matching `filter`.
+    /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition).
     ProhibitCasting {
         player: crate::program::PlayerRelation,
         filter: Box<SpellFilter>,
+        player_condition: Option<Box<crate::program::ResolutionCondition>>,
     },
     /// Matching permanents enter the battlefield untapped.
     EnterUntapped(Box<PermanentSelector>),
@@ -1257,7 +1261,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::ControllerCantLoseGame
                         | StaticRestriction::ControllerCantLoseForZeroLife
                         | StaticRestriction::ControllerCantWinOpponentsCantLose
-                        | StaticRestriction::CantPlayLands(_)
+                        | StaticRestriction::CantPlayLands { .. }
                         | StaticRestriction::PreventCounters { .. }
                         | StaticRestriction::OneSpellPerTurn
                         | StaticRestriction::SuppressEntersTriggers
@@ -1430,8 +1434,21 @@ impl StaticContinuousAbility {
                     word(subtype);
                     word(except);
                 }
-                StaticRestriction::ProhibitCasting { filter, .. } => {
+                StaticRestriction::ProhibitCasting {
+                    filter,
+                    player_condition,
+                    ..
+                } => {
                     filter.rewrite_creature_type(change.from, change.to);
+                    if let Some(cond) = player_condition {
+                        cond.rewrite_creature_type(change.from, change.to);
+                    }
+                }
+                StaticRestriction::CantPlayLands {
+                    player_condition: Some(cond),
+                    ..
+                } => {
+                    cond.rewrite_creature_type(change.from, change.to);
                 }
                 StaticRestriction::OthersEnterTapped(sel)
                 | StaticRestriction::PreventMatchingActivations(sel)
@@ -2106,10 +2123,22 @@ impl StaticContinuousAbility {
                 StaticPart::GrantActivated(ability)
                 | StaticPart::GrantActivatedRestricted { ability, .. }
                 | StaticPart::GrantLoyalty { ability, .. } => {
-                    if let StaticPart::GrantActivatedRestricted { restriction, .. } = part {
-                        restriction
-                            .validate(vocabulary)
-                            .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                    if let StaticPart::GrantActivatedRestricted {
+                        restriction,
+                        extra_costs,
+                        ..
+                    } = part
+                    {
+                        if let Some(restriction) = restriction {
+                            restriction
+                                .validate(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                        }
+                        for extra in extra_costs {
+                            extra
+                                .validate(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                        }
                     }
                     let is_grantor_sac = matches!(
                         ability.source_cost,
@@ -2297,8 +2326,25 @@ fn validate_static_restriction(
     vocabulary: &CreatureTypeVocabulary,
 ) -> Result<(), CharacteristicDefinitionError> {
     match rule {
-        StaticRestriction::ProhibitCasting { filter, .. } => filter
-            .validate_vocabulary(vocabulary)
+        StaticRestriction::ProhibitCasting {
+            filter,
+            player_condition,
+            ..
+        } => {
+            filter
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            if let Some(cond) = player_condition {
+                cond.validate_trigger_world(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
+            Ok(())
+        }
+        StaticRestriction::CantPlayLands {
+            player_condition: Some(cond),
+            ..
+        } => cond
+            .validate_trigger_world(vocabulary)
             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
         StaticRestriction::ProhibitCastingChosenName(names) => {
             if names.options().is_empty() {

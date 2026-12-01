@@ -88,16 +88,46 @@ pub(crate) fn lower_granted_face(
     Ok(granted)
 }
 
-/// Lower a nested `CompiledFaceV2` into [`GrantedAbilities`] plus any restricted activated
+/// A granted activated ability with optional restriction, extra costs, and hybrid mana symbols.
+pub(crate) struct GrantedActivatedEntry {
+    pub ability: ActivatedAbility,
+    pub restriction: Option<ActivationRestriction>,
+    pub extra_costs: Vec<spellwake_engine::activated::ExtraActivationCost>,
+    pub hybrid_symbols: Vec<spellwake_engine::mana::HybridSymbol>,
+}
+
+fn granted_extra_cost_is_safe(
+    cost: &spellwake_engine::activated::ExtraActivationCost,
+    ab: &ActivatedAbility,
+) -> bool {
+    match cost {
+        spellwake_engine::activated::ExtraActivationCost::PaySnowMana(_) => true,
+        spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true } => {
+            // Keep granted Equipment abilities that move `Source` to another zone (e.g. Razor
+            // Boomerang returning itself to hand) fail-closed because `ObjectQuery::Source` in
+            // a granted body refers to the equipped creature, not the granting Equipment.
+            !ab.body.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    spellwake_engine::program::Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.source,
+                            spellwake_engine::toolbox::ObjectQuery::Source
+                        )
+                )
+            })
+        }
+        _ => false,
+    }
+}
+
+/// Lower a nested `CompiledFaceV2` into [`GrantedAbilities`] plus any restricted/extended activated
 /// abilities (`StaticPart::GrantActivatedRestricted` / `ResolvedPartSpec::GrantActivatedRestricted`),
 /// failing closed on any other auxiliary `Program` state.
 pub(crate) fn lower_granted_face_with_restrictions(
     face: &CompiledFaceV2,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<(
-    GrantedAbilities,
-    Vec<(ActivatedAbility, ActivationRestriction)>,
-)> {
+) -> LowerResult<(GrantedAbilities, Vec<GrantedActivatedEntry>)> {
     lower_granted_face_inner(face, ctx, true)
 }
 
@@ -105,10 +135,7 @@ fn lower_granted_face_inner(
     face: &CompiledFaceV2,
     ctx: &mut LowerCtx<'_>,
     allow_activation_restrictions: bool,
-) -> LowerResult<(
-    GrantedAbilities,
-    Vec<(ActivatedAbility, ActivationRestriction)>,
-)> {
+) -> LowerResult<(GrantedAbilities, Vec<GrantedActivatedEntry>)> {
     if !face.is_ok() {
         return Err(LoweringError::ParseIncomplete);
     }
@@ -229,10 +256,24 @@ fn lower_granted_face_inner(
 
     // Fail closed if any lowered keyword/ability/static relied on auxiliary Program maps that
     // the caller's granted-ability carrier does not support.
+    let unsafe_extra_costs = if allow_activation_restrictions {
+        scratch
+            .activation_tables
+            .extra_costs
+            .iter()
+            .any(|(id, costs)| {
+                let Some(ab) = scratch.activated.iter().find(|a| a.id == *id) else {
+                    return true;
+                };
+                costs.iter().any(|c| !granted_extra_cost_is_safe(c, ab))
+            })
+    } else {
+        !scratch.activation_tables.extra_costs.is_empty()
+    };
     if (!allow_activation_restrictions && !scratch.activation_tables.restrictions.is_empty())
         || !scratch.activation_tables.modes.is_empty()
-        || !scratch.activation_tables.hybrid_symbols.is_empty()
-        || !scratch.activation_tables.extra_costs.is_empty()
+        || (!allow_activation_restrictions && !scratch.activation_tables.hybrid_symbols.is_empty())
+        || unsafe_extra_costs
         || !scratch.activation_tables.cost_reductions.is_empty()
         || !scratch.activation_tables.target_cost_reductions.is_empty()
         || !scratch.static_conditions.is_empty()
@@ -292,13 +333,32 @@ fn lower_granted_face_inner(
                 });
             continue;
         }
-        if let Some(res) = scratch.activation_tables.restrictions.remove(&ab_id) {
-            activated_restricted.push((ab, res));
+        let restriction = scratch.activation_tables.restrictions.remove(&ab_id);
+        let extra_costs = scratch
+            .activation_tables
+            .extra_costs
+            .remove(&ab_id)
+            .unwrap_or_default();
+        let hybrid_symbols = scratch
+            .activation_tables
+            .hybrid_symbols
+            .remove(&ab_id)
+            .unwrap_or_default();
+        if restriction.is_some() || !extra_costs.is_empty() || !hybrid_symbols.is_empty() {
+            activated_restricted.push(GrantedActivatedEntry {
+                ability: ab,
+                restriction,
+                extra_costs,
+                hybrid_symbols,
+            });
         } else {
             activated.push(ab);
         }
     }
-    if !scratch.activation_tables.restrictions.is_empty() {
+    if !scratch.activation_tables.restrictions.is_empty()
+        || !scratch.activation_tables.extra_costs.is_empty()
+        || !scratch.activation_tables.hybrid_symbols.is_empty()
+    {
         return Err(LoweringError::Unsupported(
             "v2:granted:auxiliary-program-state",
         ));
@@ -2398,11 +2458,13 @@ fn lower_face_v2_inner(
                     ab.id = ActivatedAbilityId(0);
                     parts.push(ResolvedPartSpec::GrantActivated(Box::new(ab)));
                 }
-                for (mut ab, res) in activated_restricted {
-                    ab.id = ActivatedAbilityId(0);
+                for mut entry in activated_restricted {
+                    entry.ability.id = ActivatedAbilityId(0);
                     parts.push(ResolvedPartSpec::GrantActivatedRestricted {
-                        ability: Box::new(ab),
-                        restriction: Box::new(res),
+                        ability: Box::new(entry.ability),
+                        restriction: entry.restriction.map(Box::new),
+                        extra_costs: entry.extra_costs,
+                        hybrid_symbols: entry.hybrid_symbols,
                     });
                 }
                 for ma in granted.mana {
@@ -4699,11 +4761,13 @@ fn lower_leveler_table_rows(
             ab.id = ActivatedAbilityId(0);
             parts.push(StaticPart::GrantActivated(Box::new(ab)));
         }
-        for (mut ab, res) in activated_restricted {
-            ab.id = ActivatedAbilityId(0);
+        for mut entry in activated_restricted {
+            entry.ability.id = ActivatedAbilityId(0);
             parts.push(StaticPart::GrantActivatedRestricted {
-                ability: Box::new(ab),
-                restriction: Box::new(res),
+                ability: Box::new(entry.ability),
+                restriction: entry.restriction.map(Box::new),
+                extra_costs: entry.extra_costs,
+                hybrid_symbols: entry.hybrid_symbols,
             });
         }
         for ma in granted.mana {
@@ -4854,11 +4918,13 @@ fn lower_station_table_rows(
             ab.id = ActivatedAbilityId(0);
             parts.push(StaticPart::GrantActivated(Box::new(ab)));
         }
-        for (mut ab, res) in activated_restricted {
-            ab.id = ActivatedAbilityId(0);
+        for mut entry in activated_restricted {
+            entry.ability.id = ActivatedAbilityId(0);
             parts.push(StaticPart::GrantActivatedRestricted {
-                ability: Box::new(ab),
-                restriction: Box::new(res),
+                ability: Box::new(entry.ability),
+                restriction: entry.restriction.map(Box::new),
+                extra_costs: entry.extra_costs,
+                hybrid_symbols: entry.hybrid_symbols,
             });
         }
         for ma in granted.mana {

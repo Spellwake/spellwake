@@ -849,13 +849,27 @@ fn build_custom_token_definition(
         let (granted, restricted) = card::lower_granted_face_with_restrictions(face_to_lower, ctx)?;
         program.printed_keywords.extend(granted.keywords);
         program.activated.extend(granted.activated);
-        for (ab, restriction) in restricted {
-            let id = ab.id;
-            program.activated.push(ab);
-            program
-                .activation_tables
-                .restrictions
-                .insert(id, restriction);
+        for entry in restricted {
+            let id = entry.ability.id;
+            program.activated.push(entry.ability);
+            if let Some(restriction) = entry.restriction {
+                program
+                    .activation_tables
+                    .restrictions
+                    .insert(id, restriction);
+            }
+            if !entry.extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, entry.extra_costs);
+            }
+            if !entry.hybrid_symbols.is_empty() {
+                program
+                    .activation_tables
+                    .hybrid_symbols
+                    .insert(id, entry.hybrid_symbols);
+            }
         }
         program.triggered.extend(granted.triggered);
         program.mana.extend(granted.mana);
@@ -1212,7 +1226,9 @@ fn apply_copy_exceptions_to_token_copy(
                     if let Some(restriction) = restriction {
                         self_static_parts.push(StaticPart::GrantActivatedRestricted {
                             ability: Box::new(ab),
-                            restriction: Box::new(restriction),
+                            restriction: Some(Box::new(restriction)),
+                            extra_costs: Vec::new(),
+                            hybrid_symbols: Vec::new(),
                         });
                     } else {
                         spec.extra_activated.push(ab);

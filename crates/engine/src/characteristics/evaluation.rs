@@ -2986,9 +2986,13 @@ fn generate(
                         StaticPart::GrantActivatedRestricted {
                             ability,
                             restriction,
+                            extra_costs,
+                            hybrid_symbols,
                         } => ResolvedPart::GrantActivatedRestricted {
                             ability: ability.clone(),
                             restriction: restriction.clone(),
+                            extra_costs: extra_costs.clone(),
+                            hybrid_symbols: hybrid_symbols.clone(),
                         },
                         StaticPart::GrantLoyalty {
                             ability,
@@ -3546,9 +3550,13 @@ fn generate(
                         StaticPart::GrantActivatedRestricted {
                             ability,
                             restriction,
+                            extra_costs,
+                            hybrid_symbols,
                         } => ResolvedPart::GrantActivatedRestricted {
                             ability: ability.clone(),
                             restriction: restriction.clone(),
+                            extra_costs: extra_costs.clone(),
+                            hybrid_symbols: hybrid_symbols.clone(),
                         },
                         StaticPart::GrantLoyalty {
                             ability,
@@ -3799,14 +3807,18 @@ fn apply_part(
         ResolvedPart::GrantActivatedRestricted {
             ability,
             restriction,
+            extra_costs,
+            hybrid_symbols,
         } => {
             object.granted_activated.insert(key, (**ability).clone());
             object.inherited_activation_terms.insert(
                 key,
                 super::ActivationTerms {
-                    restriction: Some((**restriction).clone()),
+                    restriction: restriction.as_deref().cloned(),
                     loyalty: None,
                     variable_loyalty: false,
+                    extra_costs: extra_costs.clone(),
+                    hybrid_symbols: hybrid_symbols.clone(),
                     origin: super::ActivationOriginPath::direct(ability.id, Some(key)),
                 },
             );
@@ -3823,6 +3835,8 @@ fn apply_part(
                     restriction: None,
                     loyalty: *loyalty,
                     variable_loyalty: *variable_loyalty,
+                    extra_costs: Vec::new(),
+                    hybrid_symbols: Vec::new(),
                     origin: super::ActivationOriginPath::direct(ability.id, Some(key)),
                 },
             );

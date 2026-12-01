@@ -24,6 +24,7 @@ impl EffectWindow {
         let paid_named_counters = self.pay_extra_costs_with_reserved_mana(
             actor,
             source,
+            None,
             entry,
             cause,
             extra_costs,
@@ -50,6 +51,7 @@ impl EffectWindow {
         &mut self,
         actor: SeatId,
         source: Option<ObjectId>,
+        granting_object: Option<ObjectId>,
         entry: StackEntryId,
         cause: EventCause,
         extra_costs: &[ExtraActivationCost],
@@ -68,6 +70,7 @@ impl EffectWindow {
             self.pay_one_extra_cost(
                 actor,
                 source,
+                granting_object,
                 entry,
                 &cause,
                 cost,
@@ -91,6 +94,7 @@ impl EffectWindow {
         &mut self,
         actor: SeatId,
         source: Option<ObjectId>,
+        granting_object: Option<ObjectId>,
         entry: StackEntryId,
         cause: &EventCause,
         cost: &ExtraActivationCost,
@@ -1095,7 +1099,9 @@ impl EffectWindow {
             }
             ExtraActivationCost::Unattach { self_source } => {
                 let id = if *self_source {
-                    source.ok_or(EffectError::InvalidCastResource)?
+                    granting_object
+                        .or(source)
+                        .ok_or(EffectError::InvalidCastResource)?
                 } else {
                     *take_n(cursor, 1)?
                         .first()
@@ -1499,6 +1505,7 @@ impl EffectWindow {
                     .pay_one_extra_cost(
                         actor,
                         source,
+                        granting_object,
                         entry,
                         cause,
                         first,
@@ -1520,6 +1527,7 @@ impl EffectWindow {
                     self.pay_one_extra_cost(
                         actor,
                         source,
+                        granting_object,
                         entry,
                         cause,
                         second,

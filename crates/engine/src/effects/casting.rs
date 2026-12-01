@@ -1038,7 +1038,12 @@ impl EffectWindow {
                 };
             }
             let Some(crate::characteristics::StaticContinuousAbility::Restriction {
-                rule: crate::characteristics::StaticRestriction::ProhibitCasting { player, filter },
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
                 ..
             }) = self.active_temporary_static(active, &current)
             else {
@@ -1052,7 +1057,28 @@ impl EffectWindow {
             let entry_type = active
                 .source_object
                 .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
+            let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &current.objects,
+                    source: active.source_object.unwrap_or(source.id()),
+                    controller: active.controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: Some(actor),
+                    defending_player: None,
+                };
+                crate::characteristics::eval_world_condition(&ctx, cond)
+            });
             player_matches
+                && cond_matches
                 && self.prohibit_casting_matches(
                     **filter,
                     current_spell,
@@ -1073,8 +1099,11 @@ impl EffectWindow {
                 return false;
             };
             Self::permanent_has_restriction(perm, |rule| {
-                let crate::characteristics::StaticRestriction::ProhibitCasting { player, filter } =
-                    rule
+                let crate::characteristics::StaticRestriction::ProhibitCasting {
+                    player,
+                    filter,
+                    player_condition,
+                } = rule
                 else {
                     return false;
                 };
@@ -1083,7 +1112,28 @@ impl EffectWindow {
                     crate::program::PlayerRelation::Opponent => actor != ctrl,
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
+                let cond_matches = player_condition.as_deref().is_none_or(|cond| {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: perm.object,
+                        controller: ctrl,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: Some(actor),
+                        defending_player: None,
+                    };
+                    crate::characteristics::eval_world_condition(&ctx, cond)
+                });
                 player_matches
+                    && cond_matches
                     && self.prohibit_casting_matches(
                         **filter,
                         current_spell,

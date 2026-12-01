@@ -8847,7 +8847,7 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                     "enchantment_subtypes": format!("{enchantment_subtypes:?}"),
                 }),
                 ResolvedPartSpec::GrantActivated(ability) => json!({"tag":"GrantActivated", "ability":activated(std::slice::from_ref(ability))[0]}),
-                ResolvedPartSpec::GrantActivatedRestricted { ability, restriction } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}")}),
+                ResolvedPartSpec::GrantActivatedRestricted { ability, restriction, extra_costs, hybrid_symbols } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}"), "extra_costs":format!("{extra_costs:?}"), "hybrid_symbols":format!("{hybrid_symbols:?}")}),
                 ResolvedPartSpec::GrantTrigger(ability) => json!({"tag":"GrantTrigger", "ability":triggered_abilities(std::slice::from_ref(ability))[0]}),
                 ResolvedPartSpec::GrantAnyColorMana => json!({"tag":"GrantAnyColorMana"}),
                 ResolvedPartSpec::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
@@ -8952,7 +8952,7 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::Abilities(value) => ability_part(value),
                 ResolvedPart::InheritedAbilities(abilities) => json!({"tag":"InheritedAbilities", "activated":abilities.activated.iter().map(|(key,(a,_))|(format!("{key:?}"),activated(std::slice::from_ref(a))[0].clone())).collect::<std::collections::BTreeMap<_,_>>(),"mana":abilities.mana.iter().map(|(k,v)|(format!("{k:?}"),format!("{v:?}"))).collect::<std::collections::BTreeMap<_,_>>()}),
                 ResolvedPart::GrantActivated(ability) => json!({"tag":"GrantActivated", "ability":activated(std::slice::from_ref(ability))[0]}),
-                ResolvedPart::GrantActivatedRestricted { ability, restriction } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}")}),
+                ResolvedPart::GrantActivatedRestricted { ability, restriction, extra_costs, hybrid_symbols } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}"), "extra_costs":format!("{extra_costs:?}"), "hybrid_symbols":format!("{hybrid_symbols:?}")}),
                 ResolvedPart::GrantTrigger(ability) => json!({"tag":"GrantTrigger", "ability":triggered_abilities(std::slice::from_ref(ability))[0]}),
                 ResolvedPart::GrantAnyColorMana => json!({"tag":"GrantAnyColorMana"}),
                 ResolvedPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
@@ -9844,7 +9844,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::SuppressEntersTriggers => {
                     json!({"tag":"SuppressEntersTriggers","id":id.0})
                 }
-                StaticRestriction::ProhibitCasting { player, filter } => {
+                StaticRestriction::ProhibitCasting { player, filter, .. } => {
                     json!({"tag":"ProhibitCasting","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}")})
                 }
                 StaticRestriction::EnterUntapped(selector) => {
@@ -9871,7 +9871,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::ControllerCantWinOpponentsCantLose => {
                     json!({"tag":"ControllerCantWinOpponentsCantLose","id":id.0})
                 }
-                StaticRestriction::CantPlayLands(rel) => {
+                StaticRestriction::CantPlayLands { player: rel, .. } => {
                     json!({"tag":"CantPlayLands","id":id.0,"players":format!("{rel:?}")})
                 }
                 StaticRestriction::PreventCounters {
@@ -10188,7 +10188,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::InheritExiledCreatureAbilities => json!({"tag":"InheritExiledCreatureAbilities"}),
                 StaticPart::InheritCounteredCreatureAbilities => json!({"tag":"InheritCounteredCreatureAbilities"}),
                 StaticPart::GrantActivated(ability) => json!({"tag":"GrantActivated", "ability":activated(std::slice::from_ref(ability))[0]}),
-                StaticPart::GrantActivatedRestricted { ability, restriction } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}")}),
+                StaticPart::GrantActivatedRestricted { ability, restriction, extra_costs, hybrid_symbols } => json!({"tag":"GrantActivatedRestricted", "ability":activated(std::slice::from_ref(ability))[0], "restriction":format!("{restriction:?}"), "extra_costs":format!("{extra_costs:?}"), "hybrid_symbols":format!("{hybrid_symbols:?}")}),
                 StaticPart::GrantTrigger(ability) => json!({"tag":"GrantTrigger", "ability":triggered_abilities(std::slice::from_ref(ability))[0]}),
                 StaticPart::GrantAnyColorMana => json!({"tag":"GrantAnyColorMana"}),
                 StaticPart::GrantSubtypeProtection { types, creatures_only } =>

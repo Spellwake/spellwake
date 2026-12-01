@@ -115,8 +115,21 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
             word(change, subtype);
             word(change, except);
         }
-        StaticRestriction::ProhibitCasting { filter, .. } => {
+        StaticRestriction::ProhibitCasting {
+            filter,
+            player_condition,
+            ..
+        } => {
             filter.rewrite_creature_type(change.from, change.to);
+            if let Some(cond) = player_condition {
+                cond.rewrite_creature_type(change.from, change.to);
+            }
+        }
+        StaticRestriction::CantPlayLands {
+            player_condition: Some(cond),
+            ..
+        } => {
+            cond.rewrite_creature_type(change.from, change.to);
         }
         StaticRestriction::OthersEnterTapped(sel)
         | StaticRestriction::PreventMatchingActivations(sel)

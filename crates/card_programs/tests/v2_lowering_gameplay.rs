@@ -18584,5 +18584,103 @@ Threshold — Shower of Coals deals 4 damage to each of those permanents and/or 
     ));
 }
 
+#[test]
+fn wave25_granted_extras_and_per_player_casting_restrictions() {
+    let vocab = test_vocab();
+
+    // 1. Granted activated abilities carrying hybrid symbols, snow mana, and unattach-grantor extra costs.
+    let scourge = compile_card(
+        &vocab,
+        "Scourge of the Nobilis",
+        "Enchantment — Aura",
+        Some("{2}{R/W}"),
+        None,
+        "Enchant creature\nAs long as enchanted creature is red, it gets +1/+1 and has \"{R/W}: This creature gets +1/+0 until end of turn.\"\nAs long as enchanted creature is white, it gets +1/+1 and has lifelink.",
+    );
+    assert!(scourge.continuous.is_some());
+
+    let rime_transfusion = compile_card(
+        &vocab,
+        "Rime Transfusion",
+        "Snow Enchantment — Aura",
+        Some("{1}{B}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+1 and has \"{S}: This creature can't be blocked this turn except by snow creatures.\"",
+    );
+    assert!(rime_transfusion.continuous.is_some());
+
+    let blinding_powder = compile_card(
+        &vocab,
+        "Blinding Powder",
+        "Artifact — Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature has \"Unattach Blinding Powder: Prevent all combat damage that would be dealt to this creature this turn.\"\nEquip {2}",
+    );
+    assert!(blinding_powder.continuous.is_some());
+
+    let heartseeker = compile_card(
+        &vocab,
+        "Heartseeker",
+        "Artifact — Equipment",
+        Some("{4}"),
+        None,
+        "Equipped creature gets +2/+1 and has \"{T}, Unattach Heartseeker: Destroy target creature.\"\nEquip {5}",
+    );
+    assert!(heartseeker.continuous.is_some());
+
+    // 2. Per-player ProhibitCasting & CantPlayLands conditions + Anya life threshold.
+    let deafening_silence = compile_card(
+        &vocab,
+        "Deafening Silence",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Each player can't cast more than one noncreature spell each turn.",
+    );
+    assert!(matches!(
+        deafening_silence.continuous,
+        Some(
+            spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                rule: spellwake_engine::characteristics::StaticRestriction::ProhibitCasting {
+                    player_condition: Some(_),
+                    ..
+                },
+                ..
+            }
+        )
+    ));
+
+    let ethersworn_canonist = compile_card(
+        &vocab,
+        "Ethersworn Canonist",
+        "Artifact Creature — Human Cleric",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Each player who has cast a nonartifact spell this turn can't cast additional nonartifact spells.",
+    );
+    assert!(ethersworn_canonist.continuous.is_some());
+
+    let ward_of_bones = compile_card(
+        &vocab,
+        "Ward of Bones",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "Each opponent who controls more creatures than you can't cast creature spells. The same is true for artifacts and enchantments.\nEach opponent who controls more lands than you can't play lands.",
+    );
+    assert!(ward_of_bones.continuous.is_some());
+
+    let anya = compile_card(
+        &vocab,
+        "Anya, Merciless Angel",
+        "Legendary Creature — Angel",
+        Some("{3}{R}{W}"),
+        Some(("4", "4")),
+        "Flying\nAnya gets +3/+3 for each opponent whose life total is less than half their starting life total.\nAs long as an opponent's life total is less than half their starting life total, Anya has indestructible.",
+    );
+    assert!(anya.continuous.is_some());
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

@@ -6219,17 +6219,42 @@ impl EffectWindow {
                 return false;
             };
             Self::permanent_has_restriction(permanent, |rule| {
-                let crate::characteristics::StaticRestriction::CantPlayLands(rel) = rule else {
+                let crate::characteristics::StaticRestriction::CantPlayLands {
+                    player: rel,
+                    player_condition,
+                } = rule
+                else {
                     return false;
                 };
-                match rel {
+                let player_matches = match rel {
                     crate::program::PlayerRelation::Controller => actor == ctrl,
                     crate::program::PlayerRelation::Opponent => self
                         .combat_rules
                         .opponents(self.window.participants(), ctrl)
                         .is_ok_and(|opps| opps.contains(&actor)),
                     crate::program::PlayerRelation::AnyParticipant => true,
-                }
+                };
+                player_matches
+                    && player_condition.as_deref().is_none_or(|cond| {
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &current.objects,
+                            source: permanent.object,
+                            controller: ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: Some(actor),
+                            defending_player: None,
+                        };
+                        crate::characteristics::eval_world_condition(&ctx, cond)
+                    })
             })
         }) || self.temporary_rules.iter().any(|active| {
             if active.consumed {
@@ -6245,20 +6270,48 @@ impl EffectWindow {
                 return false;
             };
             let StaticContinuousAbility::Restriction {
-                rule: crate::characteristics::StaticRestriction::CantPlayLands(rel),
+                rule:
+                    crate::characteristics::StaticRestriction::CantPlayLands {
+                        player: rel,
+                        player_condition,
+                    },
                 ..
             } = ab
             else {
                 return false;
             };
-            match rel {
+            let player_matches = match rel {
                 crate::program::PlayerRelation::Controller => actor == active.controller,
                 crate::program::PlayerRelation::Opponent => self
                     .combat_rules
                     .opponents(self.window.participants(), active.controller)
                     .is_ok_and(|opps| opps.contains(&actor)),
                 crate::program::PlayerRelation::AnyParticipant => true,
-            }
+            };
+            player_matches
+                && player_condition.as_deref().is_none_or(|cond| {
+                    let Some(source_obj) = active.source_object else {
+                        return false;
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: source_obj,
+                        controller: active.controller,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: Some(actor),
+                        defending_player: None,
+                    };
+                    crate::characteristics::eval_world_condition(&ctx, cond)
+                })
         });
         if cant_play_land {
             return Ok(0.into());
