@@ -1138,6 +1138,20 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
                     expr.rewrite_creature_type(change.from, change.to);
                 }
             }
+            crate::program::CastReduction::Increase {
+                amount,
+                condition,
+                if_targets,
+            } => {
+                amount.rewrite_creature_type(change.from, change.to);
+                if let Some(filter) = if_targets {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(cond) = condition {
+                    cond.left.rewrite_creature_type(change.from, change.to);
+                    cond.right.rewrite_creature_type(change.from, change.to);
+                }
+            }
             _ => {}
         }
     }

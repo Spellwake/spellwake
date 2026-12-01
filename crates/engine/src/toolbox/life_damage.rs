@@ -633,6 +633,8 @@ pub enum PlayerMutation {
     RandomEvent(RandomEventOp),
     /// Add mana to the selected player's mana pool.
     AddMana(EffectManaYield),
+    /// Empty all unspent mana from the selected player's mana pool (Worldpurge, Power Sink, Mana Short).
+    EmptyManaPool,
     /// Player keyword action (proliferate, clash, bolster, populate, amass, blight, etc.).
     KeywordAction(PlayerKeywordAction),
     /// Watch the next spell or loyalty ability (`loyalty_only`: next loyalty only vs spell or loyalty twice).
@@ -784,6 +786,7 @@ impl PlayerMutation {
                     })
             }
             Self::BindResolutionX(expr) => expr.uses_target(),
+            Self::EmptyManaPool => false,
         }
     }
 

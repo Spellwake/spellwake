@@ -421,6 +421,13 @@ pub enum CastReduction {
         scale: Option<Box<ValueExpr>>,
         colored_only: bool,
     },
+    /// Increase this spell's generic mana cost by `amount` (CR 601.2f, applied before reductions),
+    /// optionally gated by `condition` or `if_targets`.
+    Increase {
+        amount: Box<ValueExpr>,
+        condition: Option<Box<ResolutionCondition>>,
+        if_targets: Option<Box<ObjectFilter>>,
+    },
 }
 mod growth;
 mod transfers;
@@ -12194,6 +12201,25 @@ impl Program {
                         .map_err(|_| DefinitionError::CastingCost)?;
                 }
             }
+            if let CastReduction::Increase {
+                amount,
+                condition,
+                if_targets,
+            } = reduction
+            {
+                amount
+                    .validate_world_expr(vocabulary)
+                    .map_err(|_| DefinitionError::CastingCost)?;
+                if let Some(filter) = if_targets {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+                if let Some(cond) = condition {
+                    cond.validate(BodyContext::Unbound, vocabulary)
+                        .map_err(|_| DefinitionError::CastingCost)?;
+                }
+            }
             if let CastReduction::Affinity(selector) = reduction {
                 if selector.controller
                     != crate::characteristics::ControllerSelector::SourceController
@@ -13165,8 +13191,11 @@ impl Program {
             let has_reveal_extra = extra_costs.iter().any(|cost| {
                 matches!(
                     cost,
-                    crate::activated::ExtraActivationCost::RevealHand { count, .. }
-                        if count.get() == 1
+                    crate::activated::ExtraActivationCost::RevealHand {
+                        count: Some(count),
+                        whole_hand: false,
+                        ..
+                    } if count.get() == 1
                 )
             });
             let has_exile_gy_extra = extra_costs.iter().any(|cost| {

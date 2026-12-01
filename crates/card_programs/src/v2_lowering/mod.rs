@@ -2328,6 +2328,237 @@ mod tests {
     }
 
     #[test]
+    fn lane_b_wave_b3_cost_modifiers_and_mana_rules_lower_and_validate() {
+        let mut members = vec![
+            "Advisor".to_string(),
+            "Avatar".to_string(),
+            "Cleric".to_string(),
+            "Dragon".to_string(),
+            "Goblin".to_string(),
+            "Human".to_string(),
+            "Phyrexian".to_string(),
+            "Pirate".to_string(),
+            "Rebel".to_string(),
+            "Shaman".to_string(),
+            "Shapeshifter".to_string(),
+            "Sphinx".to_string(),
+            "Warrior".to_string(),
+            "Wizard".to_string(),
+            "Wurm".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-b-w3-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane b w3 vocab");
+
+        let cases = [
+            // Static cost modifiers (controller, dynamic increase, max cap, Defiler cycle)
+            (
+                "Damping Sphere",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount.\nEach spell a player casts costs {1} more to cast for each other spell that player has cast this turn.",
+            ),
+            (
+                "Curse of Silence",
+                "Enchantment \u{2014} Aura Curse",
+                Some("{W}"),
+                None,
+                "Enchant player\nAs this Aura enters, choose a card name.\nSpells with the chosen name enchanted player casts cost {2} more to cast.\nWhenever enchanted player casts a spell with the chosen name, you may sacrifice this Aura. If you do, draw a card.",
+            ),
+            (
+                "Defiler of Vigor",
+                "Creature \u{2014} Phyrexian Wurm",
+                Some("{3}{G}{G}"),
+                Some(("6", "6")),
+                "Trample\nAs an additional cost to cast green permanent spells, you may pay 2 life. Those spells cost {G} less to cast if you paid life this way. This effect reduces only the amount of green mana you pay.\nWhenever you cast a green permanent spell, put a +1/+1 counter on each creature you control.",
+            ),
+            (
+                "Defiler of Dreams",
+                "Creature \u{2014} Phyrexian Sphinx",
+                Some("{3}{U}{U}"),
+                Some(("4", "3")),
+                "Flying\nAs an additional cost to cast blue permanent spells, you may pay 2 life. Those spells cost {U} less to cast if you paid life this way. This effect reduces only the amount of blue mana you pay.\nWhenever you cast a blue permanent spell, draw a card.",
+            ),
+            (
+                "Valiant Changeling",
+                "Creature \u{2014} Shapeshifter",
+                Some("{5}{W}{W}"),
+                Some(("3", "3")),
+                "This spell costs {1} less to cast for each creature type among creatures you control. This effect can't reduce the amount of mana this spell costs by more than {5}.\nChangeling\nDouble strike",
+            ),
+            // Temporary {X} cost modifiers
+            (
+                "Rowan, Scion of War",
+                "Legendary Creature \u{2014} Human Wizard",
+                Some("{1}{B}{R}"),
+                Some(("4", "2")),
+                "Menace\n{T}: Spells you cast this turn that are black and/or red cost {X} less to cast, where X is the amount of life you lost this turn. Activate only as a sorcery.",
+            ),
+            (
+                "Will, Scion of Peace",
+                "Legendary Creature \u{2014} Human Wizard",
+                Some("{1}{W}{U}"),
+                Some(("2", "4")),
+                "Vigilance\n{T}: Spells you cast this turn that are white and/or blue cost {X} less to cast, where X is the amount of life you gained this turn. Activate only as a sorcery.",
+            ),
+            // Self-spell cost increases
+            (
+                "Dragon's Prey",
+                "Instant",
+                Some("{2}{B}"),
+                None,
+                "This spell costs {2} more to cast if it targets a Dragon.\nDestroy target creature.",
+            ),
+            (
+                "Vanish into Eternity",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "This spell costs {3} more to cast if it targets a creature.\nExile target nonland permanent.",
+            ),
+            // Self-ability & category-on-permanent activation cost modifiers
+            (
+                "Ghostfire Blade",
+                "Artifact \u{2014} Equipment",
+                Some("{1}"),
+                None,
+                "Equipped creature gets +2/+2.\nEquip {3}\nThis Equipment's equip ability costs {2} less to activate if it targets a colorless creature.",
+            ),
+            (
+                "Plate Armor",
+                "Artifact \u{2014} Equipment",
+                Some("{2}{W}"),
+                None,
+                "Equipped creature gets +3/+3 and has ward {1}.\nEquip {3}. This ability costs {1} less to activate for each other Equipment you control.",
+            ),
+            (
+                "Arm-Mounted Anchor",
+                "Artifact \u{2014} Equipment",
+                Some("{1}{B}"),
+                None,
+                "Equipped creature gets +2/+2 and has menace.\nWhenever equipped creature deals combat damage to a player, draw two cards. Then discard two cards unless you discard a Pirate card.\nEquip {2}. This ability costs {2} less to activate if you have one or fewer cards in hand.",
+            ),
+            (
+                "Crown of Gondor",
+                "Legendary Artifact \u{2014} Equipment",
+                Some("{3}"),
+                None,
+                "Equipped creature gets +1/+1 for each creature you control.\nWhen a legendary creature you control enters, if there is no monarch, you become the monarch.\nEquip {4}. This ability costs {3} less to activate if you're the monarch.",
+            ),
+            (
+                "Bladehold War-Whip",
+                "Artifact \u{2014} Equipment",
+                Some("{1}{R}{W}"),
+                None,
+                "For Mirrodin!\nEquip abilities you activate of other Equipment cost {1} less to activate.\nEquipped creature has double strike.\nEquip {3}{R}{W}",
+            ),
+            (
+                "Boom Scholar",
+                "Creature \u{2014} Goblin Advisor",
+                Some("{1}{R}{G}"),
+                Some(("3", "3")),
+                "Exhaust abilities of other permanents you control cost {2} less to activate.\nExhaust \u{2014} {4}{R}{G}: Creatures and Vehicles you control gain trample until end of turn. Put two +1/+1 counters on this creature.",
+            ),
+            // Variable-X / whole-hand reveal costs
+            (
+                "Martyr of Sands",
+                "Creature \u{2014} Human Cleric",
+                Some("{W}"),
+                Some(("1", "1")),
+                "{1}, Reveal X white cards from your hand, Sacrifice this creature: You gain three times X life.",
+            ),
+            (
+                "Martyr of Ashes",
+                "Creature \u{2014} Human Shaman",
+                Some("{R}"),
+                Some(("1", "1")),
+                "{2}, Reveal X red cards from your hand, Sacrifice this creature: This creature deals X damage to each creature without flying.",
+            ),
+            // Empty mana pool & retain until end of combat
+            (
+                "Mana Short",
+                "Instant",
+                Some("{2}{U}"),
+                None,
+                "Tap all lands target player controls and that player loses all unspent mana.",
+            ),
+            (
+                "Avatar Roku, Firebender",
+                "Legendary Creature \u{2014} Human Avatar",
+                Some("{4}{R}{R}"),
+                Some(("4", "4")),
+                "Whenever a player attacks, add six {R}. Until end of combat, you don't lose this mana as steps end.\n{R}{R}{R}: Target creature gets +3/+0 until end of turn.",
+            ),
+            // Spend mana as any color for abilities
+            (
+                "Manascape Refractor",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "This artifact enters tapped.\nThis artifact has all activated abilities of all lands on the battlefield.\nYou may spend mana as though it were mana of any color to pay the activation costs of this artifact's abilities.",
+            ),
+            (
+                "Agatha's Soul Cauldron",
+                "Legendary Artifact",
+                Some("{2}"),
+                None,
+                "You may spend mana as though it were mana of any color to activate abilities of creatures you control.\nCreatures you control with +1/+1 counters on them have all activated abilities of all creature cards exiled with Agatha's Soul Cauldron.\n{T}: Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on target creature you control.",
+            ),
+            // Choose-color + ThatColor mana yields
+            (
+                "Nykthos, Shrine to Nyx",
+                "Legendary Land",
+                None,
+                None,
+                "{T}: Add {C}.\n{2}, {T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color.",
+            ),
+            (
+                "Nyx Lotus",
+                "Legendary Artifact",
+                Some("{4}"),
+                None,
+                "Nyx Lotus enters tapped.\n{T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color.",
+            ),
+            (
+                "Three Tree City",
+                "Legendary Land",
+                None,
+                None,
+                "As Three Tree City enters, choose a creature type.\n{T}: Add {C}.\n{2}, {T}: Choose a color. Add an amount of mana of that color equal to the number of creatures you control of the chosen type.",
+            ),
+            (
+                "Gauntlet of Power",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "As this artifact enters, choose a color.\nCreatures of the chosen color get +1/+1.\nWhenever a basic land is tapped for mana of the chosen color, its controller adds an additional one mana of that color.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B3 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

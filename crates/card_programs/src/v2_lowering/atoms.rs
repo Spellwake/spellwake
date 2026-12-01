@@ -458,6 +458,10 @@ pub(crate) fn lower_mana_spec(
                 restriction: None,
             })
         }
+        v2::ManaSpec::ThatColor(amount) if ctx.in_trigger => {
+            let lowered = lower_value_expr(amount, ctx)?;
+            Ok(EffectManaYield::TriggerProducedMana { amount: lowered })
+        }
         v2::ManaSpec::ThatColor(_) => Err(LoweringError::Unsupported("v2:mana-spec:that-color")),
         v2::ManaSpec::Either(lhs, rhs) => {
             if let (

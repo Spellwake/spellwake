@@ -2036,8 +2036,21 @@ pub(crate) fn lower_static_into_program(
                 if matches!(
                     part,
                     v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::CostReductionRule)
-                ) && !last_added_ids.is_empty()
-                    && mark_discount_mana_colored_only(program, &last_added_ids)
+                ) && ((!last_added_ids.is_empty()
+                    && mark_discount_mana_colored_only(program, &last_added_ids))
+                    || program
+                        .continuous
+                        .iter()
+                        .chain(&program.additional_battlefield_abilities)
+                        .any(|ab| {
+                            matches!(
+                                ab,
+                                StaticContinuousAbility::CostModifier {
+                                    modifier: SpellCostModifier::OptionalPayLifeColorDiscount { .. },
+                                    ..
+                                }
+                            )
+                        }))
                 {
                     last_added_ids.clear();
                     idx += 1;
@@ -2421,9 +2434,33 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AdditionalNonManaCost { .. } => Err(LoweringError::Unsupported(
             "v2:static-additional-non-mana-cost",
         )),
-        v2::StaticAbility::CostModifierMaxCap { .. } => Err(LoweringError::Unsupported(
-            "v2:static-cost-modifier-max-cap",
-        )),
+        v2::StaticAbility::CostModifierMaxCap { inner, max } => {
+            let max_u8 = lower_pure_generic_mana_u8(max, "v2:static-cost-modifier-max-cap")?;
+            if max_u8 == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cost-modifier-max-cap",
+                ));
+            }
+            let before_len = program.cast_reductions.len();
+            lower_static_into_program(inner, program, ctx)?;
+            if program.cast_reductions.len() == before_len + 1
+                && let Some(CastReduction::Dynamic(expr)) = program.cast_reductions.last_mut()
+            {
+                let cap = RulesInteger::from(i64::from(max_u8));
+                let orig = std::mem::replace(expr, Box::new(EngineValueExpr::Literal(cap.clone())));
+                **expr = EngineValueExpr::Conditional {
+                    left: orig.clone(),
+                    comparison: Comparison::Greater,
+                    right: Box::new(EngineValueExpr::Literal(cap.clone())),
+                    then_value: Box::new(EngineValueExpr::Literal(cap)),
+                    else_value: orig,
+                };
+                return Ok(());
+            }
+            Err(LoweringError::Unsupported(
+                "v2:static-cost-modifier-max-cap",
+            ))
+        }
         v2::StaticAbility::PtModifierMaxCap { .. } => {
             Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"))
         }
@@ -3162,11 +3199,17 @@ pub(crate) fn lower_temporary_static(
                         let nz = NonZeroU8::new(n).ok_or(LoweringError::Unsupported(
                             "v2:temp-static-cost-modifier-mana",
                         ))?;
+                        let controller = if any_player {
+                            ControllerSelector::Any
+                        } else if opponents_only {
+                            ControllerSelector::Opponents
+                        } else {
+                            ControllerSelector::SourceController
+                        };
                         SpellCostModifier::Increase {
-                            any_player,
-                            opponents_only,
+                            controller,
                             matching,
-                            amount: nz,
+                            amount: SpellDiscount::Fixed(nz),
                         }
                     };
                     acc.push(Instruction::ApplyContinuous(Box::new(
@@ -3241,6 +3284,52 @@ pub(crate) fn lower_temporary_static(
                             players,
                             filter: ef,
                             amount: Box::new(amount),
+                            increase: !*less,
+                            next_only: false,
+                        },
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
+            // Variable `{X}` temporary spell cost modifier (Rowan, Will, Commander Liara Portyr).
+            if matches!(delta.symbols.as_slice(), [v2::ManaSymbol::VariableX])
+                && scale.is_none()
+                && static_cond.is_none()
+                && let Ok(x_amount) = lower_value_expr(&v2::ValueExpr::Var(v2::VarName::X), ctx)
+            {
+                let players = match subject.controller {
+                    None => AffectedPlayers::EachPlayer,
+                    Some(ControllerRelation::You) => {
+                        AffectedPlayers::One(ResolvingPlayer::Controller)
+                    }
+                    Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                        AffectedPlayers::EachOpponent
+                    }
+                    Some(ControllerRelation::TargetPlayer) => AffectedPlayers::One(
+                        lower_resolving_player(v2::PlayerRef::TargetPlayer, acc, ctx)?,
+                    ),
+                    Some(ControllerRelation::TargetOpponent) => AffectedPlayers::One(
+                        lower_resolving_player(v2::PlayerRef::TargetOpponent, acc, ctx)?,
+                    ),
+                    Some(ControllerRelation::ThatPlayer) => AffectedPlayers::One(
+                        lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)?,
+                    ),
+                    Some(_) => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:temp-static-cost-modifier-controller",
+                        ));
+                    }
+                };
+                let mut stripped = subject.clone();
+                stripped.controller = None;
+                let ef = lower_object_filter(&stripped, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::SpellCostModifier {
+                            players,
+                            filter: ef,
+                            amount: Box::new(x_amount),
                             increase: !*less,
                             next_only: false,
                         },
@@ -7573,6 +7662,69 @@ fn lower_cost_modifier_into_program(
                 program.per_extra_target_cost = Some(mana);
                 return Ok(());
             }
+            if let Ok(generic_u8) =
+                lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+                && generic_u8 > 0
+            {
+                let amount = match scale {
+                    None => EngineValueExpr::Literal(RulesInteger::from(i64::from(generic_u8))),
+                    Some(scale_expr) => {
+                        let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
+                        if !ve.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-self-cost-scale-nonworld",
+                            ));
+                        }
+                        if generic_u8 > 1 {
+                            ve = EngineValueExpr::Scale {
+                                expr: Box::new(ve),
+                                factor: RulesInteger::from(i64::from(generic_u8)),
+                            };
+                        }
+                        ve
+                    }
+                };
+                if let Some(tf) = self_target_filter {
+                    if condition.is_some() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-self-cost-modifier-filtered",
+                        ));
+                    }
+                    let ef = lower_object_filter(&tf, ctx)?;
+                    program.cast_reductions.push(CastReduction::Increase {
+                        amount: Box::new(amount),
+                        condition: None,
+                        if_targets: Some(Box::new(ef)),
+                    });
+                    return Ok(());
+                }
+                let (lowered_cond, lowered_if_targets) = match condition {
+                    None => (None, None),
+                    Some(v2::ConditionExpr::TargetsFilter {
+                        subject: tgt_subj,
+                        filter,
+                    }) if matches!(
+                        tgt_subj.as_ref(),
+                        v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                    | v2::AnaphoraRef::ThatSpell
+                                    | v2::AnaphoraRef::ThatSource
+                            )
+                    ) =>
+                    {
+                        let ef = lower_object_filter(filter, ctx)?;
+                        (None, Some(Box::new(ef)))
+                    }
+                    Some(cond) => (Some(Box::new(lower_resolution_condition(cond, ctx)?)), None),
+                };
+                program.cast_reductions.push(CastReduction::Increase {
+                    amount: Box::new(amount),
+                    condition: lowered_cond,
+                    if_targets: lowered_if_targets,
+                });
+                return Ok(());
+            }
             return Err(LoweringError::Unsupported("v2:static-self-cost-increase"));
         }
         if let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
@@ -7807,10 +7959,36 @@ fn lower_cost_modifier_into_program(
     };
     let effective_subject = folded_subject.as_ref().unwrap_or(subject);
 
+    let is_damping_sphere_scale = !less
+        && matches!(
+            effective_subject.controller,
+            Some(ControllerRelation::ActivePlayer)
+        )
+        && matches!(
+            scale,
+            Some(v2::ValueExpr::EventCountThisTurn {
+                event: v2::TurnEventKind::SpellCast,
+                player: Some(v2::PlayerRef::ThatPlayer),
+                exclude_first: true,
+            })
+        );
+    let increase_controller = match effective_subject.controller {
+        None => Some(ControllerSelector::Any),
+        Some(ControllerRelation::You) => Some(ControllerSelector::SourceController),
+        Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+            Some(ControllerSelector::Opponents)
+        }
+        Some(ControllerRelation::EnchantedPlayer) => Some(ControllerSelector::EnchantedPlayer),
+        Some(ControllerRelation::ActivePlayer) if is_damping_sphere_scale => {
+            Some(ControllerSelector::Any)
+        }
+        Some(_) => None,
+    };
     let (any_player, opponents_only) = match effective_subject.controller {
         None => (true, false),
         Some(ControllerRelation::You) => (false, false),
         Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => (false, true),
+        Some(_) if !less && increase_controller.is_some() => (false, false),
         Some(_) => {
             return Err(LoweringError::Unsupported(
                 "v2:static-cost-modifier-controller",
@@ -7882,20 +8060,49 @@ fn lower_cost_modifier_into_program(
             }
         }
     } else {
-        if scale.is_some() {
-            return Err(LoweringError::Unsupported("v2:static-cost-increase-scaled"));
-        }
+        let controller = increase_controller.ok_or(LoweringError::Unsupported(
+            "v2:static-cost-modifier-controller",
+        ))?;
         if let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
         {
-            let nz = NonZeroU8::new(generic_u8)
-                .ok_or(LoweringError::Unsupported("v2:static-cost-increase-zero"))?;
+            let amount = match scale {
+                None => {
+                    let nz = NonZeroU8::new(generic_u8)
+                        .ok_or(LoweringError::Unsupported("v2:static-cost-increase-zero"))?;
+                    SpellDiscount::Fixed(nz)
+                }
+                Some(scale_expr) => {
+                    let mut ve = if is_damping_sphere_scale {
+                        EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpellsCastThisTurn)
+                    } else {
+                        lower_cost_scale_value_expr(scale_expr, ctx)?
+                    };
+                    if !ve.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported("v2:static-cost-increase-scaled"));
+                    }
+                    if generic_u8 > 1 {
+                        ve = EngineValueExpr::Scale {
+                            expr: Box::new(ve),
+                            factor: RulesInteger::from(i64::from(generic_u8)),
+                        };
+                    }
+                    SpellDiscount::Dynamic(Box::new(ve))
+                }
+            };
             SpellCostModifier::Increase {
-                any_player,
-                opponents_only,
+                controller,
                 matching,
-                amount: nz,
+                amount,
             }
         } else {
+            if scale.is_some() {
+                return Err(LoweringError::Unsupported("v2:static-cost-increase-scaled"));
+            }
+            if controller == ControllerSelector::EnchantedPlayer {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cost-modifier-controller",
+                ));
+            }
             let mana = lower_v2_fixed_mana_cost(delta)
                 .map_err(|_| LoweringError::Unsupported("v2:static-cost-modifier-colored"))?;
             if mana.total() == RulesInteger::from(0) {
@@ -11407,6 +11614,7 @@ fn build_zone_spend_any_color_modifier(
     Ok(StaticModifierRule::SpendManaAsAnyColor {
         player: PlayerRelation::Controller,
         filter: Some(Box::new(sf)),
+        ability_source: None,
         any_type: false,
     })
 }
@@ -13313,7 +13521,24 @@ fn lower_global_flag_into_program(
 ) -> LowerResult<()> {
     match flag {
         v2::StaticFlagKind::CostReductionRule => {
-            Err(LoweringError::Unsupported("v2:static-cost-reduction-rule"))
+            if program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .any(|ab| {
+                    matches!(
+                        ab,
+                        StaticContinuousAbility::CostModifier {
+                            modifier: SpellCostModifier::OptionalPayLifeColorDiscount { .. },
+                            ..
+                        }
+                    )
+                })
+            {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:static-cost-reduction-rule"))
+            }
         }
         v2::StaticFlagKind::DontLoseForZeroLife => push_static_ability(
             program,
@@ -13631,18 +13856,37 @@ fn lower_filter_rule_into_program(
                     rule: StaticModifierRule::SpendManaAsAnyColor {
                         player,
                         filter: spell_filter,
+                        ability_source: None,
                         any_type,
                     },
                 },
                 None,
             )
         }
-        v2::FilterStaticKind::SpendManaAsAnyColorForAbilities => Err(LoweringError::Unsupported(
-            "v2:static-spend-mana-as-any-color-abilities",
-        )),
-        v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities => Err(LoweringError::Unsupported(
-            "v2:static-spend-mana-as-any-type-abilities",
-        )),
+        v2::FilterStaticKind::SpendManaAsAnyColorForAbilities
+        | v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities => {
+            let any_type = kind == v2::FilterStaticKind::SpendManaAsAnyTypeForAbilities;
+            let ability_source = if is_bare_named_self_filter(filter) {
+                Some(Box::new(ObjectFilter::self_object()))
+            } else if *filter == v2::ObjectFilter::default() {
+                None
+            } else {
+                Some(Box::new(lower_object_filter(filter, ctx)?))
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::SpendManaAsAnyColor {
+                        player: PlayerRelation::Controller,
+                        filter: None,
+                        ability_source,
+                        any_type,
+                    },
+                },
+                None,
+            )
+        }
         v2::FilterStaticKind::AttachmentRestriction => Err(LoweringError::Unsupported(
             "v2:static-attachment-restriction",
         )),
@@ -15150,17 +15394,33 @@ fn lower_activation_cost_modifier_into_program(
 
     let mut rule_except_mana = true;
     let engine_scope = match scope {
-        v2::ActivationCostScope::ThisAbility => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-activation-cost-self-ability",
-            ));
-        }
-        v2::ActivationCostScope::SelfEquip { target_filter } => {
-            if !less || min_mana.is_some() || condition.is_some() || activator.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-activation-cost-self-ability",
-                ));
-            }
+        v2::ActivationCostScope::ThisAbility | v2::ActivationCostScope::SelfEquip { .. } => {
+            let target_filter = match scope {
+                v2::ActivationCostScope::SelfEquip { target_filter } => target_filter.as_ref(),
+                _ => None,
+            };
+            let (effective_target_filter, remaining_cond) = match (target_filter, condition) {
+                (Some(tf), c) => (Some(tf), c),
+                (
+                    None,
+                    Some(v2::ConditionExpr::TargetsFilter {
+                        subject: tgt_subj,
+                        filter,
+                    }),
+                ) if matches!(
+                    tgt_subj.as_ref(),
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatSource
+                                | v2::AnaphoraRef::ThatSpell
+                        )
+                ) =>
+                {
+                    (Some(filter), None)
+                }
+                (None, c) => (None, c),
+            };
             let equip_ids: Vec<ActivatedAbilityId> = program
                 .activated
                 .iter()
@@ -15180,12 +15440,40 @@ fn lower_activation_cost_modifier_into_program(
                 .map(|ab| ab.id)
                 .collect();
             if equip_ids.is_empty() {
+                if matches!(scope, v2::ActivationCostScope::SelfEquip { .. })
+                    && effective_target_filter.is_none()
+                    && delta_u8 > 0
+                {
+                    let cond = lower_opt_static_cond(remaining_cond, ctx)?;
+                    let rule = StaticModifierRule::ActivatedAbilityCost {
+                        scope: ActivatedCostScope::SelfEquip,
+                        controller,
+                        delta: delta_u8,
+                        less,
+                        minimum_total_mana: min_mana.unwrap_or(0),
+                        except_mana: true,
+                        scale: scale_expr,
+                    };
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Modifier {
+                            id: ctx.alloc_static_id(),
+                            rule,
+                        },
+                        cond,
+                    );
+                }
                 return Err(LoweringError::Unsupported(
                     "v2:static-activation-cost-self-ability",
                 ));
             }
-            if let Some(tf) = target_filter {
-                if scale_expr.is_some() || delta_u8 == 0 {
+            if !less || min_mana.is_some() || activator.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-activation-cost-self-ability",
+                ));
+            }
+            if let Some(tf) = effective_target_filter {
+                if scale_expr.is_some() || remaining_cond.is_some() || delta_u8 == 0 {
                     return Err(LoweringError::Unsupported(
                         "v2:static-activation-cost-self-ability",
                     ));
@@ -15210,7 +15498,7 @@ fn lower_activation_cost_modifier_into_program(
                 }
                 return Ok(());
             }
-            let reduction_expr = match scale_expr {
+            let base_reduction = match scale_expr {
                 None => {
                     if delta_u8 == 0 {
                         return Err(LoweringError::Unsupported(
@@ -15232,6 +15520,24 @@ fn lower_activation_cost_modifier_into_program(
                         }
                     } else {
                         *ve
+                    }
+                }
+            };
+            let reduction_expr = match remaining_cond {
+                None => base_reduction,
+                Some(cond) => {
+                    let rc = lower_resolution_condition(cond, ctx)?;
+                    if !rc.left.is_world_evaluable() || !rc.right.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-activation-cost-self-ability",
+                        ));
+                    }
+                    EngineValueExpr::Conditional {
+                        left: Box::new(rc.left),
+                        comparison: rc.comparison,
+                        right: Box::new(rc.right),
+                        then_value: Box::new(base_reduction),
+                        else_value: Box::new(EngineValueExpr::Literal(RulesInteger::from(0))),
                     }
                 }
             };
@@ -15314,6 +15620,7 @@ fn lower_activation_cost_modifier_into_program(
             kind,
             source_filter,
         } => {
+            let mut category_perm_source: Option<Box<ObjectFilter>> = None;
             if let Some(src) = source_filter {
                 // Only fold controller-only planeswalker filter on Loyalty (e.g. Eidolon of Obstruction).
                 let v2::ObjectFilter {
@@ -15422,13 +15729,25 @@ fn lower_activation_cost_modifier_into_program(
                             ));
                         }
                     };
+                } else if src.zones.is_empty()
+                    && matches!(
+                        kind,
+                        v2::ActivationAbilityCategory::Equip
+                            | v2::ActivationAbilityCategory::Boast
+                            | v2::ActivationAbilityCategory::Loyalty
+                            | v2::ActivationAbilityCategory::Exhaust
+                            | v2::ActivationAbilityCategory::PowerUp
+                    )
+                {
+                    let ef = lower_object_filter(src, ctx)?;
+                    category_perm_source = Some(Box::new(ef));
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:static-activation-cost-category-source",
                     ));
                 }
             }
-            match kind {
+            let base_cat = match kind {
                 v2::ActivationAbilityCategory::Equip => ActivatedCostScope::Equip,
                 v2::ActivationAbilityCategory::Boast => ActivatedCostScope::Boast,
                 v2::ActivationAbilityCategory::Cycling => ActivatedCostScope::Cycling,
@@ -15448,6 +15767,13 @@ fn lower_activation_cost_modifier_into_program(
                         "v2:static-activation-cost-category",
                     ));
                 }
+            };
+            match category_perm_source {
+                Some(source) => ActivatedCostScope::CategoryOnPermanent {
+                    category: Box::new(base_cat),
+                    source,
+                },
+                None => base_cat,
             }
         }
         v2::ActivationCostScope::Targeting {
@@ -16888,10 +17214,13 @@ fn lower_permanent_next_spell_modifier(
                     let nz = NonZeroU8::new(generic_u8)
                         .ok_or(LoweringError::Unsupported("v2:static-cost-increase-zero"))?;
                     SpellCostModifier::Increase {
-                        any_player,
-                        opponents_only: false,
+                        controller: if any_player {
+                            ControllerSelector::Any
+                        } else {
+                            ControllerSelector::SourceController
+                        },
                         matching,
-                        amount: nz,
+                        amount: SpellDiscount::Fixed(nz),
                     }
                 } else {
                     let mana = lower_v2_fixed_mana_cost(delta).map_err(|_| {

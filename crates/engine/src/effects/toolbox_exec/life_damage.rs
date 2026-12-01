@@ -1819,6 +1819,16 @@ impl EffectWindow {
                 }
                 return self.execute_add_mana(ctx, entry, index, recipient, yield_kind);
             }
+            PlayerMutation::EmptyManaPool => {
+                for &seat in &seats {
+                    self.floating_mana.clear_player(seat);
+                    self.mana.retain(|&(player, _), _| player != seat);
+                    self.restricted_mana
+                        .retain(|&(player, _, _), _| player != seat);
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             PlayerMutation::LibraryTop(_)
             | PlayerMutation::Designation(
                 PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou,
