@@ -494,6 +494,13 @@ struct FaceLayoutFlags {
 }
 
 fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
+    if face
+        .keywords
+        .iter()
+        .any(|k| k.kind == v2::KeywordKind::Hideaway)
+    {
+        return true;
+    }
     let effects_read = |effects: &[v2::Effect]| {
         effects.iter().any(|eff| match eff {
             v2::Effect::MutatePlayer {

@@ -299,6 +299,57 @@ pub(crate) fn lower_object_mutation(
                 && matches!(kws[0].param, Some(v2::KeywordParam::ChosenColor))
             {
                 let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+                if matches!(subject, v2::SubjectRef::Player(v2::PlayerRef::You)) {
+                    let colors = [
+                        ("White", KeywordAbility::ProtectionFromWhite),
+                        ("Blue", KeywordAbility::ProtectionFromBlue),
+                        ("Black", KeywordAbility::ProtectionFromBlack),
+                        ("Red", KeywordAbility::ProtectionFromRed),
+                        ("Green", KeywordAbility::ProtectionFromGreen),
+                    ];
+                    let labels = colors.iter().map(|(l, _)| (*l).to_string()).collect();
+                    let option_branches = colors
+                        .iter()
+                        .map(|(_, kw)| {
+                            let mut kw_set = BTreeSet::new();
+                            kw_set.insert(*kw);
+                            ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::ApplyContinuous(Box::new(
+                                    ApplyContinuousSpec::temporary_rule(
+                                        TemporaryRuleKind::PlayerGrantKeyword {
+                                            players: AffectedPlayers::One(
+                                                ResolvingPlayer::Controller,
+                                            ),
+                                            keywords: kw_set,
+                                        },
+                                        dur.clone(),
+                                    ),
+                                ))],
+                            )
+                        })
+                        .collect();
+                    let bind_to = ctx.alloc_binding()?;
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Options {
+                            labels,
+                            min: 1,
+                            max: 1,
+                            allow_repeat: false,
+                            secret: false,
+                            exclude_used_on_source: false,
+                            dynamic_count: None,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches,
+                    })));
+                    return Ok(());
+                }
                 let recipients = lower_chosen_color_protection_recipients(subject, acc, ctx)?;
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::chosen_color_protection(recipients, dur),
@@ -3600,6 +3651,9 @@ fn lower_chosen_color_protection_recipients(
         {
             Ok(ProtectionRecipients::TargetPermanent)
         }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
+        ) if ctx.self_antecedent => Ok(ProtectionRecipients::AbilitySource),
         v2::SubjectRef::Compound(subs)
             if subs.len() == 2
                 && subs
@@ -5476,14 +5530,54 @@ fn lower_scaled_player_action(
         }
         v2::ScaledPlayerAction::Bolster => {
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
-            let Some(val) = value::lower_value_const(amount) else {
-                return Err(LoweringError::Unsupported("v2:bolster-dynamic-amount"));
+            if let Some(val) = value::lower_value_const(amount) {
+                let n = u16::try_from(val)
+                    .map_err(|_| LoweringError::Unsupported("v2:bolster-amount-range"))?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    ps,
+                    EnginePlayerMutation::KeywordAction(PlayerKeywordAction::Bolster(n)),
+                ))));
+                return Ok(());
+            }
+            effect::register_value_expr_player_targets(amount, acc, ctx)?;
+            let amt = value::lower_value_expr(amount, ctx)?;
+            let scope = v2::ObjectFilter {
+                any_types: ast::CardTypeMask::CREATURE,
+                controller: Some(ast::ControllerRelation::You),
+                ..Default::default()
             };
-            let n = u16::try_from(val)
-                .map_err(|_| LoweringError::Unsupported("v2:bolster-amount-range"))?;
-            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
-                ps,
-                EnginePlayerMutation::KeywordAction(PlayerKeywordAction::Bolster(n)),
+            let mut least_f = scope.clone();
+            least_f.predicates.push(v2::FilterPredicate::LeastStat {
+                stat: ast::StatKind::Toughness,
+                scope: Box::new(scope),
+            });
+            let ef = filter::lower_object_filter(&least_f, ctx)?;
+            let chosen_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(QueryZone::BattlefieldControlledBy(Box::new(ps)), ef),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let plus_one = atoms::lower_counter_kind(&v2::CounterKind::PlusOnePlusOne)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Bound(chosen_slot),
+                EngineObjectMutation::Counters(CounterOp::Add {
+                    kind: plus_one,
+                    amount: amt,
+                }),
             ))));
             Ok(())
         }
@@ -8785,6 +8879,23 @@ fn try_apply_mana_spend_rider_to_yield(
         } if pred.spend_rider.is_none() => {
             pred.spend_rider = Some(rider);
             pred.canonicalize();
+            true
+        }
+        EffectManaYield::RestrictedFixed { restriction, .. }
+        | EffectManaYield::RestrictedChoice { restriction, .. }
+        | EffectManaYield::RestrictedCounted { restriction, .. }
+            if *restriction == ManaRestriction::LegendarySpell =>
+        {
+            let mut pred = ManaSpendPredicate {
+                spell_clauses: vec![SpellManaClause {
+                    supertype: Some(Supertype::Legendary),
+                    ..SpellManaClause::default()
+                }],
+                spend_rider: Some(rider),
+                ..ManaSpendPredicate::default()
+            };
+            pred.canonicalize();
+            *restriction = ManaRestriction::Predicate(pred);
             true
         }
         _ => {
