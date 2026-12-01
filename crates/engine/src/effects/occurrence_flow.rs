@@ -3304,6 +3304,13 @@ impl EffectWindow {
                         .or_default()
                         .push(crate::characteristics::CastSpellTurnRecord {
                             object: cast.spell().object.id(),
+                            card: cast.spell().object.card_id(),
+                            name: cast
+                                .spell()
+                                .current_names
+                                .iter()
+                                .next()
+                                .and_then(|n| crate::program::ExactNameKey::from_name(n.as_str())),
                             types: type_mask,
                             colors: color_mask,
                             supertypes: supertype_mask,
@@ -3369,6 +3376,16 @@ impl EffectWindow {
                         self.characteristics
                             .attacked_objects_this_turn
                             .insert(attack.attacker);
+                        if let Some(def_id) = attack.defending_planeswalker
+                            && before
+                                .evaluated
+                                .get(def_id)
+                                .is_some_and(|v| v.current_types.contains(&CardType::Battle))
+                        {
+                            self.characteristics
+                                .attacked_battle_this_turn
+                                .insert(attack.attacker);
+                        }
                         if let Some(view) = before.evaluated.get(attack.attacker)
                             && let Some(ctrl) = view.controller
                         {

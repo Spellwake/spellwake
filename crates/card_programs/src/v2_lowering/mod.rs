@@ -4416,4 +4416,143 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a7_value_filter_condition_sweep() {
+        let vocab = test_vocab();
+        #[allow(clippy::type_complexity)]
+        let cases: &[(&str, &str, Option<&str>, Option<(&str, &str)>, &str)] = &[
+            // ObjectTurnHistory::AttackedBattleThisTurn
+            (
+                "War Historian",
+                "Creature — Human Soldier",
+                Some("{2}{G}"),
+                Some(("3", "3")),
+                "Reach\nThis creature has indestructible as long as it attacked a battle this turn.",
+            ),
+            (
+                "War-Trained Slasher",
+                "Creature — Goblin",
+                Some("{3}{R}"),
+                Some(("4", "3")),
+                "Menace\nWhenever this creature attacks a battle, double its power until end of turn.",
+            ),
+            (
+                "Thrashing Frontliner",
+                "Creature — Goblin",
+                Some("{1}{R}"),
+                Some(("2", "2")),
+                "Trample\nWhenever this creature attacks a battle, it gets +1/+1 until end of turn.",
+            ),
+            // ObjectTurnHistory::NthSpellCastThisTurn
+            (
+                "Codespell Cleric",
+                "Creature — Human Soldier",
+                Some("{W}"),
+                Some(("1", "1")),
+                "Vigilance\nWhen this creature enters, if it was the second spell you cast this turn, put a +1/+1 counter on target creature.",
+            ),
+            (
+                "Alania, Divergent Storm",
+                "Legendary Creature — Goblin",
+                Some("{3}{U}{R}"),
+                Some(("3", "5")),
+                "Whenever you cast a spell, if it's the first instant spell, the first sorcery spell, or the first Goblin spell other than Alania you've cast this turn, you may have target opponent draw a card. If you do, copy that spell. You may choose new targets for the copy.",
+            ),
+            (
+                "Vengevine",
+                "Creature — Elf",
+                Some("{2}{G}{G}"),
+                Some(("4", "3")),
+                "Haste\nWhenever you cast a spell, if it's the second creature spell you cast this turn, you may return this card from your graveyard to the battlefield.",
+            ),
+            // ObjectStatKind::ManaSymbolsOfColor (Chroma)
+            (
+                "Fiery Bombardment",
+                "Enchantment",
+                Some("{1}{R}"),
+                None,
+                "Chroma — {2}, Sacrifice a creature: This enchantment deals damage to any target equal to the number of red mana symbols in the sacrificed creature's mana cost.",
+            ),
+            // MaxDamageDealtBySingleSourceThisTurn unconstrained/any_permanent
+            (
+                "Impact Resonance",
+                "Instant",
+                Some("{1}{R}"),
+                None,
+                "Impact Resonance deals X damage divided as you choose among any number of target creatures, where X is the greatest amount of damage dealt by a source to a permanent or player this turn.",
+            ),
+            // PriorDifference + Discover last_zone_put + POWER_GREATER_THAN_BASE loop
+            (
+                "Hit the Mother Lode",
+                "Sorcery",
+                Some("{4}{R}{R}{R}"),
+                None,
+                "Discover 10. If the discovered card's mana value is less than 10, create a number of tapped Treasure tokens equal to the difference.",
+            ),
+            (
+                "Sovereign Okinec Ahau",
+                "Legendary Creature — Human Soldier",
+                Some("{2}{G}{W}"),
+                Some(("3", "4")),
+                "Ward {2}\nWhenever Sovereign Okinec Ahau attacks, for each creature you control with power greater than that creature's base power, put a number of +1/+1 counters on that creature equal to the difference.",
+            ),
+            // Additional cost exiled/revealed card stat + multi-zone commander stat
+            (
+                "Draconic Intervention",
+                "Sorcery",
+                Some("{2}{R}{R}"),
+                None,
+                "As an additional cost to cast this spell, exile an instant or sorcery card from your graveyard.\nDraconic Intervention deals X damage to each non-Goblin creature, where X is the exiled card's mana value. If a creature dealt damage this way would die this turn, exile it instead.\nExile Draconic Intervention.",
+            ),
+            (
+                "Dragon's Fire",
+                "Instant",
+                Some("{1}{R}"),
+                None,
+                "As an additional cost to cast this spell, you may reveal a Goblin card from your hand or choose a Goblin you control.\nDragon's Fire deals 3 damage to target creature or planeswalker. If you revealed a Goblin card or chose a Goblin as you cast this spell, Dragon's Fire deals damage equal to the power of that card or creature instead.",
+            ),
+            (
+                "Monstrous Emergence",
+                "Sorcery",
+                Some("{1}{G}"),
+                None,
+                "As an additional cost to cast this spell, choose a creature you control or reveal a creature card from your hand.\nMonstrous Emergence deals damage equal to the power of the creature you chose or the card you revealed to target creature.",
+            ),
+            (
+                "Rashmi and Ragavan",
+                "Legendary Creature — Elf",
+                Some("{2}{G}{U}"),
+                Some(("3", "4")),
+                "Whenever you cast your first spell during each of your turns, exile the top card of target opponent's library and create a Treasure token. Then you may cast the exiled card without paying its mana cost if its mana value is less than the number of artifacts you control. If you don't cast it this way, put it into its owner's hand.",
+            ),
+            (
+                "Stinging Study",
+                "Instant",
+                Some("{4}{B}"),
+                None,
+                "You draw X cards and you lose X life, where X is the mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A7 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

@@ -361,6 +361,10 @@ pub(crate) fn lower_value_object_ref(
                 } else if ctx.is_spell_body {
                     if ctx.last_zone_put.is_some() {
                         Ok(ValueObjectRef::LastMoved)
+                    } else if ctx.has_exiled_cost_card {
+                        Ok(ValueObjectRef::ExiledCostCreature)
+                    } else if ctx.has_revealed_cost_card {
+                        Ok(ValueObjectRef::RevealedCostCard)
                     } else {
                         Err(LoweringError::Unsupported(
                             "v2:value:unbound-spell-object-stat",
@@ -372,6 +376,9 @@ pub(crate) fn lower_value_object_ref(
             }
             _ => Err(LoweringError::Unsupported("v2:value:object-stat-anaphora")),
         },
+        v2::SubjectRef::Compound(_) if ctx.is_spell_body && ctx.has_revealed_cost_card => {
+            Ok(ValueObjectRef::RevealedCostCard)
+        }
         _ => Err(LoweringError::Unsupported("v2:value:object-stat-subject")),
     }
 }
@@ -473,10 +480,44 @@ pub(crate) fn lower_value_expr(
             }
             if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
                 subject.as_ref()
-                && let Some(agg) =
-                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
             {
-                return Ok(agg);
+                if let Some(agg) =
+                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
+                {
+                    return Ok(agg);
+                }
+                // Multi-zone commander stat lookup (e.g. Stinging Study: "the mana value of a
+                // commander you own on the battlefield or in the command zone").
+                if f.zones.len() == 2
+                    && f.zones.iter().any(|z| z.zone == v2::ZoneKind::Battlefield)
+                    && f.zones.iter().any(|z| z.zone == v2::ZoneKind::CommandZone)
+                {
+                    let mut bf_flt = f.clone();
+                    bf_flt.zones.clear();
+                    let bf_ef = lower_object_filter(&bf_flt, ctx)?;
+                    let bf_expr = EngineValueExpr::Aggregate {
+                        filter: Box::new(bf_ef),
+                        stat: stat_kind,
+                        op: StatAggregate::Max,
+                    };
+                    let cmd_expr = EngineValueExpr::QueryAggregate {
+                        query: Box::new(ObjectQuery::zone(
+                            spellwake_engine::toolbox::QueryZone::Command,
+                            bf_ef,
+                        )),
+                        op: spellwake_engine::program::QueryAggregateOp::Stat {
+                            stat: stat_kind,
+                            op: StatAggregate::Max,
+                        },
+                    };
+                    return Ok(EngineValueExpr::conditional(
+                        bf_expr.clone(),
+                        Comparison::GreaterOrEqual,
+                        cmd_expr.clone(),
+                        bf_expr,
+                        cmd_expr,
+                    ));
+                }
             }
             if matches!(
                 subject.as_ref(),
@@ -496,6 +537,7 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::TimesAttackedThisTurn
                     | ObjectStatKind::EntryChosenNumber
                     | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn => {
                         ValueObjectRef::SacrificedPermanent
                     }
@@ -589,7 +631,10 @@ pub(crate) fn lower_value_expr(
                     stat: stat_kind,
                 });
             }
-            let subj = lower_value_object_ref(subject, ctx)?;
+            let subj = match lower_value_object_ref(subject, ctx)? {
+                ValueObjectRef::SacrificedCreature => ValueObjectRef::SacrificedPermanent,
+                other => other,
+            };
             Ok(EngineValueExpr::ObjectStat {
                 subject: subj,
                 stat: stat_kind,
@@ -1340,7 +1385,12 @@ pub(crate) fn lower_value_expr(
             target,
             include_players,
         } => {
-            if *include_players && source.is_empty() && target.is_empty() {
+            let is_unconstrained = |f: &v2::ObjectFilter| {
+                let mut stripped = f.clone();
+                stripped.any_permanent = false;
+                stripped.is_empty()
+            };
+            if *include_players && is_unconstrained(source) && is_unconstrained(target) {
                 Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                     ResolvingPlayer::Controller,
                     spellwake_engine::program::TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn,
@@ -1357,12 +1407,18 @@ pub(crate) fn lower_value_expr(
                 stat: ObjectStatKind::TimesAttackedThisTurn,
             })
         }
+        v2::ValueExpr::PriorDifference => {
+            if let Some((high, low)) = ctx.prior_compare_diff.clone() {
+                Ok(EngineValueExpr::Sub(Box::new(high), Box::new(low)))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
-        | v2::ValueExpr::PriorDifference
         | v2::ValueExpr::HighBid
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
@@ -1501,11 +1557,36 @@ pub(crate) fn lower_value_expr(
             )))
         }
         v2::ValueExpr::ChromaInManaCost { color, subject } => {
-            let q = lower_subject_to_value_object_query(subject, ctx)?;
-            Ok(EngineValueExpr::QueryAggregate {
-                query: Box::new(q),
-                op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(*color)),
-            })
+            if let Ok(q) = lower_subject_to_value_object_query(subject, ctx) {
+                return Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(q),
+                    op: spellwake_engine::program::QueryAggregateOp::Chroma(lower_color_mask(
+                        *color,
+                    )),
+                });
+            }
+            let subj = lower_value_object_ref(subject, ctx)?;
+            let mask = lower_color_mask(*color);
+            let mut sum: Option<EngineValueExpr> = None;
+            for c in [
+                spellwake_engine::characteristics::Color::White,
+                spellwake_engine::characteristics::Color::Blue,
+                spellwake_engine::characteristics::Color::Black,
+                spellwake_engine::characteristics::Color::Red,
+                spellwake_engine::characteristics::Color::Green,
+            ] {
+                if mask.contains(c) {
+                    let term = EngineValueExpr::ObjectStat {
+                        subject: subj,
+                        stat: ObjectStatKind::ManaSymbolsOfColor(c),
+                    };
+                    sum = Some(match sum {
+                        None => term,
+                        Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(term)),
+                    });
+                }
+            }
+            sum.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
         v2::ValueExpr::ChromaInZone { color, filter } => {
             let q = lower_filter_to_value_object_query(filter, ctx)?;
@@ -2622,6 +2703,44 @@ fn lower_count_players_with_condition(
                 players,
                 TurnEventAggregate::Sum,
             ))))
+        }
+        (opponents_only, v2::ConditionExpr::Not(inner))
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::Controls {
+                    player: v2::PlayerRef::ThatPlayer,
+                    min_count: 1,
+                    ..
+                }
+            ) =>
+        {
+            let v2::ConditionExpr::Controls { filter, .. } = inner.as_ref() else {
+                unreachable!()
+            };
+            let ef = lower_object_filter(filter, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let (players, total) = if opponents_only {
+                (
+                    AffectedPlayers::EachOpponent,
+                    EngineValueExpr::OpponentsCount,
+                )
+            } else {
+                (
+                    AffectedPlayers::EachPlayer,
+                    EngineValueExpr::Add(
+                        Box::new(EngineValueExpr::OpponentsCount),
+                        Box::new(EngineValueExpr::literal(1)),
+                    ),
+                )
+            };
+            let matching = EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::ControlsMatching {
+                    filter: Box::new(ef),
+                },
+                players,
+                TurnEventAggregate::Sum,
+            )));
+            Ok(EngineValueExpr::Sub(Box::new(total), Box::new(matching)))
         }
         _ => Err(LoweringError::Unsupported(
             "v2:value:count-players-with-condition",

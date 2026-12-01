@@ -5379,6 +5379,10 @@ fn lower_scaled_player_action(
             }
             let amt = value::lower_value_expr(amount, ctx)?;
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::discover(amt))));
+            ctx.last_zone_put = Some((
+                v2::ZoneKind::Exile,
+                crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
+            ));
             Ok(())
         }
         v2::ScaledPlayerAction::Bolster => {

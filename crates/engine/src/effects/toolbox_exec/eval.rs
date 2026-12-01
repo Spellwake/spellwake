@@ -49,6 +49,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::TimesAttackedThisTurn
         | ObjectStatKind::EntryChosenNumber
         | ObjectStatKind::ColoredManaSymbols
+        | ObjectStatKind::ManaSymbolsOfColor(_)
         | ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(0)),
     }
 }
@@ -100,6 +101,13 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .colored_mana_symbols
                 .values()
                 .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+        ),
+        ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+            card.defined
+                .colored_mana_symbols
+                .get(&color)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::MutatedCount
         | ObjectStatKind::TimesAttackedThisTurn

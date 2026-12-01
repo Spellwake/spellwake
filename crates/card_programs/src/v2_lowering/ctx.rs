@@ -101,6 +101,10 @@ pub(crate) struct LowerCtx<'a> {
     pub last_amassed_army: bool,
     /// True when the current body targets a spell or stack entry (`BodyTarget::Spell` / `StackEntry`).
     pub has_spell_target: bool,
+    /// True when the resolving spell has an additional cost that exiles a card/object (e.g. Draconic Intervention).
+    pub has_exiled_cost_card: bool,
+    /// True when the resolving spell has an additional cost that reveals/chooses a card/permanent (e.g. Dragon's Fire, Monstrous Emergence).
+    pub has_revealed_cost_card: bool,
     /// True when an activation or additional cost removed counters from a permanent.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_counter_removed_cost: bool,
@@ -217,6 +221,8 @@ impl<'a> LowerCtx<'a> {
             kicker_costs: Vec::new(),
             last_amassed_army: false,
             has_spell_target: false,
+            has_exiled_cost_card: false,
+            has_revealed_cost_card: false,
             last_counter_removed_cost: false,
             last_counter_removed_in_body: false,
             last_tapped_cost: false,
