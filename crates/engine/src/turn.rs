@@ -21,6 +21,40 @@ pub enum Step {
     Cleanup,
 }
 
+/// Step selector for delayed step triggers: either one concrete [`Step`] or any main phase
+/// (precombat or postcombat, whichever begins next).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepTarget {
+    Exact(Step),
+    AnyMainPhase,
+}
+
+impl StepTarget {
+    /// Whether `step` satisfies this target.
+    #[must_use]
+    pub fn matches(self, step: Step) -> bool {
+        match self {
+            Self::Exact(expected) => step == expected,
+            Self::AnyMainPhase => matches!(step, Step::PrecombatMain | Step::PostcombatMain),
+        }
+    }
+
+    /// Concrete representative step used when constructing synthetic validation contexts.
+    #[must_use]
+    pub const fn representative_step(self) -> Step {
+        match self {
+            Self::Exact(step) => step,
+            Self::AnyMainPhase => Step::PrecombatMain,
+        }
+    }
+}
+
+impl From<Step> for StepTarget {
+    fn from(step: Step) -> Self {
+        Self::Exact(step)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Beginning,

@@ -2148,6 +2148,30 @@ impl RulesView<'_> {
     }
 }
 
+/// Prepend a resolution-time CR 603.4 intervening-if guard to `body` (and any modal branches).
+fn prepend_intervening_if_recheck(body: &mut ExecutableBody, cond: &crate::toolbox::ConditionExpr) {
+    let prepend = |target_body: &mut ExecutableBody| {
+        for op in &mut target_body.instructions {
+            op.shift_jumps(1, 0);
+        }
+        let end = target_body.instructions.len().saturating_add(1);
+        target_body.instructions.insert(
+            0,
+            crate::program::Instruction::BranchCondition {
+                condition: Box::new(cond.clone()),
+                destination: end,
+            },
+        );
+    };
+    if let Some(modes) = &mut body.triggered_modes {
+        for option in &mut modes.options {
+            prepend(option);
+        }
+    } else {
+        prepend(body);
+    }
+}
+
 /// Pure event shape admission, before any identity allocation or world query.
 pub(crate) fn validate_event_shape(values: &[RulesOccurrence]) -> Result<(), TriggerError> {
     if values.is_empty() {
@@ -2177,7 +2201,7 @@ enum DelayedStepAction {
     Rebound(ObjectId),
     /// Generalized CR 603.7 delayed step trigger executing an authored body.
     ExecuteBody {
-        step: crate::turn::Step,
+        step: crate::turn::StepTarget,
         own_step_only: bool,
         /// Explicit seat whose step triggers this delayed ability (overrides `own_step_only` when set).
         step_owner: Option<SeatId>,
@@ -2594,14 +2618,22 @@ impl TriggerState {
         own_step_only: bool,
         body: Box<ExecutableBody>,
     ) {
-        self.delay_step_body_with_owner(source, controller, step, own_step_only, None, None, body);
+        self.delay_step_body_with_owner(
+            source,
+            controller,
+            crate::turn::StepTarget::Exact(step),
+            own_step_only,
+            None,
+            None,
+            body,
+        );
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn delay_step_body_with_owner(
         &mut self,
         source: SupportedAppearance,
         controller: SeatId,
-        step: crate::turn::Step,
+        step: crate::turn::StepTarget,
         own_step_only: bool,
         step_owner: Option<SeatId>,
         min_turn: Option<u64>,
@@ -3168,26 +3200,7 @@ impl TriggerState {
                 if ability.condition.recheck_on_resolution
                     && let Some(cond) = &ability.condition.intervening_if
                 {
-                    let prepend = |target_body: &mut ExecutableBody| {
-                        for op in &mut target_body.instructions {
-                            op.shift_jumps(1, 0);
-                        }
-                        let end = target_body.instructions.len().saturating_add(1);
-                        target_body.instructions.insert(
-                            0,
-                            crate::program::Instruction::BranchCondition {
-                                condition: Box::new(cond.clone()),
-                                destination: end,
-                            },
-                        );
-                    };
-                    if let Some(modes) = &mut body.triggered_modes {
-                        for option in &mut modes.options {
-                            prepend(option);
-                        }
-                    } else {
-                        prepend(&mut body);
-                    }
+                    prepend_intervening_if_recheck(&mut body, cond);
                 }
                 for _ in 0..=extra {
                     let instance = WaitingInstance {
@@ -3251,6 +3264,12 @@ impl TriggerState {
                     for causes in
                         causes::group_matches(id, TriggerGrouping::EachOccurrence, members)?
                     {
+                        let mut delayed_body = delay.body.clone();
+                        if delay.trigger.recheck_on_resolution
+                            && let Some(cond) = &delay.trigger.intervening_if
+                        {
+                            prepend_intervening_if_recheck(&mut delayed_body, cond);
+                        }
                         let instance = WaitingInstance {
                             id: TriggerInstanceId(self.next_instance),
                             definition: TriggeredAbilityId(0),
@@ -3258,7 +3277,7 @@ impl TriggerState {
                             causes,
                             source: delay.source.clone(),
                             controller: delay.controller,
-                            body: delay.body.clone(),
+                            body: delayed_body,
                             upkeep_keyword: None,
                         };
                         self.next_instance = self
@@ -3740,7 +3759,7 @@ impl TriggerState {
                                 Some(seat) => *active == *seat,
                                 None => !*own_step_only || *active == delay.controller,
                             };
-                            position.step == *step && turn_ok && owner_ok
+                            step.matches(position.step) && turn_ok && owner_ok
                         }
                     })
                     .collect::<Vec<_>>();

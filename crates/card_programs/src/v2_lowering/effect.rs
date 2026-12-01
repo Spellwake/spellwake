@@ -134,11 +134,142 @@ fn lower_player_selector(
 /// Handles multi-target clauses automatically by promoting distinct-target sequential
 /// effects into `Instruction::FixedTargetClause` blocks when `acc.register_target`
 /// signals `v2:multiple-distinct-targets`.
+/// Replace top-level `UntilEndOfThatTurn` duration on an effect with `UntilEndOfTurn`,
+/// returning `Some(rewritten)` if the effect carried `UntilEndOfThatTurn`.
+fn rewrite_until_end_of_that_turn(eff: &v2::Effect) -> Option<v2::Effect> {
+    match eff {
+        v2::Effect::MutateObject {
+            subject,
+            mutation,
+            duration: v2::Duration::UntilEndOfThatTurn,
+        } => Some(v2::Effect::MutateObject {
+            subject: subject.clone(),
+            mutation: mutation.clone(),
+            duration: v2::Duration::UntilEndOfTurn,
+        }),
+        v2::Effect::MutatePlayer {
+            player,
+            mutation,
+            duration: v2::Duration::UntilEndOfThatTurn,
+        } => Some(v2::Effect::MutatePlayer {
+            player: *player,
+            mutation: mutation.clone(),
+            duration: v2::Duration::UntilEndOfTurn,
+        }),
+        v2::Effect::ApplyContinuous {
+            effect,
+            duration: v2::Duration::UntilEndOfThatTurn,
+        } => Some(v2::Effect::ApplyContinuous {
+            effect: effect.clone(),
+            duration: v2::Duration::UntilEndOfTurn,
+        }),
+        v2::Effect::ScopedDuration {
+            duration: v2::Duration::UntilEndOfThatTurn,
+            body,
+        } => Some(v2::Effect::ScopedDuration {
+            duration: v2::Duration::UntilEndOfTurn,
+            body: body.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// Fuse sequential "that turn" / end-of-combat delayed pairs before lowering:
+/// - `DelayedTrigger(Step, body)` followed by `UntilEndOfThatTurn` effect -> fold into delayed body.
+/// - `ExtraTurn` followed by `UntilEndOfThatTurn` effect -> schedule on `ThatTurn`'s untap step.
+/// - `ScopedDuration(UntilEndOfCombat, [FlipCoin])` followed by `BranchCondition(Won/LostCoinFlip)`
+///   -> fuse both into a single `DelayedTrigger(EndOfCombat)`.
+fn normalize_that_turn_and_eoc_fusions(effects: &[v2::Effect]) -> Option<Vec<v2::Effect>> {
+    let mut changed = false;
+    let mut out: Vec<v2::Effect> = Vec::with_capacity(effects.len());
+    let mut i = 0;
+    while i < effects.len() {
+        if let v2::Effect::DelayedTrigger {
+            trigger: trig @ v2::DelayedTriggerKind::Step { .. },
+            body,
+        } = &effects[i]
+            && let Some(next) = effects.get(i + 1)
+            && let Some(rewritten) = rewrite_until_end_of_that_turn(next)
+        {
+            let mut merged = body.clone();
+            merged.push(rewritten);
+            out.push(v2::Effect::DelayedTrigger {
+                trigger: trig.clone(),
+                body: merged,
+            });
+            changed = true;
+            i += 2;
+            continue;
+        }
+        if matches!(
+            &effects[i],
+            v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::ExtraTurn),
+                ..
+            }
+        ) && let Some(next) = effects.get(i + 1)
+            && let Some(rewritten) = rewrite_until_end_of_that_turn(next)
+        {
+            out.push(effects[i].clone());
+            out.push(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Step {
+                    step: ast::TurnStepAst::UntapStep,
+                    owner: v2::StepOwner::ThatTurn,
+                },
+                body: vec![rewritten],
+            });
+            changed = true;
+            i += 2;
+            continue;
+        }
+        if let v2::Effect::ScopedDuration {
+            duration: v2::Duration::UntilEndOfCombat,
+            body,
+        } = &effects[i]
+            && let [
+                flip @ v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+                    ..
+                },
+            ] = body.as_slice()
+            && let Some(
+                branch @ v2::Effect::BranchCondition {
+                    condition:
+                        v2::ConditionExpr::PlayerCheck {
+                            kind:
+                                v2::PlayerConditionKind::LostCoinFlip
+                                | v2::PlayerConditionKind::WonCoinFlip,
+                            ..
+                        },
+                    ..
+                },
+            ) = effects.get(i + 1)
+        {
+            out.push(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Step {
+                    step: ast::TurnStepAst::EndOfCombat,
+                    owner: v2::StepOwner::Next,
+                },
+                body: vec![flip.clone(), branch.clone()],
+            });
+            changed = true;
+            i += 2;
+            continue;
+        }
+        out.push(effects[i].clone());
+        i += 1;
+    }
+    changed.then_some(out)
+}
+
 pub(crate) fn lower_effects_into(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let Some(normalized) = normalize_that_turn_and_eoc_fusions(effects) {
+        return lower_effects_into(&normalized, acc, ctx);
+    }
     // Triggered ordered any-target damage (e.g. Drakuseth, Maw of Flames: "4 damage to any
     // target and 3 damage to each of up to two other targets").
     if ctx.in_trigger
@@ -16119,7 +16250,7 @@ fn lower_bind_variable(
                 && effects_mention_var(delayed_body, v2::VarName::X)
                 && !body_uses_object_anaphora(delayed_body)
             {
-                let engine_step = atoms::lower_step(*step)?;
+                let engine_step = atoms::lower_step_target(*step);
                 let (own_step_only, step_owner, skip_current_turn) =
                     lower_delayed_step_owner(*owner, delayed_body, acc, ctx)?;
                 register_value_expr_player_targets(expr, acc, ctx)?;
@@ -16509,9 +16640,7 @@ fn lower_delayed_step_owner(
         v2::StepOwner::Your | v2::StepOwner::YourNext => Ok((true, None, false)),
         v2::StepOwner::Next | v2::StepOwner::Each | v2::StepOwner::The => Ok((false, None, false)),
         v2::StepOwner::NextTurn => Ok((false, None, true)),
-        v2::StepOwner::ThatCombat => {
-            Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"))
-        }
+        v2::StepOwner::ThatCombat => Ok((true, None, false)),
         v2::StepOwner::ThatTurn => {
             if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
                 Ok((false, Some(ResolvingPlayer::TargetPlayer), true))
@@ -16588,7 +16717,7 @@ fn lower_delayed_trigger(
                 };
                 return lower_bind_variable(v2::VarName::X, expr, &[rewritten], acc, ctx);
             }
-            let engine_step = atoms::lower_step(*step)?;
+            let engine_step = atoms::lower_step_target(*step);
             let (own_step_only, step_owner, skip_current_turn) =
                 lower_delayed_step_owner(*owner, body, acc, ctx)?;
             let tagged_antecedent = if body_uses_object_anaphora(body) {
@@ -16854,12 +16983,17 @@ fn lower_delayed_event_trigger(
     ctx.delayed_tag_key = prev_tag;
     ctx.last_moved_binding = prev_last_moved;
 
-    let (specs, _grouping, intervening) = lowered?;
+    let (mut specs, _grouping, intervening) = lowered?;
     let sub_body = sub_body_res?;
-    if intervening.is_some() {
-        return Err(LoweringError::Unsupported(
-            "v2:delayed-event-trigger-intervening-if",
-        ));
+    if let Some(cond) = intervening {
+        let cond_expr = EngineConditionExpr::Compare {
+            left: Box::new(cond.left),
+            op: cond.comparison,
+            right: Box::new(cond.right),
+        };
+        for spec in &mut specs {
+            *spec = spec.clone().only_if_rechecked(cond_expr.clone());
+        }
     }
     if specs.is_empty() {
         return Err(LoweringError::Unsupported("v2:delayed-event-trigger-empty"));
@@ -16886,6 +17020,37 @@ fn lower_delayed_event_trigger(
         });
     }
     Ok(())
+}
+
+/// Whether `eff` is a one-shot action that, when wrapped in `ScopedDuration(UntilEndOfCombat)`,
+/// represents an "at end of combat" delayed triggered ability (e.g. Clockwork Dragon, Teferi's Veil,
+/// Wicker Warcrawler, Ultra Magnus, Fickle Efreet).
+fn is_one_shot_end_of_combat_effect(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::MutateObject {
+            mutation,
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+            ..
+        } => matches!(
+            mutation,
+            v2::ObjectMutation::PutCounters { .. }
+                | v2::ObjectMutation::RemoveCounters { .. }
+                | v2::ObjectMutation::AddChosenCounter
+                | v2::ObjectMutation::RemoveChosenCounter
+                | v2::ObjectMutation::StateAction(
+                    v2::ObjectStateAction::PhaseOut
+                        | v2::ObjectStateAction::Transform
+                        | v2::ObjectStateAction::TurnFaceUp
+                        | v2::ObjectStateAction::TurnFaceDown
+                )
+        ),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+            ..
+        } => true,
+        _ => false,
+    }
 }
 
 fn lower_scoped_duration(
@@ -16967,6 +17132,21 @@ fn lower_scoped_duration(
             continue;
         }
         if try_lower_scoped_library_top_look(eff, outer_duration, acc, ctx)? {
+            continue;
+        }
+        if *outer_duration == v2::Duration::UntilEndOfCombat
+            && is_one_shot_end_of_combat_effect(eff)
+        {
+            lower_delayed_trigger(
+                &v2::DelayedTriggerKind::Step {
+                    step: ast::TurnStepAst::EndOfCombat,
+                    owner: v2::StepOwner::Next,
+                },
+                std::slice::from_ref(eff),
+                None,
+                acc,
+                ctx,
+            )?;
             continue;
         }
         match eff {
@@ -17952,17 +18132,23 @@ fn merge_scoped_duration<'a>(
 ) -> LowerResult<&'a v2::Duration> {
     if matches!(inner, v2::Duration::Instant | v2::Duration::Permanent)
         || inner == outer
-        || (*inner == v2::Duration::UntilEndOfTurn
-            && matches!(
-                outer,
-                v2::Duration::UntilEndOfCombat
-                    | v2::Duration::UntilYourNextTurn
-                    | v2::Duration::UntilYourNextEndStep
-                    | v2::Duration::UntilYourNextUpkeep
-                    | v2::Duration::UntilEndOfNextTurn
-                    | v2::Duration::ForAsLongAs(_)
-                    | v2::Duration::ForAsLongAsExiled
-            ))
+        || (matches!(
+            inner,
+            v2::Duration::UntilEndOfTurn | v2::Duration::UntilEndOfCombat
+        ) && matches!(
+            outer,
+            v2::Duration::UntilEndOfCombat
+                | v2::Duration::UntilYourNextTurn
+                | v2::Duration::UntilYourNextEndStep
+                | v2::Duration::UntilYourNextUpkeep
+                | v2::Duration::UntilEndOfNextTurn
+                | v2::Duration::UntilEndOfPlayersNextTurn(_)
+                | v2::Duration::UntilNextTurnOf(_)
+                | v2::Duration::UntilPlayersNextEndStep(_)
+                | v2::Duration::DuringNextTurnOf(_)
+                | v2::Duration::ForAsLongAs(_)
+                | v2::Duration::ForAsLongAsExiled
+        ))
         || (matches!(outer, v2::Duration::ForAsLongAs(_))
             && matches!(
                 inner,
@@ -18155,7 +18341,7 @@ fn lower_delayed_end_of_combat_zone_op(
         ],
     );
     acc.push(Instruction::ScheduleDelayedStepTrigger {
-        step: Step::EndCombat,
+        step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat),
         own_step_only: false,
         step_owner: None,
         skip_current_turn: false,

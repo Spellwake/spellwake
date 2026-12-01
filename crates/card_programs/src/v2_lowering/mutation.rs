@@ -1933,9 +1933,45 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::TripleStat { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-triple-stat",
         )),
-        v2::ObjectMutation::PhaseOutUntil(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-phase-out-until",
-        )),
+        v2::ObjectMutation::PhaseOutUntil(phase_dur) => {
+            if !matches!(
+                duration,
+                v2::Duration::Instant
+                    | v2::Duration::Permanent
+                    | v2::Duration::UntilSourceLeaves
+                    | v2::Duration::ForAsLongAs(_)
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:phase-out-unexpected-duration",
+                ));
+            }
+            let until_source_leaves = matches!(phase_dur, v2::Duration::UntilSourceLeaves)
+                || matches!(
+                    phase_dur,
+                    v2::Duration::ForAsLongAs(cond)
+                        if matches!(
+                            cond.as_ref(),
+                            v2::ConditionExpr::InZone { subject, zone }
+                                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                                    && zone.zone == v2::ZoneKind::Battlefield
+                        )
+                );
+            if !until_source_leaves {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:object-mutation-phase-out-until",
+                ));
+            }
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Orientation(OrientationOp::PhaseOutUntilSourceLeaves {
+                    tap_on_phase_in: false,
+                }),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectMutation::LoseQuotedAbility(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-lose-quoted-ability",
         )),
@@ -2501,12 +2537,28 @@ fn lower_player_mutation_inner(
             Ok(())
         }
         v2::PlayerMutation::SkipNextStep(step_ast) => {
-            require_instant_duration(duration, "v2:skip-next-step-unexpected-duration")?;
             let step = atoms::lower_step(*step_ast)?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
-            acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::skip_step(ps, step),
-            )));
+            let mut spec = ApplyContinuousSpec::skip_step(ps, step);
+            match duration {
+                v2::Duration::Instant | v2::Duration::Permanent => {}
+                v2::Duration::UntilEndOfTurn => {
+                    spec.duration = ResolvedDuration::UntilEndOfTurn;
+                    spec.one_shot = true;
+                }
+                v2::Duration::UntilEndOfNextTurn
+                | v2::Duration::UntilEndOfPlayersNextTurn(_)
+                | v2::Duration::DuringNextTurnOf(_) => {
+                    spec.duration = ResolvedDuration::ThroughControllerNextTurn;
+                    spec.one_shot = matches!(step, spellwake_engine::turn::Step::Untap);
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:skip-next-step-unexpected-duration",
+                    ));
+                }
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(spec)));
             Ok(())
         }
         v2::PlayerMutation::AdditionalLandPlay(extra) => {
@@ -3527,15 +3579,20 @@ fn lower_apply_rule_mutation(
             })]
         }
         v2::RuleRestrictionKind::AreGoaded => {
-            let permanent = matches!(
-                duration,
-                v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame
-            );
+            let goad_duration = match duration {
+                v2::Duration::Instant | v2::Duration::UntilYourNextTurn => {
+                    ResolvedDuration::UntilControllerNextTurn
+                }
+                v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame => {
+                    ResolvedDuration::NoStatedDuration
+                }
+                other => atoms::lower_duration_with_ctx(other, ctx)?,
+            };
             return emit_object_mutation(
                 query,
                 EngineObjectMutation::Goad {
                     by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    permanent,
+                    duration: goad_duration,
                 },
                 acc,
                 ctx,
@@ -4064,12 +4121,15 @@ fn lower_object_state_action(
             )
         }
         v2::ObjectStateAction::Goad => {
-            let permanent = match duration {
-                v2::Duration::Instant
-                | v2::Duration::UntilYourNextTurn
-                | v2::Duration::UntilEndOfTurn => false,
-                v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame => true,
-                _ => return Err(LoweringError::Unsupported("v2:goad-unexpected-duration")),
+            let goad_duration = match duration {
+                v2::Duration::Instant | v2::Duration::UntilYourNextTurn => {
+                    ResolvedDuration::UntilControllerNextTurn
+                }
+                v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame => {
+                    ResolvedDuration::NoStatedDuration
+                }
+                other => atoms::lower_duration_with_ctx(other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:goad-unexpected-duration"))?,
             };
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             emit_object_mutation_selected(
@@ -4077,7 +4137,7 @@ fn lower_object_state_action(
                 selection,
                 EngineObjectMutation::Goad {
                     by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    permanent,
+                    duration: goad_duration,
                 },
                 acc,
                 ctx,
@@ -4379,7 +4439,14 @@ fn lower_object_state_action(
             "v2:state-action-become-unblocked",
         )),
         v2::ObjectStateAction::BecomeBlocked => {
-            require_instant_duration(duration, "v2:become-blocked-unexpected-duration")?;
+            if !matches!(
+                duration,
+                v2::Duration::Instant | v2::Duration::UntilEndOfCombat | v2::Duration::Permanent
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:become-blocked-unexpected-duration",
+                ));
+            }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let mut spec = ApplyContinuousSpec::combat_action(
                 query,

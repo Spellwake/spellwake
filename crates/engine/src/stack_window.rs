@@ -701,15 +701,23 @@ impl StackWindow {
         Ok(self.cards.phase_out(objects, attachments)?)
     }
 
+    pub(crate) fn phase_in(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<Vec<ObjectId>, StackWindowError> {
+        Ok(self.cards.phase_in(objects)?)
+    }
+
     pub(crate) fn phase_at_untap(
         &mut self,
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
+        locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, TargetRef>,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), StackWindowError> {
         Ok(self
             .cards
-            .phase_at_untap(self.active, roots, skipped_turns, attachments)?)
+            .phase_at_untap(self.active, roots, skipped_turns, locked, attachments)?)
     }
 
     pub fn cards(&self) -> &GameObjects {

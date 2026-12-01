@@ -1307,7 +1307,7 @@ pub(super) fn compile(
                 "Hexproof",
                 vec![(spellwake_engine::program::TriggerSpec::self_attacks(), NoTarget, vec![
                     CreateTokens { creations },
-                    Instruction::ScheduleDelayedStepTrigger { step: Step::EndCombat, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
                 ])],
             )
         }

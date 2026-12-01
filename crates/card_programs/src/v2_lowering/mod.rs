@@ -3480,4 +3480,286 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c5_durations_delayed_triggers_and_steps_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Alien",
+            "Assassin",
+            "Beast",
+            "Bird",
+            "Construct",
+            "Dragon",
+            "Efreet",
+            "Hero",
+            "Insect",
+            "Mutant",
+            "Phyrexian",
+            "Rogue",
+            "Scarecrow",
+            "Spider",
+            "Warlock",
+            "Warrior",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab = spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "test".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("vocab");
+        let cases = &[
+            // Generic main phase (v2:step:generic-main-phase)
+            (
+                "Mana Drain",
+                "Instant",
+                Some("{U}{U}"),
+                None,
+                "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value.",
+            ),
+            (
+                "Chancellor of the Tangle",
+                "Creature — Phyrexian Beast",
+                Some("{4}{G}{G}{G}"),
+                Some(("6", "7")),
+                "You may reveal this card from your opening hand. If you do, at the beginning of your first main phase of the game, add {G}.\nReach, vigilance",
+            ),
+            // Skip next step durations (v2:skip-next-step-unexpected-duration)
+            (
+                "Moment of Silence",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Target player skips their next combat phase this turn.",
+            ),
+            (
+                "Elfhame Sanctuary",
+                "Enchantment",
+                Some("{1}{G}"),
+                None,
+                "At the beginning of your upkeep, you may search your library for a basic land card, reveal that card, put it into your hand, then shuffle. If you do, you skip your draw step this turn.",
+            ),
+            (
+                "False Peace",
+                "Sorcery",
+                Some("{W}"),
+                None,
+                "Target player skips all combat phases of their next turn.",
+            ),
+            (
+                "Empty City Ruse",
+                "Sorcery",
+                Some("{W}"),
+                None,
+                "Target opponent skips all combat phases of their next turn.",
+            ),
+            (
+                "Savor the Moment",
+                "Sorcery",
+                Some("{1}{U}{U}"),
+                None,
+                "Take an extra turn after this one. Skip the untap step of that turn.",
+            ),
+            // Delayed event trigger intervening-if (v2:delayed-event-trigger-intervening-if)
+            (
+                "Xira, the Golden Sting",
+                "Legendary Creature — Insect Assassin",
+                Some("{1}{B}{R}{G}"),
+                Some(("3", "3")),
+                "Flying, haste\nWhenever Xira attacks, put an egg counter on another target creature without an egg counter on it. When that creature dies, if it has an egg counter on it, draw a card and create a 1/1 black Insect creature token with flying.",
+            ),
+            (
+                "Fight for the Throne",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Put a +1/+1 counter on target creature you control. Then it fights target creature an opponent controls. When the creature an opponent controls dies this turn, if you control your commander, you become the monarch.",
+            ),
+            (
+                "Vigorous Charge",
+                "Instant",
+                Some("{G}"),
+                None,
+                "Kicker {W}\nTarget creature gains trample until end of turn. Whenever that creature deals combat damage this turn, if this spell was kicked, you gain life equal to that damage.",
+            ),
+            // Delayed end-of-combat one-shot actions
+            (
+                "Clockwork Dragon",
+                "Artifact Creature — Dragon",
+                Some("{7}"),
+                Some(("0", "0")),
+                "Flying\nThis creature enters with six +1/+1 counters on it.\nWhenever this creature attacks or blocks, remove a +1/+1 counter from it at end of combat.\n{3}: Put a +1/+1 counter on this creature.",
+            ),
+            (
+                "Clockwork Condor",
+                "Artifact Creature — Bird",
+                Some("{4}"),
+                Some(("0", "0")),
+                "Flying\nThis creature enters with three +1/+1 counters on it.\nWhenever this creature attacks or blocks, remove a +1/+1 counter from it at end of combat.",
+            ),
+            (
+                "Wicker Warcrawler",
+                "Artifact Creature — Scarecrow",
+                Some("{5}"),
+                Some(("6", "6")),
+                "Whenever this creature attacks or blocks, put a -1/-1 counter on it at end of combat.",
+            ),
+            (
+                "Frostweb Spider",
+                "Snow Creature — Spider",
+                Some("{2}{G}"),
+                Some(("1", "3")),
+                "Reach\nWhenever this creature blocks a creature with flying, put a +1/+1 counter on this creature at end of combat.",
+            ),
+            (
+                "Teferi's Veil",
+                "Enchantment",
+                Some("{1}{U}"),
+                None,
+                "Whenever a creature you control attacks, it phases out at end of combat.",
+            ),
+            (
+                "Fickle Efreet",
+                "Creature — Efreet",
+                Some("{3}{R}"),
+                Some(("5", "2")),
+                "Whenever this creature attacks or blocks, flip a coin at end of combat. If you lose the flip, an opponent gains control of this creature.",
+            ),
+            // BecomeBlocked duration (v2:become-blocked-unexpected-duration)
+            (
+                "Choking Vines",
+                "Instant",
+                Some("{X}{G}"),
+                None,
+                "Cast this spell only during the declare blockers step.\nX target attacking creatures become blocked. Choking Vines deals 1 damage to each of those creatures.",
+            ),
+            (
+                "Trap Runner",
+                "Creature — Human Soldier",
+                Some("{2}{W}{W}"),
+                Some(("2", "3")),
+                "{T}: Target unblocked attacking creature becomes blocked. Activate only during combat after blockers are declared.",
+            ),
+            (
+                "Curtain of Light",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "Cast this spell only during combat after blockers are declared.\nTarget unblocked attacking creature becomes blocked.\nDraw a card.",
+            ),
+            (
+                "Dazzling Beauty",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Cast this spell only during the declare blockers step.\nTarget unblocked attacking creature becomes blocked.\nDraw a card at the beginning of the next turn's upkeep.",
+            ),
+            (
+                "Fog Patch",
+                "Instant",
+                Some("{1}{G}"),
+                None,
+                "Cast this spell only during the declare blockers step.\nAttacking creatures become blocked.",
+            ),
+            // Goad & ForAsLongAs durations
+            (
+                "Vislor Turlough",
+                "Legendary Creature — Rogue",
+                Some("{2}{B}"),
+                Some(("2", "2")),
+                "Deal with the Black Guardian — When Vislor Turlough enters, you may have an opponent gain control of it. If you do, it's goaded for as long as they control it.\nAt the beginning of your end step, draw a card, then you lose life equal to the number of cards in your hand.",
+            ),
+            (
+                "Makeshift Mannequin",
+                "Instant",
+                Some("{3}{B}"),
+                None,
+                r#"Return target creature card from your graveyard to the battlefield with a mannequin counter on it. For as long as that creature has a mannequin counter on it, it has "When this creature becomes the target of a spell or ability, sacrifice it.""#,
+            ),
+            // Impulse play durations
+            (
+                "Victor Mancha, Runaway",
+                "Legendary Artifact Creature — Human Hero",
+                Some("{1}{R}{W}"),
+                Some(("3", "3")),
+                "When Victor Mancha enters, exile target card from your graveyard. You may play it for as long as you control Victor Mancha.",
+            ),
+            (
+                "Lightning, Security Sergeant",
+                "Legendary Creature — Human Soldier",
+                Some("{1}{R}{W}"),
+                Some(("3", "2")),
+                "Menace\nWhenever Lightning deals combat damage to a player, exile the top card of your library. You may play that card for as long as you control Lightning.",
+            ),
+            (
+                "Galvanic Relay",
+                "Sorcery",
+                Some("{2}{R}"),
+                None,
+                "Exile the top card of your library. During your next turn, you may play that card.\nStorm",
+            ),
+            (
+                "Casey & Raph, Hotheads",
+                "Legendary Creature — Human Mutant",
+                Some("{2}{R}{G}"),
+                Some(("4", "4")),
+                "When Casey & Raph enter, choose one or both. Each mode must target a different player.\n• Target player exiles the top card of their library. Until that player's next end step, they may play that card without paying its mana cost.\n• Target player creates two Treasure tokens.",
+            ),
+            // PhaseOutUntil
+            (
+                "Out of Time",
+                "Enchantment",
+                Some("{1}{W}{W}"),
+                None,
+                "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing",
+            ),
+            (
+                "The Moment",
+                "Legendary Artifact",
+                Some("{2}"),
+                None,
+                "At the beginning of your upkeep, put a time counter on The Moment.\n{2}, {T}: Untap target creature you control. It phases out until The Moment leaves the battlefield.\n{3}, {T}: Destroy each nonland permanent with mana value less than or equal to the number of time counters on The Moment. Then sacrifice The Moment. Activate only as a sorcery.",
+            ),
+            // StepOwner::ThatCombat & UntilEndOfThatTurn
+            (
+                "World at War",
+                "Sorcery",
+                Some("{3}{R}{R}"),
+                None,
+                "After the second main phase this turn, there's an additional combat phase followed by an additional main phase. At the beginning of that combat, untap all creatures that attacked this turn.\nRebound",
+            ),
+            (
+                "Alchemist's Gambit",
+                "Sorcery",
+                Some("{1}{R}{R}"),
+                None,
+                "Cleave {4}{U}{U}{R}\nTake an extra turn after this one. During that turn, damage can't be prevented. [At the beginning of that turn's end step, you lose the game.]\nExile Alchemist's Gambit.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 5 (C6) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

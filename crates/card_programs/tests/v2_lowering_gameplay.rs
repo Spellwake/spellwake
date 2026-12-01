@@ -23667,5 +23667,180 @@ fn lane_b_w5_fastbond_allows_multiple_land_plays_gameplay() {
     assert_eq!(object(&game, 3).zone(), ObjectZone::Battlefield);
 }
 
+#[test]
+fn wave_c5_moment_of_silence_skips_combat_phase_this_turn() {
+    let vocab = test_vocab();
+    let moment = compile_card(
+        &vocab,
+        "Moment of Silence",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Target player skips their next combat phase this turn.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: moment,
+        }],
+        &[(ALICE, ManaType::White, 1)],
+        10,
+    );
+    let spell_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Pass priority in PrecombatMain; BeginningCombat (and combat) is skipped -> PostcombatMain!
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+    assert_eq!(
+        game.turn().expect("turn").position().step,
+        Step::PostcombatMain,
+        "Moment of Silence should skip Alice's combat phase this turn"
+    );
+}
+
+#[test]
+fn wave_c5_the_moment_phases_out_until_source_leaves() {
+    let vocab = test_vocab();
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let the_moment = compile_card(
+        &vocab,
+        "The Moment",
+        "Legendary Artifact",
+        Some("{2}"),
+        None,
+        "At the beginning of your upkeep, put a time counter on The Moment.\n{2}, {T}: Untap target creature you control. It phases out until The Moment leaves the battlefield.\n{3}, {T}: Destroy each nonland permanent with mana value less than or equal to the number of time counters on The Moment. Then sacrifice The Moment. Activate only as a sorcery.",
+    );
+    let tapper = compile_card(
+        &vocab,
+        "Tapper",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Tap target creature.",
+    );
+    let naturalize = compile_card(
+        &vocab,
+        "Naturalize",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: the_moment,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: naturalize,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tapper,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Blue, 1)],
+        10,
+    );
+    let bear_id = object(&game, 1).id();
+    let moment_id = object(&game, 2).id();
+    let tap_spell = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: tap_spell,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: moment_id,
+            ability: first_activated_id(&game, 2),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution()
+            .window()
+            .cards()
+            .phased_out_under(bear_id)
+            .is_some(),
+        "Bear should be phased out while The Moment is on the battlefield"
+    );
+    let nat_spell = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: nat_spell,
+            target: Some(TargetRef::Object(moment_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution()
+            .window()
+            .cards()
+            .phased_out_under(bear_id)
+            .is_none(),
+        "Bear should phase back in when The Moment leaves the battlefield"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

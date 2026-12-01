@@ -2680,7 +2680,7 @@ fn lower_face_v2_inner(
                 if is_spell && let Some((step, own_step_only)) = extract_spell_delayed_step(trigger)
                 {
                     clear_ctx_body_state(&mut ctx);
-                    let engine_step = lower_step(step)?;
+                    let engine_step = super::atoms::lower_step_target(step);
                     let sub_body = lower_effect_body(&fused_body, &mut ctx)?;
                     append_spell_delayed_instructions(
                         &mut program,
