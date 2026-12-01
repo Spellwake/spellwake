@@ -4005,7 +4005,41 @@ fn apply_predicates_to_clause(
                             source.controller,
                             Some(ast::ControllerRelation::You)
                         ),
-                        combat_only: *combat_only,
+                        combat_filter: combat_only.then_some(true),
+                    },
+                );
+            }
+            v2::FilterPredicate::CardsAboveInGraveyard {
+                filter,
+                min_count,
+                directly,
+            } if clause.turn_history.is_none()
+                && filter.forbidden_types.is_empty()
+                && filter.required_supertypes.is_empty()
+                && filter.forbidden_supertypes.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.forbidden_subtypes.is_empty()
+                && filter.any_colors.is_empty()
+                && filter.forbidden_colors.is_empty()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.zones.is_empty()
+                && filter.flags.is_empty()
+                && filter.predicates.is_empty()
+                && filter.stat_bounds.is_empty() =>
+            {
+                let mut card_types = spellwake_engine::program::CardTypeMask::EMPTY;
+                for ct in super::atoms::lower_card_type_set(filter.any_types) {
+                    card_types = card_types.with(ct);
+                }
+                for ct in super::atoms::lower_card_type_set(filter.all_types) {
+                    card_types = card_types.with(ct);
+                }
+                clause.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::CardsAboveInGraveyard {
+                        card_types,
+                        min_count: *min_count,
+                        directly_above: *directly,
                     },
                 );
             }
@@ -4117,6 +4151,49 @@ fn apply_predicates_to_clause(
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::BLOCKED_OR_BLOCKED_BY_TARGET_THIS_TURN);
+            }
+            v2::FilterPredicate::BlockedOrWasBlockedThisTurn {
+                by: Some(by_flt),
+                only_by: None,
+                negated_other_blocker: false,
+            } if clause.turn_history.is_none()
+                && (by_flt.any_types.is_empty()
+                    || by_flt.any_types == ast::CardTypeMask::CREATURE)
+                && (by_flt.all_types.is_empty()
+                    || by_flt.all_types == ast::CardTypeMask::CREATURE)
+                && by_flt.forbidden_types.is_empty()
+                && by_flt.forbidden_supertypes.is_empty()
+                && by_flt.subtypes.len() <= 1
+                && by_flt.forbidden_subtypes.is_empty()
+                && by_flt.any_colors.is_empty()
+                && by_flt.forbidden_colors.is_empty()
+                && by_flt.controller.is_none()
+                && by_flt.owner.is_none()
+                && by_flt.zones.is_empty()
+                && by_flt.combat.is_none()
+                && by_flt.tapped.is_none()
+                && by_flt.token.is_none()
+                && by_flt.required_keywords.is_empty()
+                && by_flt.forbidden_keywords.is_empty()
+                && by_flt.stat_bounds.is_empty()
+                && by_flt.flags.is_empty()
+                && by_flt.predicates.is_empty() =>
+            {
+                let required_supertypes = lower_supertype_mask(by_flt.required_supertypes)?;
+                let subtype = if let Some(st) = by_flt.subtypes.first() {
+                    let Some(id) = ctx.lookup_creature_type(st) else {
+                        return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                    };
+                    Some(id)
+                } else {
+                    None
+                };
+                clause.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::BlockedOrBlockedByThisTurn {
+                        required_supertypes,
+                        subtype,
+                    },
+                );
             }
             v2::FilterPredicate::WithSticker {
                 kind: v2::StickerKind::Any,

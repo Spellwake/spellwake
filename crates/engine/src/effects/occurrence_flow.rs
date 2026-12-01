@@ -3202,6 +3202,14 @@ impl EffectWindow {
                         .entry(ctrl)
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    for name in cast.spell().current_names.iter() {
+                        let name_count = self
+                            .characteristics
+                            .spells_cast_names_this_game
+                            .entry((ctrl, name.as_str().to_string()))
+                            .or_insert(0);
+                        *name_count = name_count.saturating_add(1);
+                    }
                     let by_type = self
                         .characteristics
                         .cast_spell_types_this_turn
@@ -3347,6 +3355,36 @@ impl EffectWindow {
                         self.characteristics
                             .blocked_objects_this_turn
                             .insert(pair.blocker);
+                        self.characteristics
+                            .record_blocked_by_this_turn(pair.blocker, pair.attacker);
+                        let blocker_obj = before.evaluated.get(pair.blocker);
+                        let attacker_obj = before.evaluated.get(pair.attacker);
+                        let supertypes_of = |o: Option<
+                            &crate::characteristics::ObjectCharacteristics,
+                        >| {
+                            let mut mask = crate::program::SupertypeMask::EMPTY;
+                            if let Some(obj) = o {
+                                for &sup in &obj.current_supertypes {
+                                    mask = mask
+                                        .union(crate::program::SupertypeMask::from_supertype(sup));
+                                }
+                            }
+                            mask
+                        };
+                        self.characteristics.turn_block_records.push(
+                            crate::characteristics::TurnBlockRecord {
+                                blocker: pair.blocker,
+                                attacker: pair.attacker,
+                                blocker_supertypes: supertypes_of(blocker_obj),
+                                blocker_subtypes: blocker_obj
+                                    .map(|o| o.current_creature_subtypes.clone())
+                                    .unwrap_or_default(),
+                                attacker_supertypes: supertypes_of(attacker_obj),
+                                attacker_subtypes: attacker_obj
+                                    .map(|o| o.current_creature_subtypes.clone())
+                                    .unwrap_or_default(),
+                            },
+                        );
                     }
                 }
                 RulesOccurrence::CardDrawOrdinal { .. } => {}

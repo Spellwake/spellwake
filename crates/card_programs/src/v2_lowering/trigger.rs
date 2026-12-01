@@ -1345,6 +1345,10 @@ fn cond_requires_self_in_graveyard(cond: &v2::ConditionExpr) -> bool {
             matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
                 && zone.zone == v2::ZoneKind::Graveyard
         }
+        v2::ConditionExpr::SubjectCheck {
+            subject,
+            kind: v2::SubjectConditionKind::CardsAboveInGraveyard { .. },
+        } => matches!(subject.as_ref(), v2::SubjectRef::SelfObject),
         v2::ConditionExpr::And(a, b) => {
             cond_requires_self_in_graveyard(a) || cond_requires_self_in_graveyard(b)
         }

@@ -2560,6 +2560,16 @@ impl EffectWindow {
                     } else {
                         self.resolving_player_at(*role, cursor)?
                     };
+                    let evaluated_names = matches!(
+                        stat,
+                        crate::program::TrackedPlayerStat::SpellsCastWithSourceNameThisGame
+                    )
+                    .then(|| {
+                        let src = resolve_ability_source()?;
+                        let eval = self.evaluated_characteristics().ok()?;
+                        eval.get(src).map(|o| o.current_names.clone())
+                    })
+                    .flatten();
                     Ok(
                         crate::characteristics::world_eval::eval_tracked_player_stat(
                             &self.characteristics,
@@ -2567,6 +2577,7 @@ impl EffectWindow {
                             self.window.participants(),
                             controller,
                             seat,
+                            evaluated_names.as_ref(),
                             *stat,
                         ),
                     )

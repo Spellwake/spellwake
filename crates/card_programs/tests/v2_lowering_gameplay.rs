@@ -18847,5 +18847,145 @@ Equip {2}",
     assert_eq!(zombie_damage_dies.triggered.len(), 1);
 }
 
+#[test]
+fn wave28_turn_history_graveyard_order_and_primality_lowering() {
+    let vocab = CreatureTypeVocabulary::new(
+        "test".to_string(),
+        [0u8; 32],
+        [
+            "Elf", "Fractal", "Goblin", "Horror", "Human", "Snake", "Spirit", "Wizard", "Zombie",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
+    )
+    .expect("test vocabulary");
+
+    let time_to_reflect = compile_card(
+        &vocab,
+        "Time to Reflect",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature that blocked or was blocked by a Zombie this turn.",
+    );
+    assert!(matches!(
+        time_to_reflect.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let you_cannot_pass = compile_card(
+        &vocab,
+        "You Cannot Pass!",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Destroy target creature that blocked or was blocked by a legendary creature this turn.",
+    );
+    assert!(matches!(
+        you_cannot_pass.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let ashen_ghoul = compile_card(
+        &vocab,
+        "Ashen Ghoul",
+        "Creature — Zombie",
+        Some("{3}{B}"),
+        Some(("3", "1")),
+        "Haste\n{B}: Return this card from your graveyard to the battlefield. Activate only during your upkeep and only if three or more creature cards are above this card.",
+    );
+    assert_eq!(ashen_ghoul.activated.len(), 1);
+
+    let death_spark = compile_card(
+        &vocab,
+        "Death Spark",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Death Spark deals 1 damage to any target.\nAt the beginning of your upkeep, if this card is in your graveyard with a creature card directly above it, you may pay {1}. If you do, return this card to your hand.",
+    );
+    assert_eq!(death_spark.triggered.len(), 1);
+
+    let krovikan_horror = compile_card(
+        &vocab,
+        "Krovikan Horror",
+        "Creature — Horror Spirit",
+        Some("{3}{B}"),
+        Some(("2", "2")),
+        "At the beginning of the end step, if this card is in your graveyard with a creature card directly above it, you may return this card to your hand.\n{1}, Sacrifice a creature: This creature deals 1 damage to any target.",
+    );
+    assert_eq!(krovikan_horror.triggered.len(), 1);
+
+    let nether_shadow = compile_card(
+        &vocab,
+        "Nether Shadow",
+        "Creature — Spirit",
+        Some("{B}{B}"),
+        Some(("1", "1")),
+        "Haste\nAt the beginning of your upkeep, if this card is in your graveyard with three or more creature cards above it, you may put this card onto the battlefield.",
+    );
+    assert_eq!(nether_shadow.triggered.len(), 1);
+
+    let grisly_sigil = compile_card(
+        &vocab,
+        "Grisly Sigil",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Casualty 1\nChoose target creature or planeswalker. If it was dealt noncombat damage this turn, Grisly Sigil deals 3 damage to it and you gain 3 life. Otherwise, Grisly Sigil deals 1 damage to it and you gain 1 life.",
+    );
+    assert!(matches!(
+        grisly_sigil.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let fractal_tender = compile_card(
+        &vocab,
+        "Fractal Tender",
+        "Creature — Elf Wizard",
+        Some("{2}{G}{U}"),
+        Some(("2", "2")),
+        "Ward {2}\nAt the beginning of each end step, if you put a counter on this creature this turn, create a 0/0 green and blue Fractal creature token and put three +1/+1 counters on it.",
+    );
+    assert_eq!(fractal_tender.triggered.len(), 2);
+
+    let inferno_trap = compile_card(
+        &vocab,
+        "Inferno Trap",
+        "Instant — Trap",
+        Some("{3}{R}"),
+        None,
+        "If you've been dealt damage by two or more creatures this turn, you may pay {R} rather than pay this spell's mana cost.\nInferno Trap deals 4 damage to target creature.",
+    );
+    assert!(matches!(
+        inferno_trap.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let approach = compile_card(
+        &vocab,
+        "Approach of the Second Sun",
+        "Sorcery",
+        Some("{6}{W}"),
+        None,
+        "If this spell was cast from your hand and you've cast another spell named Approach of the Second Sun this game, you win the game. Otherwise, put Approach of the Second Sun into its owner's library seventh from the top and you gain 7 life.",
+    );
+    assert!(matches!(
+        approach.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let zimone = compile_card(
+        &vocab,
+        "Zimone, All-Questioning",
+        "Legendary Creature — Human Wizard",
+        Some("{1}{G}{U}"),
+        Some(("1", "1")),
+        "At the beginning of your end step, if a land entered the battlefield under your control this turn and you control a prime number of lands, create Primo, the Indivisible, a legendary 0/0 green and blue Fractal creature token, then put that many +1/+1 counters on it.",
+    );
+    assert_eq!(zimone.triggered.len(), 1);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

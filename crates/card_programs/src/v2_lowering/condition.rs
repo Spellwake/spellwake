@@ -862,7 +862,21 @@ const fn negate_comparison(op: Comparison) -> Comparison {
         Comparison::LessOrEqual => Comparison::Greater,
         Comparison::Greater => Comparison::LessOrEqual,
         Comparison::GreaterOrEqual => Comparison::Less,
+        Comparison::IsPrime => Comparison::IsPrime,
     }
+}
+
+fn negate_resolution_condition(mut rc: ResolutionCondition) -> ResolutionCondition {
+    if rc.comparison == Comparison::IsPrime {
+        rc.right = if rc.right == EngineValueExpr::literal(0) {
+            EngineValueExpr::literal(1)
+        } else {
+            EngineValueExpr::literal(0)
+        };
+        return rc;
+    }
+    rc.comparison = negate_comparison(rc.comparison);
+    rc
 }
 
 fn rc_ge_one(left: EngineValueExpr) -> ResolutionCondition {
@@ -2151,7 +2165,7 @@ pub(crate) fn lower_condition_expr(
         {
             let mut rc = lower_shares_type_condition(subject, &reference, property, ctx)?;
             if negated {
-                rc.comparison = negate_comparison(rc.comparison);
+                rc = negate_resolution_condition(rc);
             }
             let stat_cond = EngineConditionExpr::Compare {
                 left: Box::new(rc.left),
@@ -2392,7 +2406,7 @@ pub(crate) fn lower_resolution_condition(
         v2::ConditionExpr::Compare { lhs, op, rhs } => lower_compare_condition(lhs, *op, rhs, ctx),
         v2::ConditionExpr::Not(inner) => {
             let mut rc = lower_resolution_condition(inner, ctx)?;
-            rc.comparison = negate_comparison(rc.comparison);
+            rc = negate_resolution_condition(rc);
             Ok(rc)
         }
         v2::ConditionExpr::And(a, b) => {
@@ -2449,7 +2463,7 @@ pub(crate) fn lower_resolution_condition(
             {
                 let mut stat_rc = lower_shares_type_condition(subject, &reference, property, ctx)?;
                 if negated {
-                    stat_rc.comparison = negate_comparison(stat_rc.comparison);
+                    stat_rc = negate_resolution_condition(stat_rc);
                 }
                 if remaining.is_empty() {
                     return Ok(stat_rc);
@@ -3829,6 +3843,7 @@ pub(crate) fn lower_resolution_condition(
             let hist = spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
                 kind: ck,
                 exact_once: false,
+                by_controller: false,
             };
             if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
                 if !subj_flt.zones.is_empty() {
@@ -3852,6 +3867,18 @@ pub(crate) fn lower_resolution_condition(
                     PlayerStatExpr::TrackedStat(
                         rp,
                         spellwake_engine::program::TrackedPlayerStat::DealtNoncombatDamageThisTurn,
+                    ),
+                )))
+            } else if let Ok(obj_ref) = lower_match_object_ref(subj, ctx) {
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    obj_ref,
+                    EngineObjectFilter::any().with_turn_history(
+                        spellwake_engine::program::ObjectTurnHistory::DealtDamageBy {
+                            card_types: spellwake_engine::program::CardTypeMask::EMPTY,
+                            subtype: None,
+                            controlled_by_you: false,
+                            combat_filter: Some(false),
+                        },
                     ),
                 )))
             } else {
@@ -3904,9 +3931,88 @@ pub(crate) fn lower_resolution_condition(
         v2::ConditionExpr::PutCountersOnObjectsThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
         }
-        v2::ConditionExpr::ValueIsPrime(_)
-        | v2::ConditionExpr::PlayerPaysCost { .. }
-        | v2::ConditionExpr::SourcesDealtDamageThisTurn { .. }
+        v2::ConditionExpr::ValueIsPrime(expr) => {
+            let val = lower_value_expr(expr, ctx)?;
+            Ok(ResolutionCondition {
+                left: val,
+                comparison: Comparison::IsPrime,
+                right: EngineValueExpr::literal(0),
+            })
+        }
+        v2::ConditionExpr::SourcesDealtDamageThisTurn {
+            controller,
+            min_count,
+        } => {
+            let (rp, source_controlled_by_player) = match controller {
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    (ResolvingPlayer::Controller, false)
+                }
+                other => (
+                    lower_world_resolving_player(*other, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?,
+                    true,
+                ),
+            };
+            Ok(rc_ge_u16(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    rp,
+                    spellwake_engine::program::TrackedPlayerStat::TurnDamageSourceCount {
+                        source_types: spellwake_engine::program::CardTypeMask::EMPTY,
+                        source_controlled_by_player,
+                        recipient_is_player: false,
+                        combat_only: false,
+                    },
+                )),
+                *min_count,
+            ))
+        }
+        v2::ConditionExpr::DealtDamageByFilterCountThisTurn { filter, min_count }
+            if filter.forbidden_types.is_empty()
+                && filter.required_supertypes.is_empty()
+                && filter.forbidden_supertypes.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.forbidden_subtypes.is_empty()
+                && filter.any_colors.is_empty()
+                && filter.forbidden_colors.is_empty()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.zones.is_empty()
+                && filter.flags.is_empty()
+                && filter.predicates.is_empty()
+                && filter.stat_bounds.is_empty() =>
+        {
+            let mut source_types = spellwake_engine::program::CardTypeMask::EMPTY;
+            for ct in super::atoms::lower_card_type_set(filter.any_types) {
+                source_types = source_types.with(ct);
+            }
+            for ct in super::atoms::lower_card_type_set(filter.all_types) {
+                source_types = source_types.with(ct);
+            }
+            Ok(rc_ge_u16(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::TrackedPlayerStat::TurnDamageSourceCount {
+                        source_types,
+                        source_controlled_by_player: false,
+                        recipient_is_player: true,
+                        combat_only: false,
+                    },
+                )),
+                *min_count,
+            ))
+        }
+        v2::ConditionExpr::CastAnotherSpellNamedThisGame(name)
+            if name.eq_ignore_ascii_case(ctx.face_name) =>
+        {
+            Ok(rc_ge_u16(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::program::TrackedPlayerStat::SpellsCastWithSourceNameThisGame,
+                )),
+                2,
+            ))
+        }
+        v2::ConditionExpr::PlayerPaysCost { .. }
         | v2::ConditionExpr::TwoCardsSharedPropertyMilled { .. }
         | v2::ConditionExpr::CompletedNamedDungeon(_)
         | v2::ConditionExpr::DealtDamageByAnyOf { .. }
@@ -6576,6 +6682,7 @@ fn lower_subject_check_condition(
                     spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
                         kind: None,
                         exact_once: true,
+                        by_controller: false,
                     },
                 ),
             )))
@@ -6590,6 +6697,7 @@ fn lower_subject_check_condition(
                     spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
                         kind: Some(spellwake_engine::effects::CounterKind::PlusOne),
                         exact_once: true,
+                        by_controller: false,
                     },
                 ),
             )))
@@ -6722,14 +6830,16 @@ fn lower_subject_check_condition(
                     PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
                 )));
             }
-            if matches!(kind, Some(v2::CounterKind::PlusOnePlusOne))
-                && matches!(by, None | Some(v2::PlayerRef::You))
-            {
-                let plus_one_hist =
-                    spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
-                        kind: Some(spellwake_engine::effects::CounterKind::PlusOne),
-                        exact_once: false,
-                    };
+            if matches!(by, None | Some(v2::PlayerRef::You)) {
+                let ck = match kind {
+                    None | Some(v2::CounterKind::Any) => None,
+                    Some(other) => Some(lower_counter_kind(other)?),
+                };
+                let hist = spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
+                    kind: ck,
+                    exact_once: false,
+                    by_controller: matches!(by, Some(v2::PlayerRef::You)),
+                };
                 if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
                     let count_expr =
                         match lower_group_zone_count_expr(subj_flt, ObjectFilterFlags::EMPTY, ctx)?
@@ -6740,7 +6850,7 @@ fn lower_subject_check_condition(
                                 controller_scope,
                             } => EngineValueExpr::Count {
                                 zone,
-                                filter: Box::new(filter.with_turn_history(plus_one_hist)),
+                                filter: Box::new(filter.with_turn_history(hist)),
                                 controller_scope,
                             },
                             other => other,
@@ -6750,19 +6860,7 @@ fn lower_subject_check_condition(
                 let subj = lower_match_object_ref(subject, ctx)?;
                 return Ok(rc_ge_one(EngineValueExpr::object_matches(
                     subj,
-                    EngineObjectFilter::any().with_turn_history(plus_one_hist),
-                )));
-            }
-            if kind.is_none() && by.is_none() {
-                let subj = lower_match_object_ref(subject, ctx)?;
-                return Ok(rc_ge_one(EngineValueExpr::object_matches(
-                    subj,
-                    EngineObjectFilter::any().with_turn_history(
-                        spellwake_engine::program::ObjectTurnHistory::CountersPutThisTurn {
-                            kind: None,
-                            exact_once: false,
-                        },
-                    ),
+                    EngineObjectFilter::any().with_turn_history(hist),
                 )));
             }
             Err(LoweringError::Unsupported(
@@ -6787,10 +6885,53 @@ fn lower_subject_check_condition(
         | v2::SubjectConditionKind::WouldDestroy(_)
         | v2::SubjectConditionKind::HasCounterOfThatKind
         | v2::SubjectConditionKind::HadToAttack { .. }
-        | v2::SubjectConditionKind::HasAbilityText(_)
-        | v2::SubjectConditionKind::CardsAboveInGraveyard { .. } => Err(
-            LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
-        ),
+        | v2::SubjectConditionKind::HasAbilityText(_) => Err(LoweringError::Unsupported(
+            "v2:cond:subject:unsupported-pillar5",
+        )),
+        v2::SubjectConditionKind::CardsAboveInGraveyard {
+            zone_owner,
+            filter,
+            min_count,
+            directly,
+        } if matches!(
+            zone_owner,
+            v2::ZoneOwner::Default | v2::ZoneOwner::You | v2::ZoneOwner::ItsOwner
+        ) && filter.forbidden_types.is_empty()
+            && filter.required_supertypes.is_empty()
+            && filter.forbidden_supertypes.is_empty()
+            && filter.subtypes.is_empty()
+            && filter.forbidden_subtypes.is_empty()
+            && filter.any_colors.is_empty()
+            && filter.forbidden_colors.is_empty()
+            && filter.controller.is_none()
+            && filter.owner.is_none()
+            && filter.zones.is_empty()
+            && filter.flags.is_empty()
+            && filter.predicates.is_empty()
+            && filter.stat_bounds.is_empty() =>
+        {
+            let mut card_types = spellwake_engine::program::CardTypeMask::EMPTY;
+            for ct in super::atoms::lower_card_type_set(filter.any_types) {
+                card_types = card_types.with(ct);
+            }
+            for ct in super::atoms::lower_card_type_set(filter.all_types) {
+                card_types = card_types.with(ct);
+            }
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::CardsAboveInGraveyard {
+                        card_types,
+                        min_count: *min_count,
+                        directly_above: *directly,
+                    },
+                ),
+            )))
+        }
+        v2::SubjectConditionKind::CardsAboveInGraveyard { .. } => Err(LoweringError::Unsupported(
+            "v2:cond:subject:unsupported-pillar5",
+        )),
         v2::SubjectConditionKind::PairedWithFilter(flt) => {
             if !is_resolved_self_subject(subject, ctx) || !flt.zones.is_empty() {
                 return Err(LoweringError::Unsupported(

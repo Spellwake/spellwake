@@ -18,6 +18,8 @@ pub enum Comparison {
     Greater,
     /// Left is greater than or equal to right.
     GreaterOrEqual,
+    /// Left is a prime integer when `right == 0` (or non-prime when `right != 0`).
+    IsPrime,
 }
 impl Comparison {
     pub(crate) fn evaluate(self, left: &RulesInteger, right: &RulesInteger) -> bool {
@@ -28,8 +30,32 @@ impl Comparison {
             Self::LessOrEqual => left <= right,
             Self::Greater => left > right,
             Self::GreaterOrEqual => left >= right,
+            Self::IsPrime => is_prime_rules_int(left) == (*right == RulesInteger::from(0)),
         }
     }
+}
+
+pub(crate) fn is_prime_rules_int(value: &RulesInteger) -> bool {
+    let Some(n) = value.to_usize() else {
+        return false;
+    };
+    if n < 2 {
+        return false;
+    }
+    if n == 2 || n == 3 {
+        return true;
+    }
+    if n % 2 == 0 || n % 3 == 0 {
+        return false;
+    }
+    let mut d = 5usize;
+    while d.saturating_mul(d) <= n {
+        if n % d == 0 || n % (d + 2) == 0 {
+            return false;
+        }
+        d += 6;
+    }
+    true
 }
 /// A resolution-time condition. This does not implement an intervening-if clause
 /// or record a cost payment; those have their own discovery/resolution contexts.
