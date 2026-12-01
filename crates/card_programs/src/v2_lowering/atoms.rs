@@ -1169,6 +1169,11 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::DoubleStrike => Ok(KeywordAbility::DoubleStrike),
         v2::KeywordKind::Deathtouch => Ok(KeywordAbility::Deathtouch),
         v2::KeywordKind::Haste => Ok(KeywordAbility::Haste),
+        v2::KeywordKind::Flanking => Ok(KeywordAbility::Flanking),
+        v2::KeywordKind::Dethrone => Ok(KeywordAbility::Dethrone),
+        v2::KeywordKind::Myriad => Ok(KeywordAbility::Myriad),
+        v2::KeywordKind::Undaunted => Ok(KeywordAbility::Undaunted),
+        v2::KeywordKind::Sunburst => Ok(KeywordAbility::Sunburst),
         v2::KeywordKind::Hexproof => Ok(KeywordAbility::Hexproof),
         v2::KeywordKind::Indestructible => Ok(KeywordAbility::Indestructible),
         v2::KeywordKind::Lifelink => Ok(KeywordAbility::Lifelink),
@@ -1758,7 +1763,7 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
             }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
-        v2::Duration::Instant => Err(LoweringError::Unsupported("v2:duration:instant")),
+        v2::Duration::Instant => Ok(ResolvedDuration::NoStatedDuration),
         v2::Duration::ForAsLongAsExiled => Ok(ResolvedDuration::WhileObjectInZone {
             zone: SourceZoneFilter::Exile,
             watched: None,
@@ -1772,18 +1777,38 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         v2::Duration::UntilPlayersNextEndStep(v2::PlayerRef::You) => {
             Ok(ResolvedDuration::UntilControllerNextEndStep)
         }
-        v2::Duration::UntilNextTurnOf(_) => {
-            Err(LoweringError::Unsupported("v2:duration:until-next-turn-of"))
+        v2::Duration::UntilNextTurnOf(p) => {
+            if let Some(sel) = lower_duration_player_selector_simple(*p) {
+                Ok(ResolvedDuration::UntilPlayerSelectorNextTurn(Box::new(sel)))
+            } else {
+                Err(LoweringError::Unsupported("v2:duration:until-next-turn-of"))
+            }
         }
-        v2::Duration::UntilEndOfPlayersNextTurn(_) => Err(LoweringError::Unsupported(
-            "v2:duration:until-end-of-players-next-turn",
-        )),
+        v2::Duration::UntilEndOfPlayersNextTurn(p) => {
+            if let Some(sel) = lower_duration_player_selector_simple(*p) {
+                Ok(ResolvedDuration::DuringPlayerSelectorNextTurn(Box::new(
+                    sel,
+                )))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:duration:until-end-of-players-next-turn",
+                ))
+            }
+        }
         v2::Duration::UntilPlayersNextEndStep(_) => Err(LoweringError::Unsupported(
             "v2:duration:until-players-next-end-step",
         )),
-        v2::Duration::DuringNextTurnOf(_) => Err(LoweringError::Unsupported(
-            "v2:duration:during-next-turn-of",
-        )),
+        v2::Duration::DuringNextTurnOf(p) => {
+            if let Some(sel) = lower_duration_player_selector_simple(*p) {
+                Ok(ResolvedDuration::DuringPlayerSelectorNextTurn(Box::new(
+                    sel,
+                )))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:duration:during-next-turn-of",
+                ))
+            }
+        }
         v2::Duration::UntilEndOfThatTurn => Err(LoweringError::Unsupported(
             "v2:duration:until-end-of-that-turn",
         )),
@@ -1841,15 +1866,11 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         v2::Duration::ForAsLongAsExiled
         | v2::Duration::ForTheRestOfTheGame
         | v2::Duration::Permanent => Ok(ImpulsePlayDuration::WhileExiled),
-        v2::Duration::UntilYourNextTurn => Err(LoweringError::Unsupported(
-            "v2:impulse-duration:until-your-next-turn",
-        )),
+        v2::Duration::UntilYourNextTurn => Ok(ImpulsePlayDuration::UntilControllerNextTurn),
         v2::Duration::UntilEndOfCombat => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-end-of-combat",
         )),
-        v2::Duration::UntilSourceLeaves => Err(LoweringError::Unsupported(
-            "v2:impulse-duration:until-source-leaves",
-        )),
+        v2::Duration::UntilSourceLeaves => Ok(ImpulsePlayDuration::WhileSourceOnBattlefield),
         v2::Duration::UntilNextTurnOf(_) => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-next-turn-of",
         )),
@@ -5036,4 +5057,30 @@ fn extract_total_power_stat_bound(
     let lowered = lower_value_expr(bound, ctx).ok()?;
     filter.stat_bounds.remove(idx);
     Some((op, lowered))
+}
+
+fn lower_duration_player_selector_simple(
+    p: v2::PlayerRef,
+) -> Option<spellwake_engine::toolbox::PlayerSelector> {
+    use spellwake_engine::toolbox::PlayerSelector;
+    match p {
+        v2::PlayerRef::You => Some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+        v2::PlayerRef::ActivePlayer => {
+            Some(PlayerSelector::Resolving(ResolvingPlayer::ActivePlayer))
+        }
+        v2::PlayerRef::DefendingPlayer => {
+            Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer))
+        }
+        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent => {
+            Some(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
+        }
+        v2::PlayerRef::ThatPlayer => Some(PlayerSelector::Resolving(
+            ResolvingPlayer::UniqueRelatedPlayer,
+        )),
+        v2::PlayerRef::EnchantedPlayer => {
+            Some(PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer))
+        }
+
+        _ => None,
+    }
 }

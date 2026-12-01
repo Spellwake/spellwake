@@ -946,6 +946,109 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Attach(AttachOp::Licid { end_cost }) => {
+                let (licid_opt, host_opt) =
+                    if matches!(spec.source, crate::toolbox::ObjectQuery::Source) {
+                        let licid = selected.first().copied().or(source_id);
+                        let host = self
+                            .instruction_target(entry)
+                            .ok()
+                            .and_then(|bound| match bound.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                _ => None,
+                            })
+                            .or_else(|| {
+                                self.resolution_cursor().and_then(|c| {
+                                    c.env.objects(crate::toolbox::BindingId(0)).first().copied()
+                                })
+                            });
+                        (licid, host)
+                    } else if let Some(src) = source_id
+                        && !selected.contains(&src)
+                    {
+                        (Some(src), selected.first().copied())
+                    } else {
+                        let licid = selected.first().copied().or(source_id);
+                        let host =
+                            self.instruction_target(entry).ok().and_then(|bound| {
+                                match bound.choice().target {
+                                    TargetRef::Object(id) => Some(id),
+                                    _ => None,
+                                }
+                            });
+                        (licid, host)
+                    };
+                if let (Some(licid_id), Some(host_id)) = (licid_opt, host_opt)
+                    && self
+                        .window
+                        .cards()
+                        .get(licid_id)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                    && self
+                        .window
+                        .cards()
+                        .get(host_id)
+                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                {
+                    let before = self.rules_snapshot(None)?;
+                    let end_ability = crate::activated::ActivatedAbility {
+                        id: crate::activated::ActivatedAbilityId(u64::MAX - 1),
+                        mana_cost: end_cost.clone(),
+                        source_cost: crate::activated::SourceCost::None,
+                        body: crate::program::ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::MutateObject(Box::new(
+                                MutateObjectSpec::all(
+                                    crate::toolbox::ObjectQuery::Source,
+                                    ObjectMutation::Attach(AttachOp::Unattach),
+                                ),
+                            ))],
+                        ),
+                    };
+                    let parts = ResolvedParts(vec![
+                        ResolvedPart::Type(crate::characteristics::TypeChange {
+                            supertypes: crate::characteristics::TypeOperation::Keep,
+                            types: crate::characteristics::TypeOperation::Set(BTreeSet::from([
+                                CardType::Enchantment,
+                            ])),
+                            subtypes: crate::characteristics::SubtypeOperation::Set(BTreeSet::new()),
+                            land_subtypes: crate::characteristics::SubtypeOperation::Keep,
+                        }),
+                        ResolvedPart::GrantActivated(Box::new(end_ability)),
+                    ]);
+                    let effect = self.characteristics.add_effect(
+                        entry.id(),
+                        licid_id,
+                        parts,
+                        crate::characteristics::ResolvedDuration::NoStatedDuration,
+                    )?;
+                    self.characteristics
+                        .bestowed_auras
+                        .insert(licid_id, effect.id);
+                    if let Some(attach_occ) =
+                        self.attach_if_legal(entry.id(), licid_id, TargetRef::Object(host_id))?
+                    {
+                        self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
+                            let appearances = occurrence_flow::characteristic_appearance_changes(
+                                old,
+                                new,
+                                effect.affected.iter().copied(),
+                            )?;
+                            Ok(vec![
+                                RulesOccurrence::ContinuousEffectCreated {
+                                    effect: effect.clone(),
+                                    appearances,
+                                },
+                                attach_occ.clone(),
+                            ])
+                        })?;
+                        mutated.push(licid_id);
+                        succeeded = true;
+                    } else {
+                        self.characteristics.detach(licid_id);
+                    }
+                }
+            }
             ObjectMutation::Counters(CounterOp::Add { kind, amount }) => {
                 let n = self.resolve_value_expr_with_source(
                     controller,

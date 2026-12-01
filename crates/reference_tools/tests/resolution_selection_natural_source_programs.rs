@@ -205,6 +205,7 @@ fn expected(helper: &Helper) -> Program {
         enters_tapped_independent: false,
         attraction_lights: 0,
         compleated: false,
+        draft_metadata: None,
     }
 }
 fn roundtrip(value: &Program, vocabulary: &CreatureTypeVocabulary) {

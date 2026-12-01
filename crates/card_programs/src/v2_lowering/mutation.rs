@@ -1582,8 +1582,38 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
-        v2::ObjectMutation::ChangeText { .. } => {
-            Err(LoweringError::Unsupported("v2:object-mutation-change-text"))
+        v2::ObjectMutation::ChangeText(kind) => {
+            if *kind != v2::CharacteristicKind::CreatureType {
+                return Err(LoweringError::Unsupported("v2:object-mutation-change-text"));
+            }
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let from_ord = next_free_creature_type_slot_ordinal(acc);
+            let from_slot = CreatureTypeSlot::new(from_ord);
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::choose_creature_type(from_slot, BTreeSet::new()),
+            )));
+            let to_slot = CreatureTypeSlot::new(from_ord.saturating_add(1));
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::choose_creature_type(to_slot, BTreeSet::new()),
+            )));
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Text(
+                        spellwake_engine::characteristics::CreatureTypeTextChangeSpec {
+                            from: spellwake_engine::characteristics::CreatureTypeWord::Chosen(
+                                from_slot,
+                            ),
+                            to: spellwake_engine::characteristics::CreatureTypeWord::Chosen(
+                                to_slot,
+                            ),
+                        },
+                    )]),
+                    dur,
+                ),
+            )));
+            Ok(())
         }
         v2::ObjectMutation::RetargetTo(_) => {
             Err(LoweringError::Unsupported("v2:object-mutation-retarget-to"))
@@ -1902,7 +1932,26 @@ fn lower_player_mutation_inner(
                     }
                     _ => return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule")),
                 };
-                let _ = (mask, players);
+                let colors = atoms::lower_color_set(*mask);
+                if players == PlayerRelation::Controller && colors.len() == 1 {
+                    let color = colors.into_iter().next().expect("len == 1");
+                    let dur = duration_default_eot(duration, ctx)?;
+                    let id = ctx.alloc_static_id();
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::temporary_static(
+                                StaticContinuousAbility::Modifier {
+                                    id,
+                                    rule: StaticModifierRule::RetainMana(
+                                        atoms::color_to_mana_type(color),
+                                    ),
+                                },
+                            ),
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                }
                 return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"));
             }
             let restriction = match rule {

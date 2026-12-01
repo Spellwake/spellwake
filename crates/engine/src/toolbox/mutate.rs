@@ -126,6 +126,8 @@ pub enum AttachOp {
     ToPlayer { player: PlayerSelector },
     /// Unattach each selected attachment from whatever it is attached to.
     Unattach,
+    /// Licid ability: lose creature types, become an Aura attached to target, with `end_cost` to unattach.
+    Licid { end_cost: crate::mana::ManaCost },
 }
 
 /// Control-changing mutations executed by [`ObjectMutation::Control`].
@@ -317,7 +319,7 @@ impl ObjectMutation {
                 ability.is_some() || host.uses_target()
             }
             Self::Attach(AttachOp::ToPlayer { player }) => player.uses_target(),
-            Self::Attach(AttachOp::Unattach)
+            Self::Attach(AttachOp::Unattach | AttachOp::Licid { .. })
             | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => false,
             Self::Control(ControlOp::Gain { controller, .. }) => controller.uses_target(),
             Self::Control(ControlOp::Exchange { other }) => other.uses_target(),
@@ -389,7 +391,7 @@ impl ObjectMutation {
             Self::Goad { by, .. } => by.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToObject { host, .. }) => host.validate_vocabulary(vocabulary),
             Self::Attach(AttachOp::ToPlayer { player }) => player.validate_vocabulary(vocabulary),
-            Self::Attach(AttachOp::Unattach)
+            Self::Attach(AttachOp::Unattach | AttachOp::Licid { .. })
             | Self::StateMarker(ObjectStateMarkerOp::PutSticker { .. }) => Ok(()),
             Self::Control(ControlOp::Gain { controller, .. }) => {
                 controller.validate_vocabulary(vocabulary)

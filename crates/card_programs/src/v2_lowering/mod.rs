@@ -659,12 +659,15 @@ mod tests {
         );
         ctx_b3.self_antecedent = true;
         ctx_b3.last_moved_binding = Some(ctx_b3.alloc_binding().unwrap());
-        assert_eq!(
-            crate::v2_lowering::filter::lower_object_filter(&attached_it, &mut ctx_b3)
-                .expect_err("B3a: AttachedTo(It) with last_moved_binding must fail closed")
-                .reason_code(),
-            "v2:filter:pred:attached-to"
-        );
+        let attached_last_moved =
+            crate::v2_lowering::filter::lower_object_filter(&attached_it, &mut ctx_b3).expect(
+                "B3a: AttachedTo(It) with last_moved_binding lowers via ATTACHED_TO_LAST_MOVED",
+            );
+        assert!(matches!(
+            attached_last_moved,
+            spellwake_engine::program::ObjectFilter::Clause(c)
+                if c.flags.contains(spellwake_engine::program::ObjectFilterFlags::ATTACHED_TO_LAST_MOVED)
+        ));
 
         // B3b: SharesPropertyWith(CreatureType, EquippedCreature) in trigger must bind to HOST
         // (never TriggerSubject), while unsupported SharesPropertyWith(Color, EquippedCreature) fails closed.

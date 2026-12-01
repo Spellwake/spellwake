@@ -194,6 +194,7 @@ fn permanent(
         enters_tapped_independent: false,
         attraction_lights: 0,
         compleated: false,
+        draft_metadata: None,
         opening_hand_battlefield: false,
         nightbound_back: None,
         transform_back: None,

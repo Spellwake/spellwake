@@ -2041,6 +2041,7 @@ fn lower_face_v2_inner(
             }
         }
         spell_exec_effects = fuse_create_token_grant_ability(&spell_exec_effects);
+        spell_exec_effects = hoist_delayed_trigger_target_subject(&spell_exec_effects);
         let has_spell_delayed_trigger = compiled
             .abilities
             .iter()
@@ -3536,7 +3537,8 @@ fn lower_spell_effects_v2(
         };
         let mut lowered_modes = Vec::with_capacity(modes.len());
         for m in modes {
-            let mut mb = lower_effect_body(&m.body, ctx)?;
+            let hoisted_mode_body = hoist_delayed_trigger_target_subject(&m.body);
+            let mut mb = lower_effect_body(&hoisted_mode_body, ctx)?;
             patch_missing_add_mana_player_target(&m.body, &mut mb);
             if mb.instructions.is_empty() {
                 return Err(LoweringError::Unsupported("v2:spell:modal-empty-mode"));
@@ -3564,9 +3566,21 @@ fn lower_spell_effects_v2(
     }
 
     // 3. Straight-line spell body.
-    let mut body = lower_effect_body(effects, ctx)?;
-    patch_missing_add_mana_player_target(effects, &mut body);
-    Ok((body, None))
+    match lower_effect_body(effects, ctx) {
+        Ok(mut body) => {
+            patch_missing_add_mana_player_target(effects, &mut body);
+            Ok((body, None))
+        }
+        Err(LoweringError::Unsupported("v2:multiple-distinct-targets")) => {
+            if let Some(mut body) = try_lower_multi_target_spell_fallback(effects, ctx) {
+                patch_missing_add_mana_player_target(effects, &mut body);
+                Ok((body, None))
+            } else {
+                Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn lower_loyalty_ability(
@@ -3618,7 +3632,8 @@ fn lower_loyalty_ability(
         };
         let mut lowered = Vec::with_capacity(m_list.len());
         for m in m_list {
-            let mut mb = lower_effect_body(&m.body, ctx)?;
+            let hoisted_mode_body = hoist_delayed_trigger_target_subject(&m.body);
+            let mut mb = lower_effect_body(&hoisted_mode_body, ctx)?;
             patch_missing_add_mana_player_target(&m.body, &mut mb);
             lowered.push(mb);
         }
@@ -3641,7 +3656,8 @@ fn lower_loyalty_ability(
             }),
         )
     } else {
-        let mut eb = lower_effect_body(&exec_effects, ctx)?;
+        let hoisted_exec = hoist_delayed_trigger_target_subject(&exec_effects);
+        let mut eb = lower_effect_body(&hoisted_exec, ctx)?;
         patch_missing_add_mana_player_target(&exec_effects, &mut eb);
         (eb, None)
     };
@@ -4839,4 +4855,289 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
         _ => {}
     }
     Ok(cloned)
+}
+
+fn is_kicker_or_gift_cond(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::Flag(v2::ConditionFlag::WasKicked | v2::ConditionFlag::GiftWasPromised)
+    )
+}
+
+fn effect_uses_prior_anaphora(eff: &v2::Effect) -> bool {
+    fn subj_anaphora(s: &v2::SubjectRef) -> bool {
+        match s {
+            v2::SubjectRef::Anaphora(_) => true,
+            v2::SubjectRef::Compound(parts) => parts.iter().any(subj_anaphora),
+            _ => false,
+        }
+    }
+    match eff {
+        v2::Effect::ZoneOp { subject, .. } | v2::Effect::MutateObject { subject, .. } => {
+            subj_anaphora(subject)
+        }
+        v2::Effect::DealDamage { source, target, .. } => {
+            subj_anaphora(source) || subj_anaphora(target)
+        }
+        v2::Effect::CopyObject { subject, .. } => subj_anaphora(subject),
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseObject(s),
+            ..
+        } => subj_anaphora(s),
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::DelayedTrigger { body, .. } => body.iter().any(effect_uses_prior_anaphora),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(effect_uses_prior_anaphora)
+                || else_body.iter().any(effect_uses_prior_anaphora)
+        }
+        _ => false,
+    }
+}
+
+fn try_lower_multi_target_spell_fallback(
+    effects: &[v2::Effect],
+    ctx: &mut LowerCtx<'_>,
+) -> Option<ExecutableBody> {
+    // Pattern A: Gift/Kicker target-kind widening or Fight-with-Fire / Chocobo-Kick damage upgrade
+    let kicker_pair: Option<(&[v2::Effect], &[v2::Effect])> = match effects {
+        [
+            base_eff,
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            },
+        ] if is_kicker_or_gift_cond(condition) && else_body.is_empty() && !then_body.is_empty() => {
+            Some((std::slice::from_ref(base_eff), then_body.as_slice()))
+        }
+        [
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            },
+        ] if is_kicker_or_gift_cond(condition)
+            && !then_body.is_empty()
+            && !else_body.is_empty() =>
+        {
+            Some((else_body.as_slice(), then_body.as_slice()))
+        }
+        _ => None,
+    };
+    if let Some((base_effs, kicked_effs)) = kicker_pair
+        && let (Ok(base_body), Ok(kicked_body)) = (
+            lower_effect_body(base_effs, ctx),
+            lower_effect_body(kicked_effs, ctx),
+        )
+    {
+        if let Some(widened) = crate::v2_lowering::ctx::build_kicker_widened_body(
+            base_body.clone(),
+            kicked_body.clone(),
+        ) {
+            return Some(widened);
+        }
+        if let Some(fwf) = crate::v2_lowering::ctx::build_kicker_widened_divided_damage_body(
+            base_body.clone(),
+            kicked_body.clone(),
+        ) {
+            return Some(fwf);
+        }
+        // Chocobo Kick: same multi-target shape, kicked replaces damage amount with doubled expr.
+        if base_body.target == kicked_body.target
+            && let [Instruction::DealDamage(base_dmg)] = base_body.instructions.as_slice()
+            && let [Instruction::DealDamage(kicked_dmg)] = kicked_body.instructions.as_slice()
+            && base_dmg.source == kicked_dmg.source
+            && base_dmg.recipients == kicked_dmg.recipients
+            && let (
+                spellwake_engine::program::DamageAmountSpec::Expr(base_amt),
+                spellwake_engine::program::DamageAmountSpec::Expr(kicked_amt),
+            ) = (&base_dmg.amount, &kicked_dmg.amount)
+        {
+            let mut upgraded = base_dmg.clone();
+            upgraded.amount =
+                spellwake_engine::program::DamageAmountSpec::Expr(EngineValueExpr::Conditional {
+                    left: Box::new(EngineValueExpr::EventValue(
+                        spellwake_engine::program::EventValueKind::KickerCount(0),
+                    )),
+                    comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                    then_value: Box::new(kicked_amt.clone()),
+                    else_value: Box::new(base_amt.clone()),
+                });
+            let mut result = base_body;
+            result.instructions = vec![Instruction::DealDamage(upgraded)];
+            return Some(result);
+        }
+    }
+
+    // Pattern B: Multikicker "Choose target X, then choose another target X for each time kicked..."
+    if effects.len() >= 3
+        && matches!(
+            &effects[0],
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(
+                    v2::SubjectRef::TargetObject { .. } | v2::SubjectRef::AnyTarget
+                ),
+                ..
+            }
+        )
+        && matches!(
+            &effects[1],
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(
+                    v2::SubjectRef::TargetObject { another: true, .. }
+                        | v2::SubjectRef::AnyTargetCounted { another: true, .. }
+                ),
+                ..
+            } | v2::Effect::ForEach {
+                over: v2::ForEachDomain::Count(v2::ValueExpr::TimesKicked)
+                    | v2::ForEachDomain::EachUnitOfValue(v2::ValueExpr::TimesKicked),
+                ..
+            }
+        )
+    {
+        let mut without_extra = Vec::with_capacity(effects.len() - 1);
+        without_extra.push(effects[0].clone());
+        without_extra.extend_from_slice(&effects[2..]);
+        if let Ok(base_body) = lower_effect_body(&without_extra, ctx)
+            && let Some(promoted) = crate::v2_lowering::ctx::build_kicker_count_body(base_body, 1)
+        {
+            return Some(promoted);
+        }
+    }
+
+    // Pattern C: Independent multi-clause targets (e.g. Magma Opus)
+    if effects.len() >= 2 && effects[1..].iter().all(|e| !effect_uses_prior_anaphora(e)) {
+        let mut sub_bodies = Vec::with_capacity(effects.len());
+        let mut all_ok = true;
+        for eff in effects {
+            match lower_effect_body(std::slice::from_ref(eff), ctx) {
+                Ok(b) => sub_bodies.push(b),
+                Err(_) => {
+                    all_ok = false;
+                    break;
+                }
+            }
+        }
+        if all_ok
+            && let Some(merged) =
+                crate::v2_lowering::ctx::merge_independent_bodies_into_multi(sub_bodies)
+        {
+            return Some(merged);
+        }
+    }
+
+    None
+}
+
+pub(crate) fn hoist_delayed_trigger_target_subject(effects: &[v2::Effect]) -> Vec<v2::Effect> {
+    let mut out = Vec::with_capacity(effects.len() + 1);
+    let mut hoisted = false;
+    for eff in effects {
+        if !hoisted && let Some((target_subj, rewritten)) = try_hoist_one_delayed_target(eff) {
+            out.push(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseObject(target_subj),
+            });
+            out.push(rewritten);
+            hoisted = true;
+        } else {
+            out.push(eff.clone());
+        }
+    }
+    out
+}
+
+fn try_hoist_one_delayed_target(eff: &v2::Effect) -> Option<(v2::SubjectRef, v2::Effect)> {
+    match eff {
+        v2::Effect::DelayedTrigger {
+            trigger: v2::DelayedTriggerKind::Event(trig_spec),
+            body,
+        } => {
+            let (target_subj, rewritten_spec) = try_extract_delayed_trigger_target(trig_spec)?;
+            Some((
+                target_subj,
+                v2::Effect::DelayedTrigger {
+                    trigger: v2::DelayedTriggerKind::Event(rewritten_spec),
+                    body: body.clone(),
+                },
+            ))
+        }
+        v2::Effect::ScopedDuration { duration, body } => {
+            for (idx, inner) in body.iter().enumerate() {
+                if let Some((target_subj, rewritten_inner)) = try_hoist_one_delayed_target(inner) {
+                    let mut new_body = body.clone();
+                    new_body[idx] = rewritten_inner;
+                    return Some((
+                        target_subj,
+                        v2::Effect::ScopedDuration {
+                            duration: duration.clone(),
+                            body: new_body,
+                        },
+                    ));
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn take_single_battlefield_target(subj: &mut v2::SubjectRef) -> Option<v2::SubjectRef> {
+    let is_single_bf_target = matches!(
+        subj,
+        v2::SubjectRef::TargetObject {
+            filter,
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        } if filter.zones.is_empty()
+    );
+    if is_single_bf_target {
+        let orig = std::mem::replace(subj, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It));
+        Some(orig)
+    } else {
+        None
+    }
+}
+
+fn try_extract_delayed_trigger_target(
+    spec: &v2::TriggerSpec,
+) -> Option<(v2::SubjectRef, v2::TriggerSpec)> {
+    if spec.events.len() != 1 {
+        return None;
+    }
+    let mut cloned = spec.clone();
+    let extracted = match &mut cloned.events[0] {
+        v2::TriggerEvent::ZoneChange { subject, .. }
+        | v2::TriggerEvent::Dies { subject }
+        | v2::TriggerEvent::PermanentSacrificed { subject, .. }
+        | v2::TriggerEvent::BecomesTarget { subject, .. }
+        | v2::TriggerEvent::CounterPlaced { subject, .. }
+        | v2::TriggerEvent::CounterEvent { subject, .. }
+        | v2::TriggerEvent::LastCounterRemoved { subject, .. }
+        | v2::TriggerEvent::Blocks { subject, .. }
+        | v2::TriggerEvent::BecomesBlocked { subject, .. }
+        | v2::TriggerEvent::DealtDamage { subject, .. }
+        | v2::TriggerEvent::BecomesAttached { subject, .. }
+        | v2::TriggerEvent::SubjectState { subject, .. }
+        | v2::TriggerEvent::LoseControl { subject, .. } => take_single_battlefield_target(subject),
+        v2::TriggerEvent::Attacks {
+            subject: Some(subject),
+            ..
+        } => take_single_battlefield_target(subject),
+        v2::TriggerEvent::DealsDamage {
+            source: Some(source),
+            ..
+        } => take_single_battlefield_target(source),
+        _ => None,
+    }?;
+    Some((extracted, cloned))
 }

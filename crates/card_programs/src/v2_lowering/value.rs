@@ -3751,6 +3751,26 @@ fn lower_filter_to_value_object_query(
             (v2::ZoneKind::Exile, v2::ZoneOwner::You) => QueryZone::ExileOwnedBy(Box::new(
                 PlayerSelector::Resolving(ResolvingPlayer::Controller),
             )),
+            (v2::ZoneKind::Exile, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachOpponent,
+                )))
+            }
+            (v2::ZoneKind::Hand, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                QueryZone::Hand(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachOpponent,
+                )))
+            }
+            (v2::ZoneKind::Library, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                QueryZone::Library(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                )))
+            }
+            (v2::ZoneKind::Library, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                QueryZone::Library(Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachOpponent,
+                )))
+            }
             (v2::ZoneKind::Stack, _) => QueryZone::Stack,
             _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
         }

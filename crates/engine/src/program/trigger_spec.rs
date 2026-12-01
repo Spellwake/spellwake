@@ -207,6 +207,8 @@ pub enum CounterTriggerKind {
     LastDefenseRemoved,
     /// Lore counter count crossed chapter `u8` on source Saga.
     SagaChapter(u8),
+    /// Triggers when placing `kind` counters crosses `threshold`.
+    NthCounterPlaced { kind: CounterKind, threshold: u8 },
 }
 
 /// State-triggered ability threshold (CR 603.8).

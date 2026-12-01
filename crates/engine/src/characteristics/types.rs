@@ -196,6 +196,10 @@ pub enum ResolvedDuration {
     },
     /// Active while the given world/resolution condition remains true.
     WhileCondition(Box<crate::program::ResolutionCondition>),
+    /// Active until the next turn of the player resolved from `PlayerSelector`.
+    UntilPlayerSelectorNextTurn(Box<crate::toolbox::PlayerSelector>),
+    /// Active through the next turn of the player resolved from `PlayerSelector`.
+    DuringPlayerSelectorNextTurn(Box<crate::toolbox::PlayerSelector>),
 }
 impl ResolvedDuration {
     /// Whether this authored duration requires an ability source permanent to bind against.
@@ -254,7 +258,9 @@ impl ResolvedDuration {
             | Self::WhileTargetEnchanted
             | Self::WhileTargetTapped
             | Self::WhileObjectInZone { .. }
-            | Self::WhileCondition(_) => false,
+            | Self::WhileCondition(_)
+            | Self::UntilPlayerSelectorNextTurn(_)
+            | Self::DuringPlayerSelectorNextTurn(_) => false,
             Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
             Self::ThroughNextTurn {
                 player,
@@ -585,6 +591,26 @@ pub enum KeywordAbility {
     ForetellReduced {
         generic_discount: u8,
     },
+    /// CR 702.25: Flanking.
+    Flanking,
+    /// CR 702.105: Dethrone.
+    Dethrone,
+    /// CR 702.116: Myriad.
+    Myriad,
+    /// CR 702.125: Undaunted.
+    Undaunted,
+    /// CR 702.44: Sunburst.
+    Sunburst,
+    /// CR 702.54: Bloodthirst N.
+    Bloodthirst(u8),
+    /// CR 702.43: Modular N.
+    Modular(u8),
+    /// CR 702.23: Rampage N.
+    Rampage(u8),
+    /// Wildcard matcher/grant for any protection keyword ability.
+    AnyProtection,
+    /// Wildcard matcher/grant for any landwalk keyword ability.
+    AnyLandwalk,
 }
 /// Scope of activated abilities suppressed on a permanent by a layer-6 ability effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

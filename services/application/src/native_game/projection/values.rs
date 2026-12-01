@@ -147,6 +147,16 @@ pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) 
         KeywordAbility::FlashbackEqualToManaCost => PlayerKeyword::Flashback,
         KeywordAbility::EscapeEqualToManaCost { .. } => PlayerKeyword::Escape,
         KeywordAbility::ForetellReduced { .. } => PlayerKeyword::Foretell,
+        KeywordAbility::Flanking => PlayerKeyword::Flanking,
+        KeywordAbility::Dethrone => PlayerKeyword::Dethrone,
+        KeywordAbility::Myriad => PlayerKeyword::Myriad,
+        KeywordAbility::Undaunted => PlayerKeyword::Undaunted,
+        KeywordAbility::Sunburst => PlayerKeyword::Sunburst,
+        KeywordAbility::Bloodthirst(_) => PlayerKeyword::Bloodthirst,
+        KeywordAbility::Modular(_) => PlayerKeyword::Modular,
+        KeywordAbility::Rampage(_) => PlayerKeyword::Rampage,
+        KeywordAbility::AnyProtection => PlayerKeyword::AnyProtection,
+        KeywordAbility::AnyLandwalk => PlayerKeyword::AnyLandwalk,
     }
 }
 pub(super) fn phase(value: spellwake_engine::turn::Phase) -> PlayerPhase {

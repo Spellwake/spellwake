@@ -7662,8 +7662,15 @@ fn lower_one_effect(
             if x_count != 0 || !hybrids.is_empty() {
                 return Err(LoweringError::Unsupported("v2:effect:licid-attach"));
             }
-            let _ = mana_cost;
-            Err(LoweringError::Unsupported("v2:effect:licid-attach"))
+            acc.register_target(BodyTarget::SINGLE_CREATURE, v2::TargetCount::Exact(1))?;
+            ctx.has_object_target = true;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                ObjectQuery::Targets,
+                EngineObjectMutation::Attach(AttachOp::Licid {
+                    end_cost: mana_cost,
+                }),
+            ))));
+            Ok(())
         }
         v2::Effect::Vote {
             voter,
@@ -9724,9 +9731,10 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::BinaryMode => {
                     return Err(LoweringError::Unsupported("v2:choice-binary-mode"));
                 }
-                v2::CharacteristicKind::Number => {
-                    return Err(LoweringError::Unsupported("v2:choice-number"));
-                }
+                v2::CharacteristicKind::Number => PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(i32::MAX))),
+                },
                 v2::CharacteristicKind::PlaneswalkerType => PromptDomain::Subtype {
                     kind: SubtypeChoiceKind::Planeswalker,
                     excluding: BTreeSet::new(),
@@ -9777,9 +9785,10 @@ fn lower_prompt_choice(
                     min: Box::new(EngineValueExpr::literal(i64::from(*min))),
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
-                v2::CharacteristicKind::NumberAtLeast(_) => {
-                    return Err(LoweringError::Unsupported("v2:choice-number-at-least"));
-                }
+                v2::CharacteristicKind::NumberAtLeast(min_v) => PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(i64::from(*min_v))),
+                    max: Box::new(EngineValueExpr::literal(i64::from(i32::MAX))),
+                },
                 v2::CharacteristicKind::NumberAtMost(max) => PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(0)),
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),

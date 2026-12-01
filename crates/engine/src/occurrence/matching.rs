@@ -1138,6 +1138,76 @@ pub(super) fn match_trigger_event(
             }
         }
         TriggerEvent::CountersChanged { subject, kind } => match kind {
+            CounterTriggerKind::NthCounterPlaced {
+                kind: req_kind,
+                threshold,
+            } => {
+                let target_threshold = RulesInteger::from(i64::from(*threshold));
+                let transition: Option<(ObjectId, &RulesInteger, &RulesInteger)> = match value {
+                    RulesOccurrence::CountersPlaced {
+                        object,
+                        before: old_pt,
+                        after: new_pt,
+                        ..
+                    } => match req_kind {
+                        crate::effects::CounterKind::PlusOne => {
+                            Some((*object, &old_pt.plus_one, &new_pt.plus_one))
+                        }
+                        crate::effects::CounterKind::MinusOne => {
+                            Some((*object, &old_pt.minus_one, &new_pt.minus_one))
+                        }
+                        _ => None,
+                    },
+                    RulesOccurrence::PermanentCounterChanged {
+                        object,
+                        kind: occ_kind,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if occ_kind == req_kind => Some((*object, old_cnt, new_cnt)),
+                    RulesOccurrence::LoreCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                        ..
+                    } if *req_kind == crate::effects::CounterKind::Lore => {
+                        Some((*object, old_cnt, new_cnt))
+                    }
+                    RulesOccurrence::ChargeCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if *req_kind == crate::effects::CounterKind::Charge => {
+                        Some((*object, old_cnt, new_cnt))
+                    }
+                    RulesOccurrence::StorageCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if *req_kind == crate::effects::CounterKind::Storage => {
+                        Some((*object, old_cnt, new_cnt))
+                    }
+                    RulesOccurrence::LoyaltyCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if *req_kind == crate::effects::CounterKind::Loyalty => {
+                        Some((*object, old_cnt, new_cnt))
+                    }
+                    _ => None,
+                };
+                if let Some((object_id, old_cnt, new_cnt)) = transition
+                    && *old_cnt < target_threshold
+                    && *new_cnt >= target_threshold
+                    && let Some(appearance) = after.appearance(object_id)
+                    && subject.matches_appearance_with_names(source, controller, &appearance, after)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: appearance.object.controller().or(Some(controller)),
+                        related: TriggerRelated::CounterSource(object_id),
+                    });
+                }
+            }
             CounterTriggerKind::SagaChapter(number) => {
                 let chapter = RulesInteger::from(i64::from(*number));
                 if let RulesOccurrence::LoreCountersChanged {
@@ -5289,6 +5359,100 @@ fn matches_cast_spell_filter(
             .iter()
             .find(|entry| entry.id() == cast.entry())
             .is_some_and(|entry| entry.targets().targets().len() == 1),
+        SpellTargetShape::TargetingOnlyObject(obj_filter) => {
+            let full_filter = obj_filter.to_object_filter();
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: after.window.active_player(),
+                step: after.step,
+                participants: after.window.participants(),
+                life: Some(after.life),
+                combat: after.combat,
+                cards: after.cards,
+                programs: after.programs,
+                state: after.characteristics,
+                objects: &after.evaluated.objects,
+                source: source.object.id(),
+                controller,
+                name_rules: after.name_rules,
+                trigger_subject: Some(cast.spell().object.id()),
+                related_player: Some(cast.controller()),
+                defending_player: None,
+            };
+            after
+                .window
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == cast.entry())
+                .is_some_and(|entry| {
+                    let targets = entry.targets().targets();
+                    !targets.is_empty()
+                        && targets.iter().all(|target| {
+                            matches!(
+                                target.choice().target,
+                                crate::targets::TargetRef::Object(obj_id)
+                                    if after.evaluated.get(obj_id).is_some_and(|p| {
+                                        crate::characteristics::matches_world_object_filter(
+                                            &ctx,
+                                            full_filter,
+                                            p,
+                                        )
+                                    })
+                            )
+                        })
+                })
+        }
+        SpellTargetShape::TargetingPlayerOrObject {
+            player,
+            object,
+            single_target_only,
+        } => {
+            let full_filter = object.to_object_filter();
+            let ctx = crate::characteristics::WorldEvalCtx {
+                active_player: after.window.active_player(),
+                step: after.step,
+                participants: after.window.participants(),
+                life: Some(after.life),
+                combat: after.combat,
+                cards: after.cards,
+                programs: after.programs,
+                state: after.characteristics,
+                objects: &after.evaluated.objects,
+                source: source.object.id(),
+                controller,
+                name_rules: after.name_rules,
+                trigger_subject: Some(cast.spell().object.id()),
+                related_player: Some(cast.controller()),
+                defending_player: None,
+            };
+            after
+                .window
+                .entries()
+                .iter()
+                .find(|entry| entry.id() == cast.entry())
+                .is_some_and(|entry| {
+                    let targets = entry.targets().targets();
+                    if targets.is_empty() || (single_target_only && targets.len() != 1) {
+                        return false;
+                    }
+                    targets.iter().any(|target| match target.choice().target {
+                        crate::targets::TargetRef::Player(seat) => match player {
+                            crate::program::PlayerRelation::Controller => seat == controller,
+                            crate::program::PlayerRelation::Opponent => seat != controller,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        },
+                        crate::targets::TargetRef::Object(obj_id) => {
+                            after.evaluated.get(obj_id).is_some_and(|p| {
+                                crate::characteristics::matches_world_object_filter(
+                                    &ctx,
+                                    full_filter,
+                                    p,
+                                )
+                            })
+                        }
+                        crate::targets::TargetRef::Stack(_) => false,
+                    })
+                })
+        }
         SpellTargetShape::TargetingPlayer => after
             .window
             .entries()

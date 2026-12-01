@@ -1920,3 +1920,301 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
         _ => {}
     }
 }
+
+fn body_bounds_to_target_bounds(body: &ExecutableBody) -> (TargetBound, TargetBound) {
+    if body.has_x_target_count() {
+        (TargetBound::ChosenX, TargetBound::ChosenX)
+    } else if body.has_up_to_x_target_count() {
+        (TargetBound::Fixed(0), TargetBound::ChosenX)
+    } else if body.is_up_to_one_target() {
+        (TargetBound::Fixed(0), TargetBound::Fixed(1))
+    } else if let Some((min, max)) = body.permanent_target_bounds {
+        let max_b = if max == u16::MAX {
+            TargetBound::AnyNumber
+        } else {
+            TargetBound::Fixed(max)
+        };
+        (TargetBound::Fixed(min), max_b)
+    } else {
+        (TargetBound::Fixed(1), TargetBound::Fixed(1))
+    }
+}
+
+fn rebind_instructions_slot_id(instructions: &mut [Instruction], from: BindingId, to: BindingId) {
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                rebind_obj_query(&mut spec.source, from, to);
+                if let spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
+                | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } =
+                    &mut spec.selection
+                {
+                    rebind_player_sel(chooser, from, to);
+                }
+            }
+            Instruction::MutateObject(spec) => {
+                rebind_obj_query(&mut spec.source, from, to);
+            }
+            Instruction::DealDamage(spec) => {
+                if let spellwake_engine::toolbox::DamageSourceQuery::Objects(q) = &mut spec.source {
+                    rebind_obj_query(q, from, to);
+                }
+                match &mut spec.recipients {
+                    DamageTargetQuery::BoundTargets(id) if *id == from => *id = to,
+                    DamageTargetQuery::Objects(q) => rebind_obj_query(q, from, to),
+                    DamageTargetQuery::Players(p) => rebind_player_sel(p, from, to),
+                    DamageTargetQuery::Both { objects, players } => {
+                        rebind_obj_query(objects, from, to);
+                        rebind_player_sel(players, from, to);
+                    }
+                    DamageTargetQuery::Fight { first, second } => {
+                        rebind_obj_query(first, from, to);
+                        rebind_obj_query(second, from, to);
+                    }
+                    _ => {}
+                }
+            }
+            Instruction::DrawCards(spec) => rebind_player_sel(&mut spec.players, from, to),
+            Instruction::AdjustLife(spec) => rebind_player_sel(&mut spec.players, from, to),
+            Instruction::MutatePlayer(spec) => rebind_player_sel(&mut spec.players, from, to),
+            Instruction::ApplyContinuous(spec) => {
+                if let Some(q) = &mut spec.selector {
+                    rebind_obj_query(q, from, to);
+                }
+            }
+            Instruction::ForEach { query, body, .. } => {
+                rebind_obj_query(query, from, to);
+                rebind_instructions_slot_id(&mut body.instructions, from, to);
+            }
+            Instruction::ForEachPlayerQuery { selector, body, .. } => {
+                rebind_player_sel(selector, from, to);
+                rebind_instructions_slot_id(&mut body.instructions, from, to);
+            }
+            Instruction::StackOp(spec) if spec.target == StackTargetSelector::Bound(from) => {
+                spec.target = StackTargetSelector::Bound(to);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn build_kicker_widened_body(
+    base: ExecutableBody,
+    widened: ExecutableBody,
+) -> Option<ExecutableBody> {
+    if base.instructions != widened.instructions {
+        return None;
+    }
+    let base_kind = body_target_to_single_kind(&base.target)?;
+    let widened_kind = body_target_to_single_kind(&widened.target)?;
+    if base_kind == widened_kind {
+        return None;
+    }
+    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
+    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, PROMOTED_SLOT_BINDING)
+        .with_kicker_widened_kind(widened_kind);
+    let mut instructions = base.instructions;
+    let rewrote = if is_player_single_kind(&slot.kind) {
+        rewrite_instructions_legacy_player_target(&mut instructions, PROMOTED_SLOT_BINDING)
+    } else {
+        rewrite_instructions_legacy_object_target(&mut instructions, PROMOTED_SLOT_BINDING)
+    };
+    if !rewrote {
+        return None;
+    }
+    Some(ExecutableBody::new(
+        BodyTarget::multi(MultiTargetSpec::new(vec![slot])),
+        instructions,
+    ))
+}
+
+/// Promote a single-target body into a multikicker-scaled `MultiTarget` slot (`base_count + kicker_count`)
+/// (e.g. `Strength of the Tajuru`, `Comet Storm`).
+pub(crate) fn build_kicker_count_body(
+    base: ExecutableBody,
+    base_count: u16,
+) -> Option<ExecutableBody> {
+    let kind = body_target_to_single_kind(&base.target)?;
+    let bound = TargetBound::KickerCount { base: base_count };
+    let slot = TargetSlotSpec::new(kind, bound.clone(), bound, PROMOTED_SLOT_BINDING);
+    let mut instructions = base.instructions;
+    let rewrote = if is_player_single_kind(&slot.kind) {
+        rewrite_instructions_legacy_player_target(&mut instructions, PROMOTED_SLOT_BINDING)
+    } else {
+        rewrite_instructions_legacy_object_target(&mut instructions, PROMOTED_SLOT_BINDING)
+    };
+    if !rewrote {
+        return None;
+    }
+    Some(ExecutableBody::new(
+        BodyTarget::multi(MultiTargetSpec::new(vec![slot])),
+        instructions,
+    ))
+}
+
+/// Build a Fight-with-Fire-style body where an unkicked single-target damage spell widens to a
+/// kicked divided-damage `MultiTarget` slot.
+pub(crate) fn build_kicker_widened_divided_damage_body(
+    base: ExecutableBody,
+    kicked: ExecutableBody,
+) -> Option<ExecutableBody> {
+    let base_kind = body_target_to_single_kind(&base.target)?;
+    let [Instruction::DealDamage(base_dmg)] = base.instructions.as_slice() else {
+        return None;
+    };
+    let DamageAmountSpec::Expr(base_amt) = &base_dmg.amount else {
+        return None;
+    };
+    let BodyTarget::MultiTarget(kicked_spec) = &kicked.target else {
+        return None;
+    };
+    if kicked_spec.slots.len() != 1 {
+        return None;
+    }
+    let (0, kicked_total) = kicked_spec.division_slot.as_ref()? else {
+        return None;
+    };
+    let kicked_slot = &kicked_spec.slots[0];
+    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
+    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, kicked_slot.bind_to)
+        .with_kicker_widened_kind(kicked_slot.kind)
+        .with_kicker_widened_max(kicked_slot.max.clone());
+    let total_expr = EngineValueExpr::Conditional {
+        left: Box::new(EngineValueExpr::EventValue(EventValueKind::KickerCount(0))),
+        comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+        right: Box::new(EngineValueExpr::literal(1)),
+        then_value: Box::new(kicked_total.clone()),
+        else_value: Box::new(base_amt.clone()),
+    };
+    let spec = MultiTargetSpec::new(vec![slot]).with_division_slot(0, total_expr);
+    Some(ExecutableBody::new(
+        BodyTarget::multi(spec),
+        kicked.instructions,
+    ))
+}
+
+/// Merge independent single- or multi-target clause bodies into a single `MultiTarget` body
+/// (e.g. `Magma Opus`), assigning disjoint slot bindings and shifting jump offsets cleanly.
+pub(crate) fn merge_independent_bodies_into_multi(
+    bodies: Vec<ExecutableBody>,
+) -> Option<ExecutableBody> {
+    let mut all_slots: Vec<TargetSlotSpec> = Vec::new();
+    let mut all_instructions: Vec<Instruction> = Vec::new();
+    let mut division_slot: Option<(u8, EngineValueExpr)> = None;
+    let mut next_bind_raw: u16 = 220;
+
+    for body in bodies {
+        let offset = isize::try_from(all_instructions.len()).ok()?;
+        let legacy_bounds = body_bounds_to_target_bounds(&body);
+        let mut ins = body.instructions;
+        match body.target {
+            BodyTarget::None => {}
+            BodyTarget::MultiTarget(spec) => {
+                if !spec.constraints.is_empty() {
+                    return None;
+                }
+                let base_slot_idx = u8::try_from(all_slots.len()).ok()?;
+                if let Some((div_idx, expr)) = spec.division_slot {
+                    if division_slot.is_some() {
+                        return None;
+                    }
+                    division_slot = Some((base_slot_idx.checked_add(div_idx)?, expr));
+                }
+                let mut rebind_map: Vec<(BindingId, BindingId)> = Vec::new();
+                for mut slot in spec.slots {
+                    if !slot.relations.is_empty() {
+                        return None;
+                    }
+                    let new_id = BindingId(next_bind_raw);
+                    next_bind_raw = next_bind_raw.checked_add(1)?;
+                    if slot.bind_to != new_id {
+                        rebind_map.push((slot.bind_to, new_id));
+                        slot.bind_to = new_id;
+                    }
+                    all_slots.push(slot);
+                }
+                for (old_id, new_id) in rebind_map {
+                    rebind_instructions_slot_id(&mut ins, old_id, new_id);
+                }
+            }
+            other => {
+                let kind = body_target_to_single_kind(&other)?;
+                let (min_b, max_b) = legacy_bounds;
+                let new_id = BindingId(next_bind_raw);
+                next_bind_raw = next_bind_raw.checked_add(1)?;
+                let slot = TargetSlotSpec::new(kind, min_b, max_b, new_id);
+                let rewrote = if is_player_single_kind(&slot.kind) {
+                    rewrite_instructions_legacy_player_target(&mut ins, new_id)
+                } else {
+                    rewrite_instructions_legacy_object_target(&mut ins, new_id)
+                };
+                if !rewrote {
+                    return None;
+                }
+                all_slots.push(slot);
+            }
+        }
+        for op in &mut ins {
+            op.shift_jumps(offset, 0);
+        }
+        all_instructions.extend(ins);
+    }
+
+    if all_slots.len() < 2 || all_instructions.is_empty() {
+        return None;
+    }
+    let mut spec = MultiTargetSpec::new(all_slots);
+    if let Some((idx, expr)) = division_slot {
+        spec = spec.with_division_slot(idx, expr);
+    }
+    Some(ExecutableBody::new(
+        BodyTarget::multi(spec),
+        all_instructions,
+    ))
+}
+
+fn rebind_obj_query(query: &mut ObjectQuery, from: BindingId, to: BindingId) {
+    match query {
+        ObjectQuery::Bound(id) | ObjectQuery::BoundFiltered { binding: id, .. } if *id == from => {
+            *id = to;
+        }
+        ObjectQuery::ZoneScan {
+            zone:
+                QueryZone::BattlefieldControlledBy(p)
+                | QueryZone::Hand(p)
+                | QueryZone::Library(p)
+                | QueryZone::Graveyard(p)
+                | QueryZone::ExileOwnedBy(p)
+                | QueryZone::OutsideTheGame(p),
+            ..
+        } => rebind_player_sel(p, from, to),
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            rebind_obj_query(source, from, to);
+        }
+        ObjectQuery::Union(qs) => {
+            for q in qs {
+                rebind_obj_query(q, from, to);
+            }
+        }
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            rebind_obj_query(a, from, to);
+            rebind_obj_query(b, from, to);
+        }
+        _ => {}
+    }
+}
+
+fn rebind_player_sel(sel: &mut PlayerSelector, from: BindingId, to: BindingId) {
+    match sel {
+        PlayerSelector::Bound(id) | PlayerSelector::Group(AffectedPlayers::BoundSlot(id))
+            if *id == from =>
+        {
+            *id = to;
+        }
+        PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
+            rebind_obj_query(q, from, to);
+        }
+        PlayerSelector::Filtered { base, .. } => rebind_player_sel(base, from, to),
+        _ => {}
+    }
+}
