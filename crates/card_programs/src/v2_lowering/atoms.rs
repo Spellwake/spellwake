@@ -3706,6 +3706,60 @@ pub(crate) fn lower_subject_to_player_selector(
                 }
                 other => lower_player_ref(*other, acc, ctx)?,
             };
+            if let v2::ConditionExpr::SubjectMatches {
+                subject: cond_subj,
+                filter: cond_flt,
+            } = condition.as_ref()
+                && matches!(
+                    cond_subj.as_ref(),
+                    v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                )
+            {
+                if cond_flt.flags == v2::FilterFlags::AT_RANDOM
+                    && cond_flt.predicates.is_empty()
+                    && cond_flt.any_types.is_empty()
+                    && cond_flt.all_types.is_empty()
+                    && cond_flt.forbidden_types.is_empty()
+                    && cond_flt.subtypes.is_empty()
+                    && cond_flt.controller.is_none()
+                    && cond_flt.zones.is_empty()
+                {
+                    let slot = ctx.alloc_binding()?;
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Players {
+                            selector: base,
+                            min: 1,
+                            max: 1,
+                            random: true,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
+                    return Ok(PlayerSelector::Bound(slot));
+                }
+                if ctx.has_prior_damage
+                    && cond_flt.flags.is_empty()
+                    && cond_flt.predicates.as_slice()
+                        == [v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::DealtDamageThisWay,
+                        )]
+                    && cond_flt.any_types.is_empty()
+                    && cond_flt.all_types.is_empty()
+                    && cond_flt.forbidden_types.is_empty()
+                    && cond_flt.subtypes.is_empty()
+                    && cond_flt.controller.is_none()
+                    && cond_flt.zones.is_empty()
+                    && matches!(player, v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer)
+                {
+                    return Ok(PlayerSelector::Bound(BindingId::LAST_DAMAGED_PLAYERS));
+                }
+            }
             let prev_loop = ctx.in_loop_player;
             ctx.in_loop_player = true;
             let lowered_cond = crate::v2_lowering::condition::lower_condition_expr(condition, ctx);
@@ -5097,6 +5151,29 @@ fn lower_group_filter_to_query(
         let ef = lower_object_filter(&cleaned, ctx)?;
         return Ok(ObjectQuery::Filtered {
             source: Box::new(ObjectQuery::LinkedExile { group: None }),
+            filter: Box::new(ef),
+        });
+    }
+
+    if filter.zones.is_empty()
+        && ctx.has_prior_damage
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::DealtDamageThisWay)
+            )
+        })
+    {
+        let mut cleaned = filter.clone();
+        cleaned.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::DealtDamageThisWay)
+            )
+        });
+        let ef = lower_object_filter(&cleaned, ctx)?;
+        return Ok(ObjectQuery::BoundFiltered {
+            binding: BindingId::LAST_DAMAGED_OBJECTS,
             filter: Box::new(ef),
         });
     }

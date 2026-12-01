@@ -127,6 +127,10 @@ pub(crate) fn lower_object_mutation(
                     toughness: Box::new(t_expr),
                 },
             };
+            let binds_affected = matches!(
+                query,
+                ObjectQuery::ZoneScan { .. } | ObjectQuery::Filtered { .. }
+            );
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     resolved_parts_query(query, acc),
@@ -134,6 +138,10 @@ pub(crate) fn lower_object_mutation(
                     dur,
                 ),
             )));
+            if binds_affected {
+                ctx.last_moved_binding = Some(BindingId::LAST_CONTINUOUS_AFFECTED);
+                ctx.last_antecedent_is_source = false;
+            }
             Ok(())
         }
         v2::ObjectMutation::SetDynamicBasePT {

@@ -31,6 +31,16 @@ impl EffectWindow {
         spec: &AdjustLifeSpec,
     ) -> Result<StepOutcome, EffectError> {
         let controller = entry.controller();
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_PLAYERS,
+                crate::toolbox::ExecValue::Players(Vec::new()),
+            );
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_DAMAGED_OBJECTS,
+                crate::toolbox::ExecValue::Objects(Vec::new()),
+            );
+        }
         let cursor_snap = self.resolution_cursor().cloned();
         let seats = self.eval_player_selector_at(
             controller,

@@ -18682,5 +18682,81 @@ fn wave25_granted_extras_and_per_player_casting_restrictions() {
     assert!(anya.continuous.is_some());
 }
 
+#[test]
+fn wave26_reserved_bindings_and_lowering_regressions() {
+    let vocab = test_vocab();
+
+    let zaffai = compile_card(
+        &vocab,
+        "Zaffai, Thunder Conductor",
+        "Legendary Creature — Human Shaman",
+        Some("{2}{U}{R}"),
+        Some(("1", "4")),
+        "Magecraft — Whenever you cast or copy an instant or sorcery spell, scry 1. If that spell's mana value is 5 or greater, create a 4/4 blue and red Elemental creature token. If that spell's mana value is 10 or greater, Zaffai deals 10 damage to an opponent chosen at random.",
+    );
+    assert_eq!(zaffai.triggered.len(), 1);
+
+    let withdraw = compile_card(
+        &vocab,
+        "Withdraw",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Return target creature to its owner's hand. Then return another target creature to its owner's hand unless its controller pays {1}.",
+    );
+    assert!(matches!(
+        &withdraw.kind,
+        spellwake_engine::program::ProgramKind::Spell(body)
+            if matches!(body.body.target, spellwake_engine::program::BodyTarget::MultiTarget(_))
+    ));
+
+    let eliminate = compile_card(
+        &vocab,
+        "Eliminate the Impossible",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Investigate. Creatures your opponents control get -2/-0 until end of turn. If any of them are suspected, they're no longer suspected.",
+    );
+    assert!(matches!(
+        eliminate.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let might = compile_card(
+        &vocab,
+        "Might Makes Right",
+        "Enchantment",
+        Some("{5}{R}"),
+        None,
+        "At the beginning of combat on your turn, if you control each creature on the battlefield with the greatest power, gain control of target creature an opponent controls until end of turn. Untap that creature. It gains haste until end of turn.",
+    );
+    assert_eq!(might.triggered.len(), 1);
+
+    let aurelias_fury = compile_card(
+        &vocab,
+        "Aurelia's Fury",
+        "Instant",
+        Some("{X}{R}{W}"),
+        None,
+        "Aurelia's Fury deals X damage divided as you choose among any number of targets. Tap each creature dealt damage this way. Players dealt damage this way can't cast noncreature spells this turn.",
+    );
+    assert!(matches!(
+        aurelias_fury.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+
+    let mirkwood = compile_card(
+        &vocab,
+        "Mirkwood Trapper",
+        "Creature — Elf Scout",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "Whenever a player attacks you, target attacking creature gets -2/-0 until end of turn.
+Whenever a player attacks, if they aren't attacking you, that player chooses an attacking creature. It gets +2/+0 until end of turn.",
+    );
+    assert_eq!(mirkwood.triggered.len(), 2);
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

@@ -2334,6 +2334,35 @@ pub(crate) fn lower_resolution_condition(
                 )?;
                 return Ok(rc_and(rest_rc, stat_rc));
             }
+            if let v2::SubjectRef::Player(player_ref) = subject.as_ref()
+                && filter.combat == Some(ast::CombatState::Attacking)
+                && filter.controller.is_none()
+                && filter.zones.is_empty()
+            {
+                let ctrl_rel = match player_ref {
+                    v2::PlayerRef::You => Some(ast::ControllerRelation::You),
+                    v2::PlayerRef::ThatPlayer => Some(ast::ControllerRelation::ThatPlayer),
+                    v2::PlayerRef::ActivePlayer => Some(ast::ControllerRelation::ActivePlayer),
+                    v2::PlayerRef::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
+                    v2::PlayerRef::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        Some(ast::ControllerRelation::Opponents)
+                    }
+                    _ => None,
+                };
+                if let Some(ctrl) = ctrl_rel {
+                    let mut atk_flt = filter.as_ref().clone();
+                    atk_flt.controller = Some(ctrl);
+                    if atk_flt.any_types.is_empty() && atk_flt.all_types.is_empty() {
+                        atk_flt.any_types = ast::CardTypeMask::CREATURE;
+                    }
+                    return Ok(rc_ge_one(lower_group_zone_count_expr(
+                        &atk_flt,
+                        ObjectFilterFlags::EMPTY,
+                        ctx,
+                    )?));
+                }
+            }
             if filter.flags == v2::FilterFlags::NOT_ON_BATTLEFIELD
                 && is_resolved_self_subject(subject, ctx)
             {
@@ -4137,8 +4166,20 @@ fn lower_controls_condition(
 fn lower_controls_subject_condition(
     player: v2::PlayerRef,
     subject: &v2::SubjectRef,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    if player == v2::PlayerRef::You
+        && let v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt) = subject
+        && flt.controller.is_none()
+    {
+        let mut opp_flt = flt.as_ref().clone();
+        opp_flt.controller = Some(ast::ControllerRelation::Opponents);
+        return Ok(rc_eq_zero(lower_group_zone_count_expr(
+            &opp_flt,
+            ObjectFilterFlags::EMPTY,
+            ctx,
+        )?));
+    }
     let subj = lower_match_object_ref(subject, ctx)?;
     let ctrl = match player {
         v2::PlayerRef::You => ControllerFilter::You,
