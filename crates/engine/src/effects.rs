@@ -12516,6 +12516,30 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN)
+            && self
+                .characteristics
+                .times_counters_put_on_object_this_turn
+                .get(&id)
+                .copied()
+                .unwrap_or(0)
+                == 0
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
+            && !self
+                .characteristics
+                .battle_protectors
+                .get(&id)
+                .is_some_and(|&prot| prot != controller)
+        {
+            return false;
+        }
         if let Some(binding) = clause.bound_color_filter {
             let color_ok = self
                 .resolution_cursor()

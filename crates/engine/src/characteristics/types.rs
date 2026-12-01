@@ -2670,6 +2670,12 @@ pub struct PrintedText {
         std::collections::BTreeMap<ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
     pub activation_cost_reductions:
         std::collections::BTreeMap<ActivatedAbilityId, crate::program::ValueExpr>,
+    pub activation_cost_increases:
+        std::collections::BTreeMap<ActivatedAbilityId, crate::program::ValueExpr>,
+    pub put_zone_activation_costs: std::collections::BTreeMap<
+        ActivatedAbilityId,
+        Vec<crate::activated::PutZoneActivationCost>,
+    >,
     pub activation_target_cost_reductions:
         std::collections::BTreeMap<ActivatedAbilityId, (crate::program::ObjectFilter, u8)>,
     pub zone_replacement_extras: std::collections::BTreeMap<
@@ -2711,6 +2717,7 @@ pub struct PrintedText {
     /// Optional filter restricting the permanent sacrificed for `sacrifice_creature_cast_cost`.
     pub sacrifice_cast_cost_filter: Option<crate::program::ObjectFilter>,
     pub tap_creatures_cast_cost: bool,
+    pub teamwork: Option<u8>,
     /// Reveal a colorless creature card in hand as an additional casting cost.
     pub reveal_colorless_creature_cast_cost: bool,
     pub conditional_cost: Option<crate::program::ConditionalCastCost>,
@@ -2733,6 +2740,8 @@ impl PrintedText {
             activation_hybrid_symbols: program.activation_hybrid_symbols.clone(),
             extra_activation_costs: program.extra_activation_costs.clone(),
             activation_cost_reductions: program.activation_cost_reductions.clone(),
+            activation_cost_increases: program.activation_cost_increases.clone(),
+            put_zone_activation_costs: program.put_zone_activation_costs.clone(),
             activation_target_cost_reductions: program.activation_target_cost_reductions.clone(),
             zone_replacement_extras: program.zone_replacement_extras.clone(),
             extra_cast_costs: program.extra_cast_costs.clone(),
@@ -2760,6 +2769,7 @@ impl PrintedText {
             sacrifice_creature_cast_cost: program.sacrifice_creature_cast_cost,
             sacrifice_cast_cost_filter: program.sacrifice_cast_cost_filter,
             tap_creatures_cast_cost: program.tap_creatures_cast_cost,
+            teamwork: program.teamwork,
             reveal_colorless_creature_cast_cost: program.reveal_colorless_creature_cast_cost,
             conditional_cost: program.conditional_cost.clone(),
             additional_cast_costs: program.additional_cast_costs.clone(),

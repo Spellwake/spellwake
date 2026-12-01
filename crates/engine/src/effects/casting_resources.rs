@@ -291,6 +291,8 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         let mut used = BTreeSet::new();
         let mut bargained = false;
+        let mut teamwork_power = RulesInteger::from(0);
+        let mut teamwork_count = 0usize;
         for &resource in resources {
             let id = resource.object();
             if id == spell.object || !used.insert(id) {
@@ -317,15 +319,30 @@ impl EffectWindow {
                 && physical.tapped() == Some(false);
             let symbol = match resource {
                 CastResource::SacrificeForSpell(_) => {
-                    let matches_target =
-                        if let Some(filter) = spell.printed_text.sacrifice_cast_cost_filter {
-                            let excluded = BTreeSet::new();
-                            self.matches_object_filter(
-                                filter, subject, actor, None, &excluded, evaluated,
-                            )
-                        } else {
-                            subject.is_creature()
-                        };
+                    let reduction_filter =
+                        spell
+                            .printed_text
+                            .cast_reductions
+                            .iter()
+                            .find_map(|r| match r {
+                                crate::program::CastReduction::SacrificePermanents {
+                                    filter,
+                                    ..
+                                } => Some(**filter),
+                                _ => None,
+                            });
+                    let matches_target = if let Some(filter) = spell
+                        .printed_text
+                        .sacrifice_cast_cost_filter
+                        .or(reduction_filter)
+                    {
+                        let excluded = BTreeSet::new();
+                        self.matches_object_filter(
+                            filter, subject, actor, None, &excluded, evaluated,
+                        )
+                    } else {
+                        subject.is_creature()
+                    };
                     if subject.zone != ObjectZone::Battlefield
                         || subject.controller != Some(actor)
                         || !matches_target
@@ -354,25 +371,50 @@ impl EffectWindow {
                     continue;
                 }
                 CastResource::ExileHandForAlternative(_) => {
-                    let Some(crate::program::ConditionalCastCost::ExileHandCards { color, .. }) =
-                        &spell.printed_text.conditional_cost
-                    else {
+                    let color = match &spell.printed_text.conditional_cost {
+                        Some(crate::program::ConditionalCastCost::ExileHandCards {
+                            color, ..
+                        }) => Some(*color),
+                        _ => spell
+                            .printed_text
+                            .cast_reductions
+                            .iter()
+                            .find_map(|r| match r {
+                                crate::program::CastReduction::ExileHandCards { color, .. } => {
+                                    Some(*color)
+                                }
+                                _ => None,
+                            }),
+                    };
+                    let Some(color) = color else {
                         return Err(EffectError::InvalidCastResource);
                     };
                     if physical.zone() != ObjectZone::Hand(actor)
                         || physical.card_id().is_none()
-                        || !subject.current_colors.contains(color)
+                        || !subject.current_colors.contains(&color)
                     {
                         return Err(EffectError::InvalidCastResource);
                     }
                     continue;
                 }
                 CastResource::TapCreatureForSpell(_) => {
-                    if !spell.printed_text.tap_creatures_cast_cost
+                    let has_tap_reduction =
+                        spell.printed_text.cast_reductions.iter().any(|r| {
+                            matches!(r, crate::program::CastReduction::TapCreatures { .. })
+                        });
+                    if (!spell.printed_text.tap_creatures_cast_cost
+                        && spell.printed_text.teamwork.is_none()
+                        && !has_tap_reduction)
                         || !untapped
                         || !subject.is_creature()
                     {
                         return Err(EffectError::InvalidCastResource);
+                    }
+                    if spell.printed_text.teamwork.is_some() {
+                        teamwork_count += 1;
+                        if let Some(pt) = &subject.power_toughness {
+                            teamwork_power = teamwork_power.plus(&pt.derived.power);
+                        }
                     }
                     continue;
                 }
@@ -597,6 +639,13 @@ impl EffectWindow {
             }
             *symbol = symbol.minus(&1.into());
         }
+        if let Some(min_power) = spell.printed_text.teamwork
+            && !spell.printed_text.tap_creatures_cast_cost
+            && teamwork_count > 0
+            && teamwork_power < RulesInteger::from(i64::from(min_power))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         Ok(())
     }
 
@@ -633,11 +682,9 @@ impl EffectWindow {
                 .iter()
                 .filter(|cost| matches!(cost, CastResource::TapCreatureForSpell(_)))
                 .count();
-            if paid_creatures > 0 {
-                let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
-                else {
-                    return Err(EffectError::InconsistentProgram);
-                };
+            if paid_creatures > 0
+                && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+            {
                 payload.paid_creature_taps = paid_creatures;
             }
             self.emit_from(

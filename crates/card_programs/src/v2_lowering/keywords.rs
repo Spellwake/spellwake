@@ -3731,7 +3731,13 @@ pub(crate) fn apply_face_keyword(
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:more-than-meets-the-eye")?;
             set_conditional_cost(program, ConditionalCastCost::CastTransformed(mana))
         }
-        v2::KeywordKind::Teamwork => Err(LoweringError::Unsupported("v2:kw:teamwork")),
+        v2::KeywordKind::Teamwork => {
+            let n = extract_positive_u8(&spec.param, "v2:kw:teamwork-param")?;
+            if program.teamwork.replace(n).is_some() {
+                return Err(LoweringError::Unsupported("v2:kw:duplicate-teamwork"));
+            }
+            Ok(())
+        }
         v2::KeywordKind::Paradigm => Err(LoweringError::Unsupported("v2:kw:paradigm")),
         v2::KeywordKind::Haunt => Err(LoweringError::Unsupported("v2:kw:haunt")),
         v2::KeywordKind::Storied => Err(LoweringError::Unsupported("v2:kw:storied")),

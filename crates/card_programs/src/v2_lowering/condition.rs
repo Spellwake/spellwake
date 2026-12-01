@@ -5207,9 +5207,9 @@ fn lower_condition_flag(
         v2::ConditionFlag::HasEnduringStory => Err(LoweringError::Unsupported(
             "v2:cond:flag:has-enduring-story",
         )),
-        v2::ConditionFlag::CastUsingTeamwork => Err(LoweringError::Unsupported(
-            "v2:cond:flag:cast-using-teamwork",
-        )),
+        v2::ConditionFlag::CastUsingTeamwork => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            EventValueKind::AdditionalCostPaid,
+        ))),
         v2::ConditionFlag::FirstTimeEachTurn => Err(LoweringError::Unsupported(
             "v2:cond:flag:first-time-each-turn",
         )),
@@ -6190,10 +6190,45 @@ fn lower_subject_check_condition(
                 )))
             }
         }
+        v2::SubjectConditionKind::ProtectedByOpponent => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_flags(ObjectFilterFlags::PROTECTED_BY_OPPONENT),
+            )))
+        }
+        v2::SubjectConditionKind::PutCountersOnThisTurn { by, kind } => {
+            if kind.is_none()
+                && matches!(by, None | Some(v2::PlayerRef::You))
+                && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+                    subject
+                && ((f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
+                    || (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty()))
+                && f.forbidden_types.is_empty()
+                && f.subtypes.is_empty()
+                && f.forbidden_subtypes.is_empty()
+                && f.controller.is_none()
+                && f.predicates.is_empty()
+                && f.flags.is_empty()
+            {
+                return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
+                )));
+            }
+            if kind.is_none() && by.is_none() {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                return Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any().with_flags(ObjectFilterFlags::COUNTERS_PUT_THIS_TURN),
+                )));
+            }
+            Err(LoweringError::Unsupported(
+                "v2:cond:subject:unsupported-pillar5",
+            ))
+        }
         v2::SubjectConditionKind::WasCrewedByCount { .. }
         | v2::SubjectConditionKind::CrewedByFilter(_)
         | v2::SubjectConditionKind::EnlistedThisCombat
-        | v2::SubjectConditionKind::PutCountersOnThisTurn { .. }
         | v2::SubjectConditionKind::WasCastSpellCountered { .. }
         | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::WasAttackedByFilterThisTurn(_)
@@ -6202,7 +6237,6 @@ fn lower_subject_check_condition(
         | v2::SubjectConditionKind::RegeneratesThisWay
         | v2::SubjectConditionKind::HadToAttack { .. }
         | v2::SubjectConditionKind::HasAbilityText(_)
-        | v2::SubjectConditionKind::ProtectedByOpponent
         | v2::SubjectConditionKind::CardsAboveInGraveyard { .. } => Err(
             LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
         ),
@@ -6607,7 +6641,8 @@ fn lower_event_check_condition(
             | v2::KeywordKind::Squad
             | v2::KeywordKind::Casualty
             | v2::KeywordKind::Conspire
-            | v2::KeywordKind::Replicate => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::KeywordKind::Replicate
+            | v2::KeywordKind::Teamwork => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::AdditionalCostPaid,
             ))),
             v2::KeywordKind::Tribute => Ok(rc_ge_one(EngineValueExpr::SourceState(

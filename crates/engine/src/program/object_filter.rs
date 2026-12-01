@@ -1319,6 +1319,10 @@ impl ObjectFilterFlags {
     pub const BLOCKING_ALONE: Self = Self::hi_bit(118);
     pub const HAS_LOYALTY_ABILITY: Self = Self::hi_bit(119);
     pub const HAS_ANOTHER_ACTIVATED_ABILITY: Self = Self::hi_bit(120);
+    /// Battle permanent currently protected by an opponent of the evaluating controller.
+    pub const PROTECTED_BY_OPPONENT: Self = Self::hi_bit(121);
+    /// Object that has had one or more counters put on it this turn.
+    pub const COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(122);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {

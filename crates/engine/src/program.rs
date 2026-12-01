@@ -330,6 +330,18 @@ pub enum CastCostValue {
 pub enum CastReduction {
     /// Optional additional graveyard creature exiles, reducing generic mana per selected card.
     ExileGraveyardCreatures { per_card: u8 },
+    /// Optional additional hand exiles of `color`, reducing generic mana by `per_card` each (March cycle).
+    ExileHandCards {
+        color: crate::characteristics::Color,
+        per_card: u8,
+    },
+    /// Optional additional permanent sacrifices matching `filter`, reducing generic mana by `per_card` each.
+    SacrificePermanents {
+        filter: Box<ObjectFilter>,
+        per_card: u8,
+    },
+    /// Optional additional untapped creature taps, reducing generic mana by `per_card` each.
+    TapCreatures { per_card: u8 },
     /// Reduce the generic cost by one per matching object.
     PerObject(CastCostCount),
     /// Compute the reduction from permanents the caster currently controls.
@@ -1981,9 +1993,53 @@ impl TemporaryRuleKind {
                     )
             }
             Self::TemporaryZoneReplacement(ability) => ability.uses_target(),
-            Self::TemporaryStatic { condition, .. } => condition
-                .as_deref()
-                .is_some_and(crate::toolbox::ConditionExpr::uses_target),
+            Self::TemporaryStatic {
+                ability, condition, ..
+            } => {
+                let ability_uses_target = match ability.as_ref() {
+                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::ModifyDamage {
+                                source,
+                                recipient,
+                                ..
+                            }
+                            | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                source,
+                                recipient,
+                                ..
+                            },
+                        ..
+                    } => {
+                        source.as_ref().is_some_and(filter_uses_target)
+                            || recipient_uses_target(recipient)
+                    }
+                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::RedirectDamage {
+                                source,
+                                from,
+                                to,
+                                ..
+                            },
+                        ..
+                    } => {
+                        source.as_ref().is_some_and(filter_uses_target)
+                            || recipient_uses_target(from)
+                            || matches!(
+                                to,
+                                crate::characteristics::DamageRedirectTarget::TargetObject
+                                    | crate::characteristics::DamageRedirectTarget::TargetAny
+                                    | crate::characteristics::DamageRedirectTarget::SecondTargetObject
+                            )
+                    }
+                    _ => false,
+                };
+                ability_uses_target
+                    || condition
+                        .as_deref()
+                        .is_some_and(crate::toolbox::ConditionExpr::uses_target)
+            }
             Self::DamageCantBePrevented => false,
         }
     }
@@ -3364,6 +3420,12 @@ impl SplitCard {
                         combined
                             .activation_cost_reductions
                             .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.activation_cost_increases.get(&old_id) {
+                        combined.activation_cost_increases.insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self.right.put_zone_activation_costs.get(&old_id) {
+                        combined.put_zone_activation_costs.insert(new_id, v.clone());
                     }
                     if let Some(v) = self.right.activation_target_cost_reductions.get(&old_id) {
                         combined
@@ -9113,6 +9175,7 @@ impl ExecutableBody {
                         | StaticDamageRule::ReplaceSubtypeCombatWithMill(_)
                         | StaticDamageRule::LethalUsesPower
                         | StaticDamageRule::DamageCannotBePrevented
+                        | StaticDamageRule::CombatDamageCannotBePrevented { .. }
                         | StaticDamageRule::MinimumLifeTotal { .. } => true,
                         StaticDamageRule::ModifyDamage { recipient, .. }
                         | StaticDamageRule::ConditionalModifyDamage { recipient, .. } => {
@@ -10355,6 +10418,13 @@ pub struct Program {
         BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
     /// World-evaluable generic mana cost reductions keyed by activated ability identity.
     pub activation_cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// World-evaluable generic mana cost increases keyed by activated ability identity.
+    pub activation_cost_increases: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// Non-mana zone-movement activation costs (hand/graveyard/linked-exile/self -> library/graveyard).
+    pub put_zone_activation_costs: BTreeMap<
+        crate::activated::ActivatedAbilityId,
+        Vec<crate::activated::PutZoneActivationCost>,
+    >,
     /// Generic mana cost reduction when activating an ability targeting a permanent matching `ObjectFilter`.
     pub activation_target_cost_reductions:
         BTreeMap<crate::activated::ActivatedAbilityId, (ObjectFilter, u8)>,
@@ -10469,6 +10539,8 @@ pub struct Program {
     pub gift: Option<GiftKind>,
     /// CR 702.153 Casualty N: optional additional cost sacrificing a creature with power >= N to copy this spell.
     pub casualty: Option<u8>,
+    /// Teamwork N: optional additional cost tapping any number of controlled creatures with total power >= N.
+    pub teamwork: Option<u8>,
     /// CR 702.78 Conspire: optional additional cost tapping 2 untapped creatures sharing a color to copy this spell.
     pub conspire: bool,
     /// CR 702.52 Dredge N: replace a draw while in graveyard by milling N cards and returning this card to hand.
@@ -10675,6 +10747,8 @@ impl Program {
             activation_hybrid_symbols: BTreeMap::new(),
             extra_activation_costs: BTreeMap::new(),
             activation_cost_reductions: BTreeMap::new(),
+            activation_cost_increases: BTreeMap::new(),
+            put_zone_activation_costs: BTreeMap::new(),
             activation_target_cost_reductions: BTreeMap::new(),
             zone_replacement_extras: BTreeMap::new(),
             extra_cast_costs: Vec::new(),
@@ -10738,6 +10812,7 @@ impl Program {
             static_conditions: BTreeMap::new(),
             gift: None,
             casualty: None,
+            teamwork: None,
             conspire: false,
             dredge: None,
             assist: false,
@@ -11727,6 +11802,9 @@ impl Program {
             if matches!(
                 reduction,
                 CastReduction::ExileGraveyardCreatures { per_card: 0 }
+                    | CastReduction::ExileHandCards { per_card: 0, .. }
+                    | CastReduction::SacrificePermanents { per_card: 0, .. }
+                    | CastReduction::TapCreatures { per_card: 0 }
                     | CastReduction::CountZone { per_card: 0, .. }
                     | CastReduction::Conditional { discount: 0, .. }
                     | CastReduction::IfTargets { discount: 0, .. }
@@ -11734,7 +11812,8 @@ impl Program {
                 return Err(DefinitionError::CastingCost);
             }
             if let CastReduction::CountZone { filter, .. }
-            | CastReduction::IfTargets { filter, .. } = reduction
+            | CastReduction::IfTargets { filter, .. }
+            | CastReduction::SacrificePermanents { filter, .. } = reduction
             {
                 filter
                     .validate_vocabulary(vocabulary)
@@ -12405,6 +12484,16 @@ impl Program {
         }
         for expr in self.activation_cost_reductions.values() {
             expr.validate_world_expr(vocabulary)?;
+        }
+        for expr in self.activation_cost_increases.values() {
+            expr.validate_world_expr(vocabulary)?;
+        }
+        for costs in self.put_zone_activation_costs.values() {
+            for c in costs {
+                if let Some(f) = &c.filter {
+                    f.validate_vocabulary(vocabulary)?;
+                }
+            }
         }
         for (filter, discount) in self.activation_target_cost_reductions.values() {
             if *discount == 0 {

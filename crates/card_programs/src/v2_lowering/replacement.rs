@@ -6127,8 +6127,61 @@ fn try_lower_damage_event_instead(
         }
     }
 
-    // 4. Non-optional fixed or dynamic prevention cap (`PreventDamage { amount: Some(...) }`).
-    let prevent_cap_expr = match instead {
+    // 3b. Damage multiplier (`it deals double that damage instead`, e.g. Solphim, The Rollercrusher Ride).
+    if let [
+        v2::Effect::DealDamage {
+            amount: v2::ValueExpr::Mul(lhs, rhs),
+            ..
+        },
+    ] = instead
+    {
+        let mult_factor = match (lhs.as_ref(), rhs.as_ref()) {
+            (
+                v2::ValueExpr::Const(k),
+                v2::ValueExpr::PriorActionCount(
+                    v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                ),
+            )
+            | (
+                v2::ValueExpr::PriorActionCount(
+                    v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                ),
+                v2::ValueExpr::Const(k),
+            ) => u8::try_from(*k).ok().filter(|&v| v >= 2),
+            _ => None,
+        };
+        if let Some(factor) = mult_factor {
+            let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+            let recipient = match event_target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            return Ok(Some((
+                build_modify_damage_ability(
+                    static_cond,
+                    src_flt,
+                    src_ctrl,
+                    recipient,
+                    damage_kind,
+                    StaticDamageOp::Multiply(factor),
+                    ctx,
+                ),
+                None,
+            )));
+        }
+    }
+
+    // 4. Fixed or dynamic prevention cap (`PreventDamage { amount: Some(...) }`, optionally wrapped in `Optional`).
+    let unwrapped_instead = match instead {
+        [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            },
+        ] => body.as_slice(),
+        other => other,
+    };
+    let prevent_cap_expr = match unwrapped_instead {
         [
             v2::Effect::PreventDamage {
                 amount: Some(amt),

@@ -7754,6 +7754,9 @@ fn cast_reductions(values: &[spellwake_engine::program::CastReduction]) -> Value
                 CastReduction::Conditional { condition, discount } => json!({"tag":"Conditional","condition":format!("{condition:?}"),"discount":discount}),
                 CastReduction::IfTargets { filter, discount } => json!({"tag":"IfTargets","filter":format!("{filter:?}"),"discount":discount}),
                 CastReduction::Dynamic(expr) => json!({"tag":"Dynamic","expr":format!("{expr:?}")}),
+                CastReduction::ExileHandCards { color, per_card } => json!({"tag":"ExileHandCards","color":format!("{color:?}"),"per_card":per_card}),
+                CastReduction::SacrificePermanents { filter, per_card } => json!({"tag":"SacrificePermanents","filter":format!("{filter:?}"),"per_card":per_card}),
+                CastReduction::TapCreatures { per_card } => json!({"tag":"TapCreatures","per_card":per_card}),
             })
             .collect::<Vec<_>>()
     )
@@ -8302,6 +8305,8 @@ pub fn decode_for_owner(
         any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: BTreeMap::new(),
+        activation_cost_increases: BTreeMap::new(),
+        put_zone_activation_costs: BTreeMap::new(),
         activation_target_cost_reductions: BTreeMap::new(),
         zone_replacement_extras: BTreeMap::new(),
         cast_timing: None,
@@ -8314,6 +8319,7 @@ pub fn decode_for_owner(
         entry_tap_unless: None,
         gift: None,
         casualty: None,
+        teamwork: None,
         conspire: false,
         dredge: None,
         assist: false,
@@ -9703,6 +9709,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     op,
                 } => {
                     json!({"tag":"ConditionalModifyDamage","id":id.0,"condition":format!("{condition:?}"),"source":format!("{source:?}"),"source_controller":format!("{source_controller:?}"),"recipient":format!("{recipient:?}"),"kind":format!("{kind:?}"),"op":format!("{op:?}")})
+                }
+                StaticDamageRule::CombatDamageCannotBePrevented {
+                    controlled_creatures_only,
+                } => {
+                    json!({"tag":"CombatDamageCannotBePrevented","id":id.0,"controlled_creatures_only":controlled_creatures_only})
                 }
             };
         }
