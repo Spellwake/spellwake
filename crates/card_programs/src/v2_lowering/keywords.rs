@@ -2920,7 +2920,9 @@ pub(crate) fn apply_face_keyword(
                     program,
                     StaticContinuousAbility::Modifier {
                         id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::Ascend,
+                        rule: StaticModifierRule::ThresholdDesignation(
+                            spellwake_engine::characteristics::ThresholdDesignation::CitysBlessing,
+                        ),
                     },
                 );
                 Ok(())
@@ -3953,8 +3955,49 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Paradigm => Err(LoweringError::Unsupported("v2:kw:paradigm")),
-        v2::KeywordKind::Haunt => Err(LoweringError::Unsupported("v2:kw:haunt")),
-        v2::KeywordKind::Storied => Err(LoweringError::Unsupported("v2:kw:storied")),
+        v2::KeywordKind::Haunt if spec.param.is_none() => {
+            let condition = if is_spell {
+                TriggerSpec::keyword(
+                    spellwake_engine::program::TriggerKeywordEvent::HauntSpellResolved,
+                )
+                .in_zone(TriggerZone::Graveyard)
+            } else {
+                TriggerSpec::dies(ObjectFilter::self_object())
+            };
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition,
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::Object {
+                        zone: spellwake_engine::program::TargetZone::Battlefield,
+                        filter: ObjectFilter::creature(),
+                    },
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Targets,
+                        ObjectMutation::KeywordZoneAction(
+                            spellwake_engine::toolbox::KeywordZoneOp::ExileHauntingTarget,
+                        ),
+                    )))],
+                ),
+            });
+            Ok(())
+        }
+        v2::KeywordKind::Storied if spec.param.is_none() => {
+            if is_spell {
+                return Err(LoweringError::Unsupported("v2:kw:storied-on-spell"));
+            }
+            push_static(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ThresholdDesignation(
+                        spellwake_engine::characteristics::ThresholdDesignation::EnduringStory,
+                    ),
+                },
+            );
+            Ok(())
+        }
         v2::KeywordKind::Epic => Err(LoweringError::Unsupported("v2:kw:epic")),
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-keyword")),
     }

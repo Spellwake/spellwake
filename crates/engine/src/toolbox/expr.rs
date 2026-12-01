@@ -253,7 +253,20 @@ impl ConditionExpr {
     #[must_use]
     pub fn has_city_blessing() -> Self {
         Self::ge(
-            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasCityBlessing),
+            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasDesignation(
+                crate::characteristics::ThresholdDesignation::CitysBlessing,
+            )),
+            1,
+        )
+    }
+
+    /// Controller has an enduring story (Storied).
+    #[must_use]
+    pub fn has_enduring_story() -> Self {
+        Self::ge(
+            ValueExpr::PlayerStat(PlayerStatExpr::ControllerHasDesignation(
+                crate::characteristics::ThresholdDesignation::EnduringStory,
+            )),
             1,
         )
     }

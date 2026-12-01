@@ -410,7 +410,7 @@ pub enum PlayerStatExpr {
     },
     DescendedThisTurn,
     CommittedCrimeThisTurn,
-    ControllerHasCityBlessing,
+    ControllerHasDesignation(crate::characteristics::ThresholdDesignation),
     AnyOpponentPoisoned,
     /// Current life total of any resolving player.
     PlayerLife(ResolvingPlayer),
@@ -2987,7 +2987,7 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentDealtDamageThisTurn { .. }
                 | PlayerStatExpr::DescendedThisTurn
                 | PlayerStatExpr::CommittedCrimeThisTurn
-                | PlayerStatExpr::ControllerHasCityBlessing
+                | PlayerStatExpr::ControllerHasDesignation(_)
                 | PlayerStatExpr::AnyOpponentPoisoned
                 | PlayerStatExpr::LoyaltyActivatedThisTurn
                 | PlayerStatExpr::IsOwnMainPhase

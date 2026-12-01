@@ -5090,8 +5090,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .contains(&ctx.controller),
             )
             .into(),
-            PlayerStatExpr::ControllerHasCityBlessing => {
-                i64::from(ctx.state.city_blessing.contains(&ctx.controller)).into()
+            PlayerStatExpr::ControllerHasDesignation(kind) => {
+                let has = match kind {
+                    crate::characteristics::ThresholdDesignation::CitysBlessing => {
+                        ctx.state.city_blessing.contains(&ctx.controller)
+                    }
+                    crate::characteristics::ThresholdDesignation::EnduringStory => {
+                        ctx.state.has_enduring_story(ctx.controller)
+                    }
+                };
+                i64::from(has).into()
             }
             PlayerStatExpr::PlayerLife(role) => resolve_world_player(ctx, *role)
                 .and_then(|seat| ctx.life?.get(seat).cloned())

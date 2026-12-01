@@ -2089,6 +2089,19 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|o| o.zone() == ObjectZone::Exile)
         });
+        self.characteristics
+            .haunting_target
+            .retain(|haunter, haunted| {
+                self.window
+                    .cards()
+                    .get(*haunter)
+                    .is_some_and(|o| o.zone() == ObjectZone::Exile)
+                    && self
+                        .window
+                        .cards()
+                        .get(*haunted)
+                        .is_some_and(|o| o.zone() == ObjectZone::Battlefield)
+            });
         self.characteristics.granted_suspend.retain(|id| {
             self.window
                 .cards()

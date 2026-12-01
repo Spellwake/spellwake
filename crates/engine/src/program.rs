@@ -6995,6 +6995,21 @@ impl ExecutableBody {
                             }
                             None
                         }
+                        crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::ExileHauntingTarget,
+                        ) => {
+                            if !matches!(
+                                self.target,
+                                BodyTarget::Object {
+                                    zone: TargetZone::Battlefield,
+                                    ..
+                                }
+                            ) || !matches!(context, BodyContext::TriggerBound { .. })
+                            {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            None
+                        }
                         _ => None,
                     };
                     toolbox_merge_family(family, op_fam)?
@@ -12628,7 +12643,7 @@ impl Program {
                 if self.triggered.iter().any(|ability| {
                     !matches!(
                         ability.condition.zone,
-                        TriggerZone::Graveyard | TriggerZone::Any
+                        TriggerZone::Graveyard | TriggerZone::Exile | TriggerZone::Any
                     ) && !matches!(
                         ability.condition.event,
                         TriggerEvent::SpellCast {

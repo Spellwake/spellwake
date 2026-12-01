@@ -16,6 +16,8 @@ pub enum TriggerZone {
     Graveyard,
     Stack,
     CommandZone,
+    /// Functions while the source card is in exile (for example, Haunt CR 702.55c).
+    Exile,
     /// Functions from any zone (for example, self-cycled triggers after discard).
     Any,
 }
@@ -29,6 +31,7 @@ impl TriggerZone {
             Self::Graveyard => matches!(zone, ObjectZone::Graveyard(_)),
             Self::Stack => matches!(zone, ObjectZone::Stack),
             Self::CommandZone => matches!(zone, ObjectZone::Command),
+            Self::Exile => matches!(zone, ObjectZone::Exile),
             Self::Any => true,
         }
     }
@@ -82,6 +85,8 @@ pub enum DiesTriggerMode {
     Blitz,
     /// Permanent put into a graveyard or command zone from the battlefield.
     OrCommandZone,
+    /// Permanent haunted by this exiled card dies (CR 702.55b/c).
+    HauntedCreature,
 }
 
 /// Player scope for step and spell-cast triggers.
@@ -341,10 +346,14 @@ pub enum StatusTriggerKind {
 pub enum TriggerKeywordEvent {
     Upkeep(UpkeepKeyword),
     Counter(CounterKeyword),
-    Soulbond { entrant_only: bool },
+    Soulbond {
+        entrant_only: bool,
+    },
     Evolve,
     Graft,
     Increment,
+    /// Instant or sorcery card with haunt is put into a graveyard after resolving (CR 702.55a).
+    HauntSpellResolved,
 }
 
 /// Planechase planar trigger event (207 real-paper Planes and Phenomena).

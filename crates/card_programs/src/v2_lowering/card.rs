@@ -1917,7 +1917,18 @@ fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
             subject,
             ..
         } => !matches!(subject, v2::SubjectRef::SelfObject),
-        v2::TriggerEvent::Dies { subject } => !matches!(subject, v2::SubjectRef::SelfObject),
+        v2::TriggerEvent::Dies { subject } => {
+            let is_haunted_creature = matches!(
+                subject,
+                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                    if matches!(
+                        f.predicates.as_slice(),
+                        [v2::FilterPredicate::AttachedTo(target)]
+                            if matches!(target.as_ref(), v2::SubjectRef::SelfObject)
+                    )
+            );
+            !matches!(subject, v2::SubjectRef::SelfObject) && !is_haunted_creature
+        }
         v2::TriggerEvent::ForcedDiscard { subject, .. } => {
             !matches!(subject, v2::SubjectRef::SelfObject)
         }
