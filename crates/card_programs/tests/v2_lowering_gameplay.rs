@@ -24501,5 +24501,69 @@ fn lane_b_w6_player_protection_blocks_opponent_targeting_gameplay() {
     assert_eq!(object(&game, 2).zone(), ObjectZone::Stack);
 }
 
+#[test]
+fn lane_a_wave_a7_fiery_bombardment_chroma_sacrificed_creature_deals_red_symbol_damage() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], vec!["Goblin".to_string()])
+            .expect("vocab"),
+    );
+    let bombardment = compile_card(
+        &vocab,
+        "Fiery Bombardment",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "Chroma — {2}, Sacrifice a creature: This enchantment deals damage to any target equal to the number of red mana symbols in the sacrificed creature's mana cost.",
+    );
+    let triple_red = compile_card(
+        &vocab,
+        "Goblin Chainwhirler",
+        "Creature — Goblin",
+        Some("{R}{R}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bombardment,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: triple_red,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        10,
+    );
+    let start_life = life(&game, BOB);
+    let act = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            granting_effect: None,
+            target: Some(TargetRef::Player(BOB)),
+            objects: vec![object(&game, 2).id()],
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&act, 2).zone(), ObjectZone::Graveyard(ALICE));
+    let after = resolve_top(&act);
+    assert_eq!(
+        life(&after, BOB),
+        start_life.minus(&3.into()),
+        "Fiery Bombardment should deal 3 damage for {{R}}{{R}}{{R}} sacrificed creature"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

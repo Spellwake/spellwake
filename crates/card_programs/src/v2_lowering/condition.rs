@@ -5262,6 +5262,16 @@ fn lower_shares_type_condition(
                 } else {
                     spellwake_engine::program::RelationReference::AnotherInLastMoved
                 })
+            } else if other_flt.any_spell
+                && other_flt.zones.is_empty()
+                && other_flt.stat_bounds.is_empty()
+                && !other_flt.predicates.is_empty()
+                && other_flt
+                    .predicates
+                    .iter()
+                    .all(|p| matches!(p, v2::FilterPredicate::CastThisTurn))
+            {
+                Some(spellwake_engine::program::RelationReference::SpellCastThisTurn)
             } else if other_flt.any_permanent
                 && other_flt.zones.is_empty()
                 && other_flt.predicates.is_empty()
@@ -7294,9 +7304,12 @@ fn lower_subject_check_condition(
         v2::SubjectConditionKind::HadCountersOnIt => Err(LoweringError::Unsupported(
             "v2:cond:subject:had-counters-on-it",
         )),
-        v2::SubjectConditionKind::AttackedBattleThisTurn => Err(LoweringError::Unsupported(
-            "v2:cond:subject:attacked-battle",
-        )),
+        v2::SubjectConditionKind::AttackedBattleThisTurn => {
+            let flt = EngineObjectFilter::any().with_turn_history(
+                spellwake_engine::program::ObjectTurnHistory::AttackedBattleThisTurn,
+            );
+            lower_subject_matches_filter_rc(subject, flt, ctx)
+        }
         // --- Stage 4B Pillar 5 ---
         v2::SubjectConditionKind::DealtDamageBySelfThisTurn { combat_only } => {
             if *combat_only {
@@ -7911,7 +7924,13 @@ fn lower_event_check_condition(
             | v2::PriorActionKind::ShuffledThisWay
             | v2::PriorActionKind::PutIntoHandThisWay
             | v2::PriorActionKind::LifeLostThisWay
-            | v2::PriorActionKind::LifeGainedThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::PriorActionKind::LifeGainedThisWay
+            | v2::PriorActionKind::CastThisWay
+            | v2::PriorActionKind::PlayedOrCastThisWay
+            | v2::PriorActionKind::CounteredThisWay
+            | v2::PriorActionKind::GainedControlThisWay
+            | v2::PriorActionKind::PhasedOutThisWay
+            | v2::PriorActionKind::GoadedThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::LastActionSucceeded,
             ))),
             v2::PriorActionKind::DamagePreventedThisWay => Ok(rc_ge_one(

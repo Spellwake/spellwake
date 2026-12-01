@@ -3588,7 +3588,8 @@ fn matches_world_clause_with_loop(
             | RelationReference::LastMoved
             | RelationReference::Bound(_)
             | RelationReference::AnotherInLastMoved
-            | RelationReference::AnotherInBound(_) => {}
+            | RelationReference::AnotherInBound(_)
+            | RelationReference::SpellCastThisTurn => {}
         }
         let matched = eval_relation_predicate(
             p,
@@ -3771,6 +3772,13 @@ fn eval_world_object_stat(
                 .colored_mana_symbols
                 .values()
                 .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+        ),
+        ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+            o.defined
+                .colored_mana_symbols
+                .get(&color)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
         ),
         ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
             ctx.state.regenerated_this_turn(o.object),
@@ -7223,6 +7231,10 @@ pub(crate) fn matches_object_filter_state_flags(
                 .controller
                 .and_then(|ctrl| st.attacked_during_controllers_last_turn.get(&ctrl))
                 .is_some_and(|set| set.contains(&id)),
+            crate::program::ObjectTurnHistory::AttackedBattleThisTurn => {
+                st.attacked_battle_this_turn.contains(&id)
+            }
+            crate::program::ObjectTurnHistory::NthSpellCastThisTurn { .. } => true,
             crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
             | crate::program::ObjectTurnHistory::CrewedSourceThisTurn
             | crate::program::ObjectTurnHistory::AttackingMostLifePlayer
@@ -8608,7 +8620,8 @@ pub(crate) fn matches_selector_extra_filter(
                 | RelationReference::LastMoved
                 | RelationReference::Bound(_)
                 | RelationReference::AnotherInLastMoved
-                | RelationReference::AnotherInBound(_) => {}
+                | RelationReference::AnotherInBound(_)
+                | RelationReference::SpellCastThisTurn => {}
             }
             if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat) {
                 return false;

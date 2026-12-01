@@ -2354,10 +2354,40 @@ fn lower_face_v2_inner(
             };
         }
         if !spell_exec_effects.is_empty() {
+            fn cost_has_exile(cost: &v2::Cost) -> bool {
+                match cost {
+                    v2::Cost::Exile { .. }
+                    | v2::Cost::ExileTop { .. }
+                    | v2::Cost::ExileTopMatching { .. } => true,
+                    v2::Cost::Or(a, b) => cost_has_exile(a) || cost_has_exile(b),
+                    _ => false,
+                }
+            }
+            fn cost_has_reveal_or_choose(cost: &v2::Cost) -> bool {
+                match cost {
+                    v2::Cost::RevealFromHand { .. }
+                    | v2::Cost::Behold(_)
+                    | v2::Cost::ChooseObject(_) => true,
+                    v2::Cost::Or(a, b) => {
+                        cost_has_reveal_or_choose(a) || cost_has_reveal_or_choose(b)
+                    }
+                    _ => false,
+                }
+            }
             let prev_is_spell = ctx.is_spell_body;
+            let prev_exiled_cost = ctx.has_exiled_cost_card;
+            let prev_revealed_cost = ctx.has_revealed_cost_card;
             ctx.is_spell_body = true;
+            ctx.has_exiled_cost_card = compiled.statics.iter().any(|s| {
+                matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_exile))
+            });
+            ctx.has_revealed_cost_card = compiled.statics.iter().any(|s| {
+                matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_reveal_or_choose))
+            });
             let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
+            ctx.has_exiled_cost_card = prev_exiled_cost;
+            ctx.has_revealed_cost_card = prev_revealed_cost;
             let (body, modes) = spell_res?;
             if let ProgramKind::Spell(spell) = &mut program.kind {
                 spell.body = body;

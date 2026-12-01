@@ -13987,6 +13987,32 @@ fn lower_branch_condition(
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
 
+    // Hoisted per-creature keyword check wrapping a group mutation (e.g. Akroma, Vision of Ixidor:
+    // "each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike...").
+    if else_body.is_empty()
+        && let v2::ConditionExpr::HasKeyword { subject, keyword } = cond
+        && matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature)
+        )
+        && let [
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt),
+                mutation,
+                duration,
+            },
+        ] = then_body
+    {
+        let mut restricted = flt.clone();
+        restricted.required_keywords.push(*keyword);
+        let rewritten = v2::Effect::MutateObject {
+            subject: v2::SubjectRef::Each(restricted),
+            mutation: mutation.clone(),
+            duration: duration.clone(),
+        };
+        return lower_step_with_target_dispatch(&rewritten, acc, ctx);
+    }
+
     if let Some((payer, pay_cost)) = extract_player_pays_cost_condition(cond) {
         if then_body.is_empty() && !else_body.is_empty() {
             return lower_unless(else_body, Some(payer), Some(&pay_cost), None, acc, ctx);
@@ -15579,8 +15605,30 @@ fn lower_for_each_over_query(
         ctx.last_player_target = Some(rp);
     }
     ctx.in_loop_object = Some(bind_item);
+    let prev_loop_diff = ctx.prior_compare_diff.take();
+    if let ObjectQuery::ZoneScan { filter: qf, .. }
+    | ObjectQuery::Filtered { filter: qf, .. }
+    | ObjectQuery::BoundFiltered { filter: qf, .. } = &query
+        && qf
+            .clauses()
+            .0
+            .flags
+            .contains(spellwake_engine::program::ObjectFilterFlags::POWER_GREATER_THAN_BASE)
+    {
+        ctx.prior_compare_diff = Some((
+            EngineValueExpr::ObjectStat {
+                subject: ValueObjectRef::BoundObject(bind_item),
+                stat: ObjectStatKind::Power,
+            },
+            EngineValueExpr::ObjectStat {
+                subject: ValueObjectRef::BoundObject(bind_item),
+                stat: ObjectStatKind::BasePower,
+            },
+        ));
+    }
     let snap = CtxFlowSnapshot::capture(ctx);
     let sub_body_res = lower_effect_body(body, ctx);
+    ctx.prior_compare_diff = prev_loop_diff;
     let sub_body = match sub_body_res {
         Ok(b) => b,
         Err(

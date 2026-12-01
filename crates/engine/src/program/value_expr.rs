@@ -109,6 +109,8 @@ pub enum ObjectStatKind {
     EntryChosenNumber,
     /// Number of colored mana symbols in the object's mana cost (CR 202.2).
     ColoredManaSymbols,
+    /// Number of mana symbols of a specific color in the object's mana cost (CR 202.2 / Chroma).
+    ManaSymbolsOfColor(crate::characteristics::Color),
     /// Number of times this permanent regenerated during the current turn.
     TimesRegeneratedThisTurn,
 }
@@ -3100,6 +3102,7 @@ impl ValueExpr {
                     | ObjectStatKind::TimesAttackedThisTurn
                     | ObjectStatKind::EntryChosenNumber
                     | ObjectStatKind::ColoredManaSymbols
+                    | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn => {
                         if facts.has_object_or_spell_target {
                             Ok(())

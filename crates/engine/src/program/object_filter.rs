@@ -1629,6 +1629,8 @@ pub enum RelationReference {
     AnotherInLastMoved,
     /// Another object (`oid != id`) in the `ExecEnv` object set bound at `BindingId`.
     AnotherInBound(crate::toolbox::BindingId),
+    /// Any spell cast by any player during the current turn (e.g. Twinning Glass).
+    SpellCastThisTurn,
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing
@@ -1682,6 +1684,15 @@ pub enum ObjectTurnHistory {
     AttackingMostLifePlayer,
     /// Creature was tapped this turn to pay for the ability source's activated abilities (e.g. Vodalian War Machine).
     TappedForSourceAbilitiesThisTurn,
+    /// Creature attacked a battle this turn (e.g. War Historian, War-Trained Slasher, Thrashing Frontliner).
+    AttackedBattleThisTurn,
+    /// Spell (or permanent cast as a spell) was the `ordinal`-th spell matching `(card_types, subtype)`
+    /// cast by its controller this turn (1-based; e.g. Codespell Cleric, Alania, Vengevine).
+    NthSpellCastThisTurn {
+        ordinal: u8,
+        card_types: CardTypeMask,
+        subtype: Option<CreatureTypeId>,
+    },
 }
 
 /// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).

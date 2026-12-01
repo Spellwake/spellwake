@@ -1545,7 +1545,7 @@ fn apply_stat_bounds_to_clause(
         } = bound.value.as_ref()
             && matches!(
                 subject.as_ref(),
-                v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature)
             )
         {
             match (bound.stat, bound.op, rhs_stat) {
@@ -1573,8 +1573,12 @@ fn apply_stat_bounds_to_clause(
                         && !ctx.has_spell_target
                         && !ctx.attached_host_antecedent
                         && ctx.last_moved_binding.is_none()
-                        && !ctx.trigger_has_object_subject
-                        && !ctx.self_antecedent =>
+                        && ((!ctx.trigger_has_object_subject && !ctx.self_antecedent)
+                            || (ctx.self_antecedent
+                                && matches!(
+                                    subject.as_ref(),
+                                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCreature)
+                                ))) =>
                 {
                     clause.flags = clause
                         .flags
@@ -2999,8 +3003,23 @@ fn apply_predicates_to_clause(
                 clause.controller = ControllerFilter::You;
                 clause.owner = ControllerFilter::OwnerYou;
             }
-            v2::FilterPredicate::NthSpellCastThisTurn(_) => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:nth-spell"));
+            v2::FilterPredicate::NthSpellCastThisTurn(ordinal) => {
+                if *ordinal == 0 || clause.turn_history.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:nth-spell"));
+                }
+                let card_types = clause.required_types.union(clause.any_types);
+                let subtype = match clause.subtypes {
+                    SubtypeFilter::Any => None,
+                    SubtypeFilter::Has(id) => Some(id),
+                    _ => return Err(LoweringError::Unsupported("v2:filter:pred:nth-spell")),
+                };
+                clause.turn_history = Some(
+                    spellwake_engine::program::ObjectTurnHistory::NthSpellCastThisTurn {
+                        ordinal: *ordinal,
+                        card_types,
+                        subtype,
+                    },
+                );
             }
             v2::FilterPredicate::TargetsSubject(subj) => {
                 apply_combat_targets_subject(clause, pending_blocking_or_blocked_by, subj, ctx)?;
@@ -5883,6 +5902,34 @@ fn apply_shares_property(
                     (v2::SharedProperty::Name, true) => {
                         Some(spellwake_engine::program::ObjectRelation::DifferentName)
                     }
+                    (v2::SharedProperty::ManaValue, false) => {
+                        Some(spellwake_engine::program::ObjectRelation::ManaValueCompare(
+                            Comparison::Equal,
+                        ))
+                    }
+                    (v2::SharedProperty::ManaValue, true) => {
+                        Some(spellwake_engine::program::ObjectRelation::ManaValueCompare(
+                            Comparison::NotEqual,
+                        ))
+                    }
+                    (v2::SharedProperty::Power, false) => Some(
+                        spellwake_engine::program::ObjectRelation::PowerCompare(Comparison::Equal),
+                    ),
+                    (v2::SharedProperty::Power, true) => {
+                        Some(spellwake_engine::program::ObjectRelation::PowerCompare(
+                            Comparison::NotEqual,
+                        ))
+                    }
+                    (v2::SharedProperty::Toughness, false) => {
+                        Some(spellwake_engine::program::ObjectRelation::ToughnessCompare(
+                            Comparison::Equal,
+                        ))
+                    }
+                    (v2::SharedProperty::Toughness, true) => {
+                        Some(spellwake_engine::program::ObjectRelation::ToughnessCompare(
+                            Comparison::NotEqual,
+                        ))
+                    }
                     _ => None,
                 };
                 if let Some(relation) = rel {
@@ -5892,6 +5939,8 @@ fn apply_shares_property(
                 }
             }
             if let v2::SubjectRef::Group(ref_flt)
+            | v2::SubjectRef::All(ref_flt)
+            | v2::SubjectRef::Each(ref_flt)
             | v2::SubjectRef::Counted {
                 filter: ref_flt, ..
             } = other
@@ -8336,7 +8385,9 @@ pub(crate) const fn lower_target_chooser(player: v2::PlayerRef) -> Option<Target
         | v2::PlayerRef::AttackingPlayer
         | v2::PlayerRef::DefendingPlayer
         | v2::PlayerRef::EnchantedPlayer
-        | v2::PlayerRef::TargetPlayer => Some(TargetChooser::RelatedPlayer),
+        | v2::PlayerRef::TargetPlayer
+        | v2::PlayerRef::ItsController
+        | v2::PlayerRef::ItsOwner => Some(TargetChooser::RelatedPlayer),
         _ => None,
     }
 }

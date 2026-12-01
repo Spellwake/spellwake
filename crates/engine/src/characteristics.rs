@@ -85,6 +85,8 @@ pub struct DungeonProgress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastSpellTurnRecord {
     pub(crate) object: ObjectId,
+    pub(crate) card: Option<CardId>,
+    pub(crate) name: Option<crate::program::ExactNameKey>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
     pub(crate) supertypes: crate::program::SupertypeMask,
@@ -199,6 +201,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) tokens_created_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) attacking_creatures_this_turn: BTreeMap<SeatId, BTreeSet<ObjectId>>,
     pub(crate) attacked_objects_this_turn: BTreeSet<ObjectId>,
+    pub(crate) attacked_battle_this_turn: BTreeSet<ObjectId>,
     pub(crate) attacked_records_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     pub(crate) blocked_objects_this_turn: BTreeSet<ObjectId>,
     pub(crate) entered_objects_this_turn: BTreeSet<ObjectId>,
@@ -586,6 +589,7 @@ impl Default for CharacteristicState {
             tokens_created_this_turn: BTreeMap::new(),
             attacking_creatures_this_turn: BTreeMap::new(),
             attacked_objects_this_turn: BTreeSet::new(),
+            attacked_battle_this_turn: BTreeSet::new(),
             attacked_records_this_turn: BTreeMap::new(),
             blocked_objects_this_turn: BTreeSet::new(),
             entered_objects_this_turn: BTreeSet::new(),
@@ -1493,6 +1497,7 @@ impl CharacteristicState {
         self.lands_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
+        self.attacked_battle_this_turn.clear();
         self.attacked_records_this_turn.clear();
         self.put_into_gy_this_turn.clear();
         self.put_into_gy_from_library_this_turn.clear();

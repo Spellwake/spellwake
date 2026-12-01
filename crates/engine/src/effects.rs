@@ -12855,6 +12855,41 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(crate::program::ObjectTurnHistory::NthSpellCastThisTurn {
+            ordinal,
+            card_types,
+            subtype,
+        }) = clause.turn_history
+        {
+            let target_ord = usize::from(ordinal);
+            let obj_card = self.window.cards().get(id).and_then(|c| c.card_id());
+            let ok = target_ord > 0
+                && p.controller
+                    .and_then(|ctrl| self.characteristics.cast_spells_this_turn.get(&ctrl))
+                    .is_some_and(|records| {
+                        let mut matched_idx = 0usize;
+                        for rec in records {
+                            if !card_types.is_empty()
+                                && (rec.types.bits() & card_types.bits()) != card_types.bits()
+                            {
+                                continue;
+                            }
+                            if let Some(sub) = subtype
+                                && !rec.subtypes.contains(&sub)
+                            {
+                                continue;
+                            }
+                            matched_idx = matched_idx.saturating_add(1);
+                            if rec.object == id || (obj_card.is_some() && obj_card == rec.card) {
+                                return matched_idx == target_ord;
+                            }
+                        }
+                        false
+                    });
+            if !ok {
+                return false;
+            }
+        }
         if matches!(
             clause.turn_history,
             Some(crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn)
@@ -14006,15 +14041,55 @@ impl EffectWindow {
                         }
                     }
                 }
+                RelationReference::SpellCastThisTurn => {
+                    use crate::program::SharedObjectProperty;
+                    let records: Vec<_> = self
+                        .characteristics
+                        .cast_spells_this_turn
+                        .values()
+                        .flatten()
+                        .collect();
+                    let matches_rec = |rec: &&crate::characteristics::CastSpellTurnRecord| {
+                        match rel_pred.property {
+                            SharedObjectProperty::Name => rec.name.is_some_and(|key| {
+                                p.current_names.iter().any(|n| {
+                                    crate::program::ExactNameKey::from_name(n.as_str()) == Some(key)
+                                })
+                            }),
+                            SharedObjectProperty::CardType => {
+                                p.current_types.iter().any(|ct| rec.types.contains(*ct))
+                            }
+                            SharedObjectProperty::Color => {
+                                p.current_colors.iter().any(|c| rec.colors.contains(*c))
+                            }
+                            SharedObjectProperty::CreatureType => p
+                                .defined
+                                .creature_subtypes
+                                .iter()
+                                .any(|sub| rec.subtypes.contains(sub)),
+                            _ => false,
+                        }
+                    };
+                    let ok = if rel_pred.match_all {
+                        !records.is_empty() && records.iter().all(matches_rec)
+                    } else {
+                        records.iter().any(matches_rec)
+                    };
+                    if if rel_pred.negated { ok } else { !ok } {
+                        return false;
+                    }
+                }
             }
-            if !eval_relation_predicate(
-                p,
-                &refs,
-                rel_pred,
-                &self.name_rules,
-                controller,
-                self.combat.as_ref(),
-            ) {
+            if rel_pred.reference != RelationReference::SpellCastThisTurn
+                && !eval_relation_predicate(
+                    p,
+                    &refs,
+                    rel_pred,
+                    &self.name_rules,
+                    controller,
+                    self.combat.as_ref(),
+                )
+            {
                 return false;
             }
         }

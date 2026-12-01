@@ -68,6 +68,13 @@ impl EffectWindow {
                     .values()
                     .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
             ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                live.defined
+                    .colored_mana_symbols
+                    .get(&color)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.regenerated_this_turn(id),
             ))),
@@ -108,6 +115,13 @@ impl EffectWindow {
                     .colored_mana_symbols
                     .values()
                     .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+            ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                lki.defined
+                    .colored_mana_symbols
+                    .get(&color)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::MutatedCount
             | ObjectStatKind::TimesAttackedThisTurn
@@ -223,6 +237,11 @@ impl EffectWindow {
                             .into_values()
                             .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
                     })
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::ManaSymbolsOfColor(color) => Some(
+                self.copiable_program(app.object.id())
+                    .and_then(|prog| prog.colored_mana_symbols().remove(&color))
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
@@ -1771,6 +1790,10 @@ impl EffectWindow {
                                         .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
                                 })
                                 .unwrap_or_else(|| 0.into()),
+                            ObjectStatKind::ManaSymbolsOfColor(color) => self
+                                .copiable_program(source_id)
+                                .and_then(|prog| prog.colored_mana_symbols().remove(color))
+                                .unwrap_or_else(|| 0.into()),
                             ObjectStatKind::TimesRegeneratedThisTurn => RulesInteger::from(
                                 i64::from(self.characteristics.regenerated_this_turn(source_id)),
                             ),
@@ -1931,6 +1954,10 @@ impl EffectWindow {
                                     .into_values()
                                     .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
                             })
+                            .unwrap_or_else(|| 0.into())),
+                        ObjectStatKind::ManaSymbolsOfColor(color) => Ok(self
+                            .copiable_program(id)
+                            .and_then(|prog| prog.colored_mana_symbols().remove(color))
                             .unwrap_or_else(|| 0.into())),
                         ObjectStatKind::TimesRegeneratedThisTurn => Ok(RulesInteger::from(
                             i64::from(self.characteristics.regenerated_this_turn(id)),
@@ -2243,18 +2270,26 @@ impl EffectWindow {
                         .clone()
                         .max(0.into()))
                 }
-                (ValueObjectRef::SacrificedPermanent, ObjectStatKind::ManaValue) => {
+                (
+                    ValueObjectRef::SacrificedPermanent | ValueObjectRef::SacrificedCreature,
+                    stat,
+                ) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
                     let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
-                    Ok(payload
-                        .sacrificed_permanent_mana_value
-                        .as_ref()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .clone()
-                        .max(0.into()))
+                    if *stat == ObjectStatKind::ManaValue
+                        && let Some(mv) = payload.sacrificed_permanent_mana_value.as_ref()
+                    {
+                        return Ok(mv.clone().max(0.into()));
+                    }
+                    if let Some(lki) = payload.sacrificed_lki.as_deref()
+                        && let Some(val) = Self::read_lki_chars_stat(lki, *stat)
+                    {
+                        return Ok(val);
+                    }
+                    Err(EffectError::InconsistentProgram)
                 }
                 (ValueObjectRef::ExiledCostCreature, ObjectStatKind::Power) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
