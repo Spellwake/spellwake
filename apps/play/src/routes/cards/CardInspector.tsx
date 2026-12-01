@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Check, RefreshCw, RotateCw } from "lucide-react";
+import { Check, RefreshCw, RotateCw } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import {
   copiesLabel,

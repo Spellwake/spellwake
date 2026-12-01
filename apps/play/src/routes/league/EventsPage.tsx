@@ -6,7 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Eye, Layers, ShieldCheck, Trophy } from "lucide-react";
+import { Calendar, Eye, Layers, ShieldCheck, Trophy } from "@spellwake/ui/icons";
 import type {
   AccountTrophy,
   CollectionCalendarOccurrence,

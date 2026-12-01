@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { CircleCheck, CircleAlert, X } from "lucide-react";
+import { CircleCheck, CircleAlert, X } from "../icons";
 import { toast as sonnerToast } from "sonner";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";

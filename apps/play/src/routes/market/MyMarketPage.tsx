@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { ArrowUpRight, Plus } from "@spellwake/ui/icons";
 import { CoinAmount, EmptyState, FeedbackMessages } from "@spellwake/ui";
 import {
   listingName,

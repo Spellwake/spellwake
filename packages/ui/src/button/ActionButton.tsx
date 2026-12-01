@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "../icons";
 import * as s from "../controls.css";
 
 export interface ActionButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   SkipBack,
   SkipForward,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import {
   designPixels,

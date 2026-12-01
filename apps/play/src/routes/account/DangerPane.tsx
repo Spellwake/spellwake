@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import type { AccountSettingsSource } from "../../account/account-sources";
 import { useCommand, type useNotice } from "./operation";

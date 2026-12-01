@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from "react";
 import { motion } from "motion/react";
-import { Moon, Swords } from "lucide-react";
+import { Moon, Swords } from "@spellwake/ui/icons";
 import { useAllowsControlMotion, type MatchPhase } from "@spellwake/ui";
 import * as s from "./match.css";
 

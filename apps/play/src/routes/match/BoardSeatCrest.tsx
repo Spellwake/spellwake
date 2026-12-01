@@ -6,7 +6,7 @@ import {
   Sparkles,
   Ticket,
   Zap,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import {
   collectPlayerCounters,

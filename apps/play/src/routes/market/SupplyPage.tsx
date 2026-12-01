@@ -8,7 +8,7 @@ import {
   type ReactElement,
 } from "react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { Box } from "lucide-react";
+import { Box } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CoinAmount,

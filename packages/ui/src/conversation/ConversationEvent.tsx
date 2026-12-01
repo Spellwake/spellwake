@@ -1,4 +1,4 @@
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft } from "../icons";
 import type { SVGProps } from "react";
 import { useAnimationControls, motion } from "motion/react";
 import { useId, useLayoutEffect, useRef } from "react";

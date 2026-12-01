@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { motion } from "motion/react";
-import { Moon, Swords } from "lucide-react";
+import { Moon, Swords } from "../icons";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./match.css";

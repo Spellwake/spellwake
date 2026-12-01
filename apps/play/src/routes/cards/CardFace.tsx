@@ -6,7 +6,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { ImageOff } from "lucide-react";
+import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
 import {
   FOIL_FINISH_SPECS,

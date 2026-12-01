@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronLeft, Pencil } from "lucide-react";
+import { ChevronLeft, Pencil } from "@spellwake/ui/icons";
 import { ActionButton, designPixels } from "@spellwake/ui";
 import * as s from "./frames.css";
 

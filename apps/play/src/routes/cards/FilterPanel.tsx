@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactElement } from "react";
-import { X } from "lucide-react";
+import { X } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import * as s from "./cards.css";
 

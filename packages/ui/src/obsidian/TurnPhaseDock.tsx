@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Moon, Shield, Sparkles, Sun, Swords } from "lucide-react";
+import { Moon, Shield, Sparkles, Sun, Swords } from "../icons";
 import { ObsidianButton } from "./ObsidianButton";
 import * as s from "./obsidian.css";
 

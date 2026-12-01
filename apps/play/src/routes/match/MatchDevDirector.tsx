@@ -16,7 +16,7 @@ import {
   Sparkles,
   Wrench,
   X,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import type {
   CameraAngleMode,
   CameraEventCue,

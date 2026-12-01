@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { ArrowRight, Box, Plus } from "lucide-react";
+import { ArrowRight, Box, Plus } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CoinAmount,

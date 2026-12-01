@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Check, Circle, CircleCheck, Sparkle } from "lucide-react";
+import { Check, Circle, CircleCheck, Sparkle } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

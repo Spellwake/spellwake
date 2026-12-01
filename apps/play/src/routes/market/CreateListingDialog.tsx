@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "@spellwake/ui/icons";
 import { Dialog, EmptyState, TextField } from "@spellwake/ui";
 import {
   listingName,

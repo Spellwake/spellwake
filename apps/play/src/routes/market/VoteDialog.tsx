@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check } from "lucide-react";
+import { Check } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

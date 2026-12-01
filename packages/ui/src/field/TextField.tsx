@@ -1,5 +1,5 @@
 import { useId, useRef, type InputHTMLAttributes } from "react";
-import { Search, X } from "lucide-react";
+import { Search, X } from "../icons";
 import * as s from "../controls.css";
 import { designPixels } from "../design-pixels";
 

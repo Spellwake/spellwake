@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw } from "../icons";
 import { manaSymbolDataUrl } from "../cards/mana-symbols";
 import * as s from "./obsidian.css";
 

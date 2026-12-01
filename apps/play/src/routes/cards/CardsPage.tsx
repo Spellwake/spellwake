@@ -15,7 +15,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, Search } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CardsIcon,

@@ -26,7 +26,7 @@ import {
   Sparkles,
   Undo2,
   Upload,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import { isTauri } from "@tauri-apps/api/core";
 import {
   CUSTOM_CARD_COLORS,

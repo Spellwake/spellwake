@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { Paintbrush } from "lucide-react";
+import { Paintbrush } from "@spellwake/ui/icons";
 import type { BackdropArt } from "../../lib/backdrop-art";
 import * as s from "./backdrop.css";
 

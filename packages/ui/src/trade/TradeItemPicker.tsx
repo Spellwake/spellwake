@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { motion } from "motion/react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { ActionButton } from "../button/ActionButton";
 import { EmptyState } from "../feedback/EmptyState";
 import { TextField } from "../field/TextField";

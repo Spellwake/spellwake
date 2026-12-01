@@ -9,7 +9,7 @@ import {
 import { parseAsString, useQueryState } from "nuqs";
 import { motion, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { Box, Play } from "lucide-react";
+import { Box, Play } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,

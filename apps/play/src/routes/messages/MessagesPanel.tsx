@@ -14,7 +14,7 @@ import {
   UserPlus,
   UsersRound,
   X,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   ActionButton,
   ActionMenu,

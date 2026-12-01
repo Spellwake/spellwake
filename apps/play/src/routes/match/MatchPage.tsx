@@ -17,7 +17,7 @@ import {
   Sparkles,
   Swords,
   Wrench,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import { useAtom } from "jotai";
 import {
   parseHarnessScreenshotRequest,

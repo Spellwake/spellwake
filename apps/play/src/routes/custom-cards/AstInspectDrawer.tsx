@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Undo2, X } from "lucide-react";
+import { Undo2, X } from "@spellwake/ui/icons";
 import type {
   CustomCardCompileResult,
   PhrasingChange,

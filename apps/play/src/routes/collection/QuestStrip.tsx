@@ -1,5 +1,5 @@
 import { useId, type ReactElement } from "react";
-import { Check, Mountain, RefreshCw, Sparkles, Swords } from "lucide-react";
+import { Check, Mountain, RefreshCw, Sparkles, Swords } from "@spellwake/ui/icons";
 import { motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { manaSymbolUrl } from "../../data/builder-catalogue";

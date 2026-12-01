@@ -17,7 +17,7 @@ import {
   LogOut,
   ReceiptText,
   ShieldAlert,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   PATREON_TIER_PALETTES,

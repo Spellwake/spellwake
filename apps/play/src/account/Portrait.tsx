@@ -6,7 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { CircleUserRound } from "lucide-react";
+import { CircleUserRound } from "@spellwake/ui/icons";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,

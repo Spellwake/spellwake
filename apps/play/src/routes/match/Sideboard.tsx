@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import { ActionButton, Dialog } from "@spellwake/ui";
 import type { Sideboard } from "../../match/match-sources";
 import {

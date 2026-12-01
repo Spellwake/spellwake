@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsBoolean, parseAsString, useQueryState } from "nuqs";
 import { motion } from "motion/react";
-import { Play, Plus, Upload } from "lucide-react";
+import { Play, Plus, Upload } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,

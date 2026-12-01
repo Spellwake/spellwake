@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
   Check,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   ActionButton,
   ActionMenu,

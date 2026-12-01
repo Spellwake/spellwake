@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

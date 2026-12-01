@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
-import { ScanLine, Upload } from "lucide-react";
+import { ScanLine, Upload } from "@spellwake/ui/icons";
 import { ActionButton, Dialog } from "@spellwake/ui";
 import type {
   CustomCardCompileResult,

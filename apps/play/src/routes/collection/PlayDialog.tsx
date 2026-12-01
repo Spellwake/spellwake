@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Search, Users } from "lucide-react";
+import { Search, Users } from "@spellwake/ui/icons";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,

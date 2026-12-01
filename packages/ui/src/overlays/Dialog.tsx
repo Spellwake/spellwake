@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { Drawer } from "vaul";
 import * as s from "./dialog.css";
 

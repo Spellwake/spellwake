@@ -1,4 +1,4 @@
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, Trash2 } from "../icons";
 import { useEffect, useRef } from "react";
 import { AmountDigits } from "./AmountDigits";
 import * as s from "./amounts.css";

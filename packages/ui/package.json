@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./icons": "./src/icons.tsx",
     "./tokens": "./src/controls.css.ts",
     "./motion": "./src/control-motion.ts",
     "./obsidian": "./src/obsidian/index.ts",

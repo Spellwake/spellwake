@@ -6,7 +6,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, X } from "../icons";
 import * as s from "./multiSelect.css";
 
 export interface MultiSelectProps {

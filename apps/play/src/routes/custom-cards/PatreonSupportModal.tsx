@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Bot, Link2, Users } from "lucide-react";
+import { Bot, Link2, Users } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CustomCardFrame,

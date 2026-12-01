@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { Check, Layers, Lock } from "lucide-react";
+import { Check, Layers, Lock } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import type { LobbyLimitedDraft } from "../../lobby/lobby-sources";
 import type { Outcome } from "../../decks/deck-sources";

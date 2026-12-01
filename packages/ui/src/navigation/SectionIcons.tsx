@@ -1,5 +1,5 @@
 import type { ReactElement, SVGProps } from "react";
-import { Boxes, History, Tag } from "lucide-react";
+import { Boxes, History, Tag } from "../icons";
 
 type IconProps = SVGProps<SVGSVGElement>;
 const frame = {

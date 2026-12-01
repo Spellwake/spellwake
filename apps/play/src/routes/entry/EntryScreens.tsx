@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Info, LoaderCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, LoaderCircle } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmailCodeEntry,
@@ -46,32 +46,6 @@ const PROVIDERS: readonly {
     iconSrc: asset("entry/discord.svg"),
   },
 ];
-
-/** A passive line of status. `tone` picks its mark: a ring while working, a tick when done. */
-export type EntryNotice = { text: string; tone: "working" | "done" | "info" };
-
-function Notice({ notice }: { notice: EntryNotice | null }): ReactElement {
-  const Icon =
-    notice?.tone === "working"
-      ? LoaderCircle
-      : notice?.tone === "done"
-        ? Check
-        : Info;
-  return (
-    // The region is always present so a screen reader hears each new status.
-    <div role="status">
-      {notice && (
-        <p className={s.notice}>
-          <Icon
-            aria-hidden="true"
-            className={`${s.noticeIcon} ${notice.tone === "working" ? s.spinner : ""}`}
-          />
-          {notice.text}
-        </p>
-      )}
-    </div>
-  );
-}
 
 /**
  * Moves focus to a card's first text field when `signal` changes, and once on
@@ -147,7 +121,10 @@ export type SignInScreenProps = {
   error: string | null;
   /** True while a code is being sent or a provider is opening. Choices lock; labels stay. */
   isBusy: boolean;
-  notice: EntryNotice | null;
+  /** True while sending the email OTP code (renders spinner inside submit button). */
+  isSendingEmail?: boolean;
+  /** Provider currently opening (renders spinner inside that provider button). */
+  pendingProvider?: SignInProvider | null;
   /** Change this to send focus to the email field, as after a refused address. */
   focusField: number;
   onEmailChange: (email: string) => void;
@@ -162,7 +139,8 @@ export function SignInScreen({
   email,
   error,
   isBusy,
-  notice,
+  isSendingEmail = false,
+  pendingProvider = null,
   focusField,
   onEmailChange,
   onSubmitEmail,
@@ -188,6 +166,7 @@ export function SignInScreen({
       <ProviderActions
         providers={PROVIDERS}
         disabled={isBusy}
+        pendingId={pendingProvider}
         onChoose={onProvider}
       />
       <div className={s.or}>OR</div>
@@ -214,11 +193,15 @@ export function SignInScreen({
           onValueChange={onEmailChange}
           {...(error ? { error } : {})}
         />
-        <ActionButton type="submit" className={s.submit} disabled={isBusy}>
+        <ActionButton
+          type="submit"
+          className={s.submit}
+          disabled={isBusy}
+          pending={isSendingEmail}
+        >
           {isSignUp ? "Sign up with Email" : "Login with Email"}
         </ActionButton>
       </form>
-      <Notice notice={notice} />
     </EntryCard>
   );
 }
@@ -232,7 +215,6 @@ export type CodeScreenProps = {
   isResending: boolean;
   /** Seconds until another code may be requested. */
   resendIn: number;
-  notice: EntryNotice | null;
   /** Change this to send focus back to the first slot, as after a refused code. */
   focusField: number;
   onCodeChange: (code: string) => void;
@@ -249,7 +231,6 @@ export function CodeScreen({
   isChecking,
   isResending,
   resendIn,
-  notice,
   focusField,
   onCodeChange,
   onVerify,
@@ -285,7 +266,6 @@ export function CodeScreen({
         pending={isChecking}
         {...(error ? { error } : {})}
       />
-      <Notice notice={notice} />
     </EntryCard>
   );
 }
@@ -294,7 +274,6 @@ export type UsernameScreenProps = {
   username: string;
   error: string | null;
   isCreating: boolean;
-  notice: EntryNotice | null;
   /** Change this to send focus to the field, as after a refused name. */
   focusField: number;
   onUsernameChange: (username: string) => void;
@@ -306,7 +285,6 @@ export function UsernameScreen({
   username,
   error,
   isCreating,
-  notice,
   focusField,
   onUsernameChange,
   onSubmit,
@@ -341,11 +319,15 @@ export function UsernameScreen({
           onValueChange={onUsernameChange}
           {...(error ? { error } : {})}
         />
-        <ActionButton type="submit" className={s.submit} disabled={isCreating}>
+        <ActionButton
+          type="submit"
+          className={s.submit}
+          disabled={isCreating}
+          pending={isCreating}
+        >
           Create account
         </ActionButton>
       </form>
-      <Notice notice={notice} />
     </EntryCard>
   );
 }

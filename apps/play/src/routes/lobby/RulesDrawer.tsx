@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "@spellwake/ui/icons";
 import { ActionButton, Dialog, SelectMenu } from "@spellwake/ui";
 import {
   COMMANDER_BRACKETS,

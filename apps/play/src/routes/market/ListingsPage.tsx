@@ -15,7 +15,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { Plus, SlidersHorizontal } from "lucide-react";
+import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CoinAmount,

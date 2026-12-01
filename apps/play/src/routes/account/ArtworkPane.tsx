@@ -8,7 +8,7 @@ import {
   type PointerEvent,
   type ReactElement,
 } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@spellwake/ui/icons";
 import {
   ActionButton,
   LoadingShape,

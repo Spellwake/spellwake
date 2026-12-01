@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CoinAmount,

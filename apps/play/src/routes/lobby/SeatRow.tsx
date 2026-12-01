@@ -6,7 +6,7 @@ import {
   Copy,
   Sparkle,
   UserRound,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import { SelectMenu } from "@spellwake/ui";
 import { Portrait } from "../../account/Portrait";
 import { useDeviceClass } from "../../lib/display-scale";

@@ -22,8 +22,8 @@ import {
   Scroll,
   Shuffle,
   Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "@spellwake/ui/icons";
 import { LoadingShape, LoadingState } from "@spellwake/ui";
 import { paintCosmeticSleeve2D } from "@spellwake/game-scene";
 import {
@@ -51,7 +51,7 @@ import { CosmeticEffect3D } from "./CosmeticEffect3D";
 import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
 
-const KIND_ICON: Readonly<Record<CosmeticKind, LucideIcon>> = {
+const KIND_ICON: Readonly<Record<CosmeticKind, IconComponent>> = {
   sleeve: GalleryVerticalEnd,
   back: RectangleVertical,
   dice: Box,

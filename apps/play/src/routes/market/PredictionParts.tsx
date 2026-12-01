@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { CalendarDays, Check } from "lucide-react";
+import { CalendarDays, Check } from "@spellwake/ui/icons";
 import { PredictionsIcon } from "@spellwake/ui";
 import {
   longDay,

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { ActionButton } from "../button/ActionButton";
 import { AmountDigits } from "../amounts/AmountDigits";
 import { QuantityControl } from "../amounts/QuantityControl";

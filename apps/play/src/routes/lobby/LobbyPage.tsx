@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, Link2, Pencil, UsersRound } from "lucide-react";
+import { ChevronLeft, Link2, Pencil, UsersRound } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

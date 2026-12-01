@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { motion, useAnimationControls } from "motion/react";
 import { useId, useLayoutEffect, useRef, type PointerEvent } from "react";
 import { ActionButton } from "../button/ActionButton";

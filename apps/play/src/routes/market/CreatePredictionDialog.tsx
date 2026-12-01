@@ -15,7 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

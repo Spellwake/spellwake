@@ -14,7 +14,7 @@ import {
   RefreshCw,
   ShoppingBag,
   Sparkles,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import * as Select from "@radix-ui/react-select";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "../icons";
 import * as s from "./obsidian.css";
 import { obsidianBrassTheme } from "./tokens.css";
 

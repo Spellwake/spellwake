@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronLeft, CircleUserRound } from "lucide-react";
+import { ChevronLeft, CircleUserRound } from "@spellwake/ui/icons";
 import {
   ActionButton,
   ConfirmationDialog,

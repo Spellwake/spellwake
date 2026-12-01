@@ -5,7 +5,7 @@ import {
   LogOut,
   Palette,
   Settings,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import { ActionMenu, type MenuCommand } from "@spellwake/ui";
 import type { OwnIdentity } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";

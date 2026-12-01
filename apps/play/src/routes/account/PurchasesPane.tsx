@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@spellwake/ui/icons";
 import { LoadingShape, LoadingState } from "@spellwake/ui";
 import type { PurchaseHistory } from "../../account/account-sources";
 import { purchaseDate } from "../../account/purchase-rows";

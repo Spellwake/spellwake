@@ -22,7 +22,7 @@ import {
   Volume2,
   X,
   Zap,
-} from "lucide-react";
+} from "@spellwake/ui/icons";
 import {
   CAMERA_ANGLE_OPTIONS,
   GRAPHICS_QUALITY_OPTIONS,

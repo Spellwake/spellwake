@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, Minus, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Minus, Plus } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import {
   playerTargetKey,

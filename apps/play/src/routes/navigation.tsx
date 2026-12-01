@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Calendar, ClipboardList, Scale, Swords, Trophy } from "lucide-react";
+import { Calendar, ClipboardList, Scale, Swords, Trophy } from "@spellwake/ui/icons";
 import {
   CardsIcon,
   DecksIcon,
