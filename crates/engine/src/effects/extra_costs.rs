@@ -1,7 +1,9 @@
 //! Atomic validation and payment of composable `ExtraActivationCost` atoms
 //! shared by activated abilities and mandatory additional spell casting costs.
 use super::*;
-use crate::activated::{CostExileZone, CounterCostDelta, ExtraActivationCost, LifeCostAmount};
+use crate::activated::{
+    CostExileZone, CounterCostDelta, ExtraActivationCost, LifeCostAmount, RevealCostTarget,
+};
 use crate::occurrence::{EventCause, RulesOccurrence, StatusReason, ZoneReason};
 
 impl EffectWindow {
@@ -879,8 +881,10 @@ impl EffectWindow {
                         &moves,
                     )?;
                     self.window = window;
-                    if *zone == CostExileZone::Graveyard
-                        && let [movement] = movements.as_slice()
+                    if matches!(
+                        *zone,
+                        CostExileZone::Graveyard | CostExileZone::Battlefield | CostExileZone::Hand
+                    ) && let [movement] = movements.as_slice()
                         && movement.after.zone() == ObjectZone::Exile
                     {
                         let exiled_id = movement.after.id();
@@ -892,6 +896,20 @@ impl EffectWindow {
                             self.payloads.get_mut(&entry)
                         {
                             payload.exiled_cost_creature = Some((exiled_id, power));
+                        } else if let Some(src_id) = source.or_else(|| {
+                            self.window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == entry)
+                                .and_then(|e| match e.kind() {
+                                    StackKind::CardSpell(id) => Some(*id),
+                                    _ => None,
+                                })
+                        }) {
+                            self.independent_exile_links
+                                .entry((src_id, crate::program::LinkedExileGroup::SourceLinked))
+                                .or_default()
+                                .insert(exiled_id);
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
@@ -1337,7 +1355,7 @@ impl EffectWindow {
                     })?;
                 }
             }
-            ExtraActivationCost::RevealSource => {
+            ExtraActivationCost::RevealSource(RevealCostTarget::SourceFromHand) => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 let card = self
                     .window
@@ -1352,6 +1370,12 @@ impl EffectWindow {
                         object: card.clone(),
                     }])
                 })?;
+            }
+            ExtraActivationCost::RevealSource(RevealCostTarget::ChosenPlayer) => {
+                let id = source.ok_or(EffectError::InvalidCastResource)?;
+                if !self.characteristics.entry_player_choices.contains_key(&id) {
+                    return Err(EffectError::InvalidCastResource);
+                }
             }
             ExtraActivationCost::SacrificeAnyNumber(filter) => {
                 let ids = if let Some(x) = chosen_x {

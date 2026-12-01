@@ -337,6 +337,9 @@ impl<'a> LowerCtx<'a> {
 
     pub fn alloc_activated_id(&mut self) -> ActivatedAbilityId {
         self.reset_body_target_state();
+        self.last_moved_binding = None;
+        self.last_unchosen_binding = None;
+        self.last_succeeded_binding = None;
         let id = ActivatedAbilityId(self.next_activated_id);
         self.next_activated_id += 1;
         id
@@ -344,6 +347,9 @@ impl<'a> LowerCtx<'a> {
 
     pub fn alloc_triggered_id(&mut self) -> TriggeredAbilityId {
         self.reset_body_target_state();
+        self.last_moved_binding = None;
+        self.last_unchosen_binding = None;
+        self.last_succeeded_binding = None;
         let id = TriggeredAbilityId(self.next_triggered_id);
         self.next_triggered_id += 1;
         id

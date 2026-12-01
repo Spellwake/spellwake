@@ -25287,5 +25287,235 @@ fn wave_c9_sunbringers_touch_dynamic_bolster_x_live_gameplay() {
     );
 }
 
+#[test]
+fn lane_b_wave_b8_primitive_etchings_inline_draw_reflexive_trigger() {
+    let vocab = test_vocab();
+    let etchings = compile_card(
+        &vocab,
+        "Primitive Etchings",
+        "Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "Reveal the first card you draw each turn. Whenever you reveal a creature card this way, draw a card.",
+    );
+    let cantrip = compile_card(
+        &vocab,
+        "Optless Draw",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    // LibraryTop pushes onto the top of the library, so seed Forest first, then Grizzly Bears on top.
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: etchings,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cantrip,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        0,
+    );
+
+    let cantrip_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: cantrip_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Resolve cantrip: Primitive Etchings replaces the first draw with Draw + Reveal + ReflexiveTrigger.
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "first drawn card (Grizzly Bears) should be in Alice's hand"
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "revealing a creature card via Primitive Etchings must queue its reflexive draw trigger"
+    );
+
+    // Resolve the reflexive trigger -> draws Forest too.
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "resolving Primitive Etchings' reflexive trigger must draw the second card (Forest)"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        2,
+        "Alice should hold both Grizzly Bears and Forest"
+    );
+}
+
+#[test]
+fn lane_b_wave_b8_champion_behold_exile_and_ltb_return() {
+    let vocab = test_vocab();
+    let champion = compile_card(
+        &vocab,
+        "Champions of the Perfect",
+        "Creature — Elf Warrior",
+        Some("{3}{G}"),
+        Some(("6", "6")),
+        "As an additional cost to cast this spell, behold an Elf and exile it. (Exile an Elf you control or an Elf card from your hand.)\nWhenever you cast a creature spell, draw a card.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Scout",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: champion,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elf,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Black, 3)],
+        0,
+    );
+
+    let champ_id = object(&game, 1).id();
+    let elf_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: champ_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                objects: vec![CastResource::ExtraCost(elf_id)],
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "beholding and exiling an Elf from hand as an additional cast cost must exile it"
+    );
+
+    // Resolve Champions of the Perfect onto the battlefield (links the exiled Elf).
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Champions of the Perfect should enter the battlefield"
+    );
+
+    // Destroy Champions of the Perfect -> its LTB trigger returns the exiled Elf to Alice's hand.
+    let champ_bf_id = object(&game, 1).id();
+    let murder_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_id,
+            target: Some(TargetRef::Object(champ_bf_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Murder must destroy Champions of the Perfect"
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Champions of the Perfect leaving the battlefield must queue its return trigger"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Champions of the Perfect LTB trigger must return the beheld-and-exiled Elf to Alice's hand"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

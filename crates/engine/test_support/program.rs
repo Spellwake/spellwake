@@ -7794,7 +7794,7 @@ fn cast_reductions(values: &[spellwake_engine::program::CastReduction]) -> Value
                 CastReduction::ExileHandCards { color, per_card } => json!({"tag":"ExileHandCards","color":format!("{color:?}"),"per_card":per_card}),
                 CastReduction::SacrificePermanents { filter, per_card } => json!({"tag":"SacrificePermanents","filter":format!("{filter:?}"),"per_card":per_card}),
                 CastReduction::TapCreatures { per_card } => json!({"tag":"TapCreatures","per_card":per_card}),
-                CastReduction::ManaDiscount { mana, condition, if_targets, scale, colored_only } => json!({"tag":"ManaDiscount","mana":cost(mana),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}")),"scale":scale.as_ref().map(|e| format!("{e:?}")),"colored_only":colored_only}),
+                CastReduction::ManaDiscount { mana, condition, if_targets, scale, colored_only, from_zone } => json!({"tag":"ManaDiscount","mana":cost(mana),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}")),"scale":scale.as_ref().map(|e| format!("{e:?}")),"colored_only":colored_only,"from_zone":format!("{from_zone:?}")}),
                 CastReduction::Increase { amount, condition, if_targets } => json!({"tag":"Increase","amount":format!("{amount:?}"),"condition":condition.as_ref().map(|c| format!("{c:?}")),"if_targets":if_targets.as_ref().map(|f| format!("{f:?}"))}),
             })
             .collect::<Vec<_>>()

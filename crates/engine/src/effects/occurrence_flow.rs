@@ -453,6 +453,30 @@ impl EffectWindow {
             if added.valid_placement() {
                 entry_counters = Some((movement.before.id(), movement.after.id(), added));
             }
+            if let Some(exiled_ids) = self.independent_exile_links.remove(&(
+                movement.before.id(),
+                crate::program::LinkedExileGroup::SourceLinked,
+            )) {
+                let linked = self
+                    .independent_exile_links
+                    .entry((
+                        movement.after.id(),
+                        crate::program::LinkedExileGroup::SourceLinked,
+                    ))
+                    .or_default();
+                linked.extend(exiled_ids);
+            }
+            if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+                && let Some((exiled_id, _)) = payload.exiled_cost_creature
+            {
+                self.independent_exile_links
+                    .entry((
+                        movement.after.id(),
+                        crate::program::LinkedExileGroup::SourceLinked,
+                    ))
+                    .or_default()
+                    .insert(exiled_id);
+            }
             if let Some(host) = self.resolution_aura_choices.remove(&movement.before.id()) {
                 self.characteristics
                     .attach(movement.after.id(), host, true)?;

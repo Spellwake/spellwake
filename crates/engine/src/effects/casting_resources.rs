@@ -554,6 +554,7 @@ impl EffectWindow {
                             Some(
                                 crate::program::GraveyardSelfCast::WithExtraCost(_)
                                     | crate::program::GraveyardSelfCast::WithAlternativeCost { .. }
+                                    | crate::program::GraveyardSelfCast::ConditionalAlternative { .. }
                             )
                         )
                         || spell.printed_text.additional_cast_costs.iter().any(|cost| {
@@ -1372,7 +1373,8 @@ impl EffectWindow {
                 .any(|r| matches!(r, CastResource::Retrace(_)))
             && let Some(
                 crate::program::GraveyardSelfCast::WithExtraCost(extra)
-                | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. },
+                | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. }
+                | crate::program::GraveyardSelfCast::ConditionalAlternative { extra, .. },
             ) = &program.graveyard_self_cast
         {
             supplementary.extend(extra.iter().cloned());

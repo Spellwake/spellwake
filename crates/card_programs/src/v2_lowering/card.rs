@@ -2328,6 +2328,126 @@ fn lower_face_v2_inner(
                 )
             {
                 lower_static_into_program(effect, &mut program, &mut ctx)?;
+            } else if let v2::Effect::ApplyContinuous { effect, duration } = eff
+                && let v2::StaticAbility::ZoneCastPermission {
+                    player,
+                    filter,
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(zr),
+                    mode,
+                    condition: inner_cond,
+                } = effect.as_ref()
+                && zr.zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    duration,
+                    v2::Duration::Instant | v2::Duration::Permanent | v2::Duration::ForAsLongAs(_)
+                )
+            {
+                let merged_cond = match (duration, inner_cond) {
+                    (v2::Duration::ForAsLongAs(dur_cond), Some(ic)) => Some(
+                        v2::ConditionExpr::And(dur_cond.clone(), Box::new(ic.clone())),
+                    ),
+                    (v2::Duration::ForAsLongAs(dur_cond), None) => Some((**dur_cond).clone()),
+                    (_, ic) => ic.clone(),
+                };
+                let lifted = v2::StaticAbility::ZoneCastPermission {
+                    player: *player,
+                    filter: filter.clone(),
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(*zr),
+                    mode: mode.clone(),
+                    condition: merged_cond,
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+            } else if let v2::Effect::ScopedDuration {
+                duration: v2::Duration::ForAsLongAs(dur_cond),
+                body: scoped_body,
+            } = eff
+                && let [v2::Effect::ApplyContinuous { effect, .. }] = scoped_body.as_slice()
+                && let v2::StaticAbility::ZoneCastPermission {
+                    player,
+                    filter,
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(zr),
+                    mode,
+                    condition: inner_cond,
+                } = effect.as_ref()
+                && zr.zone == v2::ZoneKind::Graveyard
+            {
+                let merged_cond = match inner_cond {
+                    Some(ic) => v2::ConditionExpr::And(dur_cond.clone(), Box::new(ic.clone())),
+                    None => (**dur_cond).clone(),
+                };
+                let lifted = v2::StaticAbility::ZoneCastPermission {
+                    player: *player,
+                    filter: filter.clone(),
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(*zr),
+                    mode: mode.clone(),
+                    condition: Some(merged_cond),
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+            } else if let v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } = eff
+                && else_body.is_empty()
+                && let [v2::Effect::ApplyContinuous { effect, .. }] = then_body.as_slice()
+                && let v2::StaticAbility::ZoneCastPermission {
+                    player,
+                    filter,
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(zr),
+                    mode,
+                    condition: inner_cond,
+                } = effect.as_ref()
+                && zr.zone == v2::ZoneKind::Graveyard
+            {
+                let merged_cond = match inner_cond {
+                    Some(ic) => {
+                        v2::ConditionExpr::And(Box::new(condition.clone()), Box::new(ic.clone()))
+                    }
+                    None => condition.clone(),
+                };
+                let lifted = v2::StaticAbility::ZoneCastPermission {
+                    player: *player,
+                    filter: filter.clone(),
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(*zr),
+                    mode: mode.clone(),
+                    condition: Some(merged_cond),
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+            } else if let Some(
+                spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                    exile_if_graveyard,
+                    ..
+                },
+            ) = &mut program.graveyard_self_cast
+                && !*exile_if_graveyard
+                && matches!(
+                    eff,
+                    v2::Effect::ApplyReplacement { replacement, .. }
+                        if matches!(
+                            replacement.as_ref(),
+                            v2::Replacement::EventInstead {
+                                event: v2::TriggerEvent::ZoneChange {
+                                    to: Some(v2::ZoneKind::Graveyard),
+                                    ..
+                                },
+                                instead,
+                            } if matches!(
+                                instead.as_slice(),
+                                [v2::Effect::ZoneOp {
+                                    op: v2::ZoneOpKind::Exile { .. },
+                                    ..
+                                }]
+                            )
+                        )
+                )
+            {
+                *exile_if_graveyard = true;
             } else if let Some(cond) = extract_spell_conditional_flash(eff) {
                 if program.conditional_flash.is_some() {
                     return Err(LoweringError::Unsupported(
@@ -2984,7 +3104,8 @@ fn lower_face_v2_inner(
                         });
                     }
                     v2::StickerPayload::Face(subface) => {
-                        let granted = lower_granted_face(subface, &mut ctx)?;
+                        let (mut granted, activated_restricted) =
+                            lower_granted_face_with_restrictions(subface, &mut ctx)?;
                         if !granted.static_conditions.is_empty() {
                             return Err(LoweringError::Unsupported(
                                 "v2:granted:auxiliary-program-state",
@@ -2995,6 +3116,28 @@ fn lower_face_v2_inner(
                         }
                         if !granted.mana.is_empty() {
                             return Err(LoweringError::Unsupported("v2:sticker:mana-ability"));
+                        }
+                        if !activated_restricted.is_empty() {
+                            let parts = activated_restricted
+                                .into_iter()
+                                .map(|mut entry| {
+                                    entry.ability.id = ActivatedAbilityId(0);
+                                    StaticPart::GrantActivatedRestricted {
+                                        ability: Box::new(entry.ability),
+                                        restriction: entry.restriction.map(Box::new),
+                                        extra_costs: entry.extra_costs,
+                                        hybrid_symbols: entry.hybrid_symbols,
+                                    }
+                                })
+                                .collect();
+                            granted.statics.push(StaticContinuousAbility::Battlefield {
+                                id: ctx.alloc_static_id(),
+                                selector: PermanentSelector {
+                                    controller: ControllerSelector::SourceItself,
+                                    ..PermanentSelector::default()
+                                },
+                                parts: StaticParts(parts),
+                            });
                         }
                         sticker_sheet.ability_rows.push(StickerAbilityRow {
                             ticket_cost: *ticket_cost,

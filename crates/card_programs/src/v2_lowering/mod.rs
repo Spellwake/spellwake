@@ -5358,4 +5358,189 @@ Flashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the 
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_b_wave_b8_regressions() {
+        let mut members = vec![
+            "Archer".to_string(),
+            "Archon".to_string(),
+            "Berserker".to_string(),
+            "Cat".to_string(),
+            "Construct".to_string(),
+            "Dragon".to_string(),
+            "Efreet".to_string(),
+            "Elemental".to_string(),
+            "Elf".to_string(),
+            "Giant".to_string(),
+            "Goblin".to_string(),
+            "God".to_string(),
+            "Human".to_string(),
+            "Kithkin".to_string(),
+            "Knight".to_string(),
+            "Merfolk".to_string(),
+            "Sivitri".to_string(),
+            "Warrior".to_string(),
+            "Wizard".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-b-wave-b8-vocab".to_string(), [0u8; 32], members)
+                .expect("vocab");
+        let cases = [
+            (
+                "Champion of the Weird",
+                "Creature — Goblin Berserker",
+                Some("{2}{B}{R}"),
+                Some(("5", "5")),
+                "As an additional cost to cast this spell, behold a Goblin and exile it. (Exile a Goblin you control or a Goblin card from your hand.)\nPay 1 life, Blight 2: Target opponent blights 2. Activate only as a sorcery.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+            ),
+            (
+                "Champion of the Clachan",
+                "Creature — Kithkin Knight",
+                Some("{2}{W}"),
+                Some(("4", "5")),
+                "Flash\nAs an additional cost to cast this spell, behold a Kithkin and exile it. (Exile a Kithkin you control or a Kithkin card from your hand.)\nOther Kithkin you control get +1/+1.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+            ),
+            (
+                "Champions of the Perfect",
+                "Creature — Elf Warrior",
+                Some("{3}{G}"),
+                Some(("6", "6")),
+                "As an additional cost to cast this spell, behold an Elf and exile it. (Exile an Elf you control or an Elf card from your hand.)\nWhenever you cast a creature spell, draw a card.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+            ),
+            (
+                "Champion of the Path",
+                "Creature — Elemental",
+                Some("{3}{R}"),
+                Some(("5", "5")),
+                "As an additional cost to cast this spell, behold an Elemental and exile it. (Exile an Elemental you control or an Elemental card from your hand.)\nWhenever another Elemental you control enters, it deals damage equal to its power to each opponent.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+            ),
+            (
+                "Champions of the Shoal",
+                "Creature — Merfolk Wizard",
+                Some("{3}{U}"),
+                Some(("4", "6")),
+                "As an additional cost to cast this spell, behold a Merfolk and exile it. (Exile a Merfolk you control or a Merfolk card from your hand.)\nWhenever this creature enters or becomes tapped, tap up to one target creature and put a stun counter on it.\nWhen this creature leaves the battlefield, return the exiled card to its owner's hand.",
+            ),
+            (
+                "Stalking Leonin",
+                "Creature — Cat Archer",
+                Some("{2}{W}"),
+                Some(("3", "3")),
+                "When this creature enters, secretly choose an opponent.\nReveal the player you chose: Exile target creature that's attacking you if it's controlled by the chosen player. Activate only once.",
+            ),
+            (
+                "Guardian Archon",
+                "Creature — Archon",
+                Some("{4}{W}{W}"),
+                Some(("5", "5")),
+                "Flying\nAs this creature enters, secretly choose an opponent.\nReveal the player you chose: You and target permanent you control each gain protection from the chosen player until end of turn. Activate only once.",
+            ),
+            // Replacement instead-body (reflexive triggers in inline replacement bodies)
+            (
+                "Primitive Etchings",
+                "Enchantment",
+                Some("{2}{G}{G}"),
+                None,
+                "Reveal the first card you draw each turn. Whenever you reveal a creature card this way, draw a card.",
+            ),
+            (
+                "Rowen",
+                "Enchantment",
+                Some("{2}{G}{G}"),
+                None,
+                "Reveal the first card you draw each turn. Whenever you reveal a basic land card this way, draw a card.",
+            ),
+            (
+                "Keranos, God of Storms",
+                "Legendary Enchantment Creature — God",
+                Some("{3}{U}{R}"),
+                Some(("6", "5")),
+                "Indestructible\nAs long as your devotion to blue and red is less than seven, Keranos isn't a creature.\nReveal the first card you draw on each of your turns. Whenever you reveal a land card this way, draw a card. Whenever you reveal a nonland card this way, Keranos deals 3 damage to any target.",
+            ),
+            (
+                "Visions of Dread",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "Target opponent puts a creature card of their choice from their graveyard onto the battlefield under your control.\nFlashback {8}{B}{B}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+            ),
+            (
+                "Visions of Dominance",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Put a +1/+1 counter on target creature, then double the number of +1/+1 counters on it.\nFlashback {8}{G}{G}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+            ),
+            (
+                "Visions of Ruin",
+                "Sorcery",
+                Some("{3}{R}"),
+                None,
+                "Each opponent sacrifices an artifact. For each artifact sacrificed this way, you create a Treasure token.\nFlashback {8}{R}{R}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+            ),
+            (
+                "Visions of Duplicity",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "Exchange control of two target creatures you don't control.\nFlashback {8}{U}{U}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+            ),
+            (
+                "Visions of Glory",
+                "Sorcery",
+                Some("{4}{W}"),
+                None,
+                "Create a 1/1 white Human creature token for each creature you control.\nFlashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+            ),
+            (
+                "Acolyte of Bahamut",
+                "Legendary Enchantment — Background",
+                Some("{1}{G}"),
+                None,
+                "Commander creatures you own have \"The first Dragon spell you cast each turn costs {2} less to cast.\"",
+            ),
+            (
+                "Demonic Tourist Laser",
+                "Stickers",
+                None,
+                None,
+                "{TK}{TK} — Outlast {1} ({1}, {T}: Put a +1/+1 counter on this creature. Outlast only as a sorcery.)\n{TK}{TK}{TK} — When this permanent dies, you get seven {TK}.\n{TK}{TK} — 1/4\n{TK}{TK}{TK}{TK}{TK} — 9/6",
+            ),
+            (
+                "Timely Ward",
+                "Enchantment — Aura",
+                Some("{2}{W}"),
+                None,
+                "You may cast this spell as though it had flash if it targets a commander.\nEnchant creature\nEnchanted creature has indestructible.",
+            ),
+            (
+                "Fall from Favor",
+                "Enchantment — Aura",
+                Some("{2}{U}"),
+                None,
+                "Enchant creature\nWhen this Aura enters, tap enchanted creature and you become the monarch.\nEnchanted creature doesn't untap during its controller's untap step unless that player is the monarch.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B8 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

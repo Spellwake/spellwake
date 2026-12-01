@@ -5058,10 +5058,16 @@ pub(crate) fn lower_anaphora_to_query(
             .last_unchosen_binding
             .map(ObjectQuery::Bound)
             .ok_or(LoweringError::Unsupported("v2:subject:unbound-the-rest")),
-        v2::AnaphoraRef::TheExiledCard
-        | v2::AnaphoraRef::ExiledObject
-        | v2::AnaphoraRef::SacrificedObject
-        | v2::AnaphoraRef::DiscardedObject => {
+        v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject => {
+            if let Some(binding) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(binding))
+            } else if ctx.in_trigger {
+                Ok(ObjectQuery::LinkedExile { group: None })
+            } else {
+                Ok(ObjectQuery::LastMoved)
+            }
+        }
+        v2::AnaphoraRef::SacrificedObject | v2::AnaphoraRef::DiscardedObject => {
             if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))
             } else {

@@ -7948,7 +7948,7 @@ fn lower_cost_modifier_into_program(
     }
 
     let mut self_target_filter: Option<v2::ObjectFilter> = None;
-    let mut self_from_graveyard = false;
+    let mut self_from_zone = SpellCastZoneFilter::Any;
     let is_self_cost_mod = if self_spell {
         let bare_self_spell = *subject == v2::ObjectFilter::default()
             || is_bare_any_spell(subject)
@@ -7978,20 +7978,25 @@ fn lower_cost_modifier_into_program(
             }
             if self_target_filter.is_none()
                 && stripped.predicates.is_empty()
-                && stripped.zones.len() == 1
-                && stripped.zones[0].zone == v2::ZoneKind::Graveyard
-                && matches!(
-                    stripped.zones[0].owner,
-                    v2::ZoneOwner::You | v2::ZoneOwner::Default
-                )
+                && let [zr] = stripped.zones.as_slice()
+                && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
             {
                 let mut rest = stripped.clone();
                 rest.zones.clear();
                 if rest == v2::ObjectFilter::default() || is_bare_any_spell(&rest) {
-                    self_from_graveyard = true;
+                    self_from_zone = match zr.zone {
+                        v2::ZoneKind::Graveyard => SpellCastZoneFilter::Graveyard,
+                        v2::ZoneKind::Hand => SpellCastZoneFilter::Hand,
+                        v2::ZoneKind::Exile => SpellCastZoneFilter::Exile,
+                        v2::ZoneKind::Library => SpellCastZoneFilter::OwnLibrary,
+                        v2::ZoneKind::CommandZone => {
+                            SpellCastZoneFilter::ZoneMask(SpellCastZoneFilter::ZONE_COMMAND)
+                        }
+                        _ => SpellCastZoneFilter::Any,
+                    };
                 }
             }
-            if self_target_filter.is_none() && !self_from_graveyard {
+            if self_target_filter.is_none() && self_from_zone == SpellCastZoneFilter::Any {
                 return Err(LoweringError::Unsupported(
                     "v2:static-self-cost-modifier-filtered",
                 ));
@@ -8006,24 +8011,13 @@ fn lower_cost_modifier_into_program(
         false
     };
 
-    let merged_graveyard_cond: Option<v2::ConditionExpr> = if self_from_graveyard {
-        let gy_cond = v2::ConditionExpr::CastFromZone {
-            subject: Box::new(v2::SubjectRef::SelfObject),
-            zone: v2::ZoneRef {
-                zone: v2::ZoneKind::Graveyard,
-                owner: v2::ZoneOwner::You,
-            },
-        };
-        Some(match condition {
-            Some(c) => v2::ConditionExpr::And(Box::new(c.clone()), Box::new(gy_cond)),
-            None => gy_cond,
-        })
-    } else {
-        None
-    };
-    let condition = merged_graveyard_cond.as_ref().or(condition);
     if is_self_cost_mod {
         if !less {
+            if self_from_zone != SpellCastZoneFilter::Any {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-self-cost-modifier-filtered",
+                ));
+            }
             if self_target_filter.is_none()
                 && matches!(scale, Some(v2::ValueExpr::TargetsBeyondFirst))
                 && condition.is_none()
@@ -8111,13 +8105,10 @@ fn lower_cost_modifier_into_program(
             }
             return Err(LoweringError::Unsupported("v2:static-self-cost-increase"));
         }
-        let generic_opt = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
-            .ok()
-            .or_else(|| {
-                (scale.is_some() && matches!(delta.symbols.as_slice(), [v2::ManaSymbol::VariableX]))
-                    .then_some(1)
-            });
-        if let Some(generic_u8) = generic_opt {
+        if self_from_zone == SpellCastZoneFilter::Any
+            && let Ok(generic_u8) =
+                lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+        {
             if let Some(tf) = self_target_filter {
                 if scale.is_some() || condition.is_some() || generic_u8 == 0 {
                     return Err(LoweringError::Unsupported(
@@ -8204,6 +8195,7 @@ fn lower_cost_modifier_into_program(
                         if_targets: None,
                         scale: Some(Box::new(ve)),
                         colored_only: false,
+                        from_zone: self_from_zone,
                     });
                     return Ok(());
                 }
@@ -8214,8 +8206,12 @@ fn lower_cost_modifier_into_program(
                 }
             }
         }
-        let mana = lower_v2_fixed_mana_cost(delta)
-            .map_err(|_| LoweringError::Unsupported("v2:static-cost-modifier-colored"))?;
+        let mana = if delta.symbols.as_slice() == [v2::ManaSymbol::VariableX] && scale.is_some() {
+            ManaCost::generic(1.into())
+        } else {
+            lower_v2_fixed_mana_cost(delta)
+                .map_err(|_| LoweringError::Unsupported("v2:static-cost-modifier-colored"))?
+        };
         if mana.total() == RulesInteger::from(0) {
             return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
         }
@@ -8232,6 +8228,7 @@ fn lower_cost_modifier_into_program(
                 if_targets: Some(Box::new(ef)),
                 scale: None,
                 colored_only: false,
+                from_zone: self_from_zone,
             });
             return Ok(());
         }
@@ -8273,6 +8270,7 @@ fn lower_cost_modifier_into_program(
             if_targets: lowered_if_targets,
             scale: lowered_scale,
             colored_only: false,
+            from_zone: self_from_zone,
         });
         return Ok(());
     }
@@ -11685,12 +11683,26 @@ fn lower_zone_cast_permission_into_program(
             || (subject.is_none() && is_spell_face));
     match mode {
         v2::CastPermissionMode::AsThoughFlash { extra_cost } => {
+            let is_self_target_flash_cond = matches!(
+                condition,
+                Some(v2::ConditionExpr::TargetsFilter { subject: s, .. })
+                    if matches!(
+                        s.as_ref(),
+                        v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                    | v2::AnaphoraRef::ThatSpell
+                                    | v2::AnaphoraRef::ThatSource
+                            )
+                    )
+            );
             let is_self = is_self_cast_target
                 || (subject.is_none()
                     && zone.is_none()
                     && player == v2::PlayerRef::You
                     && (filter.is_none()
-                        || (filter.is_some_and(is_bare_any_spell_filter) && extra_cost.is_some())));
+                        || (filter.is_some_and(is_bare_any_spell_filter)
+                            && (extra_cost.is_some() || is_self_target_flash_cond))));
             if is_self {
                 match (extra_cost.as_deref(), condition) {
                     (Some(v2::Cost::Mana(mc)), None) => {
@@ -11698,6 +11710,34 @@ fn lower_zone_cast_permission_into_program(
                         if program
                             .conditional_flash
                             .replace(SelfFlashPermission::PayExtraMana(mana))
+                            .is_some()
+                        {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-duplicate-self-flash",
+                            ));
+                        }
+                        return Ok(());
+                    }
+                    (
+                        None,
+                        Some(v2::ConditionExpr::TargetsFilter {
+                            subject: tgt_subj,
+                            filter: tgt_flt,
+                        }),
+                    ) if matches!(
+                        tgt_subj.as_ref(),
+                        v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                    | v2::AnaphoraRef::ThatSpell
+                                    | v2::AnaphoraRef::ThatSource
+                            )
+                    ) =>
+                    {
+                        let ef = lower_object_filter(tgt_flt, ctx)?;
+                        if program
+                            .conditional_flash
+                            .replace(SelfFlashPermission::IfTargets(Box::new(ef)))
                             .is_some()
                         {
                             return Err(LoweringError::Unsupported(
@@ -12094,7 +12134,6 @@ fn lower_zone_cast_permission_into_program(
                     && player == v2::PlayerRef::You
                     && filter.is_none()
                     && matches!(subject, Some(v2::SubjectRef::SelfObject))
-                    && condition.is_none()
                     && !costs.is_empty()
                     && !program.has_type(CardType::Land)
                 {
@@ -12133,9 +12172,28 @@ fn lower_zone_cast_permission_into_program(
                                 }
                             }
                         }
-                        program.graveyard_self_cast =
-                            Some(GraveyardSelfCast::WithAlternativeCost { mana, extra });
+                        if let Some(cond_expr) = condition {
+                            let rc = lower_resolution_condition(cond_expr, ctx)?;
+                            if !rc.is_world_evaluable() {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-cond:not-world-evaluable",
+                                ));
+                            }
+                            program.graveyard_self_cast =
+                                Some(GraveyardSelfCast::ConditionalAlternative {
+                                    mana,
+                                    extra,
+                                    condition: Box::new(rc),
+                                    exile_if_graveyard: false,
+                                });
+                        } else {
+                            program.graveyard_self_cast =
+                                Some(GraveyardSelfCast::WithAlternativeCost { mana, extra });
+                        }
                         return Ok(());
+                    }
+                    if condition.is_some() {
+                        return Err(LoweringError::Unsupported("v2:static-gy-extra-cost-cond"));
                     }
                     let mut extra = Vec::with_capacity(costs.len());
                     for atom in costs {
@@ -13909,6 +13967,34 @@ fn lower_hand_size_into_program(
     }
 }
 
+fn rewrite_cond_that_player_to_attached_host(cond: &v2::ConditionExpr) -> v2::ConditionExpr {
+    let rw_player = |p: v2::PlayerRef| {
+        if matches!(p, v2::PlayerRef::ThatPlayer) {
+            v2::PlayerRef::ItsController
+        } else {
+            p
+        }
+    };
+    match cond {
+        v2::ConditionExpr::Not(inner) => {
+            v2::ConditionExpr::Not(Box::new(rewrite_cond_that_player_to_attached_host(inner)))
+        }
+        v2::ConditionExpr::And(a, b) => v2::ConditionExpr::And(
+            Box::new(rewrite_cond_that_player_to_attached_host(a)),
+            Box::new(rewrite_cond_that_player_to_attached_host(b)),
+        ),
+        v2::ConditionExpr::Or(a, b) => v2::ConditionExpr::Or(
+            Box::new(rewrite_cond_that_player_to_attached_host(a)),
+            Box::new(rewrite_cond_that_player_to_attached_host(b)),
+        ),
+        v2::ConditionExpr::PlayerCheck { player, kind } => v2::ConditionExpr::PlayerCheck {
+            player: rw_player(*player),
+            kind: *kind,
+        },
+        other => other.clone(),
+    }
+}
+
 fn lower_subject_rule_into_program(
     subject: &v2::SubjectRef,
     rule: &v2::SubjectStaticRule,
@@ -13916,7 +14002,20 @@ fn lower_subject_rule_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let rewritten_cond = if matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EnchantedPermanent
+                | v2::AnaphoraRef::EquippedCreature
+        )
+    ) {
+        condition.map(rewrite_cond_that_player_to_attached_host)
+    } else {
+        None
+    };
+    let effective_cond = rewritten_cond.as_ref().or(condition);
+    let cond = lower_opt_static_cond(effective_cond, ctx)?;
     match rule {
         v2::SubjectStaticRule::CanAttackWithDefender => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
@@ -18129,6 +18228,31 @@ fn lower_permanent_next_spell_modifier(
             min_mana: None,
             condition: None,
         } if subject == filter || is_plain_spell_placeholder(subject) => {
+            if *less
+                && scale.is_none()
+                && let Ok(generic_u8) =
+                    lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+            {
+                if generic_u8 == 0 {
+                    return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
+                }
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CostModifier {
+                        id: ctx.alloc_static_id(),
+                        modifier: SpellCostModifier::FirstSpellRule {
+                            filter: matching,
+                            own_turn_only: false,
+                            each_player: false,
+                            free: false,
+                            pay_life_mv: false,
+                            discount: generic_u8,
+                            scaled_mana_discount: None,
+                        },
+                    },
+                    None,
+                );
+            }
             let modifier = if *less {
                 if let Ok(generic_u8) =
                     lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")

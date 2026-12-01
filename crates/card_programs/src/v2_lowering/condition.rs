@@ -4772,6 +4772,16 @@ fn lower_controls_subject_condition(
         )?));
     }
     let subj = lower_match_object_ref(subject, ctx)?;
+    if matches!(player, v2::PlayerRef::ChosenPlayer) {
+        let mut clause = ObjectClause::any();
+        clause.flags = clause
+            .flags
+            .union(ObjectFilterFlags::CONTROLLED_BY_CHOSEN_PLAYER);
+        return Ok(rc_ge_one(EngineValueExpr::object_matches(
+            subj,
+            EngineObjectFilter::Clause(clause),
+        )));
+    }
     let ctrl = match player {
         v2::PlayerRef::You => ControllerFilter::You,
         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => ControllerFilter::Opponent,
