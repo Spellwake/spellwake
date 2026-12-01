@@ -43,6 +43,7 @@ impl EffectWindow {
         }
         let mut time = 0;
         let foretell_cost = ManaCost::generic(2.into());
+        let mut suspend_x_cost;
         let mut granted_foretell_discount: Option<u8> = None;
         let price = match action {
             ExileHandAction::Plot => {
@@ -79,13 +80,56 @@ impl EffectWindow {
                 if !card.has_type(CardType::Instant) && !card.has_keyword(KeywordAbility::Flash) {
                     validate_main_phase(&self.window, Some(turn), actor)?;
                 }
-                let Some(ExileAction::Suspend { counters, price }) =
-                    &card.printed_text.exile_action
-                else {
-                    return Err(EffectError::InvalidCastResource);
-                };
-                time = *counters;
-                price
+                match &card.printed_text.exile_action {
+                    Some(ExileAction::Suspend { counters, price }) => {
+                        time = *counters;
+                        price
+                    }
+                    Some(ExileAction::SuspendX { price, x_symbols }) => {
+                        let base_mv = price.total().to_usize().unwrap_or(0);
+                        let x_syms = usize::from(*x_symbols);
+                        let x_nonzero = self
+                            .window
+                            .cards()
+                            .get(source)
+                            .and_then(|obj| obj.card_id())
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|prog| prog.cast_timing.as_ref())
+                            .is_some_and(|r| {
+                                matches!(r, crate::program::CastTimingRestriction::XNonZero)
+                                    || matches!(
+                                        r,
+                                        crate::program::CastTimingRestriction::All(items)
+                                            if items.iter().any(|it| matches!(it, crate::program::CastTimingRestriction::XNonZero))
+                                    )
+                            });
+                        let x_val: usize = if let Some(pay) = payment {
+                            let total_paid: usize =
+                                pay.spend.iter().filter_map(|s| s.amount.to_usize()).sum();
+                            if total_paid < base_mv
+                                || !(total_paid - base_mv).is_multiple_of(x_syms)
+                            {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                            (total_paid - base_mv) / x_syms
+                        } else if x_nonzero {
+                            1
+                        } else {
+                            0
+                        };
+                        if x_nonzero && x_val == 0 {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        time =
+                            u16::try_from(x_val).map_err(|_| EffectError::InvalidCastResource)?;
+                        suspend_x_cost = price.clone();
+                        let extra_gen = i64::try_from(x_val * x_syms)
+                            .map_err(|_| EffectError::InvalidCastResource)?;
+                        suspend_x_cost.generic = suspend_x_cost.generic.plus(&extra_gen.into());
+                        &suspend_x_cost
+                    }
+                    _ => return Err(EffectError::InvalidCastResource),
+                }
             }
         };
         let (spend, restricted_spend) = if matches!(action, ExileHandAction::Foretell) {

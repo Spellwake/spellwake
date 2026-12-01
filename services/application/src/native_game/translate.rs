@@ -609,6 +609,8 @@ fn translate_mana_keyword(
                 PlayerHexproofQuality::ActivatedOrTriggeredAbility => {
                     HexproofQuality::ActivatedOrTriggeredAbility
                 }
+                PlayerHexproofQuality::EachOfItsColors => HexproofQuality::EachOfItsColors,
+                PlayerHexproofQuality::ChosenColor => HexproofQuality::ChosenColor,
             }))
         }
         PlayerManaKeyword::EscapeEqualToManaCost { exile } => {

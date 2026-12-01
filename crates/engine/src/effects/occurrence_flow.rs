@@ -290,7 +290,10 @@ impl EffectWindow {
                 self.characteristics.evoked.insert(movement.after.id());
             }
             if entry.paid_conditional_cost()
-                && let Some(crate::program::ConditionalCastCost::EndStep { kind, .. }) = self
+                && let Some(
+                    crate::program::ConditionalCastCost::EndStep { kind, .. }
+                    | crate::program::ConditionalCastCost::EndStepExtra { kind, .. },
+                ) = self
                     .copiable_program(movement.after.id())
                     .and_then(|p| p.conditional_cost.as_ref())
             {
@@ -2366,10 +2369,15 @@ impl EffectWindow {
                             .is_some_and(|prog| {
                                 matches!(
                                     prog.conditional_cost,
-                                    Some(crate::program::ConditionalCastCost::EndStep {
-                                        kind: crate::program::EndStepCast::Warp,
-                                        ..
-                                    })
+                                    Some(
+                                        crate::program::ConditionalCastCost::EndStep {
+                                            kind: crate::program::EndStepCast::Warp,
+                                            ..
+                                        } | crate::program::ConditionalCastCost::EndStepExtra {
+                                            kind: crate::program::EndStepCast::Warp,
+                                            ..
+                                        },
+                                    )
                                 )
                             })
                     {

@@ -2849,7 +2849,10 @@ impl TriggerState {
                     && check_suspended
                     && (matches!(
                         current.printed_text.exile_action,
-                        Some(crate::program::ExileAction::Suspend { .. })
+                        Some(
+                            crate::program::ExileAction::Suspend { .. }
+                                | crate::program::ExileAction::SuspendX { .. },
+                        )
                     ) || view.characteristics.granted_suspend.contains(&object.id()));
                 let has_triggers = !current.abilities.triggered.is_empty()
                     || !current.granted_triggers.is_empty()

@@ -341,7 +341,29 @@ pub(crate) fn lower_object_mutation(
             }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let mut removed = BTreeSet::new();
+            let mut remove_families = BTreeSet::new();
             for kw in kws {
+                if kw.param.is_none() {
+                    match kw.kind {
+                        v2::KeywordKind::Protection => {
+                            remove_families.insert(
+                                spellwake_engine::characteristics::KeywordFamily::Protection,
+                            );
+                            continue;
+                        }
+                        v2::KeywordKind::Ward => {
+                            remove_families
+                                .insert(spellwake_engine::characteristics::KeywordFamily::Ward);
+                            continue;
+                        }
+                        v2::KeywordKind::Landwalk => {
+                            remove_families
+                                .insert(spellwake_engine::characteristics::KeywordFamily::Landwalk);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 removed.extend(atoms::lower_keyword_abilities(kw, ctx)?);
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -349,6 +371,7 @@ pub(crate) fn lower_object_mutation(
                     resolved_parts_query(query, acc),
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange {
                         removed_keywords: removed,
+                        remove_families,
                         ..AbilityChange::default()
                     })]),
                     dur,

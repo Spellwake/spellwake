@@ -2284,6 +2284,36 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AsBecomesAttached(_) => {
             Err(LoweringError::Unsupported("v2:static-as-becomes-attached"))
         }
+        v2::StaticAbility::CastFromZoneUsingKeyword {
+            filter: None,
+            zones,
+            keyword: v2::KeywordKind::Warp | v2::KeywordKind::Blitz,
+        } if zones.len() == 1
+            && zones[0].0.zone == v2::ZoneKind::Graveyard
+            && matches!(
+                program.conditional_cost,
+                Some(
+                    spellwake_engine::program::ConditionalCastCost::EndStep {
+                        kind: spellwake_engine::program::EndStepCast::Warp
+                            | spellwake_engine::program::EndStepCast::Blitz,
+                        ..
+                    } | spellwake_engine::program::ConditionalCastCost::EndStepExtra {
+                        kind: spellwake_engine::program::EndStepCast::Warp
+                            | spellwake_engine::program::EndStepCast::Blitz,
+                        ..
+                    }
+                )
+            ) =>
+        {
+            if program.graveyard_self_cast.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cast-from-zone-using-keyword",
+                ));
+            }
+            program.graveyard_self_cast =
+                Some(spellwake_engine::program::GraveyardSelfCast::Unconditional);
+            Ok(())
+        }
         v2::StaticAbility::CastFromZoneUsingKeyword { .. } => Err(LoweringError::Unsupported(
             "v2:static-cast-from-zone-using-keyword",
         )),
@@ -13465,7 +13495,16 @@ fn lower_global_flag_into_program(
             "v2:static-flag-activate-exhaust-as-though-not-activated",
         )),
         v2::StaticFlagKind::XCantBeZero => {
-            Err(LoweringError::Unsupported("v2:static-flag-x-cant-be-zero"))
+            let restriction = CastTimingRestriction::XNonZero;
+            program.cast_timing = Some(match program.cast_timing.take() {
+                None => restriction,
+                Some(CastTimingRestriction::All(mut items)) => {
+                    items.push(restriction);
+                    CastTimingRestriction::All(items)
+                }
+                Some(prev) => CastTimingRestriction::All(vec![prev, restriction]),
+            });
+            Ok(())
         }
     }
 }

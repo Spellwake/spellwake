@@ -420,7 +420,15 @@ impl EffectWindow {
         };
         let extra_activation_costs: &[crate::activated::ExtraActivationCost] =
             terms.extra_costs.as_slice();
+        let table_x_symbols = current
+            .printed_text
+            .activation_tables
+            .x_mana_symbols
+            .get(&ability)
+            .copied()
+            .unwrap_or(0);
         let source_cost_uses_x = selected.source_cost.generic_x_symbols().is_some()
+            || table_x_symbols > 0
             || matches!(
                 selected.source_cost,
                 SourceCost::Counter {
@@ -1241,7 +1249,11 @@ impl EffectWindow {
                 return Err(EffectError::IllegalTarget);
             }
         }
-        let quoted = if let Some(symbols) = selected.source_cost.generic_x_symbols() {
+        let quoted = if let Some(symbols) = selected
+            .source_cost
+            .generic_x_symbols()
+            .or_else(|| (table_x_symbols > 0).then_some(table_x_symbols))
+        {
             let mut cost = selected.mana_cost.clone();
             cost.generic = cost.generic.plus(
                 &chosen_x

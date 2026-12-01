@@ -1288,7 +1288,10 @@ impl EffectWindow {
                         card.zone == ObjectZone::Exile
                             && !matches!(
                                 card.printed_text.exile_action,
-                                Some(crate::program::ExileAction::Suspend { .. })
+                                Some(
+                                    crate::program::ExileAction::Suspend { .. }
+                                        | crate::program::ExileAction::SuspendX { .. },
+                                )
                             )
                     }) {
                         self.characteristics.granted_suspend.insert(id);

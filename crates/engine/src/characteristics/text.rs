@@ -1064,8 +1064,10 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
             cost.rewrite_creature_type(change.from, change.to);
         }
     }
-    if let Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) =
-        &mut text.conditional_cost
+    if let Some(
+        crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
+        | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. },
+    ) = &mut text.conditional_cost
     {
         for cost in extra_costs {
             cost.rewrite_creature_type(change.from, change.to);

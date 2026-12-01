@@ -9857,8 +9857,8 @@ fn stage4a_mega_wave_a4_12_protection_qualities_noncombat_draw_rethink_and_exile
         "Destroy target creature.",
     );
 
-    // 2. Empty-Shrine Kannushi fails closed while v2 IR conflates "protection from permanents you control"
-    //    with "protection from each color among permanents you control".
+    // 2. Empty-Shrine Kannushi now lowers cleanly via `KeywordParam::ColorsAmong` and
+    //    `ProtectionClause::FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL`.
     assert!(
         try_compile_card(
             &vocab,
@@ -9868,8 +9868,8 @@ fn stage4a_mega_wave_a4_12_protection_qualities_noncombat_draw_rethink_and_exile
             Some(("1", "1")),
             "This creature has protection from each color among permanents you control.",
         )
-        .is_err(),
-        "Kannushi must fail closed until v2 IR distinguishes ColorsAmong from permanents you control"
+        .is_ok(),
+        "Kannushi should lower via ColorsAmong -> FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL"
     );
 
     // 3. Noncombat damage to opponent draws that many cards (Niv-Mizzet, Visionary-style)
@@ -22035,6 +22035,245 @@ fn lane_a_w1_relational_and_dynamic_bound_filters() {
         Some("{1}{U}"),
         Some(("1", "1")),
         "Flying\nThis creature gets +3/+3 as long as you control a creature with three or more level counters on it.",
+    );
+}
+
+#[test]
+fn wave_c2_suspend_x_exiles_with_x_time_counters() {
+    let vocab = test_vocab();
+    let chronicler_prog = compile_card(
+        &vocab,
+        "Aeon Chronicler",
+        "Creature \u{2014} Wizard",
+        Some("{3}{U}{U}"),
+        Some(("*", "*")),
+        "Aeon Chronicler's power and toughness are each equal to the number of cards in your hand.\nSuspend X\u{2014}{X}{3}{U}. X can't be 0.\nWhenever a time counter is removed from this card while it's exiled, draw a card.",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: chronicler_prog,
+        }],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 5)],
+    );
+    let chronicler = object(&game, 10).id();
+
+    // Suspend X={2}: total {2}{3}{U} = 6 mana -> exiled with 2 time counters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Suspend {
+            source: chronicler,
+            payment: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+
+    let exiled = object(&game, 10);
+    assert_eq!(exiled.zone(), ObjectZone::Exile);
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(exiled.id(), spellwake_engine::effects::CounterKind::Time),
+        2.into(),
+        "Aeon Chronicler suspended for {{2}}{{3}}{{U}} should have 2 time counters"
+    );
+}
+
+#[test]
+fn wave_c2_epic_creates_emblem_and_prohibits_casting_spells() {
+    let vocab = test_vocab();
+    let swarm_prog = compile_card(
+        &vocab,
+        "Endless Swarm",
+        "Sorcery",
+        Some("{5}{G}{G}{G}"),
+        None,
+        "Create a 1/1 green Snake creature token for each card in your hand.\nEpic",
+    );
+    let bear = || {
+        compile_card(
+            &vocab,
+            "Grizzly Bears",
+            "Creature \u{2014} Bear",
+            Some("{1}{G}"),
+            Some(("2", "2")),
+            "",
+        )
+    };
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: swarm_prog,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 5),
+            (ALICE, ManaType::Colourless, 10),
+        ],
+    );
+    let swarm = object(&game, 10).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: swarm,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3), (ManaType::Colourless, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(RuleFrame::TimestampOrder(frame)) = game.pending_decision().map(|d| d.frame()) {
+        let order: Vec<_> = frame.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(order));
+    }
+
+    // Endless Swarm created 2 Snake tokens (2 cards left in hand) and an Epic emblem.
+    let snakes = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|o| o.zone == ObjectZone::Battlefield && o.controller == Some(ALICE) && o.is_token)
+        .count();
+    assert_eq!(snakes, 2, "Endless Swarm should create 2 Snake tokens");
+    assert_eq!(
+        game.execution().emblems().count(),
+        1,
+        "Endless Swarm should create an Epic emblem"
+    );
+
+    // Attempting to cast Grizzly Bears now must fail because Epic prohibits casting spells.
+    let bear_id = object(&game, 11).id();
+    let res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: bear_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        res.is_err(),
+        "Epic emblem must prohibit casting subsequent spells"
+    );
+}
+
+#[test]
+fn wave_c2_giver_of_runes_choose_colorless_or_color_protection() {
+    let vocab = test_vocab();
+    let giver_prog = compile_card(
+        &vocab,
+        "Giver of Runes",
+        "Creature \u{2014} Kor Cleric",
+        Some("{W}"),
+        Some(("1", "2")),
+        "Haste\n{T}: Another target creature you control gains protection from colorless or from the color of your choice until end of turn.",
+    );
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giver_prog,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_prog,
+            },
+        ],
+        &[],
+    );
+    let giver = object(&game, 10).id();
+    let bear = object(&game, 11).id();
+    let ability = first_activated_id(&game, 10);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: giver,
+            ability,
+            target: TargetRef::Object(bear),
+            payment: Default::default(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Giver of Runes prompts for 6 options: Protection (colorless) + 5 colors.
+    match game.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::PromptChoice(frame)) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => {
+                assert_eq!(
+                    labels.len(),
+                    6,
+                    "expected 6 options (colorless + 5 colors), got {labels:?}"
+                );
+            }
+            other => panic!("expected Options prompt, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice, got {other:?}"),
+    }
+    // Choose option 0 (Protection from colorless).
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    let bear_view = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(bear)
+        .unwrap()
+        .clone();
+    assert!(
+        bear_view.has_keyword(
+            spellwake_engine::characteristics::KeywordAbility::ProtectionFrom(
+                spellwake_engine::characteristics::ProtectionFromQuality::Colorless
+            )
+        ),
+        "Grizzly Bears should have protection from colorless"
     );
 }
 

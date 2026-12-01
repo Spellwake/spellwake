@@ -3197,6 +3197,10 @@ impl ValueExpr {
                             ) || matches!(
                                 &condition.event,
                                 TriggerEvent::SpellCast { .. }
+                                    | TriggerEvent::PlayerAction {
+                                        action: crate::program::PlayerTriggerAction::Cycled { .. },
+                                        ..
+                                    }
                                     | TriggerEvent::StatusChanged {
                                         kind: crate::program::StatusTriggerKind::BecomesMonstrous,
                                         ..

@@ -2031,7 +2031,8 @@ impl EffectWindow {
                             charge = charge.plus(times);
                         }
                     }
-                    EntryCounterAbility::Devour(_) => {} // Counters bound to the completed sacrifices are staged before movement.
+                    EntryCounterAbility::Devour(_) | EntryCounterAbility::DevourFiltered { .. } => {
+                    } // Counters bound to the completed sacrifices are staged before movement.
                     EntryCounterAbility::ChosenXPlusOne => {
                         if let Some(x) = spell.and_then(|entry| entry.chosen_x()) {
                             placement.plus_one = placement.plus_one.plus(x);

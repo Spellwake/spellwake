@@ -468,6 +468,8 @@ pub enum PlayerHexproofQuality {
         subtype: super::views::PlayerCreatureTypeLabel,
     },
     ActivatedOrTriggeredAbility,
+    EachOfItsColors,
+    ChosenColor,
 }
 impl PlayerHexproofQuality {
     pub(super) fn valid(&self) -> bool {

@@ -1144,6 +1144,35 @@ impl EffectWindow {
                         perm.entry_creature_type,
                     )
             })
+        }) || current.emblem_rules.iter().any(|(ctrl, ability)| {
+            let crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::ProhibitCasting {
+                        player,
+                        filter,
+                        player_condition,
+                    },
+                ..
+            } = ability
+            else {
+                return false;
+            };
+            let player_matches = match player {
+                crate::program::PlayerRelation::Controller => actor == *ctrl,
+                crate::program::PlayerRelation::Opponent => actor != *ctrl,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            player_matches
+                && player_condition.is_none()
+                && self.prohibit_casting_matches(
+                    **filter,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                    None,
+                )
         }) {
             return Err(EffectError::SpellCastLimitReached);
         }
@@ -1560,8 +1589,11 @@ impl EffectWindow {
                             .iter()
                             .enumerate()
                             .any(|(index, cost)| {
-                                matches!(cost, crate::program::AdditionalCastCost::Entwine(_))
-                                    && payment.additional.contains_key(&index)
+                                matches!(
+                                    cost,
+                                    crate::program::AdditionalCastCost::Entwine(_)
+                                        | crate::program::AdditionalCastCost::EntwineExtra { .. }
+                                ) && payment.additional.contains_key(&index)
                             });
                         let kicker_count: usize = program
                             .additional_cast_costs
@@ -1967,6 +1999,7 @@ impl EffectWindow {
                         cost,
                         crate::program::AdditionalCastCost::Kicker(_)
                             | crate::program::AdditionalCastCost::Multikicker(_)
+                            | crate::program::AdditionalCastCost::MultikickerExtra { .. }
                             | crate::program::AdditionalCastCost::KickerX(_)
                             | crate::program::AdditionalCastCost::KickerExtra { .. }
                             | crate::program::AdditionalCastCost::BuybackExtra { .. }
@@ -2261,9 +2294,12 @@ impl EffectWindow {
                 .as_ref()
                 .ok_or(EffectError::InvalidCastResource)?;
             let eligible = match alternative {
-                ConditionalCastCost::EndStep { kind, .. } => {
+                ConditionalCastCost::EndStep { kind, .. }
+                | ConditionalCastCost::EndStepExtra { kind, .. } => {
                     *kind != crate::program::EndStepCast::Warp
                         || source.zone() == ObjectZone::Hand(actor)
+                        || (from_graveyard
+                            && current_spell.printed_text.graveyard_self_cast.is_some())
                 }
                 ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
                 ConditionalCastCost::Overload { .. }
@@ -2372,7 +2408,11 @@ impl EffectWindow {
             if via_flashback || !eligible {
                 return Err(EffectError::InvalidCastResource);
             }
-            if let ConditionalCastCost::EvokeExtra { mana, extra_costs } = alternative {
+            if let ConditionalCastCost::EvokeExtra { mana, extra_costs }
+            | ConditionalCastCost::EndStepExtra {
+                mana, extra_costs, ..
+            } = alternative
+            {
                 let mut evoke_cost = mana.clone();
                 for extra in extra_costs {
                     if let Some(sym) = evoke_hybrid_symbol(extra) {
@@ -2475,6 +2515,11 @@ impl EffectWindow {
             program.flashback_x_mana_symbols
         } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
             0
+        } else if payment.use_alternative
+            && let Some(crate::program::ConditionalCastCost::EndStepExtra { x_symbols, .. }) =
+                &current_spell.printed_text.conditional_cost
+        {
+            *x_symbols
         } else {
             program.x_mana_symbols
         };
@@ -2489,6 +2534,9 @@ impl EffectWindow {
                         c,
                         crate::program::AdditionalCastCost::KickerExtra { extra, .. }
                         | crate::program::AdditionalCastCost::BuybackExtra { extra, .. }
+                        | crate::program::AdditionalCastCost::EntwineExtra { extra, .. }
+                        | crate::program::AdditionalCastCost::MultikickerExtra { extra, .. }
+                        | crate::program::AdditionalCastCost::ReplicateExtra { extra, .. }
                             if extra
                                 .iter()
                                 .any(crate::activated::ExtraActivationCost::uses_chosen_x)
@@ -2501,6 +2549,10 @@ impl EffectWindow {
                 Some(
                     crate::program::ConditionalCastCost::Alternative { extra, .. }
                         | crate::program::ConditionalCastCost::EvokeExtra {
+                            extra_costs: extra,
+                            ..
+                        }
+                        | crate::program::ConditionalCastCost::EndStepExtra {
                             extra_costs: extra,
                             ..
                         }
@@ -2629,7 +2681,10 @@ impl EffectWindow {
             if !times.is_positive()
                 || (!matches!(
                     ability,
-                    AdditionalCastCost::Multikicker(_) | AdditionalCastCost::Replicate(_)
+                    AdditionalCastCost::Multikicker(_)
+                        | AdditionalCastCost::MultikickerExtra { .. }
+                        | AdditionalCastCost::Replicate(_)
+                        | AdditionalCastCost::ReplicateExtra { .. }
                 ) && times != &1.into())
             {
                 return Err(EffectError::InvalidCastResource);
@@ -2639,9 +2694,15 @@ impl EffectWindow {
                 AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
             ) {
                 bought_back = true;
-            } else if matches!(ability, AdditionalCastCost::Replicate(_)) {
+            } else if matches!(
+                ability,
+                AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. }
+            ) {
                 replicated.insert(index, times.clone());
-            } else if !matches!(ability, AdditionalCastCost::Entwine(_)) {
+            } else if !matches!(
+                ability,
+                AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
+            ) {
                 kicked.insert(index, times.clone());
             }
             if matches!(ability, AdditionalCastCost::KickerX(_)) {
@@ -2714,10 +2775,15 @@ impl EffectWindow {
                         && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::EndStep {
-                                kind: EndStepCast::Dash,
-                                ..
-                            })
+                            Some(
+                                ConditionalCastCost::EndStep {
+                                    kind: EndStepCast::Dash,
+                                    ..
+                                } | ConditionalCastCost::EndStepExtra {
+                                    kind: EndStepCast::Dash,
+                                    ..
+                                },
+                            )
                         )
                 }
                 K::Blitz => {
@@ -2725,10 +2791,15 @@ impl EffectWindow {
                         && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::EndStep {
-                                kind: EndStepCast::Blitz,
-                                ..
-                            })
+                            Some(
+                                ConditionalCastCost::EndStep {
+                                    kind: EndStepCast::Blitz,
+                                    ..
+                                } | ConditionalCastCost::EndStepExtra {
+                                    kind: EndStepCast::Blitz,
+                                    ..
+                                },
+                            )
                         )
                 }
                 K::Warp => {
@@ -2736,10 +2807,15 @@ impl EffectWindow {
                         && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::EndStep {
-                                kind: EndStepCast::Warp,
-                                ..
-                            })
+                            Some(
+                                ConditionalCastCost::EndStep {
+                                    kind: EndStepCast::Warp,
+                                    ..
+                                } | ConditionalCastCost::EndStepExtra {
+                                    kind: EndStepCast::Warp,
+                                    ..
+                                },
+                            )
                         )
                 }
                 K::Flashback => via_flashback,

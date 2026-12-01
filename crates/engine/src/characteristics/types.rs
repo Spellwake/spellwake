@@ -410,6 +410,10 @@ pub enum HexproofQuality {
     CardType(CardType),
     Subtype(CreatureTypeId),
     ActivatedOrTriggeredAbility,
+    /// Hexproof from each of this permanent's own colors (e.g. Tam, Mindful First-Year).
+    EachOfItsColors,
+    /// Hexproof from the chosen color (materialized at resolution or read from entry_color).
+    ChosenColor,
 }
 
 /// Additional orthogonal protection qualities beyond the 5 colors, multicolored, and subtypes (CR 702.16).
@@ -434,6 +438,8 @@ pub enum ProtectionFromQuality {
     OpponentCreatures,
     /// Generalized protection predicate encoded as a compact, non-recursive `Copy + Ord` clause.
     Clause(ProtectionClause),
+    /// Protection from permanents with a counter of the given kind on them (e.g. Geyadrone Dihada).
+    WithCounter(crate::effects::CounterKind),
 }
 
 /// Compact (~24-byte), non-recursive `Copy + Ord` predicate clause for generalized protection
@@ -483,6 +489,12 @@ impl ProtectionClause {
     pub const FLAG_CHOSEN_NAME: u32 = 1 << 23;
     pub const FLAG_CHOSEN_PLAYER: u32 = 1 << 24;
     pub const FLAG_FORBID_SUBTYPE: u32 = 1 << 25;
+    pub const FLAG_CAST_THIS_TURN: u32 = 1 << 26;
+    pub const FLAG_EACH_OF_ITS_COLORS: u32 = 1 << 27;
+    pub const FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL: u32 = 1 << 28;
+    pub const FLAG_TWO_OR_MORE_CREATURE_TYPES: u32 = 1 << 29;
+    pub const FLAG_EXILED_CARD_TYPES: u32 = 1 << 30;
+    pub const FLAG_WITH_ANY_COUNTER: u32 = 1 << 31;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -2455,7 +2467,19 @@ impl ResolvedPartsSpec {
                     }
                     ResolvedPartSpec::GrantMana(output) => ResolvedPart::GrantMana(output.clone()),
                     ResolvedPartSpec::SetPT(pair) => ResolvedPart::SetPT(pair.clone()),
-                    ResolvedPartSpec::Abilities(change) => ResolvedPart::Abilities(change.clone()),
+                    ResolvedPartSpec::Abilities(change) => {
+                        let mut resolved = change.clone();
+                        if let Some(c) = chosen_color
+                            && resolved
+                                .granted_keywords
+                                .remove(&KeywordAbility::HexproofFrom(HexproofQuality::ChosenColor))
+                        {
+                            resolved
+                                .granted_keywords
+                                .insert(KeywordAbility::HexproofFrom(HexproofQuality::Color(c)));
+                        }
+                        ResolvedPart::Abilities(resolved)
+                    }
                     ResolvedPartSpec::BlockingRestriction(
                         BlockingRestriction::CannotBlockSource,
                     ) => {
@@ -2931,7 +2955,10 @@ impl PrintedText {
             return false;
         }
         if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
-            && !matches!(self.exile_action, Some(ExileAction::Suspend { .. }))
+            && !matches!(
+                self.exile_action,
+                Some(ExileAction::Suspend { .. } | ExileAction::SuspendX { .. })
+            )
         {
             return false;
         }
@@ -2947,10 +2974,15 @@ impl PrintedText {
         if flags.contains(ObjectFilterFlags::HAS_DASH)
             && !matches!(
                 self.conditional_cost,
-                Some(ConditionalCastCost::EndStep {
-                    kind: EndStepCast::Dash,
-                    ..
-                })
+                Some(
+                    ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Dash,
+                        ..
+                    } | ConditionalCastCost::EndStepExtra {
+                        kind: EndStepCast::Dash,
+                        ..
+                    },
+                )
             )
         {
             return false;
@@ -2958,10 +2990,15 @@ impl PrintedText {
         if flags.contains(ObjectFilterFlags::HAS_BLITZ)
             && !matches!(
                 self.conditional_cost,
-                Some(ConditionalCastCost::EndStep {
-                    kind: EndStepCast::Blitz,
-                    ..
-                })
+                Some(
+                    ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Blitz,
+                        ..
+                    } | ConditionalCastCost::EndStepExtra {
+                        kind: EndStepCast::Blitz,
+                        ..
+                    },
+                )
             )
         {
             return false;
@@ -2969,10 +3006,15 @@ impl PrintedText {
         if flags.contains(ObjectFilterFlags::HAS_WARP)
             && !matches!(
                 self.conditional_cost,
-                Some(ConditionalCastCost::EndStep {
-                    kind: EndStepCast::Warp,
-                    ..
-                })
+                Some(
+                    ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Warp,
+                        ..
+                    } | ConditionalCastCost::EndStepExtra {
+                        kind: EndStepCast::Warp,
+                        ..
+                    },
+                )
             )
         {
             return false;
@@ -3297,7 +3339,7 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.exile_action,
-                    Some(ExileAction::Suspend { .. })
+                    Some(ExileAction::Suspend { .. } | ExileAction::SuspendX { .. })
                 ))
         {
             return false;
@@ -3321,10 +3363,15 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Dash,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Dash,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Dash,
+                            ..
+                        },
+                    )
                 ))
         {
             return false;
@@ -3333,10 +3380,15 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Blitz,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Blitz,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Blitz,
+                            ..
+                        },
+                    )
                 ))
         {
             return false;
@@ -3345,10 +3397,15 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::EndStep {
-                        kind: EndStepCast::Warp,
-                        ..
-                    })
+                    Some(
+                        ConditionalCastCost::EndStep {
+                            kind: EndStepCast::Warp,
+                            ..
+                        } | ConditionalCastCost::EndStepExtra {
+                            kind: EndStepCast::Warp,
+                            ..
+                        },
+                    )
                 ))
         {
             return false;
@@ -3639,6 +3696,12 @@ impl ObjectCharacteristics {
             KeywordAbility::HexproofFrom(HexproofQuality::Subtype(st)) => subtypes.contains(st),
             KeywordAbility::HexproofFrom(HexproofQuality::ActivatedOrTriggeredAbility) => {
                 is_ability
+            }
+            KeywordAbility::HexproofFrom(HexproofQuality::EachOfItsColors) => {
+                self.current_colors.iter().any(|c| colors.contains(c))
+            }
+            KeywordAbility::HexproofFrom(HexproofQuality::ChosenColor) => {
+                self.entry_color.is_some_and(|c| colors.contains(&c))
             }
             _ => false,
         })

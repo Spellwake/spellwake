@@ -174,7 +174,7 @@ pub(crate) fn evaluate(
             || !is_battlefield && defined.printed_pt.is_some())
         .then(|| initial_pt(physical.id(), &defined));
         let paid = world.state.end_step_casts.get(&physical.id()).copied().filter(|mode| {
-            copy_timestamp.is_none() && matches!(program.conditional_cost,Some(crate::program::ConditionalCastCost::EndStep{kind,..}) if *mode==kind)
+            copy_timestamp.is_none() && matches!(program.conditional_cost,Some(crate::program::ConditionalCastCost::EndStep{kind,..} | crate::program::ConditionalCastCost::EndStepExtra{kind,..}) if *mode==kind)
         });
         let physical_id = physical.id();
         let pt_counters = world.state.counters(physical_id);
