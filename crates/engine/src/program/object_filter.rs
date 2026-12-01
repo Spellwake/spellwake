@@ -1325,6 +1325,8 @@ impl ObjectFilterFlags {
     pub const COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(122);
     /// Object that has had one or more +1/+1 counters put on it this turn.
     pub const PLUS_ONE_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(123);
+    /// Object regenerated at least once this turn (`CharacteristicState::regenerated_this_turn`).
+    pub const REGENERATED_THIS_TURN: Self = Self::hi_bit(124);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {

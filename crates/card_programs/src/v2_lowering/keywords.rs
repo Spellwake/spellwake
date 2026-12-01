@@ -1598,11 +1598,30 @@ pub(crate) fn apply_face_keyword(
 
         // Buyback <cost>
         v2::KeywordKind::Buyback => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:buyback-cost")?;
-            program
-                .additional_cast_costs
-                .push(AdditionalCastCost::Buyback(mana));
-            Ok(())
+            if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:buyback-cost") {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::Buyback(mana));
+                return Ok(());
+            }
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:buyback-cost"));
+            };
+            match lower_kicker_cost(costs, ctx) {
+                Ok(AdditionalCastCost::Kicker(mana)) => {
+                    program
+                        .additional_cast_costs
+                        .push(AdditionalCastCost::Buyback(mana));
+                    Ok(())
+                }
+                Ok(AdditionalCastCost::KickerExtra { mana, extra }) => {
+                    program
+                        .additional_cast_costs
+                        .push(AdditionalCastCost::BuybackExtra { mana, extra });
+                    Ok(())
+                }
+                _ => Err(LoweringError::Unsupported("v2:kw:buyback-cost")),
+            }
         }
 
         // Entwine <cost>

@@ -84,6 +84,7 @@ pub struct DungeonProgress {
 /// Compact per-spell turn history record for filtered `CastSpellThisTurn` queries (e.g. Veil of Summer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastSpellTurnRecord {
+    pub(crate) object: ObjectId,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
     pub(crate) supertypes: crate::program::SupertypeMask,
@@ -201,6 +202,14 @@ pub(crate) struct CharacteristicState {
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
+    /// Players dealt combat damage since their last turn ended (cleared for a player when their turn ends).
+    pub(crate) players_dealt_combat_damage_since_last_turn: BTreeSet<SeatId>,
+    /// Greatest amount of damage dealt by a single source in a single damage event this turn.
+    pub(crate) max_damage_dealt_by_single_source_this_turn: RulesInteger,
+    /// Players under whose control a permanent entered the battlefield face down this turn.
+    pub(crate) players_entered_face_down_this_turn: BTreeSet<SeatId>,
+    /// Players who turned a permanent face up this turn.
+    pub(crate) players_turned_face_up_this_turn: BTreeSet<SeatId>,
     /// Total number of times each player has cast a commander from the command zone this game.
     pub(crate) commander_casts_by_seat: BTreeMap<SeatId, RulesInteger>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
@@ -459,6 +468,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) exerted_objects_this_turn: BTreeSet<ObjectId>,
     /// Battlefield permanents that are currently monstrous (CR 701.31).
     pub(crate) monstrous: BTreeSet<ObjectId>,
+    /// The chosen X value when each permanent became monstrous (for "When ~ becomes monstrous, ... X ...").
+    pub(crate) monstrous_x: BTreeMap<ObjectId, RulesInteger>,
     /// Battlefield permanents whose tribute was paid on entry (CR 702.104).
     pub(crate) tribute_paid: BTreeSet<ObjectId>,
     pub(crate) evoked: BTreeSet<ObjectId>,
@@ -546,6 +557,10 @@ impl Default for CharacteristicState {
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),
+            players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
+            max_damage_dealt_by_single_source_this_turn: 0.into(),
+            players_entered_face_down_this_turn: BTreeSet::new(),
+            players_turned_face_up_this_turn: BTreeSet::new(),
             commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
@@ -692,6 +707,7 @@ impl Default for CharacteristicState {
             unlocked_doors: BTreeMap::new(),
             exerted_objects_this_turn: BTreeSet::new(),
             monstrous: BTreeSet::new(),
+            monstrous_x: BTreeMap::new(),
             tribute_paid: BTreeSet::new(),
             evoked: BTreeSet::new(),
             kicked: BTreeSet::new(),
@@ -1417,6 +1433,9 @@ impl CharacteristicState {
         self.put_into_gy_from_library_this_turn.clear();
         self.was_blocked_this_turn.clear();
         self.turned_face_up_this_turn.clear();
+        self.max_damage_dealt_by_single_source_this_turn = 0.into();
+        self.players_entered_face_down_this_turn.clear();
+        self.players_turned_face_up_this_turn.clear();
         self.fought_this_turn.clear();
         self.milled_this_turn.clear();
         self.surveilled_this_turn.clear();
@@ -1475,6 +1494,10 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
+        if let Some(prev_active) = self.active_player_seat {
+            self.players_dealt_combat_damage_since_last_turn
+                .remove(&prev_active);
+        }
         self.current_turn_number = turn.max(1);
         self.active_player_seat = Some(active);
         self.rotate_last_turn_history();
@@ -1979,6 +2002,7 @@ impl CharacteristicState {
         self.unlocked_doors
             .retain(|object, _| live.contains(object));
         self.monstrous.retain(|object| live.contains(object));
+        self.monstrous_x.retain(|object, _| live.contains(object));
         self.exerted_objects_this_turn
             .retain(|object| live.contains(object));
         self.exhausted

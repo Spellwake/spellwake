@@ -39,6 +39,11 @@ pub enum AdditionalCastCost {
     Multikicker(ManaCost),
     Replicate(ManaCost),
     Buyback(ManaCost),
+    /// Optional buyback cost with non-mana extra costs (e.g. sacrifice/discard/pay life) and optional mana.
+    BuybackExtra {
+        mana: ManaCost,
+        extra: Vec<crate::activated::ExtraActivationCost>,
+    },
 }
 impl AdditionalCastCost {
     pub(crate) fn mana(&self) -> &ManaCost {
@@ -49,7 +54,8 @@ impl AdditionalCastCost {
             | Self::KickerExtra { mana: cost, .. }
             | Self::Multikicker(cost)
             | Self::Replicate(cost)
-            | Self::Buyback(cost) => cost,
+            | Self::Buyback(cost)
+            | Self::BuybackExtra { mana: cost, .. } => cost,
         }
     }
 }
@@ -2593,6 +2599,12 @@ pub enum EffectManaYield {
     AnyCombination {
         colors: BTreeSet<crate::mana::ManaType>,
         amount: Box<ValueExpr>,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
+    /// For each color among objects matching `filter` in `zone`, add one mana of that color.
+    OnePerColorAmong {
+        filter: Box<ObjectFilter>,
+        zone: ValueZone,
     },
 }
 
@@ -2609,6 +2621,10 @@ impl EffectManaYield {
             | Self::CommanderIdentity { amount }
             | Self::DistinctColors { amount }
             | Self::SourceChosenColor { amount } => amount.uses_target(),
+            Self::AnyCombination { amount, .. } => amount.uses_target(),
+            Self::OnePerColorAmong { filter, .. } => {
+                filter.has_target_player() || filter.uses_target_permanent()
+            }
             _ => false,
         }
     }
@@ -5770,8 +5786,17 @@ impl ExecutableBody {
                                 EffectManaYield::RetainedUntilCleanup(_) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                EffectManaYield::AnyCombination { colors, amount } => {
+                                EffectManaYield::AnyCombination {
+                                    colors,
+                                    amount,
+                                    restriction,
+                                } => {
                                     if colors.is_empty() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
                                         return Err(DefinitionError::InvalidInstruction);
                                     }
                                     amount.validate_amount(
@@ -5800,6 +5825,12 @@ impl ExecutableBody {
                                         vocabulary,
                                     )?;
                                     amount.required_operand_family(&self.target)?
+                                }
+                                EffectManaYield::OnePerColorAmong { filter, .. } => {
+                                    filter
+                                        .validate_vocabulary(vocabulary)
+                                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                    None
                                 }
                                 EffectManaYield::CombatDamageUntilCleanup(_) => {
                                     ValueExpr::event(EventValueKind::CombatDamageToPlayer)
@@ -11541,6 +11572,7 @@ impl Program {
                             AdditionalCastCost::KickerX(_)
                                 | AdditionalCastCost::Kicker(_)
                                 | AdditionalCastCost::KickerExtra { .. }
+                                | AdditionalCastCost::BuybackExtra { .. }
                                 | AdditionalCastCost::Multikicker(_)
                                 | AdditionalCastCost::Replicate(_)
                         )
@@ -11549,7 +11581,9 @@ impl Program {
             if !valid_kind || !additional.mana().valid() {
                 return Err(DefinitionError::CastingCost);
             }
-            if let AdditionalCastCost::KickerExtra { extra, .. } = additional {
+            if let AdditionalCastCost::KickerExtra { extra, .. }
+            | AdditionalCastCost::BuybackExtra { extra, .. } = additional
+            {
                 if extra.is_empty() {
                     return Err(DefinitionError::CastingCost);
                 }

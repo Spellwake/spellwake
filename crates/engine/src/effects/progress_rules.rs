@@ -3068,7 +3068,12 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            EffectManaYield::AnyCombination { colors, amount } => {
+            EffectManaYield::AnyCombination {
+                colors,
+                amount,
+                restriction,
+            } => {
+                let any_combo_restriction = restriction.clone();
                 let resolved = self
                     .resolve_value_expr(entry.controller(), amount)?
                     .max(0.into());
@@ -3081,7 +3086,7 @@ impl EffectWindow {
                 } else {
                     colors.clone()
                 };
-                if allowed.len() == 1
+                let combined_map: BTreeMap<ManaType, RulesInteger> = if allowed.len() == 1
                     && let Some(&only) = allowed.iter().next()
                 {
                     [(only, resolved)].into()
@@ -3155,7 +3160,128 @@ impl EffectWindow {
                         *slot = slot.plus(&1.into());
                     }
                     combined
+                };
+                if let Some(restriction) = any_combo_restriction {
+                    let (rider_only, rider_effect) = restriction_spend_rider(&restriction);
+                    let rider_source = rider_effect
+                        .is_some()
+                        .then(|| resolve_entry_mana_source(self))
+                        .flatten();
+                    let before_snapshot = self.rules_snapshot(None)?;
+                    let player = recipient;
+                    let mut before_map = BTreeMap::new();
+                    let mut after_map = BTreeMap::new();
+                    for (&color, qty) in &combined_map {
+                        let prior = self.mana(player, color);
+                        let after = prior.plus(qty);
+                        self.mana.insert((player, color), after.clone());
+                        if !rider_only {
+                            let key = (player, color, restriction.clone());
+                            let previous = self
+                                .restricted_mana
+                                .get(&key)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into());
+                            self.restricted_mana.insert(key, previous.plus(qty));
+                        }
+                        before_map.insert(color, prior);
+                        after_map.insert(color, after);
+                    }
+                    if let Some(effect) = rider_effect
+                        && let Some(source) = rider_source
+                    {
+                        self.record_mana_lots(source, player, &combined_map, effect)?;
+                    }
+                    if let Some(source) = mana_lot_source {
+                        self.record_mana_lots(
+                            source,
+                            player,
+                            &combined_map,
+                            crate::mana::ManaSpendEffect::RetainUntilCleanup,
+                        )?;
+                    }
+                    self.emit_from(
+                        crate::occurrence::EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before_snapshot,
+                        None,
+                        ctx.append,
+                        |_, _, _| {
+                            Ok(vec![
+                                crate::occurrence::RulesOccurrence::ManaAddedByEffect {
+                                    entry: entry.id(),
+                                    player,
+                                    produced: combined_map.clone(),
+                                    before: before_map.clone(),
+                                    after: after_map.clone(),
+                                },
+                            ])
+                        },
+                    )?;
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
                 }
+                combined_map
+            }
+            EffectManaYield::OnePerColorAmong { filter, zone } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let source_id = resolve_entry_mana_source(self).map(|s| s.object.id());
+                let mut present = crate::program::ColorMask::EMPTY;
+                let check_obj = |obj_id: ObjectId, present: &mut crate::program::ColorMask| {
+                    if let Some(ev) = evaluated.get(obj_id)
+                        && self.matches_object_filter(
+                            **filter,
+                            ev,
+                            entry.controller(),
+                            source_id,
+                            &BTreeSet::new(),
+                            &evaluated,
+                        )
+                    {
+                        for &c in &ev.defined.colors {
+                            *present = present.union(crate::program::ColorMask::from_color(c));
+                        }
+                    }
+                };
+                match zone {
+                    crate::program::ValueZone::Battlefield => {
+                        for (&id, ev) in &evaluated.objects {
+                            if ev.zone == ObjectZone::Battlefield {
+                                check_obj(id, &mut present);
+                            }
+                        }
+                    }
+                    crate::program::ValueZone::LinkedExile => {
+                        if let Some(src) = source_id {
+                            for (&id, ev) in &evaluated.objects {
+                                if ev.zone == ObjectZone::Exile && self.is_linked_exile_of(src, id)
+                                {
+                                    check_obj(id, &mut present);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                let mut bundle: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                for (color, mana) in [
+                    (crate::characteristics::Color::White, ManaType::White),
+                    (crate::characteristics::Color::Blue, ManaType::Blue),
+                    (crate::characteristics::Color::Black, ManaType::Black),
+                    (crate::characteristics::Color::Red, ManaType::Red),
+                    (crate::characteristics::Color::Green, ManaType::Green),
+                ] {
+                    if present.contains(color) {
+                        bundle.insert(mana, 1.into());
+                    }
+                }
+                if bundle.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                bundle
             }
             EffectManaYield::Choice { colors, amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;

@@ -315,6 +315,14 @@ pub enum TrackedPlayerStat {
     OpponentsWithHandAtMost(u8),
     PlayersWithGraveyardAtLeast { opponents_only: bool, min: u8 },
     OpponentsWithPoisonAtLeast(u8),
+    PlayersLostGame,
+    OpponentMaxTurnStat(OpponentTurnStat),
+    MaxDamageDealtBySingleSourceThisTurn,
+    DealtCombatDamageSinceLastTurn,
+    PermanentEnteredFaceDownThisTurn,
+    TurnedPermanentFaceUpThisTurn,
+    DealtNoncombatDamageThisTurn,
+    UnlockedDoors,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].
@@ -3160,10 +3168,11 @@ impl ValueExpr {
                                     if *subject == ObjectFilter::self_object()
                             ) || matches!(
                                 &condition.event,
-                                TriggerEvent::SpellCast {
-                                    self_cast: true,
-                                    ..
-                                }
+                                TriggerEvent::SpellCast { .. }
+                                    | TriggerEvent::StatusChanged {
+                                        kind: crate::program::StatusTriggerKind::BecomesMonstrous,
+                                        ..
+                                    }
                             ))
                         {
                             Ok(())

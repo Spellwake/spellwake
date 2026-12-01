@@ -2953,6 +2953,11 @@ impl EffectWindow {
                                     .or_insert(0);
                                 *count = count.saturating_add(1);
                             }
+                            if change.after.object.face_down().is_some() {
+                                self.characteristics
+                                    .players_entered_face_down_this_turn
+                                    .insert(ctrl);
+                            }
                             if change.reason == crate::occurrence::ZoneReason::LandPlay {
                                 let count = self
                                     .characteristics
@@ -3231,6 +3236,7 @@ impl EffectWindow {
                         .entry(ctrl)
                         .or_default()
                         .push(crate::characteristics::CastSpellTurnRecord {
+                            object: cast.spell().object.id(),
                             types: type_mask,
                             colors: color_mask,
                             supertypes: supertype_mask,
@@ -3601,6 +3607,15 @@ impl EffectWindow {
                     if damage.amount.is_positive()
                         && let crate::damage::DamageSourceId::Object(dealer) = damage.source.id()
                     {
+                        if damage.amount
+                            > self
+                                .characteristics
+                                .max_damage_dealt_by_single_source_this_turn
+                        {
+                            self.characteristics
+                                .max_damage_dealt_by_single_source_this_turn =
+                                damage.amount.clone();
+                        }
                         if *kind == crate::damage::DamageKind::Combat {
                             self.characteristics
                                 .dealt_combat_damage_this_turn
@@ -3649,6 +3664,9 @@ impl EffectWindow {
                             } else {
                                 self.characteristics
                                     .players_dealt_combat_damage_this_turn
+                                    .insert(player);
+                                self.characteristics
+                                    .players_dealt_combat_damage_since_last_turn
                                     .insert(player);
                             }
                         }
@@ -3793,6 +3811,14 @@ impl EffectWindow {
                     self.characteristics
                         .turned_face_up_this_turn
                         .insert(after.object.id());
+                    if let Some(ctrl) = after.object.controller() {
+                        self.characteristics
+                            .players_turned_face_up_this_turn
+                            .insert(ctrl);
+                    }
+                }
+                RulesOccurrence::PlayerLost { player, .. } => {
+                    self.characteristics.players_who_lost_game.insert(*player);
                 }
                 RulesOccurrence::PermanentLeftGame { before: app } => {
                     if app.is_creature()

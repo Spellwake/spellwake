@@ -12544,6 +12544,13 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
+            && self.characteristics.regenerated_this_turn(id) == 0
+        {
+            return false;
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
             && !self
                 .characteristics

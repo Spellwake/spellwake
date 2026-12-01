@@ -424,6 +424,7 @@ pub(crate) fn matches_cast_spell_record(
     filter: ObjectFilter,
     rec: &super::CastSpellTurnRecord,
     from_zone: Option<crate::program::SourceZoneFilter>,
+    source: Option<ObjectId>,
 ) -> bool {
     use crate::program::SourceZoneFilter;
     let zone_ok = match from_zone {
@@ -446,6 +447,14 @@ pub(crate) fn matches_cast_spell_record(
         return false;
     }
     let check = |clause: ObjectClause| {
+        if matches!(
+            clause.source_relation,
+            crate::program::SourceRelation::OtherThanAbilitySource
+                | crate::program::SourceRelation::OtherThanTriggerSource
+        ) && source == Some(rec.object)
+        {
+            return false;
+        }
         matches_compact_clause(
             clause,
             rec.types,
@@ -828,16 +837,19 @@ fn object_has_keyword_tag(p: &ObjectCharacteristics, tag: crate::program::Keywor
                         AdditionalCastCost::Kicker(_)
                             | AdditionalCastCost::KickerX(_)
                             | AdditionalCastCost::KickerExtra { .. }
+                            | AdditionalCastCost::BuybackExtra { .. }
                             | AdditionalCastCost::Multikicker(_)
                     )
                 })
         }
         KeywordTag::Buyback => {
             cast_ok
-                && p.printed_text
-                    .additional_cast_costs
-                    .iter()
-                    .any(|c| matches!(c, AdditionalCastCost::Buyback(_)))
+                && p.printed_text.additional_cast_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
+                    )
+                })
         }
         KeywordTag::Convoke => p.has_keyword(KeywordAbility::Convoke),
         KeywordTag::Delve => p.has_keyword(KeywordAbility::Delve),
@@ -2839,6 +2851,13 @@ fn matches_world_clause_with_loop(
             .copied()
             .unwrap_or(0)
             == 0
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
+        && ctx.state.regenerated_this_turn(id) == 0
     {
         return false;
     }
@@ -5198,7 +5217,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     if let Some(records) = ctx.state.cast_spells_this_turn.get(&seat) {
                         count += records
                             .iter()
-                            .filter(|rec| matches_cast_spell_record(**filter, rec, *from_zone))
+                            .filter(|rec| {
+                                matches_cast_spell_record(
+                                    **filter,
+                                    rec,
+                                    *from_zone,
+                                    Some(ctx.source),
+                                )
+                            })
                             .count();
                     }
                 }
@@ -6902,6 +6928,11 @@ fn matches_selector_state_flags(
     {
         return false;
     }
+    if flags.contains(ObjectFilterFlags::REGENERATED_THIS_TURN)
+        && !state.is_some_and(|st| st.regenerated_this_turn(id) >= 1)
+    {
+        return false;
+    }
     if flags.contains(ObjectFilterFlags::PROTECTED_BY_OPPONENT)
         && !state.is_some_and(|st| {
             st.battle_protectors
@@ -7606,6 +7637,123 @@ pub(crate) fn eval_tracked_player_stat(
                 })
                 .count();
             RulesInteger::from_usize(count)
+        }
+        TrackedPlayerStat::PlayersLostGame => {
+            RulesInteger::from_usize(state.players_who_lost_game.len())
+        }
+        TrackedPlayerStat::OpponentMaxTurnStat(stat) => {
+            use crate::program::OpponentTurnStat;
+            let mut max_val: RulesInteger = 0.into();
+            for &opp in participants.iter().filter(|&&p| p != seat) {
+                let val: RulesInteger = match stat {
+                    OpponentTurnStat::Discarded => i64::from(
+                        state
+                            .cards_discarded_this_turn
+                            .get(&opp)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into(),
+                    OpponentTurnStat::Sacrificed => i64::from(
+                        state
+                            .permanents_sacrificed_this_turn
+                            .get(&opp)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into(),
+                    OpponentTurnStat::CastSpells => {
+                        i64::from(state.spells_cast_this_turn.get(&opp).copied().unwrap_or(0))
+                            .into()
+                    }
+                    OpponentTurnStat::DrewCards => i64::from(
+                        state
+                            .cards_drawn_this_turn_counts
+                            .get(&opp)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into(),
+                    OpponentTurnStat::Attacked => {
+                        i64::from(state.attacked_this_turn_players.contains(&opp)).into()
+                    }
+                    OpponentTurnStat::GainedLife => state
+                        .life_gained_this_turn
+                        .get(&opp)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                    OpponentTurnStat::LostLife => state
+                        .life_lost_this_turn
+                        .get(&opp)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                    OpponentTurnStat::PlayedLand => {
+                        i64::from(state.lands_played_this_turn.get(&opp).copied().unwrap_or(0))
+                            .into()
+                    }
+                    OpponentTurnStat::CreatureEntered => i64::from(
+                        state
+                            .creatures_entered_this_turn
+                            .get(&opp)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into(),
+                    OpponentTurnStat::PermanentLeft => i64::from(
+                        state
+                            .permanents_left_battlefield_this_turn
+                            .get(&opp)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                    .into(),
+                    OpponentTurnStat::SearchedLibrary => {
+                        i64::from(state.searched_library_this_turn.contains(&opp)).into()
+                    }
+                    OpponentTurnStat::DealtNoncombatDamageLastTurn => {
+                        i64::from(state.dealt_noncombat_damage_last_turn.contains(&opp)).into()
+                    }
+                    OpponentTurnStat::AttackedControllerLastTurn => {
+                        i64::from(state.attacked_player_last_turn.contains(&(opp, seat))).into()
+                    }
+                };
+                if val > max_val {
+                    max_val = val;
+                }
+            }
+            max_val
+        }
+        TrackedPlayerStat::MaxDamageDealtBySingleSourceThisTurn => {
+            state.max_damage_dealt_by_single_source_this_turn.clone()
+        }
+        TrackedPlayerStat::DealtCombatDamageSinceLastTurn => i64::from(
+            state
+                .players_dealt_combat_damage_since_last_turn
+                .contains(&seat),
+        )
+        .into(),
+        TrackedPlayerStat::PermanentEnteredFaceDownThisTurn => {
+            i64::from(state.players_entered_face_down_this_turn.contains(&seat)).into()
+        }
+        TrackedPlayerStat::TurnedPermanentFaceUpThisTurn => {
+            i64::from(state.players_turned_face_up_this_turn.contains(&seat)).into()
+        }
+        TrackedPlayerStat::DealtNoncombatDamageThisTurn => i64::from(
+            state
+                .players_dealt_noncombat_damage_this_turn
+                .contains(&seat),
+        )
+        .into(),
+        TrackedPlayerStat::UnlockedDoors => {
+            let mut doors = 0usize;
+            for (&obj_id, &rd) in &state.unlocked_doors {
+                if cards.get(obj_id).is_some_and(|o| {
+                    o.zone() == ObjectZone::Battlefield && o.controller() == Some(seat)
+                }) {
+                    doors += usize::from(rd.left) + usize::from(rd.right);
+                }
+            }
+            RulesInteger::from_usize(doors)
         }
     }
 }

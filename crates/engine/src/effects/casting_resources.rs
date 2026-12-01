@@ -559,6 +559,7 @@ impl EffectWindow {
                             matches!(
                                 cost,
                                 crate::program::AdditionalCastCost::KickerExtra { extra, .. }
+                                | crate::program::AdditionalCastCost::BuybackExtra { extra, .. }
                                     if !extra.is_empty()
                             )
                         })
@@ -1284,6 +1285,13 @@ impl EffectWindow {
                 program.additional_cast_costs.get(index)
             {
                 supplementary.extend(extra.iter().cloned());
+            }
+        }
+        if stack_entry.bought_back() {
+            for cost in &program.additional_cast_costs {
+                if let crate::program::AdditionalCastCost::BuybackExtra { extra, .. } = cost {
+                    supplementary.extend(extra.iter().cloned());
+                }
             }
         }
         let paid_other_gy_alt = stack_entry.paid_conditional_cost()
